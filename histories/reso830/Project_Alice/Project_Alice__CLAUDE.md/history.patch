@@ -1,0 +1,1264 @@
+commit 775abcfd8b2756326d8b9af3261c3497b3814b14
+Author: Author 2 [10ee9d]
+Date:   2026-07-09 15:07:32 +0800
+
+    Enable Vercel Web Analytics on hosted deployment (#132) (#136)
+    
+    * Enable Vercel Web Analytics on hosted deployment — v1.13.0 (#132)
+    
+    Adds @vercel/analytics injection alongside the existing Speed Insights
+    call, gated behind a new constitutional exception (Amendment 1.7.0)
+    that Amendment 1.5.0 had explicitly reserved for this. Cookieless,
+    production-only, no PII — mirrors the Speed Insights pattern end to
+    end (deployment docs, CHANGELOG, and now the Privacy Policy, which
+    previously named Speed Insights by feature but was silent on this).
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    Co-Authored-By: Codex <noreply@openai.com>
+    Co-Authored-By: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>
+    
+    * Address PR #136 review: real hosted-only/demo-gated telemetry, not doc claims
+    
+    The initial Web Analytics PR made claims it didn't enforce in code: docs and
+    the Privacy Policy said tracking "no-ops" locally and is inactive in Demo
+    Mode, but both vendor packages' own dev/prod detection only reflects the
+    Vite build mode (npm run dev still loaded an external Vercel debug script),
+    and neither package has any concept of this app's Demo Mode -- so Demo Mode
+    visitors on the real hosted deployment were tracked like authenticated
+    users. Codex's review separately flagged that injection ran before the
+    Supabase auth-callback URL was scrubbed, risking a token leak to Vercel.
+    
+    Fixes, addressing all 10 findings from the antagonistic review plus Codex's
+    2:
+    - New src/utils/vercelObservability.js: the only allowed import site for
+      either vendor package (enforced by a new test). Injects only once the
+      boot-time health check confirms runtime === 'hosted'; a shared beforeSend
+      drops every event for the lifetime of any Demo Mode session and redacts
+      auth-callback URL artifacts (#access_token=..., ?auth=callback) as
+      defense-in-depth.
+    - Manual pageview() tracking wired into navigate(), since this app's router
+      never touches the History API and Web Analytics' auto-track only sees the
+      very first load.
+    - APP_VERSION now derives from package.json at build/test time (Vite
+      define) for the frontend; server code (health/lock/update routes) reads
+      it via a new Node-safe server/appVersion.js instead, since the Vite
+      define doesn't exist outside Vite's pipeline -- fixes a real regression
+      caught by the existing cold-start test after the first attempt shared one
+      module across both runtimes.
+    - constitution.md: Amendment 1.7.0 tightened to reference 1.5.0 instead of
+      re-deriving it; new Amendment 1.7.1 (PATCH) corrects both exceptions'
+      enforcement description to match the actual app-level gate.
+    - legal/privacy.md (v1.1 -> v1.2) and docs/deployment.md (sections merged)
+      rewritten to describe the real gate instead of vendor no-op claims, incl.
+      the redeploy-after-enabling note Codex flagged.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    Co-Authored-By: Codex <noreply@openai.com>
+    Co-Authored-By: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>
+    
+    * Correct an overclaim in the vercelObservability comment (main.js)
+    
+    health and authStore.init() run concurrently, so deferring injection into
+    the health-resolution handler does not actually guarantee the auth-callback
+    URL has been scrubbed first -- caught while writing up the PR #136 review
+    reply. The real guarantee is vercelObservability's beforeSend redaction,
+    which doesn't depend on that race; the comment now says so instead of
+    claiming an ordering guarantee that doesn't hold.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    Co-Authored-By: Codex <noreply@openai.com>
+    Co-Authored-By: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>
+    
+    ---------
+    
+    Co-authored-by: Author 1 [8496f5]
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+    Co-authored-by: Codex <noreply@openai.com>
+    Co-authored-by: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2a80849..5164776 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -33,9 +33,9 @@ Skills are defined in `.agents/skills/` and mirrored to `.claude/skills/`. Run t
+ 
+ Feature branches follow sequential numbering: `###-feature-name` (e.g. `001-core-tracker`), configured in `.specify/init-options.json`.
+ 
+-## Project Constitution (v1.5.0)
++## Project Constitution (v1.7.0)
+ 
+-Ratified 2026-04-25, last amended 2026-05-30. Full text in `.specify/memory/constitution.md`. Summary of governing rules:
++Ratified 2026-04-25, last amended 2026-07-09. Full text in `.specify/memory/constitution.md`. Summary of governing rules:
+ 
+ **Required data fields**: company name, job title, status, last_status_update / lastStatusUpdate, responsibilities (Amendment 1.2.0).  
+ **Optional fields**: source, URL, application date, salary, notes, follow-up action/date.
+@@ -45,7 +45,7 @@ Ratified 2026-04-25, last amended 2026-05-30. Full text in `.specify/memory/cons
+ - Separate business logic from UI
+ - Centralized, reusable validation rules
+ - New dependencies require justification
+-- Local-first; no external analytics or tracking by default. One scoped exception (Amendment 1.5.0): Vercel Speed Insights reports anonymized Core Web Vitals from the hosted deployment only (prod-only, no app data/PII; local mode reports nothing).
++- Local-first; no external analytics or tracking by default. Two scoped exceptions: Vercel Speed Insights (Amendment 1.5.0) reports anonymized Core Web Vitals, and Vercel Web Analytics (Amendment 1.7.0) reports anonymized visitor/traffic stats — both from the hosted deployment only (prod-only, no app data/PII; local mode reports nothing).
+ 
+ **Validation rules**:
+ - Required fields validated before save
+
+commit f8410d2f69c313ad52ff3733ccdcd2aec3336049
+Author: Author 2 [10ee9d]
+Date:   2026-06-30 17:44:43 +0800
+
+    feat(041): self-update support (portable channel) — v1.10.0 (#84)
+    
+    * docs: finalize spec, plan, tasks, and design docs for self-update support
+    
+    * docs: align specs, plans, tasks, and design docs for self-update support
+    
+    * docs: define server shutdown callback wiring contract and tests for restart handoff
+    
+    * docs: establish health endpoint capability contract with updateSupported flag
+    
+    * docs: establish ALICE_UPDATE_SOURCE_OVERRIDE contract and test fixture tasks for smoke tests
+    
+    * docs: separate package.json raw SemVer from appMeta.js display version bump task
+    
+    * docs: move health response generation from server/index.js to server/health.js in plan and tasks
+    
+    * docs: correct db.js path in project structure diagram in plan.md
+    
+    * docs: document updateSupported and version prefix in api.md contract
+    
+    * docs: detail onShutdown callback sequencing in update/restart api.md contract
+    
+    * docs: resolve test fixture naming drift in spec.md
+    
+    * docs: update quickstart.md with ALICE_VERSION_OVERRIDE and ALICE_UPDATE_SOURCE_OVERRIDE details
+    
+    * docs: reorder server files in Project Structure diagram to prevent visual nesting confusion
+    
+    * docs: update plan-review.md checklist to cover all 20 functional requirements
+    
+    * docs: tighten runtime field options to local or hosted in api.md contract
+    
+    * docs: resolve Open Question 3 (demo footer download behavior) in updates.md design doc
+    
+    * feat: implement self-update support
+    
+    * fix(041): self-update smoke-test fixes + update UI redesign
+    
+    Refinements surfaced during the Phase 08 browser smoke test of self-update.
+    
+    Functional:
+    - build-portable: emit a flat release zip so the swap finds staged app/runtime
+    - Start-Alice.cmd: longer backoff swap retry + ALICE_UPDATED_RELAUNCH flag
+    - portable.js: skip browser-open on post-update relaunch (no duplicate tab)
+    - update.js: stream download progress; add distinct verifying/extracting and
+      check-failed statuses (a failed check is no longer mislabeled as a download failure)
+    - updateStatusStore: single source of truth so toast, settings, and nav stay in sync
+    
+    UI:
+    - toast + settings update panel restyled to match docs/design mockups
+    - footer: bordered hosted/download button, mobile brand lockup
+    - fix "Up to date" pill (was referencing undefined --ok tokens)
+    
+    Tests + ledger:
+    - new portable-build suite + updated update/toast/profile tests (1701 passing)
+    - Phase 08 T032-T035 walked and checked off; T034 #6 (hidden-on-hosted)
+      deferred to post-deploy verification
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: keep three-agent commit-attribution convention
+    
+    Standing convention (not git-channel specific) carried forward after
+    pruning Increment 2 off the 041 branch.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    Co-Authored-By: Codex <noreply@openai.com>
+    Co-Authored-By: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>
+    
+    * fix: address portable updater review feedback
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    Co-Authored-By: Codex <noreply@openai.com>
+    
+    Co-Authored-By: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>
+    
+    * fix: surface portable launcher update failures
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    Co-Authored-By: Codex <noreply@openai.com>
+    
+    Co-Authored-By: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>
+    
+    * fix(041): gate self-update to the portable launcher + harden rollback
+    
+    Addresses Codex PR #84 review findings:
+    
+    - MAJOR: `updateSupported` and the `/api/update` mount were gated only on
+      `local + win32`, so any Windows source checkout exposed a portable updater
+      with no swap path behind it. Add `isPortableUpdateRuntime()` and require
+      `ALICE_UPDATE_CHANNEL=portable` (set by `Start-Alice.cmd`); a plain `node`
+      checkout is no longer update-supported and the routes are not mounted.
+    - P1: `:rollback_update` unconditionally deleted `app`/`runtime`, which could
+      wipe the only `runtime\node.exe` when no backup existed (e.g. an app-only
+      staged package failing mid-mirror). Only delete a live folder when its
+      `.bak` exists to restore.
+    
+    Tests: createHealthPayload gating permutations; launcher marker ordering +
+    guarded rollback; existing health-shape assertions derive from the helper.
+    130 files / 1710 tests pass; lint clean.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    Co-Authored-By: Codex <noreply@openai.com>
+    Co-Authored-By: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>
+    
+    ---------
+    
+    Co-authored-by: Author 1 [8496f5]
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+    Co-authored-by: Codex <noreply@openai.com>
+    Co-authored-by: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 07e0f8a..2a80849 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -79,3 +79,11 @@ Ratified 2026-04-25, last amended 2026-05-30. Full text in `.specify/memory/cons
+ 
+ Remote: `https://github.com/reso830/Project_Alice.git` (main branch: `main`)  
+ Active worktrees live under `.claude/worktrees/`. PowerShell setup scripts are in `.specify/scripts/powershell/`.
++
++**Commit attribution.** This repo is built collaboratively by three AI agents — Claude, Codex, and Antigravity (Gemini-based). End every commit message with all three co-author trailers (after a blank line). Antigravity is credited via Google's `gemini-code-assist[bot]` account so it links on GitHub:
++
++```
++Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
++Co-Authored-By: Codex <noreply@openai.com>
++Co-Authored-By: gemini-code-assist[bot] <176961590+gemini-code-assist[bot]@users.noreply.github.com>
++```
+
+commit 0a6f812cda1a66561cc96dae72bb24ba9ba84fd6
+Author: Author 2 [10ee9d]
+Date:   2026-05-30 14:48:23 +0800
+
+    feat: enable Vercel Speed Insights on hosted deployment (#56)
+    
+    Report anonymized Core Web Vitals (LCP/CLS/INP) from the production
+    Vercel deployment via @vercel/speed-insights, injected once on app
+    bootstrap. The package no-ops outside production (local/dev report
+    nothing), preserving the local-first principle. Page-level performance
+    only — no application data, no cookies, no PII.
+    
+    Records the first explicit, scoped exception to the constitution's
+    "third-party data sharing absent by default" privacy clause
+    (Amendment 1.5.0), as permitted by that clause.
+    
+    - src/main.js: import + injectSpeedInsights() in bootstrap()
+    - constitution.md: 1.4.0 -> 1.5.0, scoped privacy exception
+    - CLAUDE.md: refresh constitution version + privacy summary
+    - CHANGELOG.md / docs/deployment.md: document the change
+    
+    Requires enabling the Speed Insights tab in the Vercel dashboard.
+    
+    Co-authored-by: Author 1 [8496f5]
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index efbf89f..07e0f8a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -33,9 +33,9 @@ Skills are defined in `.agents/skills/` and mirrored to `.claude/skills/`. Run t
+ 
+ Feature branches follow sequential numbering: `###-feature-name` (e.g. `001-core-tracker`), configured in `.specify/init-options.json`.
+ 
+-## Project Constitution (v1.3.0)
++## Project Constitution (v1.5.0)
+ 
+-Ratified 2026-04-25, last amended 2026-05-16. Full text in `.specify/memory/constitution.md`. Summary of governing rules:
++Ratified 2026-04-25, last amended 2026-05-30. Full text in `.specify/memory/constitution.md`. Summary of governing rules:
+ 
+ **Required data fields**: company name, job title, status, last_status_update / lastStatusUpdate, responsibilities (Amendment 1.2.0).  
+ **Optional fields**: source, URL, application date, salary, notes, follow-up action/date.
+@@ -45,7 +45,7 @@ Ratified 2026-04-25, last amended 2026-05-16. Full text in `.specify/memory/cons
+ - Separate business logic from UI
+ - Centralized, reusable validation rules
+ - New dependencies require justification
+-- Local-first; no external analytics or tracking
++- Local-first; no external analytics or tracking by default. One scoped exception (Amendment 1.5.0): Vercel Speed Insights reports anonymized Core Web Vitals from the hosted deployment only (prod-only, no app data/PII; local mode reports nothing).
+ 
+ **Validation rules**:
+ - Required fields validated before save
+
+commit 87223259e72351adc0ad809bf6556198b9f7ffc4
+Author: Author 2 [10ee9d]
+Date:   2026-05-30 14:35:36 +0800
+
+    docs: align profile_page design with Archived (028) + Account (030) sections (#55)
+    
+    * docs: update profile_page design for Archived + Account sections
+    
+    Reflect shipped features 028 (Archive Applications view) and 030
+    (Delete Profile & User Data) in the Profile page design spec:
+    
+    - §4.3: document the always-visible "Archived applications · N →" link,
+      its separate archived-count fetch, and the active-only stats/chart
+    - §4.5 (new): Account section — mode matrix (hosted/local/demo),
+      DeleteAccountModal gate + onConfirm contract, post-action behaviour
+    - §2 page states + structure diagram: Account card always present
+    - §6 interactions, §7 data model, §8 tokens, §9 open questions updated
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: refresh CLAUDE.md Project State for dual-mode persistence + Vercel
+    
+    Replace the SQLite-only description with the current runtime-selected
+    data layer (local SQLite / hosted Supabase / demo) and note Vercel
+    deployment via the api/index.js serverless wrapper.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 1 [8496f5]
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ba6fb7e..efbf89f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ 
+ ## Project State
+ 
+-This project uses the **Specify framework** for specification-driven development. The application is implemented: Vite + Vanilla JS frontend, Express backend, SQLite persistence (better-sqlite3). New features follow the Speckit workflow: specification → planning → tasks → implementation.
++This project uses the **Specify framework** for specification-driven development. The application is implemented: Vite + Vanilla JS frontend and an Express backend.
++
++**Dual-mode persistence** (since features 018–022): the data layer is selected at runtime by `createRepositories(config)` based on `config.isHosted`:
++- **Local mode** — SQLite via `better-sqlite3`, file-based, local-first (honors the constitution's local-first principle; runnable from a GitHub checkout).
++- **Hosted mode** — Supabase (Postgres) via `@supabase/supabase-js`. A boot-time schema check (`assertHostedSchema`) early-returns in local + demo modes.
++- **Demo mode** — portfolio/demo runtime (feature 020).
++
++**Deployment**: hosted on **Vercel**. The Vite build outputs to `dist` (static frontend); the entire Express app is wrapped as a single serverless function in `api/index.js`, with `vercel.json` rewriting `/api/:path*` → `/api/index`.
++
++New features follow the Speckit workflow: specification → planning → tasks → implementation.
+ 
+ ## Specify Workflow
+ 
+
+commit 59f948d6bdcd1218e62cc97bea628305a0230d9b
+Author: Author 2 [10ee9d]
+Date:   2026-05-18 09:10:07 +0800
+
+    feat(018): hosted auth + welcome refresh + tracker chrome (v0.8.1) (#27)
+    
+    * docs(018): add spec, plan, tasks, and welcome page design for hosted auth
+    
+    Spec package for feature 018-auth-user-access:
+    - spec.md with user stories, acceptance criteria, accepted limitations
+    - plan.md with welcome-page gate + auth overlay architecture
+    - tasks.md with 11 phases (~35 tasks)
+    - data-model.md (allowed_emails + 019 handoff plan)
+    - contracts/api.md (env vars, Authorization header, /api/auth/signup)
+    - research.md (11 plan-level decisions)
+    - quickstart.md (Supabase setup + manual validation flow)
+    - checklists/plan-review.md (gate before /speckit.tasks)
+    - design/welcome_page.md (visual design reference)
+    
+    Spec review flagged CRITICAL (allowlist bypass via direct supabase.auth.signUp)
+    and MAJOR (admin.createUser does not send verification email) findings to
+    resolve before implementation begins.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * docs(018): resolve spec-review findings — Auth Hook architecture, modal-only overlay, build-time env check
+    
+    Architectural change: signup gating moves from a planned Express endpoint to
+    a Supabase "Before User Created" Auth Hook (Postgres trigger function on
+    auth.users insert). This closes the CRITICAL anon-key bypass and resolves
+    the MAJOR verification-email gap simultaneously: supabase.auth.signUp from
+    the browser triggers Supabase's built-in verification email, and the trigger
+    enforces the allowlist at the database layer regardless of which caller
+    initiated the signup.
+    
+    Removed (no longer needed):
+    - /api/auth/signup endpoint
+    - server/auth/supabase.js admin client
+    - server/auth/routes.js
+    - server/repositories/allowedEmails.js
+    - server/validation/auth.js
+    - SIGNUP_NOT_PERMITTED error code
+    
+    Added:
+    - Supabase trigger function public.handle_new_user_email_allowlist()
+    - 254-char length check on allowed_emails.email
+    - Vite build-time assertion plugin for VITE_SUPABASE_* env vars
+    - /api/health runtime-mode handshake + ConfigError page (defense-in-depth)
+    - Per-user-story browser smoke test phase (constitution Amendment 1.1.0)
+    - Centered-modal auth overlay at every breakpoint (replaces planned
+      bottom-sheet-on-mobile variant)
+    - Illustrative-only disclaimer on the floating metadata pills
+    - Documented 019 backfill directive: wipe applications + profile
+    
+    Other resolutions:
+    - AUTH_EMAIL_REDIRECT_URL moved from server-only to VITE_AUTH_EMAIL_REDIRECT_URL
+    - Welcome page component split collapses trivial components into WelcomePage.js
+      (middle-ground per I4 — 4 separate files instead of 9)
+    - AuthOverlay is standalone (not extending Modal.js)
+    - Expired verification link recovered by re-submitting the signup form
+    - main.js renders nothing during 'initializing' state (no flash)
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * docs(018): resolve Codex spec-review findings
+    
+    MAJOR fixes:
+    - Rename "Supabase Auth Hook" → "Postgres allowlist trigger" throughout.
+      The implementation is a plain BEFORE INSERT trigger on auth.users, NOT
+      Supabase's distinct "Auth Hooks" feature (JSONB function signature,
+      dashboard configuration, supabase_auth_admin grants). Each doc now
+      disambiguates the terminology.
+    - Fix fail-open vs fail-closed semantics in spec edge cases. Without the
+      trigger installed, Supabase signup is wide open — there is no other
+      allowlist mechanism. The system has NO runtime mitigation; operators
+      must verify the trigger before production deploy.
+    - Narrow FR-017 to what the Express server can actually verify
+      (SUPABASE_JWT_SECRET presence). The plan has no Supabase client, so
+      allowed_emails/trigger reachability cannot be a startup check. Moved
+      to operator-facing pre-deploy gate.
+    - Rewrite FR-016 server-side logging scope. Signup/login flow directly
+      between browser and Supabase; Express never sees those events. Server
+      logs token rejection and 401 patterns only; operators consult
+      Supabase Dashboard → Logs → Auth Logs for signup/login visibility.
+    - Scrub obsolete tests/server/auth-signup.test.js and admin.createUser
+      test references from plan.md; signup is now validated manually in
+      Phase 11.6 since the trigger lives inside Supabase.
+    
+    MINOR fixes:
+    - Align spec.md env var table with the Vite-exposed redirect URL
+      (VITE_AUTH_EMAIL_REDIRECT_URL, client-side build-time inlined).
+    - Replace leftover "modal/bottom-sheet" wording in plan.md intro with
+      "centered-modal at every breakpoint" matching the design + later plan
+      sections.
+    
+    Additions:
+    - quickstart.md §10 — explicit P0 pre-deploy verification gate with six
+      SQL/bypass checks operators must run against production Supabase
+      before promoting any deploy.
+    - tasks.md 11.5b — pre-deploy verification gate as a discrete task.
+    - plan-review.md — pre-deploy verification gate checklist section;
+      logging section rewritten to reflect what the server actually observes.
+    - quickstart.md §3 — added "revoke all on function ... from public" and
+      documented the SECURITY DEFINER ownership requirement.
+    - data-model.md §2 — same revoke + ownership note alongside the trigger
+      function definition.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * docs(018): resolve second Codex pass — SC/FR alignment + token-log policy + plan validation note
+    
+    - SC-007 narrowed to env var presence (matches revised FR-017). Server has
+      no Supabase client; allowed_emails/trigger reachability moved to operator
+      pre-deploy gate.
+    - SC-009 rewritten to match FR-016. Server logs the events it actually
+      observes (token rejection counts + failure category, 401 responses,
+      /api/health). Signup/login flow live in Supabase Auth Logs.
+    - FR-016 token-content rule made absolute: no token logging in any form,
+      not even prefixed/truncated. Replaces earlier "first 8 chars" wording
+      which conflicted with Task 03.1's stricter policy. plan-review checklist
+      updated to match.
+    - plan.md Constitution Check no longer claims auth validation lives at
+      server/validation/auth.js (file was removed in the Auth-Hook revision).
+      Signup field validation is now co-located in SignupForm because no
+      Express signup endpoint exists.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * docs(018): task logging contract + SC-008b coverage
+    
+    MINOR — under-tasked logging:
+    - Task 03.1 expanded with a categorized-logging contract (failure category
+      one of: missing / malformed / expired / signature / other), explicit
+      token-redaction rule (no token in any log argument, no prefix), and a
+      logger dependency so tests can spy on log calls. Test list now includes
+      a per-category log assertion AND a substring-redaction assertion across
+      every captured log argument.
+    - Task 04.2 adds the [runtime] mode=… boot log line (so operators can grep
+      for active mode without hitting /api/health) and an end-to-end log
+      assertion (real middleware + spy logger + tampered/missing-token request
+      → captures exactly one [auth] reject entry with the expected category
+      and path). plan-review.md log checklist updated to match.
+    
+    INFO — SC-008b extended to include VITE_AUTH_EMAIL_REDIRECT_URL so the
+    acceptance criterion matches the build-time assertion contract in
+    contracts/api.md and the Vite plugin task in 01.3.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * feat(018): Phase 01 — foundation deps, JWT secret config, Vite build assertion
+    
+    Task 01.1: add @supabase/supabase-js (^2.45.0) and jsonwebtoken (^9.0.2) to
+    runtime dependencies. Both run in production.
+    
+    Task 01.2: extend server/config.js to require SUPABASE_JWT_SECRET in hosted
+    mode and expose it on config.supabase.jwtSecret. Local mode is unaffected;
+    config.supabase stays null. Existing config tests updated to set the new
+    var in the hosted env helper; two new cases cover missing and empty-string
+    SUPABASE_JWT_SECRET. Also adds the var to the spawned hosted-cold-start
+    test in tests/server/repositories/stubs.test.js so it continues to pass.
+    
+    Task 01.3: add assertHostedFrontendEnv() Vite plugin in vite.config.js.
+    On production builds, the plugin throws naming any missing of
+    VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY / VITE_AUTH_EMAIL_REDIRECT_URL.
+    Dev and test modes are unaffected. Plugin is exported so tests can invoke
+    its config hook directly with synthetic env. Eight test cases cover dev
+    pass-through, each individual missing var, multi-var error message, empty-
+    string handling, and the all-present happy path.
+    
+    .gitignore: add "!tests/build/" so the new tests/build/ directory escapes
+    the broad "build/" rule (matches build artifacts at any depth).
+    
+    Tests: 522 pass across 37 files. New file tests/build/vite-config.test.js
+    contributes 8 cases; tests/server/config.test.js gains 2 cases.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * feat(018): Phase 03 — JWT auth middleware with categorized logging
+    
+    Task 03.1: server/auth/middleware.js exports createRequireAuth({ jwtSecret,
+    logger }). Verifies HS256 JWTs locally using SUPABASE_JWT_SECRET; populates
+    req.user = { id, email } on success; returns 401 with a uniform
+    UNAUTHORIZED_BODY shape on every failure mode.
+    
+    Logging contract:
+    - Every rejection produces exactly one logger.warn('[auth] reject',
+      { category, path }) where category is one of:
+        missing    — no Authorization header
+        malformed  — header not "Bearer <…>" OR JWT body is malformed
+        expired    — token expired
+        signature  — bad signature, wrong algorithm, or other JWT verify error
+        other      — unexpected error (fallback)
+    - The token never appears in any log argument — only the failure category
+      and the request path. Verified by a substring-redaction test across all
+      rejection cases.
+    - Successful verification produces no log entry.
+    
+    Tests (tests/server/auth-middleware.test.js, 10 cases):
+    - Constructor refuses to build without a jwtSecret.
+    - Missing header → 401, category missing, handler not invoked, req.user
+      untouched.
+    - Malformed header (no "Bearer ") → 401, category malformed.
+    - Bearer with malformed JWT body → 401, category malformed.
+    - Wrong-key signature → 401, category signature.
+    - Expired token → 401, category expired.
+    - Token signed with HS512 (not in allowlist) → 401, category signature.
+    - Valid HS256 token → 200 path: next() called, req.user populated, no log
+      entry written.
+    - Log entries use the actual request path, not a hardcoded value.
+    - Token-redaction sweep across three rejection cases asserts the token
+      string never appears in any captured logger argument.
+    
+    tasks.md: Phase 01 and Phase 02 tasks marked [X] (Phase 02 SQL + dashboard
+    work confirmed operator-applied; §10.1–10.3 verification queries returned
+    the expected counts).
+    
+    Tests: 532 pass across 38 files (was 522/37). No regressions.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * docs(018): mark Task 03.1 done in tasks ledger
+    
+    Phase 03's implementation landed in c673e28 but the task checkbox was
+    missed. Resolves Codex MINOR finding on tasks.md line 289.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * feat(018): Phase 04 — wire requireAuth, /api/health runtime mode, boot log
+    
+    Task 04.1: createApplicationsRouter, createProfileRouter, createResumeRouter
+    now each accept an optional requireAuth middleware. When provided, the
+    router mounts it at the top via router.use(); when omitted, the router
+    behaves as it did pre-018. This is the per-router scoping decision from
+    research.md (R8).
+    
+    Task 04.2: createApp signature is now { repositories, config, requireAuth }
+    (all optional). The /api/health response always includes runtime (default
+    'local' when no config is passed). When config.isHosted is true and no
+    explicit requireAuth is provided, createApp auto-builds one from
+    config.supabase.jwtSecret. Tests can pass a stub requireAuth to override.
+    
+    server/index.js extracts logBoot(config) for testability. The production
+    listen() callback now emits three lines:
+      [config] Runtime mode: <runtime>           (kept from 017)
+      [runtime] mode=<runtime> port=<port>       (new — operators can grep)
+      Alice API server listening on http://localhost:<port>
+    
+    server/auth/middleware.js: log path now resolves from req.originalUrl
+    (query-stripped) when present, falling back to req.path. Required so the
+    full route (e.g. /api/applications) is logged when the middleware runs
+    under a sub-router, where Express strips the mount prefix from req.path.
+    
+    Task 04.3: existing applications.test.js, profile.test.js, resume.test.js
+    pass unmodified except one one-line change to the /api/health assertion
+    in applications.test.js — now expects { status: 'ok', runtime: 'local' }
+    to match the new contract.
+    
+    Tests — new tests/server/routes-protected.test.js (13 cases):
+    - Protected routes 200 when stub requireAuth passes
+    - Protected routes 401 (applications, profile, resume) when stub rejects
+    - /api/health remains public + reports runtime field correctly in all
+      combinations (no config, local config, hosted config)
+    - /api/auth/signup returns 404 in both modes (signup is direct browser ↔
+      Supabase; no Express endpoint by design)
+    - End-to-end log assertion through the real createRequireAuth + spy
+      logger: missing token → category 'missing' + path '/api/applications';
+      tampered token → category 'signature'; valid token → 200 + no log
+    - logBoot emits the [runtime] line exactly once with the documented
+      format, alongside the legacy lines
+    
+    Tests: 545 pass across 39 files (was 532/38). +13 new cases, no
+    regressions.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * feat(018): Phases 05-10 — frontend auth, welcome page, overlay, styling, screenshots
+    
+    Phase 05 - Frontend auth core:
+    - src/services/supabaseClient.js — Supabase JS wrapper; isHostedAuthAvailable
+    - src/data/authStore.js — module-state subscribable auth store
+    - src/services/healthApi.js — standalone /api/health fetcher
+    - src/services/{api,resumeApi}.js — auto-attach Authorization: Bearer <jwt>
+    
+    Phase 06 - Welcome page structure:
+    - src/pages/welcome/WelcomePage.js — diagonal split, brand, CTAs, pills, ?auth=callback
+    - src/pages/welcome/HeroSlideshow.js — 5s rotation; reduced-motion → static single slide
+    - src/main.js — bootstrap mounts welcome / app shell from auth state
+    
+    Phase 07 - Auth overlay + forms:
+    - src/pages/welcome/AuthOverlay.js — centered modal, focus trap, ESC/backdrop/close,
+      internal tab + verification_sent state, dispose() for clean parent unmount
+    - src/pages/welcome/{LoginForm,SignupForm}.js — accessible loading state, neutral
+      error copy, signup validation (email regex, password min 8), → verification_sent
+    
+    Phase 08 - Navbar + ResumeImport + ConfigError:
+    - src/components/Navbar.js — email (truncated past 24 chars) + Sign Out segment
+    - src/components/ResumeImport.js — subscribes to authStore, hides outside
+      local-mode / authenticated; completed-state tracked separately from auth-state
+    - src/pages/ConfigError.js — operator-facing fallback
+    - src/main.js — runtimeHandshake runs BEFORE authStore.subscribe/init so a
+      misconfigured hosted deploy never flashes welcome/app-shell before ConfigError
+    - server/index.js — createApp throws when hosted config lacks supabase.jwtSecret
+      (Phase 04 codex review safety check + Phase 08 ConfigError wiring)
+    
+    Phase 09 - Welcome + overlay styling:
+    - src/styles/main.css — diagonal split (55% content / 62% hero anchored right),
+      hero radial-gradient stack over --navy, polygon clip-path, breakpoints at
+      1100/760/420px, auth-overlay centered modal at all breakpoints, auth-form
+      inputs with --indigo focus shadow, prefers-reduced-motion disables card
+      transforms + overlay entrance + button hover lift, ConfigError centered page
+    
+    Phase 10 - Hero screenshots:
+    - src/assets/welcome-hero/ — tracker, application-modal, profile, filters,
+      calendar, mobile-tracker; wired via DEFAULT_HERO_SLIDES in WelcomePage
+    
+    Tests: 649/649 across 49 files.
+    
+    * chore(018): Phase 11 release prep — v0.8.0, docs, env template
+    
+    Version:
+    - package.json: 0.7.0 → 0.8.0 (SemVer minor; hosted auth is additive)
+    - package-lock.json synced
+    - src/components/Footer.js: APP_VERSION → v0.8.0
+    - tests/components/Footer.test.js: version assertion updated
+    
+    Docs:
+    - CHANGELOG.md: new [0.8.0] — 2026-05-16 entry (Added/Changed/Security);
+      diff-link footnotes updated
+    - README.md: Features bullet for hosted access; new Hosted Mode (Supabase
+      Authentication) section with env-var table, allowlist pointer, defense
+      in-depth note; Current version bumped; Further Reading cross-links
+    - docs/deployment.md: feature 018 reflected as implemented; new Hosted Mode
+      Deployment section with Vercel env-vars, redirect-URL setup, pre-deploy
+      gate (linking quickstart §10); env-var reference table expanded with
+      SUPABASE_JWT_SECRET and three VITE_*; architecture diagram updated
+    - docs/REPO_MAP.md: pages/components/backend/utilities entries for all new
+      files and changed signatures; new Spec Packages and Static Assets sections;
+      Where-to-Start breadcrumbs for auth/welcome and auth middleware
+    - .env.example: split hosted block into server vs browser-bundle subsections;
+      added SUPABASE_JWT_SECRET (server-only) + three VITE_* vars
+    
+    Spec ledger:
+    - specs/018-auth-user-access/tasks.md: tasks marked done through Phase 11;
+      Phase 11/12 swap (Release Prep before Browser Smoke Test); Phase 12
+      numbering refreshed
+    
+    Tests: 649/649 across 49 files (Footer.test asserts v0.8.0).
+    
+    * docs: constitution 1.3.0 — Release Prep mandatory before Browser Smoke Test
+    
+    Amendment 1.3.0:
+    - Principle V: every feature MUST include a Release Prep phase covering
+      version bump, CHANGELOG, README, deployment docs, and repo map
+    - Development Workflow: Release Prep is the second-to-last phase; Browser
+      Smoke Test remains the final phase and walks the to-be-merged state
+    
+    Template updates:
+    - .specify/templates/tasks-template.md: new Phase N+1 Release Prep block
+      inserted before the existing Browser Smoke Test (renumbered to N+2);
+      Phase Dependencies section updated
+    - scripts/prompts/claude-tasks.md: Requirements section enumerates the two
+      mandatory final phases with their content and ordering, citing the
+      constitution amendment as the source
+    
+    Rationale: Identified after feature 018 shipped its smoke-test phase ahead
+    of docs/version work, requiring a mid-stream tasks.md edit. Documentation,
+    version bumps, and CHANGELOG entries should land in the same state the
+    operator will smoke-test, not in a follow-up pass.
+    
+    * fix(018): switch JWT verification to JWKS-based ES256/RS256
+    
+    Phase 12 finding fix. Manual validation surfaced that modern Supabase
+    projects (created from 2024+) sign access tokens with asymmetric ECDSA
+    keys (ES256 by default) and expose the public key via a JWKS endpoint —
+    not the legacy HS256 shared secret the original design assumed. Every
+    authenticated request was failing with category=signature.
+    
+    Middleware:
+    - server/auth/middleware.js: rewrite to use jose.jwtVerify against
+      createRemoteJWKSet. Factory signature changes from { jwtSecret } to
+      { jwksUri }; { jwks } escape hatch added for tests. Algorithm allowlist
+      ['ES256', 'RS256'] — explicit to defeat alg:none and HS256 downgrade.
+      classifyJoseError maps jose error instances to existing category
+      vocabulary (missing/malformed/expired/signature/other).
+    - server/index.js: createApp derives jwksUri from supabase.url
+      (<URL>/auth/v1/.well-known/jwks.json); requires supabase.url instead
+      of supabase.jwtSecret.
+    - server/config.js: SUPABASE_JWT_SECRET removed from HOSTED_REQUIRED;
+      jwtSecret removed from the frozen config.supabase object.
+    
+    Dependencies: jsonwebtoken removed, jose ^6 added.
+    
+    src/services/supabaseClient.js: expose `window.supabase` so the quickstart
+    §7 bypass test runs as documented. No new attack surface — anon key and
+    URL are already inlined into the Vite bundle.
+    
+    Tests (all passing, 647/647 across 49 files):
+    - tests/server/auth-middleware.test.js: rewritten using jose.generateKeyPair
+      ('ES256') + SignJWT; middleware calls awaited; HS256 token now used as
+      the "non-allowlisted algorithm" negative case.
+    - tests/server/routes-protected.test.js: same ES256-keypair pattern; safety
+      test now asserts supabase.url is the required field.
+    - tests/server/config.test.js: JWT_SECRET-specific tests removed.
+    - tests/server/repositories/stubs.test.js: env stub trimmed.
+    
+    Docs:
+    - .env.example, README.md, docs/deployment.md: JWT_SECRET row removed;
+      JWKS-based verification documented.
+    - specs/018-auth-user-access/contracts/api.md: middleware contract
+      rewritten for JWKS verification with explicit algorithm allowlist;
+      signing-key bundle guarantee restated as "fetched at runtime".
+    - specs/018-auth-user-access/quickstart.md: JWT Secret step removed
+      from §1; env-var block in §5 reduced; §7 step 4 clarified to
+      acknowledge 500-from-019-stub vs 200 expectation; §7 §9 rotation
+      guidance updated for JWKS.
+    - specs/018-auth-user-access/checklists/plan-review.md: three checked
+      items updated to reflect JWKS implementation.
+    - specs/018-auth-user-access/{plan,spec,data-model,research}.md:
+      amendment headers preserving original design history while flagging
+      the Phase 12 finding fix.
+    - CHANGELOG [0.8.0]: middleware Added bullet rewritten; jsonwebtoken→jose
+      swap recorded; Security bullets updated to reflect "no shared HS256
+      secret anywhere" stance.
+    
+    * chore(018): Phase 12 verification complete — tasks marked, CLAUDE.md to v1.3.0
+    
+    Phase 12 tasks 12.1–12.7 all marked [X]:
+    - 12.1 automated test suite: 647/647 across 49 files
+    - 12.2 secrets not in bundle: source-side + dist-side grep clean
+    - 12.3 build-time assertion fails closed: 3 individual + happy path verified
+    - 12.4 plan-review.md walked top-to-bottom with evidence pointers
+    - 12.5 manual quickstart §6-7: walked locally end-to-end post-JWKS fix
+    - 12.5b pre-deploy Supabase gate: operator ran SQL checks against prod
+    - 12.6 browser smoke tests: US1-US5 against deployed preview + local
+    - 12.7 CLAUDE.md updated to constitution v1.3.0 with Release Prep +
+      Browser Smoke Test as mandatory final phases
+    
+    CLAUDE.md:
+    - Constitution version v1.0.1 → v1.3.0; Last Amended date added
+    - Required fields: responsibilities (Amendment 1.2.0)
+    - New "Mandatory final phases for every feature" section enumerating
+      Release Prep (second-to-last) + Browser Smoke Test (final)
+    - Review gates list now references the two-final-phases requirement
+    
+    * implement auth user access welcome refresh
+    
+    * release(018): v0.8.1 — tracker chrome + welcome refresh (Phase 13–19)
+    
+    Bundles the post-v0.8.0 UI polish from feature 018 Phases 13–19. No API,
+    schema, or auth-behavior changes.
+    
+    Tracker chrome (Phase 13):
+    - Unified navy top bar (52px sticky) with brand + page nav + identity
+      cluster; door-arrow sign-out icon-only at ≤639px
+    - Email truncation via CSS max-width (title carries full value);
+      EMAIL_DISPLAY_LIMIT/truncateEmail() retired
+    - Mobile bottom tab bar + floating "+ New application" FAB at ≤639px
+    - Fold-narrow breakpoint (<380px) hides the wordmark
+    - Tracker toolbar moved onto the navy band
+    
+    Welcome refresh (Phases 14–18):
+    - Headline em+underline-glow, theme-driven brand mark; floating
+      pills/disclaimer removed
+    - Mini footer sourced from src/pages/welcome/shared/appMeta.js
+    - Hero slideshow rewritten — 6 product PNGs replaced with 4 animated
+      scenes (SceneStack/ScenePipeline/SceneProfile/SceneLogo); 5500ms
+      cycle, 700ms cross-fade, dot navigation with progress; reduced-motion
+      honored throughout
+    - Auth modal restyled to design §4.6 — 440px shell, header logo, footer
+      with or-divider + demo button + swap-mode link + signup legal copy;
+      tab strip dropped in favor of the swap link
+    - Mobile branch (.welcome--mobile) inside the same WelcomePage.js;
+      resize-driven viewport crossings mount/unmount the slideshow so the
+      DOM matches the active branch
+    - Welcome page ships fixed production defaults — the Tweaks panel + URL
+      overrides prototyped in Phase 16 were cut before merge
+    - 6 welcome-hero/*.png screenshots deleted
+    
+    Release prep (Phase 19):
+    - package.json + APP_VERSION bumped to v0.8.1
+    - CHANGELOG, README, docs/REPO_MAP refreshed
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * ci: supply stub Vite env vars to the production build step
+    
+    The Phase 01 fail-closed `assertHostedFrontendEnv` plugin in vite.config.js
+    throws when VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY /
+    VITE_AUTH_EMAIL_REDIRECT_URL are missing. CI never deploys the bundle, so
+    stub values satisfy the assertion without leaking secrets into the
+    workflow definition.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * fix(auth): gate hosted-auth on VITE_AUTH_EMAIL_REDIRECT_URL too
+    
+    Addresses Codex review on PR #27. `isHostedAuthAvailable` previously
+    only checked VITE_SUPABASE_URL + VITE_SUPABASE_ANON_KEY, so a build
+    with those two but missing VITE_AUTH_EMAIL_REDIRECT_URL would still
+    report as auth-capable. Signup would then fire with
+    `emailRedirectTo: undefined` and Supabase would fall back to its
+    dashboard-default Site URL.
+    
+    Production `npm run build` is already protected by the
+    `assertHostedFrontendEnv` plugin in vite.config.js (Phase 01), but
+    `npm run dev` and custom build modes skip it. Tightening the runtime
+    gate so the third var is also required means a misconfigured dev or
+    staging build falls into local mode (or triggers ConfigError under
+    hosted runtime) rather than silently mis-redirecting verification
+    emails.
+    
+    Locked in by a new supabaseClient.test.js case.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * chore: address PR welcome review notes
+    
+    * docs(018): align JWT verification references with JWKS contract
+    
+    Addresses Codex PR review on #27. The implementation moved from HS256
+    + shared `SUPABASE_JWT_SECRET` to JWKS-based ES256/RS256 verification
+    back in commit 03d3d18, but inline bodies in spec.md (FR-017, SC-007,
+    SC-008, env-var table, architecture note) and data-model.md §5 still
+    described the retired contract. Readers skimming past the preamble
+    migration notes were getting misled.
+    
+    - docs/REPO_MAP.md: middleware entry now lists `({ jwksUri, jwks?, logger })`
+      with the `['ES256', 'RS256']` algorithm allowlist
+    - specs/018-auth-user-access/spec.md:
+      - FR-017: startup-error trigger references SUPABASE_URL (JWKS discovery)
+        rather than the retired JWT_SECRET
+      - SC-007: same
+      - SC-008: keeps the bundle-absence assertion for SUPABASE_SERVICE_ROLE_KEY
+        and explicitly frames SUPABASE_JWT_SECRET as no-longer-in-contract
+      - env var table: replace SUPABASE_JWT_SECRET row with SUPABASE_URL row
+      - architecture note: rewrite to describe JWKS endpoint + jose.jwtVerify
+    - specs/018-auth-user-access/data-model.md §5: JWT payload preamble now
+      describes ES256/RS256 + JWKS verification
+    
+    Preamble migration notes preserved as the audit trail of the shift.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 1 [8496f5]
+    Co-authored-by: Claude Opus 4.7 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b9d2902..ba6fb7e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -24,11 +24,11 @@ Skills are defined in `.agents/skills/` and mirrored to `.claude/skills/`. Run t
+ 
+ Feature branches follow sequential numbering: `###-feature-name` (e.g. `001-core-tracker`), configured in `.specify/init-options.json`.
+ 
+-## Project Constitution (v1.0.1)
++## Project Constitution (v1.3.0)
+ 
+-Ratified 2026-04-25. Full text in `.specify/memory/constitution.md`. Summary of governing rules:
++Ratified 2026-04-25, last amended 2026-05-16. Full text in `.specify/memory/constitution.md`. Summary of governing rules:
+ 
+-**Required data fields**: company name, job title, status, last_status_update / lastStatusUpdate.  
++**Required data fields**: company name, job title, status, last_status_update / lastStatusUpdate, responsibilities (Amendment 1.2.0).  
+ **Optional fields**: source, URL, application date, salary, notes, follow-up action/date.
+ 
+ **Architecture constraints**:
+@@ -55,9 +55,14 @@ Ratified 2026-04-25. Full text in `.specify/memory/constitution.md`. Summary of
+ - Core validation logic must have automated tests
+ - Cover: status transitions, required field enforcement, URL validation, date handling
+ 
++**Mandatory final phases for every feature** (Amendments 1.1.0 + 1.3.0):
++1. **Release Prep** (second-to-last phase) — version bump, CHANGELOG entry, README updates, `docs/deployment.md` when env vars/runtime modes change, `docs/REPO_MAP.md` for new files, docs sanity check
++2. **Browser Smoke Test** (final phase, UI features only) — walk each user story's Independent Test in a real browser against the to-be-merged state; ordered AFTER Release Prep so the smoke test exercises the actual merge state
++
+ **Review gates** (must pass before accepting a plan or completing a phase):
+ - Constitution compliance check
+ - Tasks include validation, state handling, and quality-gate work
++- Tasks include Release Prep + Browser Smoke Test as the final two phases (in that order)
+ - Lint/format checks pass
+ - Any skipped check documented with reason and residual risk
+ 
+
+commit 1b92a8f89126abaee6b1b20e14cb59494aa1c627
+Author: Author 2 [10ee9d]
+Date:   2026-05-05 16:49:34 +0800
+
+    docs: local AI orchestration workflow (#13)
+    
+    * docs: add local AI orchestration runner
+    
+    * docs: add user guide for local AI orchestration
+    
+    * docs: extend local AI runner with phases and PR helpers
+    
+    * docs: add claude specify prompt
+    
+    * docs: add claude plan prompt
+    
+    * docs: add claude tasks prompt
+    
+    * docs: update local AI workflow guide
+    
+    * docs: keep Speckit as workflow source of truth
+    
+    * docs: add readiness gate before implementation
+    
+    * docs: add readiness gate and Speckit directory behavior
+    
+    * docs: add phase pass gate before advancing
+    
+    * docs: add phase gate section
+    
+    * docs: add affected areas requirement to plan prompt
+    
+    * docs: enforce target files in tasks prompt
+    
+    * docs: add codex implementation prompt with token discipline
+    
+    * docs: add REPO_MAP.md for AI-assisted development
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * docs: tighten repo map for AI implementation
+    
+    * docs: ignore local AI workflow state files
+    
+    * docs: add claude spec review prompt
+    
+    * docs: add codex requirements check prompt
+    
+    * docs: add claude implementation review prompt
+    
+    * docs: add claude review prompt
+    
+    * docs: add codex pr review prompt
+    
+    * docs: hard fail AI tool errors and use prompt files
+    
+    * docs: require REPO_MAP.md
+    
+    * docs: fix gate file paths
+    
+    * docs: align AGENTS.md, CLAUDE.md, and prompts with Codex Q&A resolutions
+    
+    - Mark app as implemented (Vite/Express/SQLite) in both agent config files
+    - Update constitution to v1.0.1; required date field is lastStatusUpdate, not created date
+    - Fix AGENTS.md: .agents/skills/ as shared source, .codex/ (lowercase) for Codex state
+    - Add mandatory first-line output tokens to claude-spec-review, claude-pr-review, codex-pr-review
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * docs: rewrite AI_WORKFLOW_GUIDE, add FAQ, update README and CHANGELOG
+    
+    - Rewrote AI_WORKFLOW_GUIDE.md from scratch: full pipeline diagram, all
+      10 actions with parameters, gate system internals, log file map, prompt
+      template reference, typical run walkthrough, recovery flows, and 10-item FAQ
+    - Added Local AI Orchestration section to README with pipeline quickstart
+      and links to the guide and REPO_MAP
+    - Added [Unreleased] CHANGELOG entry covering ai-flow.ps1, prompt templates,
+      docs additions, and CLAUDE.md/AGENTS.md alignment changes
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * feat: add run-all action to loop through all phases automatically
+    
+    Iterates implement → check-next for every phase in tasks.md, skipping
+    phases already at PASS. Approval prompts are bypassed. Stops immediately
+    on NEEDS_CHANGES so findings can be fixed before retrying.
+    
+    Updated AI_WORKFLOW_GUIDE with the new action and an FAQ entry.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * fix: resolve requested feature before branch fallback in Find-SpeckitSpecDir
+    
+    - Requested feature name is now matched first; branch name is a fallback
+      only, preventing misrouting when -FeatureName differs from current branch
+    - Removed silent latest-spec fallback; unresolved names now throw immediately
+      with a clear error instead of silently writing state to the wrong feature
+    
+    Fixes r3187023117, r3187023128
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * docs: address Codex review feedback on guide, prompts, and AGENTS.md
+    
+    - Fix gate description wording: requirements gate blocks implementation,
+      phase gate blocks advancing — not both before implementation
+    - Update FAQ: feature resolution now throws on no match (no latest-spec
+      fallback); document the correct resolution order
+    - Tighten all five prompt templates to exact machine-readable first-line
+      tokens (no numbered lists) for reliable gate parsing
+    - Soften AGENTS.md worktree path: .codex/ created only if needed, not
+      assumed to exist
+    - Add features/ directory with example feature brief template (was created
+      but never committed)
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 1 [8496f5]
+    Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7d02b3d..b9d2902 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ 
+ ## Project State
+ 
+-This project uses the **Specify framework** for specification-driven development. Application code does not exist yet — the workflow runs from specification → planning → tasks → implementation.
++This project uses the **Specify framework** for specification-driven development. The application is implemented: Vite + Vanilla JS frontend, Express backend, SQLite persistence (better-sqlite3). New features follow the Speckit workflow: specification → planning → tasks → implementation.
+ 
+ ## Specify Workflow
+ 
+@@ -24,11 +24,11 @@ Skills are defined in `.agents/skills/` and mirrored to `.claude/skills/`. Run t
+ 
+ Feature branches follow sequential numbering: `###-feature-name` (e.g. `001-core-tracker`), configured in `.specify/init-options.json`.
+ 
+-## Project Constitution (v1.0.0)
++## Project Constitution (v1.0.1)
+ 
+ Ratified 2026-04-25. Full text in `.specify/memory/constitution.md`. Summary of governing rules:
+ 
+-**Required data fields**: company name, job title, status, created date.  
++**Required data fields**: company name, job title, status, last_status_update / lastStatusUpdate.  
+ **Optional fields**: source, URL, application date, salary, notes, follow-up action/date.
+ 
+ **Architecture constraints**:
+
+commit 792bff4f1ddde29ab928c202117422558f0ba087
+Author: Author 2 [10ee9d]
+Date:   2026-04-28 20:22:48 +0800
+
+    feat: profile page and edit (v0.4.0) (#9)
+    
+    * feat: spec, plan, and tasks for Profile Page feature (007)
+    
+    Adds full specification-driven design artifacts for the Profile Page
+    feature covering applications pipeline summary, profile display,
+    edit/setup routing, and responsive behavior.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * feat: wire profile edit route setup
+    
+    * feat: add profile foundation
+    
+    * feat: build profile empty state
+    
+    * feat: add profile application visualization
+    
+    * feat: render saved profile sections
+    
+    * feat: build profile edit page
+    
+    * feat: add mobile profile collapsibles
+    
+    * feat: polish, security hardening, and page-level tests (phase 08)
+    
+    - Sanitise external link hrefs via getSafeExternalHref (http/https only, javascript: → '#')
+    - Fix subsection chevron from ASCII '>' to U+203A '›'
+    - Add text-transform: uppercase to label tokens in main.css
+    - Add tests/pages/Profile.test.js covering mount/unmount, navigation callbacks, API failure fallback, and link XSS guard
+    - Mark all Phase 08 tasks complete in tasks.md
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * chore: bump to v0.4.0 and document profile page feature
+    
+    - Update CHANGELOG with v0.4.0 entry (profile page, edit page, API, charts, seed scripts)
+    - Update README features list, scripts table, demo flow, and project structure
+    - Add db:seed:profile and db:clear:profile npm scripts with server scripts
+    - Bump package.json version to 0.4.0
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * fix: guard normaliseProfile against non-object input; raise subsection max-height cap
+    
+    - normaliseProfile: treat null/array/primitive payloads as empty object so
+      PUT /api/profile with a non-object body returns 400 instead of 500
+    - Add test covering null, array, number, string, boolean inputs
+    - Raise .profile-subsection__content max-height from 600px to 4000px so
+      long experience/education sections are not clipped when expanded;
+      update the matching desktop force-expand override to match
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * fix: address profile review feedback
+    
+    ---------
+    
+    Co-authored-by: Author 1 [8496f5]
+    Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e1803a5..7d02b3d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,4 +1,4 @@
+-# CLAUDE.md
++﻿# CLAUDE.md
+ 
+ This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+ 
+
+commit 6f565d0e5722db70850346c1ad052dab11e7773b
+Author: Author 1 [8496f5]
+Date:   2026-04-25 21:38:22 +0800
+
+    chore: rename project to Project Alice
+    
+    Update package.json name, CLAUDE.md remote URL, and local git remote
+    to reflect GitHub repository rename from Application_Tracker_v2 to
+    Project_Alice.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6232e11..e1803a5 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -63,5 +63,5 @@ Ratified 2026-04-25. Full text in `.specify/memory/constitution.md`. Summary of
+ 
+ ## Git & Worktrees
+ 
+-Remote: `https://github.com/reso830/Application_Tracker_v2.git` (main branch: `main`)  
++Remote: `https://github.com/reso830/Project_Alice.git` (main branch: `main`)  
+ Active worktrees live under `.claude/worktrees/`. PowerShell setup scripts are in `.specify/scripts/powershell/`.
+
+commit 0ff548b38aeb34aa1e1468087c36e94d6e7e3093
+Author: Author 1 [8496f5]
+Date:   2026-04-25 17:26:56 +0800
+
+    feat: add spec for responsive job application tracker UI (001-app-tracker-ui)
+    
+    Includes full feature specification, quality checklist, design reference,
+    Speckit skill definitions, and Claude integration manifests.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..6232e11
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,67 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project State
++
++This project uses the **Specify framework** for specification-driven development. Application code does not exist yet — the workflow runs from specification → planning → tasks → implementation.
++
++## Specify Workflow
++
++Skills are defined in `.agents/skills/` and mirrored to `.claude/skills/`. Run them in order:
++
++| Skill | Purpose |
++|---|---|
++| `/speckit.specify` | Create or update a feature spec from natural language |
++| `/speckit.clarify` | Resolve ambiguities in a spec |
++| `/speckit.plan` | Generate `plan.md` — tech stack, architecture, file structure |
++| `/speckit.tasks` | Generate `tasks.md` — phased implementation tasks |
++| `/speckit.implement` | Execute tasks phase-by-phase (reads `tasks.md`) |
++| `/speckit.checklist` | Validate quality gates before accepting a phase |
++| `/speckit.constitution` | Check compliance with the project constitution |
++| `/speckit.analyze` | Analyze design quality of a spec or plan |
++| `/speckit.taskstoissues` | Convert tasks to GitHub issues |
++
++Feature branches follow sequential numbering: `###-feature-name` (e.g. `001-core-tracker`), configured in `.specify/init-options.json`.
++
++## Project Constitution (v1.0.0)
++
++Ratified 2026-04-25. Full text in `.specify/memory/constitution.md`. Summary of governing rules:
++
++**Required data fields**: company name, job title, status, created date.  
++**Optional fields**: source, URL, application date, salary, notes, follow-up action/date.
++
++**Architecture constraints**:
++- Simple, readable code over clever abstractions
++- Separate business logic from UI
++- Centralized, reusable validation rules
++- New dependencies require justification
++- Local-first; no external analytics or tracking
++
++**Validation rules**:
++- Required fields validated before save
++- URLs validated; consistent date format enforced
++- No silent data corruption or overwrites
++
++**UX requirements**:
++- Operations: add, edit, search, filter, review
++- Surface status, company, role, and date as primary
++- Identify stale applications and pending follow-ups
++- Handle empty, loading, and error states explicitly
++- Desktop and mobile browsers required
++- Labeled forms, keyboard navigation, non-color-only status indicators
++
++**Testing requirements**:
++- Core validation logic must have automated tests
++- Cover: status transitions, required field enforcement, URL validation, date handling
++
++**Review gates** (must pass before accepting a plan or completing a phase):
++- Constitution compliance check
++- Tasks include validation, state handling, and quality-gate work
++- Lint/format checks pass
++- Any skipped check documented with reason and residual risk
++
++## Git & Worktrees
++
++Remote: `https://github.com/reso830/Application_Tracker_v2.git` (main branch: `main`)  
++Active worktrees live under `.claude/worktrees/`. PowerShell setup scripts are in `.specify/scripts/powershell/`.

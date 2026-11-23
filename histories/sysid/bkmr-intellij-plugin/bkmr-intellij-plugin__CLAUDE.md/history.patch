@@ -1,0 +1,507 @@
+commit fff77000f6dbbde944c1fa2a98b9d0ad242202ff
+Author: Claude
+Date:   2026-10-04 08:23:55 +0000
+
+    build: generate plugin change notes and GitHub release notes from CHANGELOG.md
+    
+    CHANGELOG.md is now the only place release notes are written.
+    
+    - Plugin change notes: rendered at build time by the Gradle Changelog
+      Plugin (org.jetbrains.changelog 2.5.0) from this version's section, or
+      from Unreleased for builds between releases. Replaces the hand-written
+      changeNotes HTML.
+    - GitHub release: `make create-release` (run by `make bump-*`) uses the
+      version's CHANGELOG section as the notes instead of --generate-notes,
+      and fails before calling gh when the section is missing or empty.
+      New `make release-notes` prints that section for previewing.
+    - Reword the 5.0.3 CHANGELOG note, which is now shown to users
+    - README, CLAUDE.md and the upgrade-plugin skill describe the flow;
+      CLAUDE.md's disk-space note now covers IDEs being re-unpacked after a
+      Gradle plugin change
+    
+    Tested: patched plugin.xml for 5.0.3 (version section) and for a
+    version without a section (Unreleased fallback); release-notes for an
+    existing, missing and prefix-only version; create-release against a stub
+    gh. Plugin Verifier: IU 2026.1.4, IU 2026.2.3, PyCharm 2026.2.3
+    Compatible; 22 tests pass.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01953TuKa3RQ9BrAgrxmWkxL
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 04b8305..de91461 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -20,8 +20,9 @@ make verify     # verifyPluginStructure + Plugin Verifier: downloads IDEs, slow
+   releases with `make bump-patch|minor|major` locally, which bumps, tags, pushes and creates the
+   GitHub release. Put changes under `## [Unreleased]` in `CHANGELOG.md`; the bump turns that heading
+   into `## [<version>] - <date>` (configured in `.bumpversion.toml`). Never add version headings by hand.
+-- **Plugin change notes** (`changeNotes` in `build.gradle.kts`) are shown in the IDE's plugin manager;
+-  update them with each user-visible change.
++- **`CHANGELOG.md` is the only place to write release notes.** The plugin's change notes are rendered
++  from it at build time (Gradle Changelog Plugin, `changeNotes` in `build.gradle.kts`), and
++  `make create-release` uses the version's section as the GitHub release notes.
+ - **`plugin.xml` must keep `<depends>com.intellij.modules.platform</depends>` and
+   `<depends>com.intellij.modules.lsp</depends>`.** Without any `<depends>`, Marketplace rejects the
+   plugin or treats it as IntelliJ IDEA-only. Never depend on `com.intellij.modules.ultimate`: the LSP API
+@@ -37,8 +38,10 @@ make verify     # verifyPluginStructure + Plugin Verifier: downloads IDEs, slow
+ - The SessionStart hook (`.claude/hooks/session-start.sh`) installs JDK 21.
+ - Sessions can push branches, open and merge PRs, but **cannot push tags or create releases** (HTTP 403).
+   Releasing is done by the maintainer locally.
+-- Downloaded IDEs (~2-3 GB each) live in `~/.gradle/caches`. On "No space left on device", delete IDE
+-  versions no longer referenced in `build.gradle.kts` from `modules-2/files-2.1/com.jetbrains.intellij.*`
+-  and `<gradle-version>/transforms`.
++- Downloaded IDEs (~1.5 GB zipped, ~4 GB unpacked each) live in `~/.gradle/caches`. Changing the
++  build's Gradle plugins unpacks every IDE again next to the old copies. On "No space left on device":
++  `./gradlew --stop`, delete `~/.gradle/caches/<gradle-version>/transforms` and `build/` (recreated on
++  demand), and IDE versions no longer referenced in `build.gradle.kts` from
++  `~/.gradle/caches/modules-2/files-2.1/com.jetbrains.intellij.*`.
+ - Plugin Verifier IDE downloads sometimes fail with HTTP 429: wait a minute and retry.
+ - Run Gradle with `--max-workers=1` to keep memory use low.
+
+commit 512503f6e833262ca8e4081b527b296dbdc4d715
+Author: Claude
+Date:   2026-10-04 07:58:52 +0000
+
+    build: let bump-my-version release the CHANGELOG Unreleased section
+    
+    `make bump-*` now renames `## [Unreleased]` to `## [<version>] - <date>`
+    and leaves a fresh, empty Unreleased heading above it, in the same commit
+    and tag as the VERSION bump. The CHANGELOG rule is listed before VERSION
+    so a missing heading aborts the bump before any file is written
+    (bump-my-version updates files in order).
+    
+    Tested in a throwaway clone: a bump moves the Unreleased entries under
+    the new dated heading; with the heading missing it exits 2 and leaves the
+    working tree clean. CLAUDE.md and the upgrade-plugin skill describe the
+    new flow.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01953TuKa3RQ9BrAgrxmWkxL
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index df75583..04b8305 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -18,7 +18,8 @@ make verify     # verifyPluginStructure + Plugin Verifier: downloads IDEs, slow
+ 
+ - **`VERSION` is the single source of truth** for the version. Don't bump it in a PR: the maintainer
+   releases with `make bump-patch|minor|major` locally, which bumps, tags, pushes and creates the
+-  GitHub release. Put changes under `## [Unreleased]` in `CHANGELOG.md`.
++  GitHub release. Put changes under `## [Unreleased]` in `CHANGELOG.md`; the bump turns that heading
++  into `## [<version>] - <date>` (configured in `.bumpversion.toml`). Never add version headings by hand.
+ - **Plugin change notes** (`changeNotes` in `build.gradle.kts`) are shown in the IDE's plugin manager;
+   update them with each user-visible change.
+ - **`plugin.xml` must keep `<depends>com.intellij.modules.platform</depends>` and
+
+commit 3d169bb8ff887c9b806b7aba870d392875455550
+Author: Claude
+Date:   2026-10-04 07:49:15 +0000
+
+    docs: add CLAUDE.md and upgrade-plugin skill; label 5.0.2 changes as 5.0.3
+    
+    - CLAUDE.md: build commands, rules that hold in every session (VERSION
+      is bumped only at release, plugin.xml module dependencies, compile
+      against the sinceBuild floor, test stdlib), and Claude Code on the web
+      limits (no tag push/releases, disk, verifier 429s)
+    - .claude/skills/upgrade-plugin: procedure for dependency, IDE range,
+      Java and deprecated-API upgrades, with the pitfalls hit in 5.0.0-5.0.3
+    - The 5.0.2 version bump made in PR #16 was released as v5.0.3 by
+      `make bump-patch`; relabel the CHANGELOG section and plugin change notes
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01953TuKa3RQ9BrAgrxmWkxL
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..df75583
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,43 @@
++# bkmr IntelliJ plugin
++
++IntelliJ Platform plugin (Kotlin) that connects IDEs to the `bkmr lsp` language server and adds an
++"Insert Filepath Comment" action. Supports IDE builds 2026.1.4 (261.26222) through 2026.2.x.
++
++For dependency, IDE-range or toolchain upgrades, use the `upgrade-plugin` skill (`.claude/skills/upgrade-plugin`).
++
++## Commands
++
++```bash
++make lint       # ktlint (engine pinned in build.gradle.kts)
++make test       # unit tests: ./gradlew unitTest (plain JUnit, no IDE)
++make check      # lint + compile + test + build: what CI's build job runs
++make verify     # verifyPluginStructure + Plugin Verifier: downloads IDEs, slow
++```
++
++## Rules
++
++- **`VERSION` is the single source of truth** for the version. Don't bump it in a PR: the maintainer
++  releases with `make bump-patch|minor|major` locally, which bumps, tags, pushes and creates the
++  GitHub release. Put changes under `## [Unreleased]` in `CHANGELOG.md`.
++- **Plugin change notes** (`changeNotes` in `build.gradle.kts`) are shown in the IDE's plugin manager;
++  update them with each user-visible change.
++- **`plugin.xml` must keep `<depends>com.intellij.modules.platform</depends>` and
++  `<depends>com.intellij.modules.lsp</depends>`.** Without any `<depends>`, Marketplace rejects the
++  plugin or treats it as IntelliJ IDEA-only. Never depend on `com.intellij.modules.ultimate`: the LSP API
++  is available without a subscription.
++- **Compile against the `sinceBuild` floor**, not the newest IDE: compiling against a newer platform
++  can emit stubs for interface methods the floor lacks (`NoSuchMethodError` at runtime there).
++- **`kotlin.stdlib.default.dependency = false`** (the IDE provides the stdlib at runtime), so unit tests
++  need `testRuntimeOnly(kotlin("stdlib"))`. Don't remove it.
++- Java 21 toolchain (`jvmToolchain(21)`); the Makefile pins `JAVA_HOME` to JDK 21.
++
++## Claude Code on the web
++
++- The SessionStart hook (`.claude/hooks/session-start.sh`) installs JDK 21.
++- Sessions can push branches, open and merge PRs, but **cannot push tags or create releases** (HTTP 403).
++  Releasing is done by the maintainer locally.
++- Downloaded IDEs (~2-3 GB each) live in `~/.gradle/caches`. On "No space left on device", delete IDE
++  versions no longer referenced in `build.gradle.kts` from `modules-2/files-2.1/com.jetbrains.intellij.*`
++  and `<gradle-version>/transforms`.
++- Plugin Verifier IDE downloads sometimes fail with HTTP 429: wait a minute and retry.
++- Run Gradle with `--max-workers=1` to keep memory use low.
+
+commit 5a0ddb41e8eb55b28c870a99d97c5671d98042a8
+Author: Author 1 [ef0b2a]
+Date:   2025-08-17 13:35:07 +0200
+
+    add tests
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+deleted file mode 100644
+index a52a60d..0000000
+--- a/CLAUDE.md
++++ /dev/null
+@@ -1,136 +0,0 @@
+-# CLAUDE.md
+-
+-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+-
+-## Project Overview
+-
+-This is a multi-project repository containing:
+-- **bkmr-intellij-plugin**: IntelliJ Platform plugin for bkmr snippet manager integration
+-- **bkmr-lsp**: Rust-based Language Server Protocol implementation for bkmr
+-
+-The plugin provides automatic LSP-based snippet completion with Tab navigation in JetBrains IDEs.
+-
+-## Development Commands
+-
+-### IntelliJ Plugin Development
+-
+-```bash
+-# Build the plugin
+-./gradlew buildPlugin
+-
+-# Run IDE with plugin in sandbox for testing
+-./gradlew runIde
+-
+-# Test the plugin
+-./gradlew test
+-
+-# Sign plugin for distribution
+-./gradlew signPlugin
+-
+-# Publish plugin to marketplace
+-./gradlew publishPlugin
+-
+-# Clean build artifacts
+-./gradlew clean
+-```
+-
+-### LSP Server Development (from bkmr-lsp directory)
+-
+-```bash
+-# Build LSP server
+-make build            # Release build
+-make build-fast       # Debug build
+-
+-# Install LSP binary
+-make install          # Install release version
+-make install-debug    # Install debug version
+-
+-# Run tests
+-make test
+-
+-# Format and lint code
+-make format
+-make lint
+-
+-# Clean build artifacts
+-make clean
+-```
+-
+-### Development Workflow
+-
+-```bash
+-# Initialize development environment
+-make init
+-
+-# Test plugin in sandbox IDE
+-make test  # From plugin directory
+-
+-# View plugin logs
+-make log-plugin
+-
+-# View LSP server logs  
+-make log-lsp
+-```
+-
+-## Architecture
+-
+-### Plugin Architecture
+-
+-- **BkmrLspServerSupportProvider**: Manages LSP server lifecycle and file associations
+-- **BkmrLspServerDescriptor**: Configures LSP server command line and initialization
+-- **BkmrSettings**: Persistent application-level settings for binary path and debug options
+-- **BkmrConfigurable**: Settings UI for the plugin configuration
+-
+-### LSP Integration
+-
+-The plugin uses IntelliJ Platform's LSP API (`com.intellij.platform.lsp.api`) to:
+-- Start the bkmr-lsp server automatically when text files are opened
+-- Provide automatic completion in completion popup while typing
+-- Enable Tab navigation through snippet placeholders
+-- Filter file types to avoid binary files and inappropriate contexts
+-
+-### Key Components
+-
+-1. **Settings Management**: Uses IntelliJ's `PersistentStateComponent` for configuration persistence
+-2. **File Type Filtering**: Supports text files while excluding binary formats (images, executables, etc.)
+-3. **LSP Server Lifecycle**: Manages server startup per project with proper working directory setup
+-4. **Environment Configuration**: Sets RUST_LOG for debug logging when enabled
+-
+-### Configuration
+-
+-- Settings stored in `bkmr.xml` at application level
+-- Configurable binary path with OS-specific defaults
+-- Debug logging toggle for development
+-- LSP integration can be disabled via settings
+-
+-## Build System
+-
+-- **Gradle**: Uses IntelliJ Platform Gradle Plugin 2.6.0
+-- **Kotlin**: Version 2.1.21 with JVM target 17
+-- **IntelliJ Platform**: Targets IntelliJ IDEA Ultimate 2025.2 (for broad compatibility)
+-- **LSP Server**: Rust-based using tower-lsp framework
+-
+-### Platform Dependencies Analysis
+-
+-The plugin uses **platform-agnostic APIs** that are available across all IntelliJ Platform products:
+-
+-- **LSP API**: `com.intellij.platform.lsp.api` - Core LSP integration
+-- **Settings API**: `com.intellij.openapi.components` - Configuration persistence  
+-- **Action API**: `com.intellij.openapi.actionSystem` - Menu actions and shortcuts
+-- **File API**: `com.intellij.openapi.vfs` - Virtual file system access
+-- **Project API**: `com.intellij.openapi.project` - Project management
+-- **UI API**: `com.intellij.ui.dsl.builder` - Settings UI construction
+-
+-**Cross-Product Compatibility**: Since the plugin only uses standard IntelliJ Platform APIs without product-specific dependencies, it works across:
+-- IntelliJ IDEA (Ultimate & Community)
+-- PyCharm (Professional & Community)  
+-- WebStorm, CLion, Rider, and other JetBrains IDEs
+-
+-**Platform Version Strategy**: Using IntelliJ IDEA Ultimate as the build target provides the broadest API surface while maintaining compatibility with all IntelliJ Platform-based products.
+-
+-## Development Requirements
+-
+-- JDK 17 or higher
+-- Rust toolchain for LSP server development
+-- bkmr-lsp binary must be available in PATH or configured in settings
+-- IntelliJ IDEA with Plugin Development Kit for plugin development
+\ No newline at end of file
+
+commit ed06e972a4a28c5ba1ce44804dc94e98e128af0f
+Author: Author 1 [ef0b2a]
+Date:   2025-08-17 11:44:39 +0200
+
+    feat: upgrade to automatic completion and enhance platform compatibility
+    
+    - Remove trigger character dependency for seamless completion experience
+    - Update to IntelliJ Platform 2025.2 for better PyCharm compatibility
+    - Extend compatibility range to support IDE builds through 262.*
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a66a816..a52a60d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -8,7 +8,7 @@ This is a multi-project repository containing:
+ - **bkmr-intellij-plugin**: IntelliJ Platform plugin for bkmr snippet manager integration
+ - **bkmr-lsp**: Rust-based Language Server Protocol implementation for bkmr
+ 
+-The plugin provides LSP-based snippet completion triggered by the colon character (`:`) in JetBrains IDEs.
++The plugin provides automatic LSP-based snippet completion with Tab navigation in JetBrains IDEs.
+ 
+ ## Development Commands
+ 
+@@ -85,7 +85,8 @@ make log-lsp
+ 
+ The plugin uses IntelliJ Platform's LSP API (`com.intellij.platform.lsp.api`) to:
+ - Start the bkmr-lsp server automatically when text files are opened
+-- Provide completion triggered by the colon (`:`) character
++- Provide automatic completion in completion popup while typing
++- Enable Tab navigation through snippet placeholders
+ - Filter file types to avoid binary files and inappropriate contexts
+ 
+ ### Key Components
+@@ -106,9 +107,27 @@ The plugin uses IntelliJ Platform's LSP API (`com.intellij.platform.lsp.api`) to
+ 
+ - **Gradle**: Uses IntelliJ Platform Gradle Plugin 2.6.0
+ - **Kotlin**: Version 2.1.21 with JVM target 17
+-- **IntelliJ Platform**: Targets IntelliJ IDEA Ultimate 2025.1.1.1
++- **IntelliJ Platform**: Targets IntelliJ IDEA Ultimate 2025.2 (for broad compatibility)
+ - **LSP Server**: Rust-based using tower-lsp framework
+ 
++### Platform Dependencies Analysis
++
++The plugin uses **platform-agnostic APIs** that are available across all IntelliJ Platform products:
++
++- **LSP API**: `com.intellij.platform.lsp.api` - Core LSP integration
++- **Settings API**: `com.intellij.openapi.components` - Configuration persistence  
++- **Action API**: `com.intellij.openapi.actionSystem` - Menu actions and shortcuts
++- **File API**: `com.intellij.openapi.vfs` - Virtual file system access
++- **Project API**: `com.intellij.openapi.project` - Project management
++- **UI API**: `com.intellij.ui.dsl.builder` - Settings UI construction
++
++**Cross-Product Compatibility**: Since the plugin only uses standard IntelliJ Platform APIs without product-specific dependencies, it works across:
++- IntelliJ IDEA (Ultimate & Community)
++- PyCharm (Professional & Community)  
++- WebStorm, CLion, Rider, and other JetBrains IDEs
++
++**Platform Version Strategy**: Using IntelliJ IDEA Ultimate as the build target provides the broadest API surface while maintaining compatibility with all IntelliJ Platform-based products.
++
+ ## Development Requirements
+ 
+ - JDK 17 or higher
+
+commit 1f26db2d49254be5983ab3224bd232655c1454e7
+Author: Author 1 [ef0b2a]
+Date:   2025-06-21 11:26:29 +0200
+
+    first release
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..a66a816
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,117 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project Overview
++
++This is a multi-project repository containing:
++- **bkmr-intellij-plugin**: IntelliJ Platform plugin for bkmr snippet manager integration
++- **bkmr-lsp**: Rust-based Language Server Protocol implementation for bkmr
++
++The plugin provides LSP-based snippet completion triggered by the colon character (`:`) in JetBrains IDEs.
++
++## Development Commands
++
++### IntelliJ Plugin Development
++
++```bash
++# Build the plugin
++./gradlew buildPlugin
++
++# Run IDE with plugin in sandbox for testing
++./gradlew runIde
++
++# Test the plugin
++./gradlew test
++
++# Sign plugin for distribution
++./gradlew signPlugin
++
++# Publish plugin to marketplace
++./gradlew publishPlugin
++
++# Clean build artifacts
++./gradlew clean
++```
++
++### LSP Server Development (from bkmr-lsp directory)
++
++```bash
++# Build LSP server
++make build            # Release build
++make build-fast       # Debug build
++
++# Install LSP binary
++make install          # Install release version
++make install-debug    # Install debug version
++
++# Run tests
++make test
++
++# Format and lint code
++make format
++make lint
++
++# Clean build artifacts
++make clean
++```
++
++### Development Workflow
++
++```bash
++# Initialize development environment
++make init
++
++# Test plugin in sandbox IDE
++make test  # From plugin directory
++
++# View plugin logs
++make log-plugin
++
++# View LSP server logs  
++make log-lsp
++```
++
++## Architecture
++
++### Plugin Architecture
++
++- **BkmrLspServerSupportProvider**: Manages LSP server lifecycle and file associations
++- **BkmrLspServerDescriptor**: Configures LSP server command line and initialization
++- **BkmrSettings**: Persistent application-level settings for binary path and debug options
++- **BkmrConfigurable**: Settings UI for the plugin configuration
++
++### LSP Integration
++
++The plugin uses IntelliJ Platform's LSP API (`com.intellij.platform.lsp.api`) to:
++- Start the bkmr-lsp server automatically when text files are opened
++- Provide completion triggered by the colon (`:`) character
++- Filter file types to avoid binary files and inappropriate contexts
++
++### Key Components
++
++1. **Settings Management**: Uses IntelliJ's `PersistentStateComponent` for configuration persistence
++2. **File Type Filtering**: Supports text files while excluding binary formats (images, executables, etc.)
++3. **LSP Server Lifecycle**: Manages server startup per project with proper working directory setup
++4. **Environment Configuration**: Sets RUST_LOG for debug logging when enabled
++
++### Configuration
++
++- Settings stored in `bkmr.xml` at application level
++- Configurable binary path with OS-specific defaults
++- Debug logging toggle for development
++- LSP integration can be disabled via settings
++
++## Build System
++
++- **Gradle**: Uses IntelliJ Platform Gradle Plugin 2.6.0
++- **Kotlin**: Version 2.1.21 with JVM target 17
++- **IntelliJ Platform**: Targets IntelliJ IDEA Ultimate 2025.1.1.1
++- **LSP Server**: Rust-based using tower-lsp framework
++
++## Development Requirements
++
++- JDK 17 or higher
++- Rust toolchain for LSP server development
++- bkmr-lsp binary must be available in PATH or configured in settings
++- IntelliJ IDEA with Plugin Development Kit for plugin development
+\ No newline at end of file

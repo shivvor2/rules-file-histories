@@ -1,0 +1,990 @@
+commit e1e659e182f36e85bbbd2bc435d9ceb646cc3cce
+Author: Author 1 [0777c1]
+Date:   2026-08-30 05:02:16 +0100
+
+    The commands Platinum Blade's own menu and cut scenes call
+    
+    put() lays a tile over the board until the program ends - its intro drops
+    a corpse where each character falls. It subtracts the scroll offset, which
+    the original never does; that was invisible while a board sat at the
+    origin and is not now that a small board is inset.
+    
+    The rest is MENU1.PRG, which is Platinum Blade's whole menu. Three of the
+    commands in it are not the Toolkit's at all: drawText, fontProperties and
+    fontPropertiesExtended come from Plugin/TrueType.dll, a version 2 plugin
+    the game ships, and nothing of it survives but the strings in the binary.
+    Those give the shapes exactly - "DrawText must have 3 or 4 data types!",
+    "data types must be num, num, lit[, num]", "Optional data type, BoldAmt,
+    must be a numeral value of 0 - 10". It draws through CreateFontA and
+    TextOutA, so its font is its own, font() does not reach it, and its y is
+    the top of the character cell. Also forceRedraw, fBranch and the seven
+    statistic readers.
+    
+    Four things in the language had to give first, all of them version 2
+    written against a grammar that never expected it:
+    
+      - an unquoted word is a literal, as fontProperties(Verdana, 16) needs
+      - #return() is a keyword followed by an empty pair
+      - a '>' before ')' or ',' belongs to the string in front of it, which
+        is what version 2's quote stripping did with the menu's four
+        transposed quotes
+      - a type character after a subscript belongs to the name, so that
+        "<boardTitle[1]$>" finds what the parser stored
+    
+    And setConstants, which fills in the variables the engine reserves rather
+    than a program setting them: the party, the clock, the board's titles and
+    constants. playerHandle[]$ answers with the name variable, as
+    CPlayer::name() does, because the menu prints it and appends ".gif" to it
+    to find the portrait.
+    
+    Platinum Blade now answers 43 calls it could not, down from 115, and
+    MENU1.PRG parses and runs: the menu draws, its buttons take a click, and
+    Resume hands the board back.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d4d1c6d..ec92d86 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -262,8 +262,8 @@ Things worth knowing before touching it:
+ ## Version 2 RPGCode differs from version 3, and both must work
+ 
+ Version 3.1 replaced the Visual Basic interpreter with a flex lexer and a yacc grammar, and
+-in two places the new one reads an old program differently. Both matter, both are ported, and
+-both were found by running Platinum Blade.
++in several places the new one reads an old program differently. All of them matter, all are
++ported, and all were found by running Platinum Blade.
+ 
+ - **A lone `=` in a condition compares.** `identifier ASSIGN value` is an assignment
+   everywhere in `yacc.txt`, so 3.1 reads `if (gotKey!=1)` as an assignment whose value is the
+@@ -278,6 +278,52 @@ both were found by running Platinum Blade.
+   a line. `Lexer.afterAVersion2Command()`, which is narrow enough to leave multiplication
+   alone: the line must open with `#` and its brackets must already have closed.
+ 
++- **An unquoted word is a literal.** Version 2 had no grammar: `GetElement` cut the argument
++  list on its commas and `getValue` decided what each piece was, so a word naming no variable
++  was simply text. Games write it constantly — `fontProperties(Verdana, 16)`,
++  `fontPropertiesExtended(off, off, off, 0ff, 7)`, `push(w, "janus")`. Here the same word
++  parses as a variable and reads as zero, so `Arguments.literal()` falls back to the name it
++  was written with. **`push()` still uses `text()`**, so its 160 unquoted directions in
++  Platinum Blade do nothing; that is the next thing to fix here.
++- **Version 2 wrote brackets on everything, `return` included.** `#return()` is a keyword
++  followed by an empty pair, which the grammar has no rule for. `Parser.returnStatement()`.
++- **A `>` before `)` or `,` belongs to the string in front of it.** Platinum Blade's menu has
++  `#drawText(160,36,"<1lev!">)` four times where it meant `"<1lev!>"`. Version 2 stripped the
++  first and last character of a quoted argument without checking what they were, so the `>`
++  went back inside the text. No valid program has `>` there — a comparison needs a right hand
++  side — so putting it back cannot break anything else. `Lexer.scanOperator()`.
++- **`setConstants` fills in the variables the engine reserves**: `gameTime!`,
++  `playerHandle[]$`, `playerX/Y/Layer[]!`, `boardTitle[]$`, `constant[]!`, `music$`. A program
++  reads them and never writes them. 3.0.6 refreshes them when the board changes and 3.1 makes
++  them live (`virtualvar.cpp`); this refreshes before each program runs, which is the cheap
++  way to the live answer. `GameControl.setConstants()`.
++- **A type character after a subscript belongs to the name.** `boardTitle[1]$` is the array
++  `boardTitle$` indexed by 1 — the grammar's `identifier LARRAY value RARRAY tdc` — and that
++  is where the parser stores it. `Splice` has to know, or `"<boardTitle[1]$>"` looks up
++  something nothing ever wrote.
++
++## The version 2 engine is in the tree, and its strings are a source
++
++`game/platinumblade069/` is the shipped version 2 game, and it includes the engine that ran
++it. Neither `vc/` nor `vb/` has any version 2 source, but the binaries carry every error
++message, and those give a command's arity and argument types exactly:
++
++```bash
++strings -e l -n 4 game/platinumblade069/trans2.exe | grep -i "error: fade"
++strings -a -n 3 game/platinumblade069/Plugin/TrueType.dll | grep -i drawtext
++```
++
++`trans2.exe` also holds the whole command-name table. Use it before guessing.
++
++- **Some commands are a plugin's, not the Toolkit's.** `drawText`, `fontProperties` and
++  `fontPropertiesExtended` come from `Plugin/TrueType.dll`, which Platinum Blade's menu and
++  credits are built out of; version 3 has nothing of the sort. It draws through `CreateFontA`
++  and `TextOutA`, so its font is its own and `font()` does not reach it, its `y` is the top
++  of the character cell, and `fontPropertiesExtended`'s four flags are CreateFont's weight,
++  italic, underline and strike out, in that order, followed by "BoldAmt ... 0 - 10". That
++  last reading is inferred from the API it calls, not read from source — nothing of the
++  plugin survives but its strings.
++
+ ## The party is a list of sprites, not one player
+ 
+ `addPlayer` loads a character into the party; `putPlayer` puts one on a board. Everyone except
+
+commit 181272637c12af8abe7f87e3125c477f026cad0e
+Author: Author 1 [0777c1]
+Date:   2026-08-30 05:01:48 +0100
+
+    Centre a board that is smaller than the screen
+    
+    A screen position is a board position less the scroll offset, so letting
+    that offset go negative insets the board rather than scrolling it, and
+    everything drawn on the board follows without another change.
+    
+    Toolkit 3 pins such a board to the top left corner - g_screen.left is
+    clamped at zero in CSprite::move - and leaves the rest black. Version 2
+    centred it. A screenshot of Platinum Blade running in 2001 puts its
+    19 by 11 tile boards, 608 by 352 pixels, exactly 16 in and 64 down inside
+    a 640 by 480 window, and ours now measures the same. All but three of its
+    193 boards are that size, which is one screenful, which is why so many of
+    them are joined edge to edge.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e35731c..d4d1c6d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -104,6 +104,14 @@ answers.
+   programs and the random encounter once per move rather than once per frame. A move that
+   walks into something ends immediately with its target still on the far side, which is how
+   pressing against a door or a person sets their program off.
++- **A board smaller than the screen is centred, and the scroll offset goes negative to do
++  it.** A screen position is a board position less `shiftX`, so `scrollFor` returning -16
++  insets the board by 16 rather than scrolling it. Toolkit 3 pins such a board to the top
++  left corner (`g_screen.left` is clamped at zero in `CSprite::move`); version 2 centred it,
++  and a 2001 screenshot of Platinum Blade running shows its 19 by 11 tile boards - 608 by
++  352 pixels - exactly 16 in and 64 down inside a 640 by 480 window. All but three of its
++  193 boards are that size, which is one screenful, which is why so many of them are joined
++  edge to edge.
+ - **Walking off the edge of a board travels, or is a wall.** `checkBoardEdges` returns
+   `TT_SOLID` when there is no link that way, and `doBoardEdges` follows the one there is,
+   placing the sprite against the opposite edge with its other coordinate untouched. 104 of
+
+commit 44bd40a94a3cdbf7417c9cedd072e6c8c935c32a
+Author: Author 1 [0777c1]
+Date:   2026-08-30 05:01:33 +0100
+
+    A key can run a program, and a version 2 menu key may open nothing
+    
+    The main file binds one run time program to a key of its own and fifty
+    more besides. openMainFile folds them into one list, dropping every slot
+    with no program in it, and scanKeys runs each match before it answers the
+    menu key. None of that was read: the array was parsed and nothing ever
+    looked at it.
+    
+    Platinum Blade is the game that needs it. It turned version 2's built in
+    menu off and bound Return to MENU1.PRG instead, which is the whole of its
+    menu; Sin Demo does the same with Menu-Main.prg. The conversion was
+    throwing that away - "use built in menu? 0-yes, 1-no" is dropped and
+    tk3menu.dll written whatever the game said, which is what the original
+    does too, and which hangs a menu the game never had off the same key as
+    the menu it wrote. That is a bug rather than a quirk, so V2Main writes no
+    plugin instead and the engine asks before opening one.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d492d3f..e35731c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -108,6 +108,12 @@ answers.
+   `TT_SOLID` when there is no link that way, and `doBoardEdges` follows the one there is,
+   placing the sprite against the opposite edge with its other coordinate untouched. 104 of
+   Platinum Blade's 193 boards are joined this way, so without it half the game is a cliff.
++- **A key can run a program, and the menu key may not open a menu.** The main file binds one
++  run time program to a key of its own and fifty more besides; `openMainFile` folds them into
++  one list, dropping every slot with no program, and `scanKeys` runs each match before it
++  answers the menu key. A game whose menu is a program of its own binds it here: Platinum
++  Blade's Return runs `MENU1.PRG` and Sin Demo's runs `Menu-Main.prg`. See
++  `GraphicsEngine.requestRunTimePrograms`.
+ - **Tile types are a bit field**, not an enumeration. Test with a mask, never for equality.
+ - **Seeks must use `BinaryIO.skipFully`.** `InputStream.skip` may skip fewer bytes than asked
+   and a buffered stream routinely does, which reads garbage silently.
+@@ -235,6 +241,11 @@ Things worth knowing before touching it:
+   writes a version 2 sprite out as tile bitmaps. Both are in `toolkit/types/` and both are
+   reached through `TileSetCache.tile`, which is the one place that turns a tile reference
+   into an image.
++- **A version 2 game could turn its built in menu off, and the conversion must keep that.**
++  "use built in menu? 0-yes, 1-no" is the fourth field of the main file. The original's
++  conversion drops it and answers `tk3menu.dll` whatever the game said, which hangs a menu
++  the game never had off the same key as the menu it wrote. `V2Main.menuPlugin` writes no
++  plugin instead, and `GameControl.hasMenu` is what the engine asks before opening one.
+ - **Board vectors and sprites only act on their own layer.** `CSprite::boardCollisions` skips
+   anything on another layer, and an under vector never blocks at all. Platinum Blade is the
+   game that shows it: its first board pens the player into one square on layer 2 with stairs
+
+commit 73be48a949b733ad9ef7ad012c72d2a1acf37c24
+Author: Author 1 [0777c1]
+Date:   2026-08-30 03:39:18 +0100
+
+    Fourteen bugs a play through Platinum Blade turned up
+    
+    Playing the game rather than parsing it finds a different class of bug, and
+    these are what one run from the title screen to a fight turned up. Movement
+    and the message window are the two that reach everything else.
+    
+    Movement is by whole tiles. CSprite::m_bPxMovement starts false, only a save
+    file or the pixelMovement() command sets it, and no shipped game calls one -
+    the main file's own setting is read and then never used. So a move is 32
+    pixels, the keyboard is read only between moves, and playerDoneMove tests the
+    board programs and the random encounter once per move. Walking into something
+    still counts as a move and keeps its target on the far side, which is how
+    pressing against a door opens it, and walking off the board now travels or is
+    a wall: 104 of Platinum Blade's 193 boards are joined by their edges.
+    
+    The message window was invented rather than ported. It belongs at the top,
+    600 by 100 and centred, filled with its own colour at half translucency, one
+    line every fontSize pixels, each line in the colour it was written in.
+    wincolor, wincolorRgb and setMwinTranslucency go with it, and so does
+    spliceVariables, which is how "HP: <hp!>" ever showed a number.
+    
+    The rest:
+    
+      - addPlayer never created a character's stat variables, so a companion
+        joined at level 0 with no health. CPlayer's constructor does it for every
+        player it loads; restorePlayer is the one that must not.
+      - putPlayer and putItem take three arguments in a version 2 program, and
+        the layer comes from the character being played, not the one being placed.
+      - walkSpeed, itemWalkSpeed, borderColor, underArrow and textSpeed have done
+        nothing since November 2002. 3.1 throws instead, which kills Platinum
+        Blade on the second line of its startup program.
+      - fade() is real, and all six of its wipes are here.
+      - One tileset that stops 1310 bytes early cost a board every tile in the
+        set; the original freads tile by tile and never notices.
+      - A fight background is a tile bitmap after conversion, and ImageIO cannot
+        read one. drawImage() special-cases TBM, so now there is one loader that
+        does too.
+    
+    -Dtkce.screenshotEvery=<n> leaves a filmstrip behind instead of one frame
+    aimed at the right moment, which is what made the play through practical.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1560be2..d492d3f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -96,6 +96,18 @@ answers.
+   and subtract it — see `scrollToPlayer()`.
+ - **Counts in the file formats are upper bounds.** The editor writes `For t = 0 To sz`, so a
+   list holds `sz + 1` entries. Reading `count` of them ends short.
++- **Movement is by whole tiles, and so is everything that follows from it.**
++  `CSprite::m_bPxMovement` starts false, is set only by a save file or the `pixelMovement()`
++  command, and no shipped game calls it - the main file's own pixel movement setting is read
++  and then never used. So a move is 32 pixels, the keyboard is read only between moves
++  (`input.cpp` queues one while the game state is idle), and `playerDoneMove` tests the board
++  programs and the random encounter once per move rather than once per frame. A move that
++  walks into something ends immediately with its target still on the far side, which is how
++  pressing against a door or a person sets their program off.
++- **Walking off the edge of a board travels, or is a wall.** `checkBoardEdges` returns
++  `TT_SOLID` when there is no link that way, and `doBoardEdges` follows the one there is,
++  placing the sprite against the opposite edge with its other coordinate untouched. 104 of
++  Platinum Blade's 193 boards are joined this way, so without it half the game is a cliff.
+ - **Tile types are a bit field**, not an enumeration. Test with a mask, never for equality.
+ - **Seeks must use `BinaryIO.skipFully`.** `InputStream.skip` may skip fewer bytes than asked
+   and a buffered stream routinely does, which reads garbage silently.
+
+commit af0aa9981da27d47608d9b875c088bc08808bc92
+Author: Author 1 [0777c1]
+Date:   2026-08-30 02:11:19 +0100
+
+    Say plainly that games will hit bugs
+    
+    Neither document admitted how finished this is. The tests pass, the programs
+    parse and the assets load, and none of that says a game reaches its ending.
+    Version 2 games carry the extra risk of a conversion checked against one game.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b68899a..1560be2 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -73,6 +73,21 @@ does not implement. Run it before and after a change to measure what the change
+ 
+ Game data is not in this repository. Point the engine at a Toolkit project of your own.
+ 
++## No game here has been played to the end
++
++The tests pass, every program parses and every asset loads to its last byte, and none of
++that says a game finishes. Expect bug reports and expect them to be real. Version 3 games
++are the safer half, since the engine is a port of the one they were written for; a version 2
++game has to survive the conversion first, and the conversion has met one game.
++
++So when something misbehaves the first question is not "what did I break" but "what does the
++original do here" — most of these are places the port is thin rather than places it
++regressed. Reproduce it headlessly before changing anything, with `-Dtkce.run=` and a
++screenshot, and check the symptom is what it looks like: the missing companions, the
++apparently inverted `push` and the tiny message font were one bug between them — only the
++selected character existed — and chasing them separately would have found three wrong
++answers.
++
+ ## Things that will catch you out
+ 
+ - **The player's position is stored in screen space, not board space.** Board layers are
+
+commit 1b3745986ae751922747069053beba42faa05749
+Author: Author 1 [0777c1]
+Date:   2026-08-30 00:45:54 +0100
+
+    The party is a list of sprites, not one player
+    
+    A game's companions are characters in the party that a program has placed on a
+    board. addPlayer, putPlayer, erasePlayer, removePlayer, restorePlayer, stance
+    and posture were all missing, and push(directions, handle) read the handle and
+    threw it away - the comment said so - so every push meant for a companion walked
+    the player instead. Platinum Blade's opening scene pushes Janus north eight
+    times while Argonus stands still, which from the player's seat looks like north
+    and south inverted.
+    
+    The rest of the party is drawn in the same z-ordered queue as board sprites, as
+    g_sprites holds both. They hold board pixels where the selected character holds
+    screen pixels, since they stand still while the board scrolls under them.
+    
+    Chasing why the party was never assembled turned up two places where 3.1 reads
+    an older program differently, and both are ported:
+    
+    - A lone = in a condition compares, it does not assign. identifier ASSIGN value
+      is an assignment everywhere in yacc.txt, so 3.1 reads #If (gotKey!=1) as an
+      assignment whose value is the condition. The engine before it promoted the
+      sign in RPGCodeParser.bas's evaluate, for any program that had not declared
+      #strict, and nothing declares it. Platinum Blade has 710 conditions of that
+      shape; Sin Demo, which is a 3.1 game, has 54 of the form if(raise=1), three in
+      a row testing one, two and three, all of which used to fire.
+    - A * after a command's brackets is a comment. Version 2's parser found the
+      command name, took what was inside the brackets and never looked further, so
+      #MouseClick(x!,y!)   *waits for a click ran. The test is narrow enough to
+      leave multiplication alone: the line must open with # and its brackets must
+      already have closed.
+    
+    With those, Platinum Blade's title screen works - setButton, checkButton and
+    clearButtons went in for it - its party assembles, and 493 unanswered calls
+    become 145.
+    
+    Two animation bugs fell out on the way. Item and Player left the gaps out of
+    their animation lists, which shifts every stance after a missing one along a
+    place; they run in step with the name lists now, with completeStances filling
+    the diagonals from east and west as the original does. And BoardSprite.face had
+    all four diagonals paired the wrong way round.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6ae8b46..b68899a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -213,6 +213,39 @@ Things worth knowing before touching it:
+   game that shows it: its first board pens the player into one square on layer 2 with stairs
+   down to layer 1, and without the layer test every direction is a wall.
+ 
++## Version 2 RPGCode differs from version 3, and both must work
++
++Version 3.1 replaced the Visual Basic interpreter with a flex lexer and a yacc grammar, and
++in two places the new one reads an old program differently. Both matter, both are ported, and
++both were found by running Platinum Blade.
++
++- **A lone `=` in a condition compares.** `identifier ASSIGN value` is an assignment
++  everywhere in `yacc.txt`, so 3.1 reads `if (gotKey!=1)` as an assignment whose value is the
++  condition. The engine before it promoted the sign — `RPGCodeParser.bas`'s `evaluate`: "If
++  (signs(idx - 1) = "=") Then signs(idx - 1) = "=="" — for any program that had not declared
++  `#strict`, and nothing declares it. Platinum Blade has 710 conditions of that shape and Sin
++  Demo, which is a 3.1 game, has 54 of the form `if(raise=1)`, three in a row testing one, two
++  and three. `Parser.condition()`.
++- **A `*` after a command's brackets is a comment.** Version 2's parser found the command
++  name, took what was inside the brackets and never looked at the rest of the line, so
++  `#MouseClick(x!,y!)   *waits for a click` ran. 3.1's lexer takes only `**` and a `*` opening
++  a line. `Lexer.afterAVersion2Command()`, which is narrow enough to leave multiplication
++  alone: the line must open with `#` and its brackets must already have closed.
++
++## The party is a list of sprites, not one player
++
++`addPlayer` loads a character into the party; `putPlayer` puts one on a board. Everyone except
++the character being controlled is drawn from `Player.getBoardX/Y`, in board pixels, and the
++selected one from `currentXLocation`, in screen pixels, with the scroll added back. That
++asymmetry is the engine's, not the format's — see the first entry under "Things that will
++catch you out" — so anything that reaches for a party member's position must ask which of the
++two it is holding.
++
++`push("n", "Janus")`, `stance(9, "Janus")` and `playerLocation("Janus", ...)` all take a
++handle, and ignoring it walks the player instead: Platinum Blade's opening scene pushes Janus
++north eight times, so the player drifts up the board while the companion never appears.
++`Party.find` matches a name, a file name or a place in the party, because games use all three.
++
+ ## Committing
+ 
+ Do not commit `game/`, build output, or anything under `.gradle/`. Commit only when asked.
+
+commit b656510c87e8152cab540b24dec14651db95642a
+Author: Author 1 [0777c1]
+Date:   2026-08-30 00:45:32 +0100
+
+    Version 2 games: a converter, and what it takes to run one
+    
+    Toolkit 3 could open a version 2 file and converted it as it went; 3.1 dropped
+    that and told you to open the game in 3.0.6 first, which is no longer possible.
+    So the conversion happens once, up front, and writes a whole version 3 project
+    into a new directory: main file, boards, characters, items, enemies, special
+    moves, status effects and fight backgrounds.
+    
+    The readers come from two places. 3.0.6's ver2old* branches (commit 8f8f03fb in
+    the rpgtoolkit repository) read the text; trans3's pvVersion branch and
+    vectorizeLayer, both still at HEAD, do everything that turns an old board into a
+    new one - tile types into polygons, per tile shading into one layer, a program's
+    tile into its activation area, tile positions into pixels.
+    
+    Platinum Blade converts in 0.6 seconds: 354 files converted, 1649 copied, and
+    FormatAudit reads every one of them to its last byte.
+    
+    Three things the engine was missing, all of which that game needs:
+    
+    - Board vectors and sprites blocked movement whatever layer they were on.
+      CSprite::boardCollisions skips anything on another layer and skips under
+      vectors outright. Without it Platinum Blade's first board - which pens the
+      player into one square on layer 2 with stairs down to layer 1 - is a wall in
+      every direction.
+    - A dark board's ambient effect is -75, -75, -75, and holding it as a Colour
+      threw on the five boards that use one. It is three signed adjustments, not a
+      colour.
+    - .gph single tile files and .tbm tile bitmaps had no reader, and a converted
+      version 2 game is made of them. Both are version 3 formats: trans3 reads a
+      tile in a file of its own as readily as a tileset, and its own conversion
+      writes a version 2 sprite out as tile bitmaps. Every tile reference now goes
+      through TileSetCache.tile, which is the one place that turns a name into an
+      image.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 62d2729..6ae8b46 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -149,10 +149,10 @@ Two things follow:
+ `CProgram::addConstant` and lex.txt do it. Adding one as a global instead would let a program
+ assign to it, and would write it into every save file. `Lexer.CONSTANTS`.
+ 
+-## Version 2 files: the readers are in git history, not at HEAD
++## Version 2 games are converted once, not read as the game runs
+ 
+-Parked for now, but do not rediscover this the hard way. Platinum Blade (the only version 2
+-game here) is the **TK2.1 ASCII** format — CRLF text, one value per line:
++Platinum Blade is the only version 2 game here, in the **TK2.1 ASCII** format — CRLF text,
++one value per line:
+ 
+ ```
+ RPGTLKIT BOARD / 2 / 1 / 0 / NOCODE / 19 / 11 / House.tst42 / -50 -50 -50 / ...
+@@ -162,7 +162,7 @@ At `HEAD` **both** trans3 (`../vc/trans3/common/board.cpp`) and the 3.1 editor
+ (`../vb/tkCommon/modules/CommonBoard.bas`) refuse major 2 / minor 0 or 1 with "Please save
+ this board using RPGToolkit version 3.0.6 or below to upgrade the file format". Read only
+ `HEAD` and version 2 support looks like reverse engineering seven formats with no reference.
+-It is not. It is a port, like everything else here.
++It is not. It is a port, like everything else here, and `src/uk/co/tkce/convert/` is it.
+ 
+ **The readers are in the rpgtoolkit repository's history** (2175 commits, back to 2004):
+ 
+@@ -172,10 +172,8 @@ It is not. It is a port, like everything else here.
+ | `08f2fe3d` | "3.0.4 dev", 2004-08-06 |
+ | `526b8ecd` | "Board saving.", 2006-07-11 — where the board ASCII branch was deleted |
+ 
+-Every format needed has an ASCII branch at `8f8f03fb`, in `vb/tkCommon/modules/`: CommonBoard
+-(86 old-format reads), CommonPlayer (65), CommonMainFile (55), CommonItem (38), CommonEnemy
+-(31), CommonStatusEffect (14), CommonSpecialMove (13), CommonBackground (13), CommonAnimation
+-(10), CommonFont (4).
++Every format has an ASCII branch at `8f8f03fb`, in `vb/tkCommon/modules/`, at a label named
++`ver2old<something>`:
+ 
+ ```bash
+ git -C .. show 8f8f03fb:vb/tkCommon/modules/CommonBoard.bas
+@@ -184,17 +182,36 @@ git -C .. show 8f8f03fb:vb/tkCommon/modules/CommonBoard.bas
+ Find the branches with `grep -E "Input #|fread\("` — enemies use `fread()` where boards use
+ `Input #`, so grepping for one alone reports formats as having no ASCII path when they do.
+ 
+-The other half of the chain IS at `HEAD`: `../vc/tkCommon/board/conversion.cpp`'s
+-`vectorizeLayer()` turns the old per-tile tiletype array into version 3 vectors, and trans3's
+-`pvVersion` branch (`board.cpp`, roughly lines 575-975) reads the intermediate PRE-VECTOR
+-BINARY format, minor 2 or 3. Nothing we have is in that intermediate format — Platinum Blade
+-is ASCII minor 1, the demo and Sin Demo are binary minor 4 — so it can be ported but not
+-tested.
+-
+-When the time comes, build it as a **standalone converter writing version 3 binary**, not a
+-second load path in the engine. That is what the original did, it keeps the engine
+-single-format, and it lets `FormatAudit` check the output with loaders that are already
+-trusted.
++The board needs a second source: reading the old text is only half of it, and the rest —
++vectorising the tile types, collapsing the per tile shading into one layer, giving a program
++the tile it sat on, turning tile positions into pixels — is in trans3's `pvVersion` branch
++(`board.cpp`, roughly lines 575-975) and `vectorizeLayer` in
++`../vc/tkCommon/board/conversion.cpp`, both at `HEAD`.
++
++Things worth knowing before touching it:
++
++- **The converter writes version 3 binary and the engine never sees a version 2 file.** That
++  is what the original did, it keeps the engine single format, and it lets `FormatAudit`
++  check the output with loaders that are already trusted.
++- **A version 2 file that stops early is normal.** Four of Platinum Blade's items end before
++  their description; its enemies end before their four animation names; its boards end
++  before the day and night fields. Visual Basic raised an error, `On Error Resume Next`
++  swallowed it, and the field kept the value `Clear` had given it. `AsciiFile` returns empty
++  and zero past the end for the same reason — do not make it throw.
++- **A blank line is zero.** Every version 2 character's size field is one, and reading it as
++  anything else sends the reader 44,000 lines off course.
++- **Counts are still upper bounds** in what the converter writes. A list of one entry writes
++  a count of zero; a list of none writes -1 where the format allows it and one empty entry
++  where it does not.
++- **`.gph` and `.tbm` are version 3 formats**, not version 2 ones. Toolkit 3 reads a tile in
++  a file of its own as readily as a tileset (`CTile::openTile`), and its own conversion
++  writes a version 2 sprite out as tile bitmaps. Both are in `toolkit/types/` and both are
++  reached through `TileSetCache.tile`, which is the one place that turns a tile reference
++  into an image.
++- **Board vectors and sprites only act on their own layer.** `CSprite::boardCollisions` skips
++  anything on another layer, and an under vector never blocks at all. Platinum Blade is the
++  game that shows it: its first board pens the player into one square on layer 2 with stairs
++  down to layer 1, and without the layer test every direction is a wall.
+ 
+ ## Committing
+ 
+
+commit 7f94ce34e51c2a0d4003348be563884cd9ddbe16
+Author: Author 1 [0777c1]
+Date:   2026-08-29 23:13:05 +0100
+
+    Pathfinding: itemPath, playerPath and the two algorithms behind them
+    
+    A port of CPathFind and CPfVector. There are two algorithms because the
+    original has two, and which one a game gets is its own setting: the shipped
+    games disagree, so both were needed. The demo asks for vector pathfinding,
+    Sin Demo for tile.
+    
+    Tile searches a 32 pixel grid, and a step is allowed when the sprite's
+    collision base, swept from one point to the next, touches nothing solid. The
+    original precomputes a whole board into a matrix of bit masks and caches it
+    per sprite base and layer; the same question is asked here as the search
+    reaches each point, which visits far fewer points and needs no mirroring of
+    opposite directions.
+    
+    Vector builds a visibility graph: grow every solid area outwards by the
+    sprite base's largest extent, and the shortest way anywhere is a series of
+    straight runs between the grown corners. Its collision test cannot be
+    ordinary collision detection, because the path's nodes ARE those corners and
+    every step would begin and end touching one. PathVector.blocks ports the
+    rules the original settles on: adjacent corners means walking the edge and is
+    allowed, anything else checks whether the midpoint is inside and whether the
+    line crosses an edge somewhere other than at its own ends.
+    
+    itemPath has four shapes and all four work: a list of places to walk to, a
+    place to find a way to, a board waypoint vector to walk, and a waypoint
+    vector to patrol until told otherwise. The demo's own start.brd carries one,
+    handle wp_oldman, which is what the old man was always meant to pace round.
+    
+    Not reproduced: a linked waypoint path with no cycle count refilling the
+    queue inside runQueuedMovements. The original's loop runs while the queue is
+    not empty OR a board path is set, so a program that pushes and waits for a
+    patrol that never ends waits for ever. Here the patrol is fed from the game
+    loop only, which is where a background behaviour belongs.
+    
+    With this the demo game has nothing left unanswered, and Sin Demo's remaining
+    calls are all into plugins it shipped with, plus six functions the game
+    itself never declares.
+    
+    Verified by running both games: the demo's old man now wanders and paces, a
+    pathed walk on a Sin Demo board arrives exactly where it was sent, one step
+    commands step, and the player walks wp_oldman's circuit continuously.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index bf57687..62d2729 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -101,6 +101,29 @@ Game data is not in this repository. Point the engine at a Toolkit project of yo
+   to know which it is: `GameControl.statVariable` strips the character, `SaveState` keeps
+   it. Worth fixing in the parser one day, which would make both agree with the grammar.
+ 
++## Pathfinding: two algorithms, and the game picks
++
++`itemPath` and friends go through `PathFinder`, a port of `CPathFind`. There are two
++subclasses because the original has two, and which one a game gets is its own setting
++(`MAIN_FILE::pfHeuristic`, `Project.getPathfindingAlgorithm`): the shipped games differ, so
++both are needed and both are exercised.
++
++- `TilePathFinder` searches a 32 pixel grid, for tile movement. A step is allowed when the
++  sprite's base, swept from one point to the next, touches nothing solid.
++- `VectorPathFinder` builds a visibility graph, for pixel movement: grow every solid area by
++  the sprite base's largest extent, and the nodes are the grown corners.
++
++The trap is `PathVector.blocks`, ported from `CPfVector::contains`. Ordinary collision
++detection is useless there, because the nodes ARE the corners of the areas being tested, so
++every step would begin and end touching one. Read the comment before touching it.
++
++**A sprite's collision base is relative to its feet, and so is everything the pathfinder
++does.** For a board sprite that is what `getBaseVector()` gives. For the player it is the
++same, though it takes a moment to see: `PhysicsEngine.calculateDifferences` adds the vector
++correction, which turns the top left corner the player's location holds into the base point.
++Subtracting that correction again puts the base above the sprite's head and the search finds
++nothing anywhere.
++
+ ## Multitasking threads are Java threads that never run at the same time
+ 
+ Toolkit 3's threads are cooperative and have nothing to do with operating system threads: a
+
+commit f7efba33ff5c1bab990e55ca360fcc5c32916f04
+Author: Author 1 [0777c1]
+Date:   2026-08-29 22:31:39 +0100
+
+    Multitasking threads
+    
+    A port of CThread and of the multitasking step of gameLogic(). Toolkit 3's
+    threads are cooperative and have nothing to do with operating system threads:
+    a thread is a program with a position in its own list of machine units, and
+    the game loop runs a few of them per thread per frame.
+    
+    A tree walking interpreter keeps that position on the Java call stack, where
+    it cannot be put down and picked up again, so each RPGCode thread is given a
+    Java thread to hold its stack. They are still not concurrent: exactly one of
+    them, or the game loop, is running at any moment, because step() hands over a
+    baton and waits for it back. That keeps the original's semantics - a thread
+    that calls something blocking blocks the whole game, as it did - and means
+    nothing in the engine needs locking. Scope's call frames become per Java
+    thread while its globals stay shared, which is what makes a global global.
+    
+    The budget is what stops a while(true) thread from freezing the game, and is
+    counted by a hook the interpreter calls between statements. The original
+    works it out from the frame rate, but its units is unsigned, so below sixty
+    frames a second the subtraction wraps and threads are handed a budget of
+    billions - the opposite of what the throttle is for. Not reproduced.
+    
+    Threads come from a board's own list, an item's multitask program, RPGCode's
+    thread(), and a save file, and a save now carries real ones instead of a
+    count of none. A restored thread starts its program again from the top, which
+    is what writing -1 for its state means in the original too.
+    
+    push() from a thread no longer blocks: with tkMV_PAUSE_THREAD the movement
+    takes control of the thread and sleeps it until the sprite arrives, and
+    without it the thread carries on while the game loop does the walking.
+    
+    Also adds the engine's tk* constants, which were missing entirely and so
+    evaluated as unset variables - meaning zero. They are substituted by the
+    lexer, as addConstant and lex.txt do it, rather than being globals a program
+    could assign to and every save file would carry.
+    
+    Fixes two uses of the wrong removePath overload introduced with saving. The
+    two argument form cuts at a named folder and leaves a name that does not
+    contain it alone; the one argument form cuts at the last backslash, which
+    loses a subfolder and bisects a thread whose "file name" is a line of RPGCode.
+    
+    Verified in the demo game: a thread ticks on a timer, board threads end when
+    the player leaves and persistent ones do not, a thread that never yields does
+    not stop the game, both push paths behave, and a live thread survives a save
+    and a load in a separate process. Sin Demo's unanswered calls 80 to 78, the
+    demo game's 4 to 2.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2fcdbdd..bf57687 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -88,6 +88,11 @@ Game data is not in this repository. Point the engine at a Toolkit project of yo
+   Windows. Never open a game file with `new File(...)` directly.
+ - **Folder names come from `../vc/trans3/common/paths.h`** — `SpcMove\`, `StatusE\`,
+   `Bkrounds\`. Do not guess them from the file extension.
++- **`removePath` has two overloads and they behave differently.** The one argument version
++  cuts at the last backslash; the two argument version cuts at a named folder and returns the
++  name untouched when it does not contain it, preserving subfolders. Using the wrong one
++  turns `Item\Weapons\sword.itm` into `sword.itm`, and cuts a thread whose "file name" is a
++  line of RPGCode in half at the first slash. `SaveState.removePath` and `removePathTo`.
+ - **A type declaration character is part of a variable's name here, and is not in the
+   original.** The grammar's `tdc` rule (`var_identifier: IDENTIFIER tdc` in `yacc.txt`)
+   matches a trailing `$` or `!` and throws it away, so Toolkit 3 treats `hp!` and `hp` as
+@@ -96,6 +101,31 @@ Game data is not in this repository. Point the engine at a Toolkit project of yo
+   to know which it is: `GameControl.statVariable` strips the character, `SaveState` keeps
+   it. Worth fixing in the parser one day, which would make both agree with the grammar.
+ 
++## Multitasking threads are Java threads that never run at the same time
++
++Toolkit 3's threads are cooperative and have nothing to do with operating system threads: a
++thread is a `CProgram` with a position in its own list of machine units, and `gameLogic()`
++calls `CThread::execute(units)` once a frame for each of them.
++
++A tree walking interpreter keeps that position on the Java call stack, where it cannot be put
++down. So each RPGCode thread is given a Java thread to hold its stack, and they take turns by
++passing a baton: `RpgThread.step()` hands it over, waits, and takes it back. **Exactly one of
++them, or the game loop, is running at any moment.** Nothing in the engine needs locking, and
++a thread that calls something blocking blocks the whole game, as it did in the original.
++
++Two things follow:
++
++- `Scope`'s call frames are per Java thread while its globals are shared, which is what makes
++  a global global. Do not add per-program interpreter state without deciding which it is.
++- The budget is what stops a `while(true)` thread from freezing the game, so anything that
++  runs statements must go through `Interpreter.execute` and its `Cooperative` hook.
++
++## The `tk*` constants are compile-time, not variables
++
++`tkMV_PAUSE_THREAD`, `tkVT_SOLID`, `tkDIR_N` and the rest are substituted by the lexer, as
++`CProgram::addConstant` and lex.txt do it. Adding one as a global instead would let a program
++assign to it, and would write it into every save file. `Lexer.CONSTANTS`.
++
+ ## Version 2 files: the readers are in git history, not at HEAD
+ 
+ Parked for now, but do not rediscover this the hard way. Platinum Blade (the only version 2
+
+commit cf5cd2c8c9d2fd39e10177e52800360e2f8a6b74
+Author: Author 1 [0777c1]
+Date:   2026-08-29 22:08:24 +0100
+
+    Saving and loading, in Toolkit 3's own format
+    
+    A port of state.cpp: header RPGTLKIT SAVE, major 3, minor 4. Writing the
+    original's format rather than inventing one means a save written here opens
+    in Toolkit 3 and one written by Toolkit 3 opens here, which matters because
+    a player's saves outlive any one engine.
+    
+    That does mean carrying fields for things this engine has not got. Threads
+    write a count of -1, which is exactly what the original writes when it has
+    none, so nothing has to be faked; a file that does hold threads is read past
+    correctly, since the serialised state is self describing, but the programs
+    are not restarted. Redirects and waypoint paths are read and written back
+    untouched.
+    
+    Things in the format that are easy to get wrong, and are commented where
+    they are handled: a sprite's activate and activationType are shorts in the
+    middle of a run of ints; colours are COLORREF, blue in the high byte;
+    positions are pixels whatever the board counts in; and objects have no
+    storage of their own, being a handle into a table at the end of the file
+    with their members kept as globals named "<handle>::<member>".
+    
+    dirSav() comes with it, ported from mbox.cpp's fileDialog and prompt and
+    drawn on the game's own screen rather than handed to Swing, because a full
+    screen game cannot show a Windows dialog. Its one-argument form does not set
+    the caption - the argument is a variable to write the result into - which is
+    what the demo game's load screen relies on.
+    
+    Not reproduced: escaping the overwrite question returns 5 in the original,
+    which is neither 6 for Yes nor 7 for No, and it only tests for 7, so
+    escaping overwrites the file it was asked not to.
+    
+    Verified against the demo game across separate runs: globals, gold, the
+    inventory, the board, the player's position, a moved board sprite and a
+    shared object all come back, and the game resumes from the title screen's
+    load option.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ac6537a..2fcdbdd 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -88,6 +88,13 @@ Game data is not in this repository. Point the engine at a Toolkit project of yo
+   Windows. Never open a game file with `new File(...)` directly.
+ - **Folder names come from `../vc/trans3/common/paths.h`** — `SpcMove\`, `StatusE\`,
+   `Bkrounds\`. Do not guess them from the file extension.
++- **A type declaration character is part of a variable's name here, and is not in the
++  original.** The grammar's `tdc` rule (`var_identifier: IDENTIFIER tdc` in `yacc.txt`)
++  matches a trailing `$` or `!` and throws it away, so Toolkit 3 treats `hp!` and `hp` as
++  one variable; `Parser.identifierExpression` keeps the character, making them two. No
++  shipped game depends on either reading, but anything that looks a variable up by name has
++  to know which it is: `GameControl.statVariable` strips the character, `SaveState` keeps
++  it. Worth fixing in the parser one day, which would make both agree with the grammar.
+ 
+ ## Version 2 files: the readers are in git history, not at HEAD
+ 
+
+commit eb142baea6daff95ecf5c7b153a8270078d53284
+Author: Author 1 [0777c1]
+Date:   2026-08-29 21:10:56 +0100
+
+    Note where the version 2 file readers live
+    
+    The TK2.1 ASCII readers were deleted from the Toolkit before 3.1, so
+    nothing at HEAD suggests they exist and both trans3 and the editor just
+    tell you to go and find version 3.0.6. They are in the history: commit
+    8f8f03fb, ten modules under vb/tkCommon/modules. Written down so the
+    next session ports them instead of reverse engineering them.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b980729..ac6537a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -89,6 +89,53 @@ Game data is not in this repository. Point the engine at a Toolkit project of yo
+ - **Folder names come from `../vc/trans3/common/paths.h`** — `SpcMove\`, `StatusE\`,
+   `Bkrounds\`. Do not guess them from the file extension.
+ 
++## Version 2 files: the readers are in git history, not at HEAD
++
++Parked for now, but do not rediscover this the hard way. Platinum Blade (the only version 2
++game here) is the **TK2.1 ASCII** format — CRLF text, one value per line:
++
++```
++RPGTLKIT BOARD / 2 / 1 / 0 / NOCODE / 19 / 11 / House.tst42 / -50 -50 -50 / ...
++```
++
++At `HEAD` **both** trans3 (`../vc/trans3/common/board.cpp`) and the 3.1 editor
++(`../vb/tkCommon/modules/CommonBoard.bas`) refuse major 2 / minor 0 or 1 with "Please save
++this board using RPGToolkit version 3.0.6 or below to upgrade the file format". Read only
++`HEAD` and version 2 support looks like reverse engineering seven formats with no reference.
++It is not. It is a port, like everything else here.
++
++**The readers are in the rpgtoolkit repository's history** (2175 commits, back to 2004):
++
++| Commit | What |
++| --- | --- |
++| `8f8f03fb` | "Updated for 3.0.6.", 2005-03-26 — the last version that reads ASCII |
++| `08f2fe3d` | "3.0.4 dev", 2004-08-06 |
++| `526b8ecd` | "Board saving.", 2006-07-11 — where the board ASCII branch was deleted |
++
++Every format needed has an ASCII branch at `8f8f03fb`, in `vb/tkCommon/modules/`: CommonBoard
++(86 old-format reads), CommonPlayer (65), CommonMainFile (55), CommonItem (38), CommonEnemy
++(31), CommonStatusEffect (14), CommonSpecialMove (13), CommonBackground (13), CommonAnimation
++(10), CommonFont (4).
++
++```bash
++git -C .. show 8f8f03fb:vb/tkCommon/modules/CommonBoard.bas
++```
++
++Find the branches with `grep -E "Input #|fread\("` — enemies use `fread()` where boards use
++`Input #`, so grepping for one alone reports formats as having no ASCII path when they do.
++
++The other half of the chain IS at `HEAD`: `../vc/tkCommon/board/conversion.cpp`'s
++`vectorizeLayer()` turns the old per-tile tiletype array into version 3 vectors, and trans3's
++`pvVersion` branch (`board.cpp`, roughly lines 575-975) reads the intermediate PRE-VECTOR
++BINARY format, minor 2 or 3. Nothing we have is in that intermediate format — Platinum Blade
++is ASCII minor 1, the demo and Sin Demo are binary minor 4 — so it can be ported but not
++tested.
++
++When the time comes, build it as a **standalone converter writing version 3 binary**, not a
++second load path in the engine. That is what the original did, it keeps the engine
++single-format, and it lets `FormatAudit` check the output with loaders that are already
++trusted.
++
+ ## Committing
+ 
+ Do not commit `game/`, build output, or anything under `.gradle/`. Commit only when asked.
+
+commit 7d26c0e11fd4ad5af161552187cfa2795646fbd3
+Author: Author 1 [0777c1]
+Date:   2026-08-29 20:37:07 +0100
+
+    Rise from your grave: ToolkitCE lives, thirteen years on
+    
+    The last commit here was January 2013. Since then the engine has been
+    asleep, the games it was written for have gone from old to retro, and
+    Java has moved from 7 to 25. It builds again, and this time it runs
+    something.
+    
+    - Builds with a Gradle 9.7.1 wrapper and runs on Linux. SVN metadata
+      removed and the dead LWJGL branch deleted; the renderer that always
+      worked was Java 2D, and now it is the only one.
+    - RPGCode is properly implemented: lexer, parser and interpreter
+      ported from the original yacc grammar and flex lexer, covering the
+      whole language including classes, and the version 2 syntax too.
+    - Boards gained layers, "under" vectors, stairs, sprite collision and
+      depth sorting.
+    - Both plugins that shipped with Toolkit 3 are reimplemented in Java:
+      the default menu from tk3menu, and the battle system from tk3Fight
+      with charge bars, enemy AI, special moves, status effects, stance
+      animations and random encounters.
+    - Board and sprite programs activate by the original's own rules,
+      which turn on distance walked rather than where the player stands.
+    - Asset paths resolve case-insensitively, which is what stopped
+      Windows-authored games loading on Linux at all.
+    - 135 tests, where there were none.
+    
+    Adds README.md and CLAUDE.md. Game projects are not committed: the
+    engine takes a path to one of your own.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..b980729
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,94 @@
++# Working on ToolkitCE
++
++ToolkitCE reimplements the RPG Toolkit 3 engine in Java. Almost every question about what
++the engine *should* do has an answer in the original source, so the first rule is:
++
++## Check the original before writing anything
++
++The Toolkit 3 source sits beside this repository, one level up:
++
++| Path | What is in it |
++| --- | --- |
++| `../vc/trans3/` | The engine. `rpgcode/functions.cpp` holds the 282 RPGCode commands, `rpgcode/CProgram.cpp` the operators and control words, `movement/CSprite/` collision and program activation, `render/` the board renderer, `fight/fight.cpp` the battle rules |
++| `../vc/tk3menu/` | The menu plugin, in C++, and the plugin SDK |
++| `../vb/tk3Fight/` | The battle screen plugin, in Visual Basic 6 |
++| `../vc/tkCommon/` | Shared code: canvases, tiles, the DOS palette |
++| `../vb/Toolkit/` | The editor, which is where the file formats are written |
++
++Read the original, port its behaviour, and say in a comment which function it came from.
++Guessing at plausible behaviour produces something that runs and is quietly wrong, and the
++games are old enough that nobody will report the difference.
++
++Two things follow from this:
++
++- **Do not reproduce the original's bugs.** Where it is plainly broken, implement what it
++  meant and say so in a comment. Examples already in the tree: `giveExperience` loops forever
++  at maximum level; `performAttack` reads a player through a union as an enemy.
++- **Do reproduce its quirks.** A game may depend on them. The difference is judgement, so
++  write down which one you decided it was.
++
++## Comments explain why, not what
++
++The code is a port of a fifteen-year-old C++ engine, so the valuable comment is the one that
++records why something is the shape it is — what the original did, what broke, what the file
++format actually says. A comment restating the line below it is noise. Match the density and
++tone of the surrounding code.
++
++Javadoc uses `<p/>` between paragraphs, which is what the existing files do.
++
++## Testing
++
++`./gradlew build` compiles and runs the tests. Keep them passing.
++
++The engine draws to a screen and reads a keyboard, so most of it cannot be tested directly.
++The pattern that works, and is used throughout, is to **extract the rule as a static method
++and test that**, leaving the drawing and input around it untested:
++
++- `GraphicsEngine.scrollFor(position, boardSize, resolution)` — how far the board scrolls
++- `GraphicsEngine.encounterDue(...)` — whether walking starts a fight
++- `PhysicsEngine.fires(program, inside, moved, ...)` — whether a board program activates
++- `FightEngine.damageDealt(damage, defence, critical, random)` — how hard a blow lands
++
++Where a rule takes a `Random`, pass one that hands out scripted values rather than seeding a
++real one; a single fake value cannot stand in for two different rolls.
++
++## Driving a game without a keyboard
++
++The rest is verified by running a real game headlessly and looking at a frame. See the
++diagnostics table in `README.md`. The two that do the heavy lifting:
++
++```bash
++java -cp build/classes/java/main \
++  -Dtkce.skipStartup=true -Dtkce.walk=DOWN \
++  -Dtkce.screenshot=/tmp/frame.png -Dtkce.screenshotFrame=300 \
++  uk.co.tkce.engine.Driver game/sindemo/SinDemo.gam
++```
++
++`-Dtkce.run=<program.prg>` runs a program before play starts, which reproduces something
++from the middle of a game without playing up to it. Drop a temporary `.prg` in the game's
++`Prg` folder, use it, then delete it.
++
++`ProgramCheck <main.gam>` parses every program in a game and lists the commands the engine
++does not implement. Run it before and after a change to measure what the change bought.
++
++Game data is not in this repository. Point the engine at a Toolkit project of your own.
++
++## Things that will catch you out
++
++- **The player's position is stored in screen space, not board space.** Board layers are
++  drawn offset by `shiftX`/`shiftY` while the player is drawn at their location untouched,
++  and collision adds the shift back. Anything that places the player must work out the scroll
++  and subtract it — see `scrollToPlayer()`.
++- **Counts in the file formats are upper bounds.** The editor writes `For t = 0 To sz`, so a
++  list holds `sz + 1` entries. Reading `count` of them ends short.
++- **Tile types are a bit field**, not an enumeration. Test with a mask, never for equality.
++- **Seeks must use `BinaryIO.skipFully`.** `InputStream.skip` may skip fewer bytes than asked
++  and a buffered stream routinely does, which reads garbage silently.
++- **Asset paths are case-insensitive** through `GamePath`, because games were authored on
++  Windows. Never open a game file with `new File(...)` directly.
++- **Folder names come from `../vc/trans3/common/paths.h`** — `SpcMove\`, `StatusE\`,
++  `Bkrounds\`. Do not guess them from the file extension.
++
++## Committing
++
++Do not commit `game/`, build output, or anything under `.gradle/`. Commit only when asked.

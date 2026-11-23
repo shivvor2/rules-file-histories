@@ -1,0 +1,1131 @@
+commit 1ac8a15e808ff9fa4a86e6f3fbf14fcf561ecf2c
+Author: Author 1 [ec8a0e]
+Date:   2026-09-23 12:02:18 +0200
+
+    fix(sessions): Make Pi primary and pin the current directory
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 29192f1..7d29908 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,7 +4,9 @@ This file is the canonical entrypoint for AI agents working in this repository.
+ 
+ ## What is Tether
+ 
+-Local-first control plane for supervising AI coding agents. Start agents (Claude Code, Codex), monitor progress, review changes, approve actions — from mobile or messaging platforms (Telegram, Slack, Discord).
++Local-first control plane for supervising AI coding agents. Pi is the primary agent and the default throughout Tether; Claude Code, Codex, and OpenCode are optional alternatives. Monitor progress, review changes, and approve actions from mobile or messaging platforms (Telegram, Slack, Discord).
++
++New-session commands use the configured default adapter, not the parent session's adapter. Bare `/new` and `!new` show directory choices with the current session's directory first. Keep Pi first in agent choices, examples, and setup guidance.
+ 
+ ## Before You Start
+ 
+
+commit 2ea15625a21b61fce7fc38c27d9b8d0d42677332
+Author: Author 1 [ec8a0e]
+Date:   2026-03-05 22:34:22 +0100
+
+    feat(cli): add tether context command and active-context switching
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5e75a1a..29192f1 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -114,12 +114,18 @@ tether delete <session-id>           # Delete a session
+ tether sync <session-id>             # Pull new messages from an attached external session
+ tether watch <session-id>            # Stream live output to the terminal
+ 
+-# Remote server
++# Context switching (kubectx style)
++tether context                       # Show active context
++tether context list                  # List all contexts (local + servers)
++tether context use <name>            # Switch active context
++tether context use local             # Switch back to local
++
++# Remote server (one-time override)
+ tether -H my-server list             # Connect to a remote Tether server
+ tether --server work list            # Use a named server from ~/.config/tether/servers.yaml
+ ```
+ 
+-Config precedence: env vars > local `.env` > `~/.config/tether/config.env`.
++Connection precedence: `--host/--port/--token` > `--server` > active context > `default` in servers.yaml > env vars > defaults.
+ 
+ ## Running Tests
+ 
+
+commit 3298d497ca73d74aa453b925f1dbc71f653a2ff8
+Author: Author 1 [ec8a0e]
+Date:   2026-02-27 09:53:53 +0100
+
+    feat: add tether verify command and HTML status dashboard at /
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1058c96..5e75a1a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -95,6 +95,7 @@ tether init                          # Interactive setup wizard
+ tether start                         # Start server (loads ~/.config/tether/config.env)
+ tether start --dev                   # Dev mode (no auth)
+ tether start --port 9000
++tether verify                        # Check server health and bridges
+ 
+ # Client commands (talk to running server)
+ tether status                        # Server health + session summary
+
+commit 8428a09cb253450d3db7f4ddf6d3e0fabe69472e
+Author: Author 1 [ec8a0e]
+Date:   2026-02-27 01:04:33 +0100
+
+    docs: add server deployment guide (systemd, Tailscale, SSH keys, remote CLI)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 757549e..1058c96 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -44,6 +44,7 @@ Read the relevant docs below based on what you'll be working on.
+ | Bridges | `docs/BRIDGES.md` | Telegram/Slack/Discord, subscriber routing, auto-approve |
+ | Runners | `docs/RUNNERS.md` | Runner protocol, adapters (claude_subprocess, codex, litellm, etc.) |
+ | MCP server | `docs/MCP_SERVER.md` | MCP tools, transport, config |
++| Server deployment | `docs/SERVER_MODE.md` | systemd, Tailscale, SSH keys, remote CLI |
+ | Code standards | `docs/CODE_STANDARDS.md` | Formatting, typing, logging conventions |
+ 
+ ### Historical / product context (optional)
+
+commit 4b622b0ddc1c8692fa573891e75122c056cb9bb9
+Author: Author 1 [ec8a0e]
+Date:   2026-02-27 01:02:10 +0100
+
+    chore(cleanup): remove web UI, SPA router, and build-ui make targets
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1b50330..757549e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,7 +4,7 @@ This file is the canonical entrypoint for AI agents working in this repository.
+ 
+ ## What is Tether
+ 
+-Local-first control plane for supervising AI coding agents. Start agents (Claude Code, Codex), monitor progress, review changes, approve actions — from mobile, browser, or messaging platforms (Telegram, Slack, Discord).
++Local-first control plane for supervising AI coding agents. Start agents (Claude Code, Codex), monitor progress, review changes, approve actions — from mobile or messaging platforms (Telegram, Slack, Discord).
+ 
+ ## Before You Start
+ 
+@@ -13,14 +13,13 @@ Local-first control plane for supervising AI coding agents. Start agents (Claude
+ Recommended path (installed via pipx/pip):
+ 1. `tether init` — interactive wizard (generates token, detects adapters, configures bridges)
+ 2. `tether start` — starts the server
+-3. Open `http://localhost:8787` — see phone access section below
++3. Connect via Telegram, Slack, or Discord, or use the CLI
+ 
+ From source:
+ 1. `make install` to install dependencies
+ 2. `cp .env.example .env` and configure
+ 3. `make start` to run (or `make start-codex` for Codex)
+ 4. `make verify` to check everything works
+-5. Open `http://localhost:8787`
+ 
+ ### If you're developing on the codebase
+ 
+@@ -44,7 +43,6 @@ Read the relevant docs below based on what you'll be working on.
+ | Session engine | `docs/SESSION_ENGINE.md` | Store, state machine, event pipeline, locking |
+ | Bridges | `docs/BRIDGES.md` | Telegram/Slack/Discord, subscriber routing, auto-approve |
+ | Runners | `docs/RUNNERS.md` | Runner protocol, adapters (claude_subprocess, codex, litellm, etc.) |
+-| Web UI | `docs/WEB_UI.md` | Vue 3 frontend, views, composables, dev server |
+ | MCP server | `docs/MCP_SERVER.md` | MCP tools, transport, config |
+ | Code standards | `docs/CODE_STANDARDS.md` | Formatting, typing, logging conventions |
+ 
+@@ -74,10 +72,6 @@ agent/                  # Python backend
+     store.py            # Session store + JSONL event log
+     main.py             # App entrypoint
+   tests/                # pytest test suite
+-ui/                     # Vue 3 mobile-first PWA
+-  src/
+-    views/              # Page components
+-    composables/        # Shared logic (useSession, useSSE, etc.)
+ background/             # Specs, docs, plans (not runtime code)
+ ```
+ 
+@@ -86,12 +80,11 @@ background/             # Specs, docs, plans (not runtime code)
+ ## Dev Commands
+ 
+ ```bash
+-make install            # Install Python + Node dependencies
+-make start              # Build UI and start agent
+-make start-codex        # Build UI, start codex-sdk-sidecar, run agent
+-make dev-ui             # Run UI dev server (hot reload) - run agent separately
++make install            # Install Python dependencies
++make start              # Build sidecars and start agent
++make start-codex        # Start codex-sdk-sidecar and run agent
+ make test               # Run pytest
+-make verify             # Health check agent + UI
++make verify             # Health check agent
+ ```
+ 
+ ### CLI (installed package)
+@@ -104,7 +97,6 @@ tether start --port 9000
+ 
+ # Client commands (talk to running server)
+ tether status                        # Server health + session summary
+-tether open                          # Open web UI in browser
+ tether list                          # List Tether sessions
+ tether list -s running               # Filter by state
+ tether list -d .                     # Filter by directory
+@@ -119,6 +111,10 @@ tether interrupt <session-id>        # Interrupt a running session
+ tether delete <session-id>           # Delete a session
+ tether sync <session-id>             # Pull new messages from an attached external session
+ tether watch <session-id>            # Stream live output to the terminal
++
++# Remote server
++tether -H my-server list             # Connect to a remote Tether server
++tether --server work list            # Use a named server from ~/.config/tether/servers.yaml
+ ```
+ 
+ Config precedence: env vars > local `.env` > `~/.config/tether/config.env`.
+@@ -156,16 +152,6 @@ See `docs/CODE_STANDARDS.md` for full details.
+ 
+ ---
+ 
+-## Phone Access
+-
+-To access from a phone on the same network:
+-1. Find the computer's IP address
+-2. Open firewall port 8787:
+-   - **Linux (ufw):** `sudo ufw allow 8787/tcp`
+-   - **Linux (firewalld):** `sudo firewall-cmd --add-port=8787/tcp --permanent && sudo firewall-cmd --reload`
+-   - **macOS:** System Settings > Network > Firewall > Allow incoming
+-3. Open `http://<ip>:8787` on phone
+-
+ ## Docker
+ 
+ Docker support has been removed. Tether is designed to run locally so it can
+
+commit 14b2ec25d1778581d064a2056d472352ca8b2616
+Author: Author 1 [ec8a0e]
+Date:   2026-02-27 00:03:45 +0100
+
+    feat(cli): add tether watch, friendly no-adapter error, rewrite README to lead with attach flow
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 91a8333..1b50330 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -118,6 +118,7 @@ tether input <session-id> "message"  # Send input to a session
+ tether interrupt <session-id>        # Interrupt a running session
+ tether delete <session-id>           # Delete a session
+ tether sync <session-id>             # Pull new messages from an attached external session
++tether watch <session-id>            # Stream live output to the terminal
+ ```
+ 
+ Config precedence: env vars > local `.env` > `~/.config/tether/config.env`.
+
+commit 5b265bb983037a8cf836b1b591daf7a5faaecd2c
+Author: Author 1 [ec8a0e]
+Date:   2026-02-26 21:46:50 +0100
+
+    feat(cli): add tether new command and improve init wizard agent detection
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 10f2058..91a8333 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -109,6 +109,8 @@ tether list                          # List Tether sessions
+ tether list -s running               # Filter by state
+ tether list -d .                     # Filter by directory
+ tether list --external               # Discover external sessions
++tether new [directory]               # Create a new session
++tether new . -a opencode -m "fix tests"  # Create and start immediately
+ tether attach <external-id>          # Attach an external session
+ tether attach                        # Pick from sessions in current dir
+ tether attach <id> -p discord        # Attach with Discord thread
+
+commit d01b63e10085dd2e3420e6e06a2ed44741ec5201
+Author: Author 1 [ec8a0e]
+Date:   2026-02-25 08:19:59 +0100
+
+    docs: update AGENTS.md with client CLI commands and runner list
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f08d2d9..10f2058 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -43,7 +43,7 @@ Read the relevant docs below based on what you'll be working on.
+ | --- | --- | --- |
+ | Session engine | `docs/SESSION_ENGINE.md` | Store, state machine, event pipeline, locking |
+ | Bridges | `docs/BRIDGES.md` | Telegram/Slack/Discord, subscriber routing, auto-approve |
+-| Runners | `docs/RUNNERS.md` | Runner protocol, adapters (claude_subprocess, codex, claude_api) |
++| Runners | `docs/RUNNERS.md` | Runner protocol, adapters (claude_subprocess, codex, litellm, etc.) |
+ | Web UI | `docs/WEB_UI.md` | Vue 3 frontend, views, composables, dev server |
+ | MCP server | `docs/MCP_SERVER.md` | MCP tools, transport, config |
+ | Code standards | `docs/CODE_STANDARDS.md` | Formatting, typing, logging conventions |
+@@ -64,7 +64,7 @@ Read the relevant docs below based on what you'll be working on.
+ agent/                  # Python backend
+   tether/
+     api/                # FastAPI routes (sessions, events, directories, deps)
+-    runner/             # Execution adapters (claude_subprocess, claude_api, codex_*)
++    runner/             # Execution adapters (claude_subprocess, codex_*, litellm, etc.)
+     bridges/            # Messaging bridges (telegram, slack, discord)
+     mcp/                # MCP server (tools, transport)
+     cli.py              # CLI entry point (tether start, tether init)
+@@ -97,10 +97,25 @@ make verify             # Health check agent + UI
+ ### CLI (installed package)
+ 
+ ```bash
+-tether init             # Interactive setup wizard
+-tether start            # Start server (loads ~/.config/tether/config.env)
+-tether start --dev      # Dev mode (no auth)
++tether init                          # Interactive setup wizard
++tether start                         # Start server (loads ~/.config/tether/config.env)
++tether start --dev                   # Dev mode (no auth)
+ tether start --port 9000
++
++# Client commands (talk to running server)
++tether status                        # Server health + session summary
++tether open                          # Open web UI in browser
++tether list                          # List Tether sessions
++tether list -s running               # Filter by state
++tether list -d .                     # Filter by directory
++tether list --external               # Discover external sessions
++tether attach <external-id>          # Attach an external session
++tether attach                        # Pick from sessions in current dir
++tether attach <id> -p discord        # Attach with Discord thread
++tether input <session-id> "message"  # Send input to a session
++tether interrupt <session-id>        # Interrupt a running session
++tether delete <session-id>           # Delete a session
++tether sync <session-id>             # Pull new messages from an attached external session
+ ```
+ 
+ Config precedence: env vars > local `.env` > `~/.config/tether/config.env`.
+
+commit 181e53076c56ff1df1502385744b098d7845edd2
+Author: Author 1 [ec8a0e]
+Date:   2026-02-09 21:24:30 +0100
+
+    Update docs for runner rename, architecture diagrams, and event distribution
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 0dc1a05..f08d2d9 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -43,7 +43,7 @@ Read the relevant docs below based on what you'll be working on.
+ | --- | --- | --- |
+ | Session engine | `docs/SESSION_ENGINE.md` | Store, state machine, event pipeline, locking |
+ | Bridges | `docs/BRIDGES.md` | Telegram/Slack/Discord, subscriber routing, auto-approve |
+-| Runners | `docs/RUNNERS.md` | Runner protocol, adapters (claude_local, codex, claude_api) |
++| Runners | `docs/RUNNERS.md` | Runner protocol, adapters (claude_subprocess, codex, claude_api) |
+ | Web UI | `docs/WEB_UI.md` | Vue 3 frontend, views, composables, dev server |
+ | MCP server | `docs/MCP_SERVER.md` | MCP tools, transport, config |
+ | Code standards | `docs/CODE_STANDARDS.md` | Formatting, typing, logging conventions |
+@@ -64,7 +64,7 @@ Read the relevant docs below based on what you'll be working on.
+ agent/                  # Python backend
+   tether/
+     api/                # FastAPI routes (sessions, events, directories, deps)
+-    runner/             # Execution adapters (claude_local, claude_api, codex_*)
++    runner/             # Execution adapters (claude_subprocess, claude_api, codex_*)
+     bridges/            # Messaging bridges (telegram, slack, discord)
+     mcp/                # MCP server (tools, transport)
+     cli.py              # CLI entry point (tether start, tether init)
+
+commit 8636b5d5144e5ef98a68036e048ca7c116b0fa90
+Author: Author 1 [ec8a0e]
+Date:   2026-02-08 15:10:28 +0100
+
+    Add CLI init wizard and config loader
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c947234..0dc1a05 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -10,12 +10,17 @@ Local-first control plane for supervising AI coding agents. Start agents (Claude
+ 
+ ### If you're helping a user set up Tether
+ 
+-Guide them through setup:
++Recommended path (installed via pipx/pip):
++1. `tether init` — interactive wizard (generates token, detects adapters, configures bridges)
++2. `tether start` — starts the server
++3. Open `http://localhost:8787` — see phone access section below
++
++From source:
+ 1. `make install` to install dependencies
+ 2. `cp .env.example .env` and configure
+ 3. `make start` to run (or `make start-codex` for Codex)
+ 4. `make verify` to check everything works
+-5. Open `http://localhost:8787` — see phone access section below
++5. Open `http://localhost:8787`
+ 
+ ### If you're developing on the codebase
+ 
+@@ -62,6 +67,9 @@ agent/                  # Python backend
+     runner/             # Execution adapters (claude_local, claude_api, codex_*)
+     bridges/            # Messaging bridges (telegram, slack, discord)
+     mcp/                # MCP server (tools, transport)
++    cli.py              # CLI entry point (tether start, tether init)
++    config.py           # Layered .env file loader
++    init_wizard.py      # Interactive setup wizard
+     models.py           # Session + event models
+     store.py            # Session store + JSONL event log
+     main.py             # App entrypoint
+@@ -86,6 +94,17 @@ make test               # Run pytest
+ make verify             # Health check agent + UI
+ ```
+ 
++### CLI (installed package)
++
++```bash
++tether init             # Interactive setup wizard
++tether start            # Start server (loads ~/.config/tether/config.env)
++tether start --dev      # Dev mode (no auth)
++tether start --port 9000
++```
++
++Config precedence: env vars > local `.env` > `~/.config/tether/config.env`.
++
+ ## Running Tests
+ 
+ ```bash
+
+commit 4d80eeb916cfaea0c5123698d7ad03292ac4b5b9
+Author: Author 1 [ec8a0e]
+Date:   2026-02-07 23:22:54 +0100
+
+    Document local startup and remove Docker references
+
+diff --git a/AGENTS.md b/AGENTS.md
+index aec7e1a..c947234 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -79,12 +79,11 @@ background/             # Specs, docs, plans (not runtime code)
+ 
+ ```bash
+ make install            # Install Python + Node dependencies
+-make start              # Start agent (Claude adapter)
+-make start-codex        # Start agent (Codex adapter)
+-make dev                # Start with hot reload (agent + UI)
++make start              # Build UI and start agent
++make start-codex        # Build UI, start codex-sdk-sidecar, run agent
++make dev-ui             # Run UI dev server (hot reload) - run agent separately
+ make test               # Run pytest
+ make verify             # Health check agent + UI
+-make lint               # Run Black formatter check
+ ```
+ 
+ ## Running Tests
+@@ -130,13 +129,10 @@ To access from a phone on the same network:
+    - **macOS:** System Settings > Network > Firewall > Allow incoming
+ 3. Open `http://<ip>:8787` on phone
+ 
+-## Docker Alternative
++## Docker
+ 
+-```bash
+-make docker-start
+-```
+-
+-Map host directories in `docker-compose.yml` for file system access. Native setup (`make start`) is recommended.
++Docker support has been removed. Tether is designed to run locally so it can
++attach to existing sessions and operate directly on your filesystem.
+ 
+ ---
+ 
+
+commit aa61e0da6612279ffafcd5ee2a86933d0fb67ccb
+Author: Author 1 [ec8a0e]
+Date:   2026-02-07 18:37:19 +0100
+
+    Move codebase docs from background/ to docs/
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bf45980..aec7e1a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -29,19 +29,19 @@ Read the relevant docs below based on what you'll be working on.
+ 
+ | Document | What it covers |
+ | --- | --- |
+-| `background/DATA_MODEL.md` | Session model, states, event types, runtime state |
+-| `background/API_REFERENCE.md` | All REST endpoints, SSE event types, auth |
++| `docs/DATA_MODEL.md` | Session model, states, event types, runtime state |
++| `docs/API_REFERENCE.md` | All REST endpoints, SSE event types, auth |
+ 
+ ### Read based on what you're working on
+ 
+ | Area | Document | When to read |
+ | --- | --- | --- |
+-| Session engine | `background/SESSION_ENGINE.md` | Store, state machine, event pipeline, locking |
+-| Bridges | `background/BRIDGES.md` | Telegram/Slack/Discord, subscriber routing, auto-approve |
+-| Runners | `background/RUNNERS.md` | Runner protocol, adapters (claude_local, codex, claude_api) |
+-| Web UI | `background/WEB_UI.md` | Vue 3 frontend, views, composables, dev server |
+-| MCP server | `background/MCP_SERVER.md` | MCP tools, transport, config |
+-| Code standards | `background/CODE_STANDARDS.md` | Formatting, typing, logging conventions |
++| Session engine | `docs/SESSION_ENGINE.md` | Store, state machine, event pipeline, locking |
++| Bridges | `docs/BRIDGES.md` | Telegram/Slack/Discord, subscriber routing, auto-approve |
++| Runners | `docs/RUNNERS.md` | Runner protocol, adapters (claude_local, codex, claude_api) |
++| Web UI | `docs/WEB_UI.md` | Vue 3 frontend, views, composables, dev server |
++| MCP server | `docs/MCP_SERVER.md` | MCP tools, transport, config |
++| Code standards | `docs/CODE_STANDARDS.md` | Formatting, typing, logging conventions |
+ 
+ ### Historical / product context (optional)
+ 
+@@ -116,7 +116,7 @@ Refactor bridge subscriber routing
+ - **Logging**: structlog with request identifiers
+ - **Docstrings**: For non-trivial logic; keep concise
+ 
+-See `background/CODE_STANDARDS.md` for full details.
++See `docs/CODE_STANDARDS.md` for full details.
+ 
+ ---
+ 
+
+commit b4b9c0f53d5e48af62bb034883a2a4abf26ab043
+Author: Author 1 [ec8a0e]
+Date:   2026-02-07 18:36:08 +0100
+
+    Rewrite AGENTS.md and README.md to reflect current features
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2bee8d3..bf45980 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,190 +1,149 @@
+ # AI Agent Instructions
+ 
+-This file is the canonical instructions entrypoint for AI agents working in this repository.
++This file is the canonical entrypoint for AI agents working in this repository.
+ 
+-## First Step
++## What is Tether
+ 
+-**Ask the user what they want to do:**
+-- Set up and run Tether for personal use
+-- Develop on the Tether repository
++Local-first control plane for supervising AI coding agents. Start agents (Claude Code, Codex), monitor progress, review changes, approve actions — from mobile, browser, or messaging platforms (Telegram, Slack, Discord).
+ 
+-If they want to **develop**, direct them to CONTRIBUTING.md and get out of their way.
++## Before You Start
+ 
+-If they want to **set up Tether**, continue with the instructions below.
++### If you're helping a user set up Tether
+ 
+----
+-
+-## Project Overview
+-
+-Tether is a **local-first control plane for supervising AI work**. It lets you start, monitor,
+-and guide AI-driven tasks from anywhere (especially your phone), without giving up control,
+-visibility, or ownership of your environment.
++Guide them through setup:
++1. `make install` to install dependencies
++2. `cp .env.example .env` and configure
++3. `make start` to run (or `make start-codex` for Codex)
++4. `make verify` to check everything works
++5. Open `http://localhost:8787` — see phone access section below
+ 
+-Key principles:
+-- **Local-first**: Runs on your machine, no cloud dependency
+-- **Human-in-the-loop**: AI is not autonomous; human remains in control
+-- **Observable over magical**: Visible logs, explicit diffs, simple primitives
++### If you're developing on the codebase
+ 
+-## Prerequisites
++Read the relevant docs below based on what you'll be working on.
+ 
+-- Python 3.10+
+-- Node.js 20+
+-- Git
+-
+-## Setup
+-
+-```bash
+-# Clone the repository
+-git clone https://github.com/larsderidder/tether.git
+-cd tether
++---
+ 
+-# Install dependencies
+-make install
++## Documentation Guide
+ 
+-# Copy the example config
+-cp .env.example .env
+-```
++### Always read (shared references)
+ 
+-### Configure .env
++| Document | What it covers |
++| --- | --- |
++| `background/DATA_MODEL.md` | Session model, states, event types, runtime state |
++| `background/API_REFERENCE.md` | All REST endpoints, SSE event types, auth |
+ 
+-1. **Ask the user** which AI model they want to use: **Claude** (default) or **Codex**
++### Read based on what you're working on
+ 
+-2. (Recommended) Generate a secure token and update `.env`:
+-   - Set `TETHER_AGENT_TOKEN` to a random value (e.g., `openssl rand -hex 16`)
+-   - If user chose Codex, set `TETHER_AGENT_ADAPTER=codex_sdk_sidecar`
+-   - **Show the user the token** - it’s needed for the web UI, API requests, and MCP server calls when auth is enabled
++| Area | Document | When to read |
++| --- | --- | --- |
++| Session engine | `background/SESSION_ENGINE.md` | Store, state machine, event pipeline, locking |
++| Bridges | `background/BRIDGES.md` | Telegram/Slack/Discord, subscriber routing, auto-approve |
++| Runners | `background/RUNNERS.md` | Runner protocol, adapters (claude_local, codex, claude_api) |
++| Web UI | `background/WEB_UI.md` | Vue 3 frontend, views, composables, dev server |
++| MCP server | `background/MCP_SERVER.md` | MCP tools, transport, config |
++| Code standards | `background/CODE_STANDARDS.md` | Formatting, typing, logging conventions |
+ 
+-3. Start the agent:
+-   ```bash
+-   # For Claude (default)
+-   make start
++### Historical / product context (optional)
+ 
+-   # For Codex
+-   make start-codex
+-   ```
++| Document | Purpose |
++| --- | --- |
++| `background/GOAL.md` | Project philosophy and success criteria |
++| `background/ROADMAP.md` | Original development phases |
++| `background/PRODUCT_STATEMENT.md` | Product positioning |
+ 
+-## Verify
++---
+ 
+-Run the verify script (checks both agent API and UI):
++## Project Layout
+ 
+-```bash
+-make verify
++```
++agent/                  # Python backend
++  tether/
++    api/                # FastAPI routes (sessions, events, directories, deps)
++    runner/             # Execution adapters (claude_local, claude_api, codex_*)
++    bridges/            # Messaging bridges (telegram, slack, discord)
++    mcp/                # MCP server (tools, transport)
++    models.py           # Session + event models
++    store.py            # Session store + JSONL event log
++    main.py             # App entrypoint
++  tests/                # pytest test suite
++ui/                     # Vue 3 mobile-first PWA
++  src/
++    views/              # Page components
++    composables/        # Shared logic (useSession, useSSE, etc.)
++background/             # Specs, docs, plans (not runtime code)
+ ```
+ 
+-Or manually:
+-1. Open http://localhost:8787 in a browser
+-2. The Tether UI should load
+-
+-## Phone Access
+-
+-To access Tether from a phone on the same network:
+-
+-1. Find the computer's IP address
+-2. Open the firewall port:
+-
+-   **Linux (firewalld):**
+-   ```bash
+-   sudo firewall-cmd --add-port=8787/tcp --permanent && sudo firewall-cmd --reload
+-   ```
+-
+-   **Linux (ufw):**
+-   ```bash
+-   sudo ufw allow 8787/tcp
+-   ```
+-
+-   **macOS:**
+-   System Settings > Network > Firewall > Options > Allow incoming connections
+-
+-3. Open `http://<computer-ip>:8787` on the phone
+-
+-## Docker Alternative
++---
+ 
+-If the user has trouble with Python/Node dependencies, Docker can be used as a backup:
++## Dev Commands
+ 
+ ```bash
+-make docker-start
++make install            # Install Python + Node dependencies
++make start              # Start agent (Claude adapter)
++make start-codex        # Start agent (Codex adapter)
++make dev                # Start with hot reload (agent + UI)
++make test               # Run pytest
++make verify             # Health check agent + UI
++make lint               # Run Black formatter check
+ ```
+ 
+-**Important:** The Docker setup requires mapping host directories for the agent to access code repositories. Add volume mounts to `docker-compose.yml`:
++## Running Tests
+ 
+-```yaml
+-services:
+-  agent:
+-    volumes:
+-      - /home/username:/home/username
++```bash
++cd agent && python -m pytest tests/ -v          # All tests
++cd agent && python -m pytest tests/test_foo.py  # Single file
+ ```
+ 
+-The native setup (`make start`) is recommended as it has direct file system access.
+-
+-## Troubleshooting
+-
+-If `make install` fails:
+-- Check Python version: `python --version` (needs 3.10+)
+-- Check Node version: `node --version` (needs 20+)
+-
+-If `make start` fails:
+-- Check if port 8787 is in use: `lsof -i :8787`
+-- Check the error output for missing dependencies
+-
+-## Next Steps
+-
+-Once running, the user can:
+-- Access from phone: open `http://<computer-ip>:8787` on the same network
+-- See README.md for configuration options
+-- See CONTRIBUTING.md for development setup
+-
+ ---
+ 
+ ## Git Commit Policy
+ 
+-**Follow these rules exactly:**
+-
+-- Use a **single-line commit message** (no multi-line descriptions)
+-- Keep messages concise and descriptive
+-- Use **sentence case** (e.g., "Add feature" not "add feature")
++- **Single-line** commit messages (no multi-line body)
++- **Sentence case** (e.g., "Add feature" not "add feature")
++- Concise and descriptive
+ 
+ Examples:
+ ```
+ Add settings module tests
+-Refactor sidecar into modular structure with centralized settings
+ Fix token validation in auth middleware
++Refactor bridge subscriber routing
+ ```
+ 
+ ## Code Standards
+ 
+-- **Python**: Use Black formatter (`cd agent && python -m black .`)
+-- **Type hints**: Keep annotations up to date; prefer modern syntax (`list`, `dict`, `| None`)
+-- **Logging**: Use structured logging (structlog) with request identifiers
+-- **Docstrings**: Use for non-trivial logic; keep concise
++- **Python**: Black formatter (`cd agent && python -m black .`)
++- **Type hints**: Modern syntax (`list`, `dict`, `str | None`)
++- **Logging**: structlog with request identifiers
++- **Docstrings**: For non-trivial logic; keep concise
+ 
+ See `background/CODE_STANDARDS.md` for full details.
+ 
+-## Architecture
++---
++
++## Phone Access
+ 
+-Components:
+-- **Agent (Python/FastAPI)**: HTTP API, SSE streaming, static UI hosting
+-- **UI (Vue 3)**: Mobile-first interface for session monitoring
+-- **Runner**: Execution adapter (Codex CLI, Claude, etc.)
++To access from a phone on the same network:
++1. Find the computer's IP address
++2. Open firewall port 8787:
++   - **Linux (ufw):** `sudo ufw allow 8787/tcp`
++   - **Linux (firewalld):** `sudo firewall-cmd --add-port=8787/tcp --permanent && sudo firewall-cmd --reload`
++   - **macOS:** System Settings > Network > Firewall > Allow incoming
++3. Open `http://<ip>:8787` on phone
+ 
+-See `background/ARCHITECTURE.md` for details.
++## Docker Alternative
+ 
+-## Key Background Documents
++```bash
++make docker-start
++```
+ 
+-For more context, see the `background/` directory, especially:
++Map host directories in `docker-compose.yml` for file system access. Native setup (`make start`) is recommended.
+ 
+-| Document | Purpose |
+-| --- | --- |
+-| `background/GOAL.md` | Project philosophy and success criteria |
+-| `background/ARCHITECTURE.md` | System components and data flow |
+-| `background/PROTOCOL.md` | HTTP API and SSE protocol specification |
+-| `background/RUNNER_SPEC.md` | Runner contract and event semantics |
+-| `background/CODE_STANDARDS.md` | Formatting, typing, logging standards |
+-| `background/ROADMAP.md` | Development phases and priorities |
++---
+ 
+ ## Design Principles
+ 
+-- Local-first
+-- Explicit > implicit
+-- Observable > automated
+-- Simple > clever
+-- Human remains in control
++- Local-first — runs on your machine, no cloud
++- Human-in-the-loop — AI is supervised, not autonomous
++- Observable over magical — visible logs, explicit diffs
++- Explicit over implicit
++- Simple over clever
+
+commit 141dd7783fa526cd6f51a098a60b6feca7408ac8
+Author: Author 1 [ec8a0e]
+Date:   2026-02-07 11:43:22 +0100
+
+    Update repository owner to larsderidder
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 89e839b..2bee8d3 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -35,7 +35,7 @@ Key principles:
+ 
+ ```bash
+ # Clone the repository
+-git clone https://github.com/XIThing/tether.git
++git clone https://github.com/larsderidder/tether.git
+ cd tether
+ 
+ # Install dependencies
+
+commit 8ddbe9aa5497cd61dddce5470239d55781b2dd5f
+Author: Author 1 [ec8a0e]
+Date:   2026-02-07 11:38:22 +0100
+
+    Consolidate agent instructions
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5849481..89e839b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,4 +1,6 @@
+-# Setup Instructions for AI Agents
++# AI Agent Instructions
++
++This file is the canonical instructions entrypoint for AI agents working in this repository.
+ 
+ ## First Step
+ 
+@@ -6,12 +8,23 @@
+ - Set up and run Tether for personal use
+ - Develop on the Tether repository
+ 
+-If they want to **develop**, direct them to CONTRIBUTING.md for the development setup.
++If they want to **develop**, direct them to CONTRIBUTING.md and get out of their way.
+ 
+ If they want to **set up Tether**, continue with the instructions below.
+ 
+ ---
+ 
++## Project Overview
++
++Tether is a **local-first control plane for supervising AI work**. It lets you start, monitor,
++and guide AI-driven tasks from anywhere (especially your phone), without giving up control,
++visibility, or ownership of your environment.
++
++Key principles:
++- **Local-first**: Runs on your machine, no cloud dependency
++- **Human-in-the-loop**: AI is not autonomous; human remains in control
++- **Observable over magical**: Visible logs, explicit diffs, simple primitives
++
+ ## Prerequisites
+ 
+ - Python 3.10+
+@@ -119,3 +132,59 @@ Once running, the user can:
+ - Access from phone: open `http://<computer-ip>:8787` on the same network
+ - See README.md for configuration options
+ - See CONTRIBUTING.md for development setup
++
++---
++
++## Git Commit Policy
++
++**Follow these rules exactly:**
++
++- Use a **single-line commit message** (no multi-line descriptions)
++- Keep messages concise and descriptive
++- Use **sentence case** (e.g., "Add feature" not "add feature")
++
++Examples:
++```
++Add settings module tests
++Refactor sidecar into modular structure with centralized settings
++Fix token validation in auth middleware
++```
++
++## Code Standards
++
++- **Python**: Use Black formatter (`cd agent && python -m black .`)
++- **Type hints**: Keep annotations up to date; prefer modern syntax (`list`, `dict`, `| None`)
++- **Logging**: Use structured logging (structlog) with request identifiers
++- **Docstrings**: Use for non-trivial logic; keep concise
++
++See `background/CODE_STANDARDS.md` for full details.
++
++## Architecture
++
++Components:
++- **Agent (Python/FastAPI)**: HTTP API, SSE streaming, static UI hosting
++- **UI (Vue 3)**: Mobile-first interface for session monitoring
++- **Runner**: Execution adapter (Codex CLI, Claude, etc.)
++
++See `background/ARCHITECTURE.md` for details.
++
++## Key Background Documents
++
++For more context, see the `background/` directory, especially:
++
++| Document | Purpose |
++| --- | --- |
++| `background/GOAL.md` | Project philosophy and success criteria |
++| `background/ARCHITECTURE.md` | System components and data flow |
++| `background/PROTOCOL.md` | HTTP API and SSE protocol specification |
++| `background/RUNNER_SPEC.md` | Runner contract and event semantics |
++| `background/CODE_STANDARDS.md` | Formatting, typing, logging standards |
++| `background/ROADMAP.md` | Development phases and priorities |
++
++## Design Principles
++
++- Local-first
++- Explicit > implicit
++- Observable > automated
++- Simple > clever
++- Human remains in control
+
+commit 2eaea4e92832e563fcac6f832d53a07cd4166405
+Author: Author 1 [ec8a0e]
+Date:   2026-02-04 18:45:58 +0100
+
+    MCP support
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6cb58da..5849481 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -36,10 +36,10 @@ cp .env.example .env
+ 
+ 1. **Ask the user** which AI model they want to use: **Claude** (default) or **Codex**
+ 
+-2. Generate a secure token and update `.env`:
++2. (Recommended) Generate a secure token and update `.env`:
+    - Set `TETHER_AGENT_TOKEN` to a random value (e.g., `openssl rand -hex 16`)
+    - If user chose Codex, set `TETHER_AGENT_ADAPTER=codex_sdk_sidecar`
+-   - **Show the user the token** - they need it to log in to the web UI
++   - **Show the user the token** - it’s needed for the web UI, API requests, and MCP server calls when auth is enabled
+ 
+ 3. Start the agent:
+    ```bash
+
+commit ddc5c8f5e6443217b7a5e3c4cdc2b23b95564a78
+Author: Author 1 [ec8a0e]
+Date:   2026-02-03 17:58:19 +0100
+
+    Use telegram group chats / topics as main
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c59df38..6cb58da 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,6 +1,16 @@
+ # Setup Instructions for AI Agents
+ 
+-Help the user set up and run Tether.
++## First Step
++
++**Ask the user what they want to do:**
++- Set up and run Tether for personal use
++- Develop on the Tether repository
++
++If they want to **develop**, direct them to CONTRIBUTING.md for the development setup.
++
++If they want to **set up Tether**, continue with the instructions below.
++
++---
+ 
+ ## Prerequisites
+ 
+
+commit f05cdb50c3c0d2b1e61a2f362535d26a59fbf3bb
+Author: Author 1 [ec8a0e]
+Date:   2026-01-26 16:30:09 +0100
+
+    update setup docs and env config
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2629b23..c59df38 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -18,10 +18,28 @@ cd tether
+ # Install dependencies
+ make install
+ 
+-# Start the agent
+-make start
++# Copy the example config
++cp .env.example .env
+ ```
+ 
++### Configure .env
++
++1. **Ask the user** which AI model they want to use: **Claude** (default) or **Codex**
++
++2. Generate a secure token and update `.env`:
++   - Set `TETHER_AGENT_TOKEN` to a random value (e.g., `openssl rand -hex 16`)
++   - If user chose Codex, set `TETHER_AGENT_ADAPTER=codex_sdk_sidecar`
++   - **Show the user the token** - they need it to log in to the web UI
++
++3. Start the agent:
++   ```bash
++   # For Claude (default)
++   make start
++
++   # For Codex
++   make start-codex
++   ```
++
+ ## Verify
+ 
+ Run the verify script (checks both agent API and UI):
+@@ -70,7 +88,7 @@ make docker-start
+ services:
+   agent:
+     volumes:
+-      - /path/to/repos:/path/to/repos
++      - /home/username:/home/username
+ ```
+ 
+ The native setup (`make start`) is recommended as it has direct file system access.
+
+commit 4d6719e9551a583dca71ba451731067dfbea5025
+Author: Author 1 [ec8a0e]
+Date:   2026-01-26 15:11:19 +0100
+
+    Rename smoke-test.sh to verify.sh
+
+diff --git a/AGENTS.md b/AGENTS.md
+index dd77afa..2629b23 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -24,10 +24,10 @@ make start
+ 
+ ## Verify
+ 
+-Run the smoke test (checks both agent API and UI):
++Run the verify script (checks both agent API and UI):
+ 
+ ```bash
+-make smoke-test
++make verify
+ ```
+ 
+ Or manually:
+
+commit 457d4eb7b99346dc17f5b8582870553ebec29539
+Author: Author 1 [ec8a0e]
+Date:   2026-01-26 14:40:19 +0100
+
+    Add AGENTS.md for AI-assisted setup and smoke test script
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..dd77afa
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,93 @@
++# Setup Instructions for AI Agents
++
++Help the user set up and run Tether.
++
++## Prerequisites
++
++- Python 3.10+
++- Node.js 20+
++- Git
++
++## Setup
++
++```bash
++# Clone the repository
++git clone https://github.com/XIThing/tether.git
++cd tether
++
++# Install dependencies
++make install
++
++# Start the agent
++make start
++```
++
++## Verify
++
++Run the smoke test (checks both agent API and UI):
++
++```bash
++make smoke-test
++```
++
++Or manually:
++1. Open http://localhost:8787 in a browser
++2. The Tether UI should load
++
++## Phone Access
++
++To access Tether from a phone on the same network:
++
++1. Find the computer's IP address
++2. Open the firewall port:
++
++   **Linux (firewalld):**
++   ```bash
++   sudo firewall-cmd --add-port=8787/tcp --permanent && sudo firewall-cmd --reload
++   ```
++
++   **Linux (ufw):**
++   ```bash
++   sudo ufw allow 8787/tcp
++   ```
++
++   **macOS:**
++   System Settings > Network > Firewall > Options > Allow incoming connections
++
++3. Open `http://<computer-ip>:8787` on the phone
++
++## Docker Alternative
++
++If the user has trouble with Python/Node dependencies, Docker can be used as a backup:
++
++```bash
++make docker-start
++```
++
++**Important:** The Docker setup requires mapping host directories for the agent to access code repositories. Add volume mounts to `docker-compose.yml`:
++
++```yaml
++services:
++  agent:
++    volumes:
++      - /path/to/repos:/path/to/repos
++```
++
++The native setup (`make start`) is recommended as it has direct file system access.
++
++## Troubleshooting
++
++If `make install` fails:
++- Check Python version: `python --version` (needs 3.10+)
++- Check Node version: `node --version` (needs 20+)
++
++If `make start` fails:
++- Check if port 8787 is in use: `lsof -i :8787`
++- Check the error output for missing dependencies
++
++## Next Steps
++
++Once running, the user can:
++- Access from phone: open `http://<computer-ip>:8787` on the same network
++- See README.md for configuration options
++- See CONTRIBUTING.md for development setup

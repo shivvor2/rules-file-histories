@@ -1,0 +1,318 @@
+commit c8c7b25fb9162d3b321081eafd0d20eb3983df6d
+Author: Author 1 [d27017]
+Date:   2026-08-12 17:39:14 -0500
+
+    Adopt Cursor-native agent guidance
+    
+    Cursor only applies project rules from .cursor/rules, so the
+    previous .agents layout left mise and deprecation guidance
+    unloaded. Skills and the .tasks workflow are dropped in favor of
+    Cursor Plan mode, while glossary, practices, and deprecation
+    policy move into focused rules and reference files. AGENTS.md
+    stays as a short orientation map only.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index fad381f..74a017e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,50 +1,9 @@
+ # Agent orientation
+ 
+-## Repo map
+-
+-Discover layout from the repo root (README, CONTRIBUTING, package manifests). Do not assume paths from a prior codebase version—this project may be rewritten.
++Discover layout from the repo root (README, CONTRIBUTING, package manifests). Do not assume stale paths.
+ 
+ | Path | Role |
+ | --- | --- |
+-| `.agents/` | Agent skills and shared references ([agentskills.io](https://agentskills.io/)) |
+-| `.agents/skills/tasks/` | Brainstorm / plan / execute workflow and task-folder contract |
+-| `.config/mise/` | Dev tools, `mise run fix` / `test` / `build` tasks ([mise](https://mise.jdx.dev/)) |
+-| `.cursor/rules/mise.mdc` | Agents: use `mise run fix` for lint/format (not `check`) |
+-| `.tasks/` | Ephemeral request folders (gitignored `*.md`; see tasks README in skills) |
+-
+-Record discovered paths (source, tests, CI, docs) in `plan.md` when planning a rewrite or greenfield work.
+-
+-Run `mise run init` once after clone. For lint/format during agent work, use **`mise run fix`** (not `mise run check`; CI runs `check` in Actions).
+-
+-## Workflow
+-
+-1. **tasks-brainstorm** — explore options without committing ([`.agents/skills/tasks/brainstorm/`](.agents/skills/tasks/brainstorm/)).
+-2. **tasks-plan** — write `.tasks/<slug>-<id>/` with `plan.md` and numbered tasks ([`.agents/skills/tasks/plan/`](.agents/skills/tasks/plan/)).
+-3. **tasks-execute** — implement one task at a time ([`.agents/skills/tasks/execute/`](.agents/skills/tasks/execute/)).
+-4. **GitHub sync** (future) — stub in `tasks/execute/scripts/github-sync.sh`.
+-
+-## Skills index
+-
+-| Skill | Path | When to use |
+-| --- | --- | --- |
+-| tasks-brainstorm | [`.agents/skills/tasks/brainstorm/SKILL.md`](.agents/skills/tasks/brainstorm/SKILL.md) | Ambiguous or multi-approach requests; chat-only |
+-| tasks-plan | [`.agents/skills/tasks/plan/SKILL.md`](.agents/skills/tasks/plan/SKILL.md) | Scaffold and fill `.tasks/<slug>-<id>/`; validate before handoff |
+-| tasks-execute | [`.agents/skills/tasks/execute/SKILL.md`](.agents/skills/tasks/execute/SKILL.md) | Implement from an existing `.tasks/` folder |
+-| ubiquitous-language | [`.agents/skills/ubiquitous-language/SKILL.md`](.agents/skills/ubiquitous-language/SKILL.md) | Align vocabulary or maintain the project glossary |
+-
+-Skills follow [Agent Skills](https://agentskills.io/). Templates under each skill's `assets/`; contracts under [`.agents/skills/tasks/README.md`](.agents/skills/tasks/README.md) and [`.agents/references/`](.agents/references/).
+-
+-## Practices index
+-
+-| Reference | Topic |
+-| --- | --- |
+-| [`.agents/references/practices.md`](.agents/references/practices.md) | Engineering practices |
+-| [`.agents/references/task-schema.md`](.agents/references/task-schema.md) | Task file frontmatter and lifecycle |
+-| [`.agents/references/definition-of-done.md`](.agents/references/definition-of-done.md) | Definition of Done |
+-| [`.agents/references/adapters.md`](.agents/references/adapters.md) | GitHub issue adapter (stub) |
+-| [`.agents/references/deprecations.md`](.agents/references/deprecations.md) | Deprecation lifecycle and warning format |
+-| [`.agents/references/deprecations-register.md`](.agents/references/deprecations-register.md) | Deprecation ledger (id, dates, status) |
+-
+-## Task storage
+-
+-Ephemeral instances: `.tasks/<slug>-<shorthash>/` with `plan.md` and `NNNN-<task-slug>.md`. Full contract: [`.agents/skills/tasks/README.md`](.agents/skills/tasks/README.md).
++| `.config/mise/` | Dev tools and tasks ([mise](https://mise.jdx.dev/)) |
++| `.cursor/rules/` | Cursor project rules |
++| `.cursor/references/` | Glossary and deprecation ledger |
+
+commit 013840d053d84c34b969056521c048dabd63337f
+Author: Author 1 [d27017]
+Date:   2026-05-25 21:37:58 -0500
+
+    Add reusable git profiles and memory commands
+    
+    Users can save git identity settings as named profiles in shared
+    memory, link them to repositories, and re-apply them when paths or
+    machines change. Repository configure, sync, and relocate flows
+    register each clone, keep branch settings in per-repo memory, and
+    migrate older config keys out of .git/config.
+    
+    Inspection is split by intent: memory status summarizes stores;
+    memory profiles and memory repositories list catalogs; git, repo,
+    and profile status show context for the current install or
+    repository. Hook list becomes hook status; legacy show-workflows
+    points at the new path. Interactive prompts support edit-or-accept
+    and batch choices, with --non-interactive for scripts.
+    
+    Unit tests cover display output, catalogs, status commands, hook
+    discovery (including legacy hook-list filenames), help registry,
+    and legacy aliases. Docs and deprecation entries record the moved
+    commands.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 0e007ac..fad381f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -30,6 +30,7 @@ Run `mise run init` once after clone. For lint/format during agent work, use **`
+ | tasks-brainstorm | [`.agents/skills/tasks/brainstorm/SKILL.md`](.agents/skills/tasks/brainstorm/SKILL.md) | Ambiguous or multi-approach requests; chat-only |
+ | tasks-plan | [`.agents/skills/tasks/plan/SKILL.md`](.agents/skills/tasks/plan/SKILL.md) | Scaffold and fill `.tasks/<slug>-<id>/`; validate before handoff |
+ | tasks-execute | [`.agents/skills/tasks/execute/SKILL.md`](.agents/skills/tasks/execute/SKILL.md) | Implement from an existing `.tasks/` folder |
++| ubiquitous-language | [`.agents/skills/ubiquitous-language/SKILL.md`](.agents/skills/ubiquitous-language/SKILL.md) | Align vocabulary or maintain the project glossary |
+ 
+ Skills follow [Agent Skills](https://agentskills.io/). Templates under each skill's `assets/`; contracts under [`.agents/skills/tasks/README.md`](.agents/skills/tasks/README.md) and [`.agents/references/`](.agents/references/).
+ 
+
+commit c0592c32b664dd2cc68510cba0594f62dc802920
+Author: Author 1 [d27017]
+Date:   2026-05-23 09:07:55 -0500
+
+    Introduce object-first CLI with legacy aliases
+    
+    Users interact with git, repo, hook, work, and release
+    objects instead of twenty flat command names. Legacy names
+    such as start-work and deliver-work keep working through
+    hidden shims and git aliases, with deprecation warnings
+    that point to migrate commands.
+    
+    Hook scripts move to flat files under
+    .config/elegant-git/hooks, with migrate tooling that
+    preserves permissions, moves leftover .workflows content,
+    and suggests exact git add paths. A deprecation register
+    documents the transition through Jan 2027.
+    
+    The rewrite also adds canonical command IDs, a testable git
+    runner, generated shell completion, and fixes for legacy
+    shim recursion, rebase detection, and missing upstream
+    reporting on new branches.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 45867ff..0e007ac 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -41,6 +41,8 @@ Skills follow [Agent Skills](https://agentskills.io/). Templates under each skil
+ | [`.agents/references/task-schema.md`](.agents/references/task-schema.md) | Task file frontmatter and lifecycle |
+ | [`.agents/references/definition-of-done.md`](.agents/references/definition-of-done.md) | Definition of Done |
+ | [`.agents/references/adapters.md`](.agents/references/adapters.md) | GitHub issue adapter (stub) |
++| [`.agents/references/deprecations.md`](.agents/references/deprecations.md) | Deprecation lifecycle and warning format |
++| [`.agents/references/deprecations-register.md`](.agents/references/deprecations-register.md) | Deprecation ledger (id, dates, status) |
+ 
+ ## Task storage
+ 
+
+commit 007b4c6202eb60b2974981262bfd933a4427b884
+Author: Author 1 [d27017]
+Date:   2026-05-22 07:46:33 -0500
+
+    Reorganize agent workflow skills under tasks
+    
+    Brainstorm, plan, and execute now live under .agents/skills/tasks/
+    with clearer skill descriptions and automatic validate/verify
+    scripts. The task-folder contract moved into the skills tree so
+    .tasks/ can stay gitignored while agents still have onboarding
+    docs. AGENTS.md and references point at the new paths.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 18dbc18..45867ff 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -7,9 +7,10 @@ Discover layout from the repo root (README, CONTRIBUTING, package manifests). Do
+ | Path | Role |
+ | --- | --- |
+ | `.agents/` | Agent skills and shared references ([agentskills.io](https://agentskills.io/)) |
++| `.agents/skills/tasks/` | Brainstorm / plan / execute workflow and task-folder contract |
+ | `.config/mise/` | Dev tools, `mise run fix` / `test` / `build` tasks ([mise](https://mise.jdx.dev/)) |
+ | `.cursor/rules/mise.mdc` | Agents: use `mise run fix` for lint/format (not `check`) |
+-| `.tasks/` | Request plans and executable task files |
++| `.tasks/` | Ephemeral request folders (gitignored `*.md`; see tasks README in skills) |
+ 
+ Record discovered paths (source, tests, CI, docs) in `plan.md` when planning a rewrite or greenfield work.
+ 
+@@ -17,30 +18,30 @@ Run `mise run init` once after clone. For lint/format during agent work, use **`
+ 
+ ## Workflow
+ 
+-1. **Brainstorm** — explore options without committing (`.agents/skills/brainstorm/`).
+-2. **Plan** — pick an approach, write `.tasks/<slug>-<id>/` with `plan.md` and numbered tasks (`.agents/skills/plan/`).
+-3. **Execute** — implement tasks one at a time, update status, verify DoD (`.agents/skills/execute/`).
+-4. **GitHub sync** (future) — stub adapter in `execute/scripts/github-sync.sh`.
++1. **tasks-brainstorm** — explore options without committing ([`.agents/skills/tasks/brainstorm/`](.agents/skills/tasks/brainstorm/)).
++2. **tasks-plan** — write `.tasks/<slug>-<id>/` with `plan.md` and numbered tasks ([`.agents/skills/tasks/plan/`](.agents/skills/tasks/plan/)).
++3. **tasks-execute** — implement one task at a time ([`.agents/skills/tasks/execute/`](.agents/skills/tasks/execute/)).
++4. **GitHub sync** (future) — stub in `tasks/execute/scripts/github-sync.sh`.
+ 
+ ## Skills index
+ 
+ | Skill | Path | When to use |
+ | --- | --- | --- |
+-| brainstorm | [`.agents/skills/brainstorm/SKILL.md`](.agents/skills/brainstorm/SKILL.md) | Ambiguous or multi-approach requests; chat-only exploration |
+-| plan | [`.agents/skills/plan/SKILL.md`](.agents/skills/plan/SKILL.md) | Scaffold and fill `.tasks/<slug>-<id>/`; run `validate-folder.sh` before handoff |
+-| execute | [`.agents/skills/execute/SKILL.md`](.agents/skills/execute/SKILL.md) | Implement tasks from an existing `.tasks/` folder |
++| tasks-brainstorm | [`.agents/skills/tasks/brainstorm/SKILL.md`](.agents/skills/tasks/brainstorm/SKILL.md) | Ambiguous or multi-approach requests; chat-only |
++| tasks-plan | [`.agents/skills/tasks/plan/SKILL.md`](.agents/skills/tasks/plan/SKILL.md) | Scaffold and fill `.tasks/<slug>-<id>/`; validate before handoff |
++| tasks-execute | [`.agents/skills/tasks/execute/SKILL.md`](.agents/skills/tasks/execute/SKILL.md) | Implement from an existing `.tasks/` folder |
+ 
+-Skills follow [Agent Skills](https://agentskills.io/) ([spec](https://agentskills.io/specification), [authoring guide](https://agentskills.io/skill-creation/best-practices)). Templates live under each skill's `assets/`; shared contracts under `.agents/references/`.
++Skills follow [Agent Skills](https://agentskills.io/). Templates under each skill's `assets/`; contracts under [`.agents/skills/tasks/README.md`](.agents/skills/tasks/README.md) and [`.agents/references/`](.agents/references/).
+ 
+ ## Practices index
+ 
+ | Reference | Topic |
+ | --- | --- |
+-| [`.agents/references/practices.md`](.agents/references/practices.md) | Engineering practices enforced during plan and execute |
++| [`.agents/references/practices.md`](.agents/references/practices.md) | Engineering practices |
+ | [`.agents/references/task-schema.md`](.agents/references/task-schema.md) | Task file frontmatter and lifecycle |
+-| [`.agents/references/definition-of-done.md`](.agents/references/definition-of-done.md) | Definition of Done checklist |
+-| [`.agents/references/adapters.md`](.agents/references/adapters.md) | GitHub issue adapter contract (stub) |
++| [`.agents/references/definition-of-done.md`](.agents/references/definition-of-done.md) | Definition of Done |
++| [`.agents/references/adapters.md`](.agents/references/adapters.md) | GitHub issue adapter (stub) |
+ 
+ ## Task storage
+ 
+-Active work lives in [`.tasks/`](.tasks/). Each request gets a folder `<slug>-<shorthash>/` containing `plan.md` and `NNNN-<task-slug>.md` files. See [`.tasks/README.md`](.tasks/README.md).
++Ephemeral instances: `.tasks/<slug>-<shorthash>/` with `plan.md` and `NNNN-<task-slug>.md`. Full contract: [`.agents/skills/tasks/README.md`](.agents/skills/tasks/README.md).
+
+commit 532a65b29a2282be9d1eb4157a6801042f45a56f
+Author: Author 1 [d27017]
+Date:   2026-05-21 23:49:01 -0500
+
+    Bootstrap mise and Go module for rewrite
+    
+    Replace the Haskell Stack quality pipeline with mise-driven
+    CI and lay down the Go module skeleton the planned rewrite
+    needs. Contributors and agents get a single entry point for
+    install, check, build, and test instead of ad-hoc shell and
+    Docker workflows.
+    
+    Add `.config/mise` tasks and hk hooks (under `.config/`), pin
+    Go 1.25.6 and cobra, and document that local work should use
+    `mise run fix` while Actions runs `mise run check`. Agent
+    execute guidance now stops after one task per run unless asked
+    otherwise. `install.bash` is reformatted only; runtime behavior
+    is unchanged.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 0f48132..18dbc18 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -7,10 +7,14 @@ Discover layout from the repo root (README, CONTRIBUTING, package manifests). Do
+ | Path | Role |
+ | --- | --- |
+ | `.agents/` | Agent skills and shared references ([agentskills.io](https://agentskills.io/)) |
++| `.config/mise/` | Dev tools, `mise run fix` / `test` / `build` tasks ([mise](https://mise.jdx.dev/)) |
++| `.cursor/rules/mise.mdc` | Agents: use `mise run fix` for lint/format (not `check`) |
+ | `.tasks/` | Request plans and executable task files |
+ 
+ Record discovered paths (source, tests, CI, docs) in `plan.md` when planning a rewrite or greenfield work.
+ 
++Run `mise run init` once after clone. For lint/format during agent work, use **`mise run fix`** (not `mise run check`; CI runs `check` in Actions).
++
+ ## Workflow
+ 
+ 1. **Brainstorm** — explore options without committing (`.agents/skills/brainstorm/`).
+
+commit d09fe2a6a72bf5e6a4c0ad193ca601f6283a35c1
+Author: Author 1 [d27017]
+Date:   2026-05-21 23:03:54 -0500
+
+    Add plan-driven agent skills
+    
+    Agents can explore options, record decisions, and break work into
+    tracked tasks before implementation. The workflow uses portable
+    Agent Skills under .agents/, with shared practices and scaffolding
+    scripts; local task folders stay out of version control. Workflow
+    hooks were adjusted to match the current rewrite focus.
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..0f48132
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,42 @@
++# Agent orientation
++
++## Repo map
++
++Discover layout from the repo root (README, CONTRIBUTING, package manifests). Do not assume paths from a prior codebase version—this project may be rewritten.
++
++| Path | Role |
++| --- | --- |
++| `.agents/` | Agent skills and shared references ([agentskills.io](https://agentskills.io/)) |
++| `.tasks/` | Request plans and executable task files |
++
++Record discovered paths (source, tests, CI, docs) in `plan.md` when planning a rewrite or greenfield work.
++
++## Workflow
++
++1. **Brainstorm** — explore options without committing (`.agents/skills/brainstorm/`).
++2. **Plan** — pick an approach, write `.tasks/<slug>-<id>/` with `plan.md` and numbered tasks (`.agents/skills/plan/`).
++3. **Execute** — implement tasks one at a time, update status, verify DoD (`.agents/skills/execute/`).
++4. **GitHub sync** (future) — stub adapter in `execute/scripts/github-sync.sh`.
++
++## Skills index
++
++| Skill | Path | When to use |
++| --- | --- | --- |
++| brainstorm | [`.agents/skills/brainstorm/SKILL.md`](.agents/skills/brainstorm/SKILL.md) | Ambiguous or multi-approach requests; chat-only exploration |
++| plan | [`.agents/skills/plan/SKILL.md`](.agents/skills/plan/SKILL.md) | Scaffold and fill `.tasks/<slug>-<id>/`; run `validate-folder.sh` before handoff |
++| execute | [`.agents/skills/execute/SKILL.md`](.agents/skills/execute/SKILL.md) | Implement tasks from an existing `.tasks/` folder |
++
++Skills follow [Agent Skills](https://agentskills.io/) ([spec](https://agentskills.io/specification), [authoring guide](https://agentskills.io/skill-creation/best-practices)). Templates live under each skill's `assets/`; shared contracts under `.agents/references/`.
++
++## Practices index
++
++| Reference | Topic |
++| --- | --- |
++| [`.agents/references/practices.md`](.agents/references/practices.md) | Engineering practices enforced during plan and execute |
++| [`.agents/references/task-schema.md`](.agents/references/task-schema.md) | Task file frontmatter and lifecycle |
++| [`.agents/references/definition-of-done.md`](.agents/references/definition-of-done.md) | Definition of Done checklist |
++| [`.agents/references/adapters.md`](.agents/references/adapters.md) | GitHub issue adapter contract (stub) |
++
++## Task storage
++
++Active work lives in [`.tasks/`](.tasks/). Each request gets a folder `<slug>-<shorthash>/` containing `plan.md` and `NNNN-<task-slug>.md` files. See [`.tasks/README.md`](.tasks/README.md).

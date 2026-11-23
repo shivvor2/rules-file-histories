@@ -1,0 +1,809 @@
+commit 301ab07d7b43bcf12be7276db138d6d6421d6dda
+Author: Author 1 [b1b875]
+Date:   2026-07-17 04:02:31 -0600
+
+    feat(platform): environment self-model, error harness, lifecycle durability, adaptive scheduling, perf, tool timeouts
+    
+    Six page/window/lifecycle upgrades to the agent + harness + loop:
+    - environment.ts: a live capability/connectivity/device model (online, network,
+      WebGPU, battery, Compute Pressure, notifications). Folded into the run context
+      so the agent reasons about its own environment ("offline → no web_search").
+    - errors.ts: global net (onerror + unhandledrejection + ReportingObserver) →
+      debug log + last-error, so a dead worker or blocked request isn't silent.
+    - lifecycle.ts + resetOrphanedTasks: freeze/pagehide hooks + re-arm autonomy
+      tasks a tab discard interrupted, so the loop survives freeze/discard/close.
+    - scheduler: eases off under thermal pressure / low battery (shouldThrottle) and
+      re-arms on any environment change.
+    - perf.ts: PerformanceObserver long-task jank detection in the debug log.
+    - search tool fetches now bounded by AbortSignal.timeout so a slow proxy can't
+      stall a turn.
+    
+    All fail-safe (unsupported APIs no-op; worst case is today's behavior). tsc/
+    build/tests green.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5e2450d..813470e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -41,7 +41,7 @@ lna/
+ │           ├── voice/        session · transport (RealtimeSession over local STT→model→TTS) · asr (Whisper) · tts (Kokoro) · audio (mic+VAD+playback) · pcm · config
+ │           ├── net/          index (LNA fetch · bridge probe · /hw) · handshake (HMAC)
+ │           ├── storage/      idb · opfs (File System Access) · sql (sql.js SQLite)
+-│           ├── platform/     locks · tabs · wakelock · badge · bgfetch (Background Fetch) · pwa (share/file handlers · install)
++│           ├── platform/     locks · tabs · wakelock · badge · bgfetch (Background Fetch) · pwa (share/file handlers · install) · environment (live capability/connectivity/device model → run-context + adaptive scheduling) · errors (global error net) · lifecycle (freeze/pagehide durability) · perf (long-task jank)
+ │           ├── tools/        search (web_search + read_url, in-browser rerank) · plan (update_plan) · schedule (schedule_task; cron) · subagent (read-only research fan-out)
+ │           └── hitl/         approvals (tool approval + MCP elicitation)
+ ├── servers/                  @automo/servers — the local access daemon
+
+commit 8eb073da629483f56d7352d45c9444d8bc8e453e
+Author: Author 1 [b1b875]
+Date:   2026-07-17 03:25:18 -0600
+
+    feat(sandbox): run the in-browser Pyodide sandbox in a worker
+    
+    Pyodide, just-bash, and isomorphic-git ran on the main thread, so in-browser
+    exec/git janked the UI. They now run in a dedicated worker: sandbox.worker.ts
+    hosts the existing InBrowserSandboxSession and dispatches session calls by name;
+    worker-client.ts is a main-thread proxy (state mirrored, pre-stop hooks kept
+    local since they carry a function). A liveness ping falls back to the direct
+    main-thread client. scripts/build.ts builds it to dist/sandbox-worker.js.
+    tsc/build green; runtime needs a real browser to confirm — the fallback keeps
+    in-browser exec working regardless.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b87db94..5e2450d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -36,7 +36,7 @@ lna/
+ │           │   ├── model/    model (provider-aware; resolveBrainModel) · browser-model (SDK Model over transformers.js OR web-llm) · transport (LocalAgentTransport + HITL loop)
+ │           │   ├── context/  run-context (AutomoContext) · compact · trim · guardrails · profile (local personalization)
+ │           │   └── autonomy/ tasks (durable IndexedDB queue; MCP Task projection) · loop (tick reducer) · scheduler (precise timer + SW drain) · critic (output guardrail) · loopguard · cron · repair (JSON) · current (running-task id)
+-│           ├── sandbox/      index (BrowserSandboxClient — bridge RPC) · persist · roots · inbrowser/ (InBrowserSandboxClient: pyodide · fs · git · client — bridge-less)
++│           ├── sandbox/      index (BrowserSandboxClient — bridge RPC) · persist · roots · inbrowser/ (InBrowserSandboxClient: pyodide · fs · git · client — bridge-less; worker-client + sandbox.worker run it off the main thread)
+ │           ├── mcp/          index (instances) · server (SDK MCPServer; http + bridge-stdio + inpage transports; consumes MCP task status) · inpage (in-page stdio + built-in browser + automo-tasks servers) · shims/ (node:* browser shims)
+ │           ├── voice/        session · transport (RealtimeSession over local STT→model→TTS) · asr (Whisper) · tts (Kokoro) · audio (mic+VAD+playback) · pcm · config
+ │           ├── net/          index (LNA fetch · bridge probe · /hw) · handshake (HMAC)
+
+commit 89fd7e4d0fea68666d4d78eb889e3baa3982c02c
+Author: Author 1 [b1b875]
+Date:   2026-07-17 02:28:16 -0600
+
+    feat(web): wire SDK tracing → rich console + debug panel; docs fixes
+    
+    - observability (runtime/context/trace.ts): replace the SDK's default
+      OpenAI-hosted trace processor with a local one — buffer each run's span tree
+      (agent → generation → tool → guardrail) and render it with console
+      group/table (while the debug panel is open) + a one-line debug-log summary.
+      Was previously dark (default exporter needs an OpenAI key we don't have).
+    - logEvent now carries a %c AUTOMO badge so app logs stand out in devtools
+    - README: it's the product, not a "demo" — "Launch AUTOMO" / "Open AUTOMO"
+    - AGENTS.md: document the observability path
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6a49758..b87db94 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -63,6 +63,7 @@ lna/
+ - **Human-in-the-loop** (`transport.ts` + `hitl/approvals.ts`): tools with `needsApproval` pause the run (`result.interruptions`); the transport wraps the pause→approve→resume loop in one `createUIMessageStream` (`writer.merge` per run), then `state.approve/reject` and resumes from `result.state` — all within one streamed chat turn.
+ - **Guardrails** (`context/guardrails.ts`): agent + tool guardrails on `web_search`, gated on the `guardrails` setting. Focused on credential safety.
+ - **Personalization** (`context/profile.ts` + `Onboarding.tsx`): one local profile per browser (name/focus/tone, `automo.profile` in localStorage), captured by a non-blocking first-run overlay and folded into the agent's instructions.
++- **Observability** (`runtime/context/trace.ts`): `installObservability()` replaces the SDK's default (OpenAI-hosted) trace processor with a local one — buffers each run's span tree (agent → generation → tool → guardrail) and renders it with the console group/table API (only while the debug panel is open) plus a one-line summary in the debug log. `logEvent` carries a `%c` AUTOMO badge. Per-turn token usage from `RunContext.usage`.
+ - **Sessions & snapshots**: multi-conversation history (IndexedDB, UIMessages); snapshots persist the real sandbox workspace (`persistWorkspace` tar) + conversation.
+ 
+ ## The bridge (`servers/bridge.ts`)
+
+commit 452563ededda602c374df03451b9b74c3e3dd922
+Author: Author 1 [b1b875]
+Date:   2026-07-17 01:24:38 -0600
+
+    docs: rewrite README with pro formatting; make AGENTS.md accurate
+    
+    - README: centered hero (logo + product screenshot), live status badges,
+      GitHub alerts, capability table + progressive-disclosure <details>, quickstart
+      first, testing + autonomy sections. Every claim verified against the code.
+    - AGENTS.md: fix the layout tree for this session's changes — build scripts →
+      web/scripts/, compiler.ts rename, runtime/{autonomy,model,context} reorg, the
+      autonomy loop + MCP Tasks bridge, the tools (plan/schedule/research), tests/.
+    - add docs/screenshot.png (real connect screen) as the README hero
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 77b464b..6a49758 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -2,7 +2,7 @@
+ 
+ AUTOMO is a **local-first browser AI agent**. It's a static page on GitHub Pages; the "backend" is the visitor's own machine — their local model, files, shell, and MCP tools — reached over Chrome's **Local Network Access (LNA)**. The page has no server it controls; it orchestrates *your* local compute.
+ 
+-**AUTOMO is a real `@openai/agents` SandboxAgent, running in the browser.** Not a reimplementation — the actual SDK. Inference goes to a local model over LNA (Ollama/vLLM/HF) **or a fully in-browser WebGPU engine**; the SDK's sandbox (shell, filesystem/apply_patch, skills, memory, compaction) runs **either** on the machine via the bridge **or** entirely in-page (Pyodide + just-bash + isomorphic-git) — **bridge-optional**. There's a local voice mode and it's an installable PWA. The chat surface is the **Vercel AI SDK UI** (`useChat`), driven by a custom transport that runs the agent locally.
++**AUTOMO is a real `@openai/agents` SandboxAgent, running in the browser.** Not a reimplementation — the actual SDK. Inference goes to a local model over LNA (Ollama/vLLM/HF) **or a fully in-browser WebGPU engine**; the SDK's sandbox (shell, filesystem/apply_patch, skills, memory, compaction) runs **either** on the machine via the bridge **or** entirely in-page (Pyodide + just-bash + isomorphic-git) — **bridge-optional**. There's an opt-in **autonomous loop**, a local voice mode, and it's an installable PWA. The chat surface is the **Vercel AI SDK UI** (`useChat`), driven by a custom transport that runs the agent locally.
+ 
+ The repo is named `lna` for historical reasons (it started as an LNA reference).
+ 
+@@ -14,45 +14,55 @@ A public HTTPS page can, with one user-granted LNA permission, open a connection
+ 
+ ```
+ lna/
+-├── package.json              workspace root; scripts: bridge
++├── package.json              workspace root; scripts: serve, bridge
+ ├── web/                      @automo/web — THE agent (React + Tailwind, bundled by Bun → static Pages site)
+ │   ├── index.html            entry (root div + main.tsx); SEO <head> + service worker injected at build
+-│   ├── build.ts              Bun.build → dist/ (React Compiler + Tailwind), inject SEO, gen sw.js, copy public/
+-│   ├── react-compiler-plugin.ts   runs babel-plugin-react-compiler over .tsx
++│   ├── compiler.ts           Bun plugin: runs babel-plugin-react-compiler over .tsx
++│   ├── playwright.config.ts  E2E config (chromium · mobile-chrome · webkit; webServer builds+serves dist)
+ │   ├── bunfig.toml           dev-server Tailwind plugin
++│   ├── scripts/              build.ts (Bun.build → dist/: React Compiler + Tailwind, inject SEO, gen sw.js,
++│   │                         copy public/, alias node:* → mcp shims, conditional-external heavy deps)
++│   │                         · gen-skills-index.ts (generate the lazy-skills index from .agents/skills)
++│   ├── tests/                unit/ (bun:test) · e2e/ (Playwright specs) · smoke/ (in-browser harness)
++│   │                         · preview.ts (static server for dist) · visual-smoke.ts (Bun.WebView)
+ │   ├── public/               favicon/icons, og-image, robots.txt, sitemap.xml, manifest.webmanifest (URL-tokenized)
+ │   └── src/
+ │       ├── main.tsx · App.tsx · store.ts (external store) · styles.css
+ │       ├── chat.tsx          ChatProvider/useAutomoChat — useChat + session persistence + multimodal + image-gen
+-│       ├── components/       Header · ConnectGate · Thread · Composer · Settings · Approvals · DebugPanel
++│       ├── components/       Header · ConnectGate · Thread · Composer · Settings · Approvals · DebugPanel · Onboarding · Plan
+ │       └── lib/              (foldered by domain; each folder's index.ts preserves `from "./X"`)
+-│           ├── agent/        index (sandbox lifecycle · sessions · snapshots · boot) · build (buildAgent) · connect (providers · models · image)
+-│           ├── runtime/      transport (LocalAgentTransport + HITL loop) · model (provider-aware; resolveBrainModel) · browser-model (SDK Model over transformers.js OR web-llm) · context · guardrails · compact
++│           ├── agent/        index (sandbox lifecycle · sessions · snapshots · boot) · build (buildAgent + skills.generated) · connect (providers · models · image)
++│           ├── runtime/
++│           │   ├── model/    model (provider-aware; resolveBrainModel) · browser-model (SDK Model over transformers.js OR web-llm) · transport (LocalAgentTransport + HITL loop)
++│           │   ├── context/  run-context (AutomoContext) · compact · trim · guardrails · profile (local personalization)
++│           │   └── autonomy/ tasks (durable IndexedDB queue; MCP Task projection) · loop (tick reducer) · scheduler (precise timer + SW drain) · critic (output guardrail) · loopguard · cron · repair (JSON) · current (running-task id)
+ │           ├── sandbox/      index (BrowserSandboxClient — bridge RPC) · persist · roots · inbrowser/ (InBrowserSandboxClient: pyodide · fs · git · client — bridge-less)
+-│           ├── mcp/          index (instances) · server (SDK MCPServer; http + bridge-stdio + inpage transports) · inpage (in-page stdio + built-in browser server) · shims/ (node:* browser shims)
++│           ├── mcp/          index (instances) · server (SDK MCPServer; http + bridge-stdio + inpage transports; consumes MCP task status) · inpage (in-page stdio + built-in browser + automo-tasks servers) · shims/ (node:* browser shims)
+ │           ├── voice/        session · transport (RealtimeSession over local STT→model→TTS) · asr (Whisper) · tts (Kokoro) · audio (mic+VAD+playback) · pcm · config
+ │           ├── net/          index (LNA fetch · bridge probe · /hw) · handshake (HMAC)
+ │           ├── storage/      idb · opfs (File System Access) · sql (sql.js SQLite)
+ │           ├── platform/     locks · tabs · wakelock · badge · bgfetch (Background Fetch) · pwa (share/file handlers · install)
+-│           ├── tools/        search (web_search + read_url, in-browser rerank)
++│           ├── tools/        search (web_search + read_url, in-browser rerank) · plan (update_plan) · schedule (schedule_task; cron) · subagent (read-only research fan-out)
+ │           └── hitl/         approvals (tool approval + MCP elicitation)
+ ├── servers/                  @automo/servers — the local access daemon
+ │   └── bridge.ts             WS ⇄ (sandbox host via UnixLocalSandboxClient + stdio pipe) + HTTP /hw probe; HMAC-gated
+ ├── inference/                @automo/inference — hardware detection + provider-agnostic model access
+ │   └── hardware · provider · transformers · webllm · embed   detect→recommend; Ollama/vLLM/HF/in-browser(transformers.js|web-llm); embeddings rerank
+ ├── .agents/skills/           repo-hosted skills the SandboxAgent can load (skills capability, via gitRepo)
+-└── .github/workflows/pages.yml   bun install + bun run build → deploy web/dist
++└── .github/workflows/        pages.yml (build → deploy web/dist) · e2e.yml (unit + Playwright on push/PR)
+ ```
+ 
+ ## How the agent works
+ 
+-- **Chat**: `useChat` (`@ai-sdk/react`) with `LocalAgentTransport` (in `transport.ts`). `sendMessages` converts UIMessages → agent input (text + `input_image`), runs `run(SandboxAgent, input, { sandbox, stream: true })`, and returns `createAiSdkUiMessageStream(run)` (from `@openai/agents-extensions/ai-sdk-ui`) as the UIMessage stream. No server. `chat.tsx` owns per-session `UIMessage` persistence (IndexedDB), image-gen, clear/compact/stop/regenerate.
+-- **Model**: a provider layer (`@automo/inference`) over **Ollama / vLLM / HuggingFace / in-browser**. In-browser is real: `browser` = transformers.js (ONNX), `webllm` = MLC web-llm — both drive the agent through `BrowserModel` (a custom SDK `Model`). `runtime/model.ts` is provider-aware (vLLM native Responses = native apply_patch + compaction; Ollama/HF = `ChatCompletions` shim) and exposes `resolveBrainModel()` so **voice reuses the same model** (no second brain). Hardware detection (WebGPU incl. maxStorageBinding + VRAM budget · oscpu · WebGL renderer · WASM SIMD+threads · mobile · battery), idle-scheduled and refined by the bridge `/hw` probe, recommends a size on Connect.
+-- **Capabilities** (the SDK's): `shell()`, `filesystem()` (apply_patch V4A), `skills()` (lazy `gitRepo`), `memory()`, `compaction()`. Plus `web_search` + `read_url` (in-browser semantic rerank / focus-passage extraction via `inference/embed.ts`) and **MCP via the real SDK client** — with **three transports** (http · bridge-stdio · **in-page stdio** over `node:*` shims) and elicitation / roots / tasks. One typed `AutomoContext` threads through everything.
++- **Chat**: `useChat` (`@ai-sdk/react`) with `LocalAgentTransport` (`runtime/model/transport.ts`). `sendMessages` converts UIMessages → agent input (text + `input_image`), runs `run(SandboxAgent, input, { sandbox, stream: true })`, and returns `createAiSdkUiMessageStream(run)` (from `@openai/agents-extensions/ai-sdk-ui`) as the UIMessage stream. No server. `chat.tsx` owns per-session `UIMessage` persistence (IndexedDB), image-gen, clear/compact/stop/regenerate.
++- **Model**: a provider layer (`@automo/inference`) over **Ollama / vLLM / HuggingFace / in-browser**. In-browser is real: `browser` = transformers.js (ONNX), `webllm` = MLC web-llm — both drive the agent through `BrowserModel` (a custom SDK `Model`). `runtime/model/model.ts` is provider-aware (vLLM native Responses = native apply_patch + compaction; Ollama/HF = `ChatCompletions` shim) and exposes `resolveBrainModel()` so **voice, critic, and compaction reuse the same model** (no second brain). Hardware detection, idle-scheduled and refined by the bridge `/hw` probe, recommends a size on Connect.
++- **Tools & capabilities**: SDK capabilities `shell()`, `filesystem()` (apply_patch V4A), `skills()` (lazy `gitRepo`, index generated at build), `memory()`, `compaction()`. Function tools: `web_search` + `read_url` (in-browser semantic rerank / focus-passage extraction via `inference/embed.ts`), `update_plan`, `schedule_task`, `research`. **MCP via the real SDK client** — three transports (http · bridge-stdio · **in-page stdio** over `node:*` shims) and elicitation / roots / tasks. One typed `AutomoContext` threads through everything.
+ - **The sandbox — two backends**: `sandbox/index.ts` `BrowserSandboxClient` proxies over WS to the bridge's `UnixLocalSandboxClient` (real machine); `sandbox/inbrowser/` `InBrowserSandboxClient` implements the same SDK interface in-page (Pyodide + just-bash + isomorphic-git + the SDK's `applyDiff`), selectable in Settings. `ensureSandbox()` swaps clients; the agent is unchanged.
++- **Autonomy** (`runtime/autonomy/`, opt-in): a durable IndexedDB **task queue** (goals, deps, retries, budgets, cron) drained by an outer **loop** — `tick(now)` is an idempotent reducer, leader-elected via Web Locks, that runs one due task per tick through the same agent/sandbox. A **scheduler** arms a precise wall-clock timer off each task's `runAfter` (+ best-effort SW wake). Per run: a **critic** output guardrail (LLM-as-judge → retry on goal-fail), a **loop-guard** (volatile-ID-stripped result fingerprint), tolerant **JSON repair**, and RunState persist/resume on approval interrupts. The queue speaks the **MCP Tasks protocol** (status vocab aligned; `toMcpTask` projection; an in-page `automo-tasks` MCP server exposes list/get/cancel; `mcp/server.ts` mirrors task-augmented MCP tool status back onto the running autonomy task).
+ - **Voice**: `voice/` — a `RealtimeSession` (`@openai/agents-realtime`) over a custom in-browser transport (Whisper→shared model→Kokoro, AudioWorklet mic + VAD + barge-in), transcripts bridged into the chat thread.
+-- **Human-in-the-loop** (`transport.ts` + `approvals.ts`): tools with `needsApproval` pause the run (`result.interruptions`); the transport wraps the pause→approve→resume loop in one `createUIMessageStream` (`writer.merge` per run), awaits the user's decision via the approval registry, then `state.approve/reject` and resumes from `result.state` — all within one streamed chat turn.
+-- **Guardrails** (`guardrails.ts`): agent `inputGuardrails`/`outputGuardrails` + tool `inputGuardrails`/`outputGuardrails` on `web_search`, gated on the `guardrails` setting. Focused on credential safety.
++- **Human-in-the-loop** (`transport.ts` + `hitl/approvals.ts`): tools with `needsApproval` pause the run (`result.interruptions`); the transport wraps the pause→approve→resume loop in one `createUIMessageStream` (`writer.merge` per run), then `state.approve/reject` and resumes from `result.state` — all within one streamed chat turn.
++- **Guardrails** (`context/guardrails.ts`): agent + tool guardrails on `web_search`, gated on the `guardrails` setting. Focused on credential safety.
++- **Personalization** (`context/profile.ts` + `Onboarding.tsx`): one local profile per browser (name/focus/tone, `automo.profile` in localStorage), captured by a non-blocking first-run overlay and folded into the agent's instructions.
+ - **Sessions & snapshots**: multi-conversation history (IndexedDB, UIMessages); snapshots persist the real sandbox workspace (`persistWorkspace` tar) + conversation.
+ 
+ ## The bridge (`servers/bridge.ts`)
+@@ -73,11 +83,19 @@ bun run bridge        # BRIDGE_TOKEN=dev bun servers/bridge.ts → 127.0.0.1:796
+ 2. **CORS** — Ollama must allow the origin: `OLLAMA_ORIGINS='https://damionrashford.github.io' ollama serve`. AUTOMO diagnoses this exactly (a no-cors probe distinguishes "running but blocked" from "down").
+ 3. **Ollama running + a model pulled** (in-browser via `/api/pull`). The **bridge is optional**: chat + web_search work without it, and the **in-browser sandbox** (Settings) gives shell/filesystem/git in-page with nothing installed. Run the bridge for the *real* machine (real files, native binaries) + exact `/hw` sizing. A fully in-browser stack (WebGPU model + Pyodide sandbox + in-page MCP + voice) needs no daemon at all.
+ 
++## Testing
++
++- **Unit** (`bun test tests/unit`) — pure functions: JSON repair, loop-guard, cron, MCP-task projection.
++- **E2E** (`bunx playwright test`, config `web/playwright.config.ts`) — chromium · mobile-chrome · webkit, against the built bundle served by `tests/preview.ts` (`PUBLIC_PATH=/`). Covers the connect gate (incl. the command-clip regression), layout/no-overflow, the onboarding flow, and the connected app (network-mocked via a `window.fetch` stub — the app's `localFetch` sets `targetAddressSpace:"loopback"`, which headless Linux Chromium routes past `page.route`).
++- **Smoke** (`tests/smoke/`) — in-browser sql.js / MCP / Pyodide / embeddings. **Visual** (`tests/visual-smoke.ts`) — `Bun.WebView` screenshots.
++- New tests auto-discover (bun globs `tests/unit/*.test.ts`, Playwright globs `tests/e2e/*.spec.ts`); CI (`e2e.yml`) runs both on push/PR. See `web/tests/README.md`.
++
+ ## Conventions
+ 
+-- **Bun** everywhere. `web/` is React + Tailwind, compiled by the **React Compiler** and bundled by `bun build` to static `dist/`. `build.ts` also injects the SEO `<head>`, generates the service worker, and copies `public/`; the site URL is derived (CNAME → repo → env), never hardcoded. Verify UI with a screenshot; verify agent runs against a live bridge + Ollama (the Node-safe path in `sandbox.ts`/`transport.ts` runs under Bun for smoke tests).
++- **Bun** everywhere. `web/` is React + Tailwind, compiled by the **React Compiler** (`compiler.ts`) and bundled by `web/scripts/build.ts` to static `dist/`. The build injects the SEO `<head>`, generates the service worker + lazy-skills index, and copies `public/`; the site URL is derived (CNAME → repo → env), never hardcoded. Verify UI with a Playwright/`Bun.WebView` screenshot; verify agent runs against a live bridge + Ollama.
++- Build tooling lives under `web/scripts/` (not repo root) so it resolves `web/node_modules`.
+ - **Non-hosted by default** — the model is local; nothing touches a hosted service.
+-- `@openai/agents/sandbox/local` (`UnixLocalSandboxClient`) is **Node-only** — import it ONLY in `servers/bridge.ts`, never in the browser bundle. The browser bundles `@openai/agents` (+ `-core`, `-realtime`, `-extensions/ai-sdk-ui`), the raw `@modelcontextprotocol/sdk` client (the SDK's browser MCP classes are stubs that throw), `@automo/inference`, `ai`, `@ai-sdk/react`; and — when installed — the heavy in-browser deps (`@huggingface/transformers`, `@mlc-ai/web-llm`, `kokoro-js`, `sql.js`, `isomorphic-git`, `just-bash`; Pyodide from CDN). `build.ts` **conditionally externalizes** whichever of those aren't installed (dep-gated call sites throw a friendly message until added) and **aliases `node:*` → the `mcp/shims/`** so a bundled Node MCP server runs in-page. Three-workspace Bun repo: `web/` · `servers/` · `inference/`. **No file over ~235 LOC.**
++- `@openai/agents/sandbox/local` (`UnixLocalSandboxClient`) is **Node-only** — import it ONLY in `servers/bridge.ts`, never in the browser bundle. The browser bundles `@openai/agents` (+ `-core`, `-realtime`, `-extensions/ai-sdk-ui`), the raw `@modelcontextprotocol/sdk` client (the SDK's browser MCP classes are stubs that throw), `@automo/inference`, `ai`, `@ai-sdk/react`, `cron-schedule`; and — when installed — the heavy in-browser deps (`@huggingface/transformers`, `@mlc-ai/web-llm`, `kokoro-js`, `sql.js`, `isomorphic-git`, `just-bash`; Pyodide from CDN). `build.ts` **conditionally externalizes** whichever of those aren't installed and **aliases `node:*` → `mcp/shims/`** so a bundled Node MCP server runs in-page. Three-workspace Bun repo: `web/` · `servers/` · `inference/`. **No file over ~245 LOC.**
+ 
+ ## Deploy
+ 
+
+commit e7ff909b9b60a761c2cde8bf807f785a1d3c7cb8
+Author: Author 1 [b1b875]
+Date:   2026-07-16 16:44:45 -0600
+
+    docs(automo): README + AGENTS current — bridge-optional sandbox, in-browser model/voice/MCP, PWA, rerank
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 79b5d6d..77b464b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -2,7 +2,7 @@
+ 
+ AUTOMO is a **local-first browser AI agent**. It's a static page on GitHub Pages; the "backend" is the visitor's own machine — their local model, files, shell, and MCP tools — reached over Chrome's **Local Network Access (LNA)**. The page has no server it controls; it orchestrates *your* local compute.
+ 
+-**AUTOMO is a real `@openai/agents` SandboxAgent, running in the browser.** Not a reimplementation — the actual SDK. Inference goes to the local model over LNA; the sandbox (shell, filesystem/apply_patch, skills, memory, compaction) is the SDK's, hosted on the machine by the bridge and reached over LNA. The chat surface is the **Vercel AI SDK UI** (`useChat`), driven by a custom transport that runs the agent locally.
++**AUTOMO is a real `@openai/agents` SandboxAgent, running in the browser.** Not a reimplementation — the actual SDK. Inference goes to a local model over LNA (Ollama/vLLM/HF) **or a fully in-browser WebGPU engine**; the SDK's sandbox (shell, filesystem/apply_patch, skills, memory, compaction) runs **either** on the machine via the bridge **or** entirely in-page (Pyodide + just-bash + isomorphic-git) — **bridge-optional**. There's a local voice mode and it's an installable PWA. The chat surface is the **Vercel AI SDK UI** (`useChat`), driven by a custom transport that runs the agent locally.
+ 
+ The repo is named `lna` for historical reasons (it started as an LNA reference).
+ 
+@@ -25,22 +25,21 @@ lna/
+ │       ├── main.tsx · App.tsx · store.ts (external store) · styles.css
+ │       ├── chat.tsx          ChatProvider/useAutomoChat — useChat + session persistence + multimodal + image-gen
+ │       ├── components/       Header · ConnectGate · Thread · Composer · Settings · Approvals · DebugPanel
+-│       └── lib/
+-│           ├── agent/        index (sandbox lifecycle · sessions · snapshots · boot) · build (buildAgent + instructions) · connect (providers · models · image)
+-│           ├── transport.ts  LocalAgentTransport — runs the agent, createAiSdkUiMessageStream, HITL loop, token usage
+-│           ├── model.ts      provider-aware model shim (vLLM native Responses vs ChatCompletions fallback), OpenAI client over LNA
+-│           ├── context.ts    AutomoContext (session · settings · env · log) + buildContext
+-│           ├── sandbox.ts    BrowserSandboxClient/Session/Editor — RPC proxy to the bridge (HMAC · AbortSignal · pre-stop hooks)
+-│           ├── mcp.ts · mcp-server.ts   real @modelcontextprotocol/sdk client → SDK MCPServer (elicitation · roots · tasks)
+-│           ├── persist.ts · roots.ts    OPFS workspace cache + folder mirror/import; MCP roots
+-│           ├── search.ts · guardrails.ts · approvals.ts · compact.ts
+-│           ├── net.ts · handshake.ts    LNA fetch + bridge probe; HMAC handshake
+-│           ├── idb.ts · opfs.ts         IndexedDB + OPFS / File System Access
+-│           └── locks.ts · tabs.ts · wakelock.ts · badge.ts   Web Locks · BroadcastChannel · Wake Lock · Badging
++│       └── lib/              (foldered by domain; each folder's index.ts preserves `from "./X"`)
++│           ├── agent/        index (sandbox lifecycle · sessions · snapshots · boot) · build (buildAgent) · connect (providers · models · image)
++│           ├── runtime/      transport (LocalAgentTransport + HITL loop) · model (provider-aware; resolveBrainModel) · browser-model (SDK Model over transformers.js OR web-llm) · context · guardrails · compact
++│           ├── sandbox/      index (BrowserSandboxClient — bridge RPC) · persist · roots · inbrowser/ (InBrowserSandboxClient: pyodide · fs · git · client — bridge-less)
++│           ├── mcp/          index (instances) · server (SDK MCPServer; http + bridge-stdio + inpage transports) · inpage (in-page stdio + built-in browser server) · shims/ (node:* browser shims)
++│           ├── voice/        session · transport (RealtimeSession over local STT→model→TTS) · asr (Whisper) · tts (Kokoro) · audio (mic+VAD+playback) · pcm · config
++│           ├── net/          index (LNA fetch · bridge probe · /hw) · handshake (HMAC)
++│           ├── storage/      idb · opfs (File System Access) · sql (sql.js SQLite)
++│           ├── platform/     locks · tabs · wakelock · badge · bgfetch (Background Fetch) · pwa (share/file handlers · install)
++│           ├── tools/        search (web_search + read_url, in-browser rerank)
++│           └── hitl/         approvals (tool approval + MCP elicitation)
+ ├── servers/                  @automo/servers — the local access daemon
+-│   └── bridge.ts             WS ⇄ (sandbox host via UnixLocalSandboxClient + stdio pipe); HMAC-gated
++│   └── bridge.ts             WS ⇄ (sandbox host via UnixLocalSandboxClient + stdio pipe) + HTTP /hw probe; HMAC-gated
+ ├── inference/                @automo/inference — hardware detection + provider-agnostic model access
+-│   └── hardware.ts · provider.ts · transformers.ts   detect → recommend; Ollama / vLLM / HuggingFace / in-browser
++│   └── hardware · provider · transformers · webllm · embed   detect→recommend; Ollama/vLLM/HF/in-browser(transformers.js|web-llm); embeddings rerank
+ ├── .agents/skills/           repo-hosted skills the SandboxAgent can load (skills capability, via gitRepo)
+ └── .github/workflows/pages.yml   bun install + bun run build → deploy web/dist
+ ```
+@@ -48,9 +47,10 @@ lna/
+ ## How the agent works
+ 
+ - **Chat**: `useChat` (`@ai-sdk/react`) with `LocalAgentTransport` (in `transport.ts`). `sendMessages` converts UIMessages → agent input (text + `input_image`), runs `run(SandboxAgent, input, { sandbox, stream: true })`, and returns `createAiSdkUiMessageStream(run)` (from `@openai/agents-extensions/ai-sdk-ui`) as the UIMessage stream. No server. `chat.tsx` owns per-session `UIMessage` persistence (IndexedDB), image-gen, clear/compact/stop/regenerate.
+-- **Model**: a provider layer (`@automo/inference`) over **Ollama / vLLM / HuggingFace / in-browser** (transformers.js WebGPU, roadmap), streaming over LNA. `model.ts` is provider-aware — **vLLM's native Responses transport unlocks native apply_patch + server compaction**; Ollama/HF use the `ChatCompletions`-named shim so apply_patch + structured tools fall back to function tools. Browser hardware detection recommends a model size on Connect.
+-- **Capabilities** (all five, the SDK's): `shell()`, `filesystem()` (apply_patch V4A), `skills()` (lazy `gitRepo`), `memory()` (generation flushed via a session pre-stop hook), `compaction()` (server-side; a client-side fallback in `compact.ts` runs under the shim). Plus the `web_search` function tool and **MCP tools via the real SDK client** — with **elicitation** (schema forms), **roots** (the sandbox workspace), and **tasks** (long-running tool calls). One typed `AutomoContext` (session/settings/env/log) threads through every tool, guardrail, and the dynamic instructions.
+-- **The sandbox is real**: `BrowserSandboxClient` (`sandbox.ts`) proxies every `SandboxSession`/`Editor` call over WS to the bridge, which runs the SDK's **`UnixLocalSandboxClient`** — real processes, real diffs, real snapshots.
++- **Model**: a provider layer (`@automo/inference`) over **Ollama / vLLM / HuggingFace / in-browser**. In-browser is real: `browser` = transformers.js (ONNX), `webllm` = MLC web-llm — both drive the agent through `BrowserModel` (a custom SDK `Model`). `runtime/model.ts` is provider-aware (vLLM native Responses = native apply_patch + compaction; Ollama/HF = `ChatCompletions` shim) and exposes `resolveBrainModel()` so **voice reuses the same model** (no second brain). Hardware detection (WebGPU incl. maxStorageBinding + VRAM budget · oscpu · WebGL renderer · WASM SIMD+threads · mobile · battery), idle-scheduled and refined by the bridge `/hw` probe, recommends a size on Connect.
++- **Capabilities** (the SDK's): `shell()`, `filesystem()` (apply_patch V4A), `skills()` (lazy `gitRepo`), `memory()`, `compaction()`. Plus `web_search` + `read_url` (in-browser semantic rerank / focus-passage extraction via `inference/embed.ts`) and **MCP via the real SDK client** — with **three transports** (http · bridge-stdio · **in-page stdio** over `node:*` shims) and elicitation / roots / tasks. One typed `AutomoContext` threads through everything.
++- **The sandbox — two backends**: `sandbox/index.ts` `BrowserSandboxClient` proxies over WS to the bridge's `UnixLocalSandboxClient` (real machine); `sandbox/inbrowser/` `InBrowserSandboxClient` implements the same SDK interface in-page (Pyodide + just-bash + isomorphic-git + the SDK's `applyDiff`), selectable in Settings. `ensureSandbox()` swaps clients; the agent is unchanged.
++- **Voice**: `voice/` — a `RealtimeSession` (`@openai/agents-realtime`) over a custom in-browser transport (Whisper→shared model→Kokoro, AudioWorklet mic + VAD + barge-in), transcripts bridged into the chat thread.
+ - **Human-in-the-loop** (`transport.ts` + `approvals.ts`): tools with `needsApproval` pause the run (`result.interruptions`); the transport wraps the pause→approve→resume loop in one `createUIMessageStream` (`writer.merge` per run), awaits the user's decision via the approval registry, then `state.approve/reject` and resumes from `result.state` — all within one streamed chat turn.
+ - **Guardrails** (`guardrails.ts`): agent `inputGuardrails`/`outputGuardrails` + tool `inputGuardrails`/`outputGuardrails` on `web_search`, gated on the `guardrails` setting. Focused on credential safety.
+ - **Sessions & snapshots**: multi-conversation history (IndexedDB, UIMessages); snapshots persist the real sandbox workspace (`persistWorkspace` tar) + conversation.
+@@ -71,13 +71,13 @@ bun run bridge        # BRIDGE_TOKEN=dev bun servers/bridge.ts → 127.0.0.1:796
+ 
+ 1. **LNA permission** — public page → `localhost` prompts; user clicks Allow (Chrome ≥142, or the flag on 138–141).
+ 2. **CORS** — Ollama must allow the origin: `OLLAMA_ORIGINS='https://damionrashford.github.io' ollama serve`. AUTOMO diagnoses this exactly (a no-cors probe distinguishes "running but blocked" from "down").
+-3. **Ollama running + a model pulled** (in-browser via `/api/pull`). The **bridge** must run for the sandbox (shell/filesystem/skills/memory); chat-only + web_search-via-proxy work without it.
++3. **Ollama running + a model pulled** (in-browser via `/api/pull`). The **bridge is optional**: chat + web_search work without it, and the **in-browser sandbox** (Settings) gives shell/filesystem/git in-page with nothing installed. Run the bridge for the *real* machine (real files, native binaries) + exact `/hw` sizing. A fully in-browser stack (WebGPU model + Pyodide sandbox + in-page MCP + voice) needs no daemon at all.
+ 
+ ## Conventions
+ 
+ - **Bun** everywhere. `web/` is React + Tailwind, compiled by the **React Compiler** and bundled by `bun build` to static `dist/`. `build.ts` also injects the SEO `<head>`, generates the service worker, and copies `public/`; the site URL is derived (CNAME → repo → env), never hardcoded. Verify UI with a screenshot; verify agent runs against a live bridge + Ollama (the Node-safe path in `sandbox.ts`/`transport.ts` runs under Bun for smoke tests).
+ - **Non-hosted by default** — the model is local; nothing touches a hosted service.
+-- `@openai/agents/sandbox/local` (`UnixLocalSandboxClient`) is **Node-only** — import it ONLY in `servers/bridge.ts`, never in the browser bundle. The browser bundles `@openai/agents` core, `@openai/agents/sandbox` (SandboxAgent, capabilities, Manifest), `@openai/agents-extensions/ai-sdk-ui`, the raw `@modelcontextprotocol/sdk` client (browser-safe Streamable HTTP + our bridge-stdio transport; the SDK's own browser MCP classes are stubs that throw), the `@automo/inference` workspace, `ai`, and `@ai-sdk/react`. Three-workspace Bun repo: `web/` · `servers/` · `inference/`. No file over ~235 LOC; `agent/` is split (index/build/connect).
++- `@openai/agents/sandbox/local` (`UnixLocalSandboxClient`) is **Node-only** — import it ONLY in `servers/bridge.ts`, never in the browser bundle. The browser bundles `@openai/agents` (+ `-core`, `-realtime`, `-extensions/ai-sdk-ui`), the raw `@modelcontextprotocol/sdk` client (the SDK's browser MCP classes are stubs that throw), `@automo/inference`, `ai`, `@ai-sdk/react`; and — when installed — the heavy in-browser deps (`@huggingface/transformers`, `@mlc-ai/web-llm`, `kokoro-js`, `sql.js`, `isomorphic-git`, `just-bash`; Pyodide from CDN). `build.ts` **conditionally externalizes** whichever of those aren't installed (dep-gated call sites throw a friendly message until added) and **aliases `node:*` → the `mcp/shims/`** so a bundled Node MCP server runs in-page. Three-workspace Bun repo: `web/` · `servers/` · `inference/`. **No file over ~235 LOC.**
+ 
+ ## Deploy
+ 
+
+commit 395bc525007f3c73208e7c469f88c295794cf3f9
+Author: Author 1 [b1b875]
+Date:   2026-07-16 14:58:24 -0600
+
+    docs(automo): sync README + AGENTS to current build; add build-out plan
+    
+    Correct the model layer (provider-agnostic: Ollama/vLLM/HuggingFace/browser),
+    MCP (real SDK client + elicitation/roots/tasks), bridge (HMAC handshake),
+    persistence/context/platform features, and the lib/ layout (agent/ split, new
+    modules). Honest Verified section. Add .agents/plans/automo-buildout.md.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 0c145fb..79b5d6d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -24,18 +24,23 @@ lna/
+ │   └── src/
+ │       ├── main.tsx · App.tsx · store.ts (external store) · styles.css
+ │       ├── chat.tsx          ChatProvider/useAutomoChat — useChat + session persistence + multimodal + image-gen
+-│       ├── components/       Header · ConnectGate · Thread · Composer · Settings · Approvals
++│       ├── components/       Header · ConnectGate · Thread · Composer · Settings · Approvals · DebugPanel
+ │       └── lib/
+-│           ├── agent.ts      buildAgent (capabilities + tools + guardrails); connection; sessions (UIMessages); sandbox
+-│           ├── transport.ts  LocalAgentTransport — runs the agent, createAiSdkUiMessageStream, HITL interruption loop
+-│           ├── ollama.ts     Responses transport shim (browser OpenAI client, fetch over LNA)
+-│           ├── sandbox.ts    BrowserSandboxClient/Session/Editor — RPC proxy to the bridge
+-│           ├── search.ts     web_search tool (DuckDuckGo via CORS proxy / sandbox curl) + needsApproval + tool guardrails
+-│           ├── approvals.ts  human-in-the-loop approval registry (useApprovals)
+-│           ├── guardrails.ts agent + tool credential guardrails
+-│           ├── mcp.ts · net.ts · idb.ts · opfs.ts · tools.ts · session-ref.ts
++│           ├── agent/        index (sandbox lifecycle · sessions · snapshots · boot) · build (buildAgent + instructions) · connect (providers · models · image)
++│           ├── transport.ts  LocalAgentTransport — runs the agent, createAiSdkUiMessageStream, HITL loop, token usage
++│           ├── model.ts      provider-aware model shim (vLLM native Responses vs ChatCompletions fallback), OpenAI client over LNA
++│           ├── context.ts    AutomoContext (session · settings · env · log) + buildContext
++│           ├── sandbox.ts    BrowserSandboxClient/Session/Editor — RPC proxy to the bridge (HMAC · AbortSignal · pre-stop hooks)
++│           ├── mcp.ts · mcp-server.ts   real @modelcontextprotocol/sdk client → SDK MCPServer (elicitation · roots · tasks)
++│           ├── persist.ts · roots.ts    OPFS workspace cache + folder mirror/import; MCP roots
++│           ├── search.ts · guardrails.ts · approvals.ts · compact.ts
++│           ├── net.ts · handshake.ts    LNA fetch + bridge probe; HMAC handshake
++│           ├── idb.ts · opfs.ts         IndexedDB + OPFS / File System Access
++│           └── locks.ts · tabs.ts · wakelock.ts · badge.ts   Web Locks · BroadcastChannel · Wake Lock · Badging
+ ├── servers/                  @automo/servers — the local access daemon
+-│   └── bridge.ts             WS ⇄ (sandbox host via UnixLocalSandboxClient + stdio pipe)
++│   └── bridge.ts             WS ⇄ (sandbox host via UnixLocalSandboxClient + stdio pipe); HMAC-gated
++├── inference/                @automo/inference — hardware detection + provider-agnostic model access
++│   └── hardware.ts · provider.ts · transformers.ts   detect → recommend; Ollama / vLLM / HuggingFace / in-browser
+ ├── .agents/skills/           repo-hosted skills the SandboxAgent can load (skills capability, via gitRepo)
+ └── .github/workflows/pages.yml   bun install + bun run build → deploy web/dist
+ ```
+@@ -43,8 +48,8 @@ lna/
+ ## How the agent works
+ 
+ - **Chat**: `useChat` (`@ai-sdk/react`) with `LocalAgentTransport` (in `transport.ts`). `sendMessages` converts UIMessages → agent input (text + `input_image`), runs `run(SandboxAgent, input, { sandbox, stream: true })`, and returns `createAiSdkUiMessageStream(run)` (from `@openai/agents-extensions/ai-sdk-ui`) as the UIMessage stream. No server. `chat.tsx` owns per-session `UIMessage` persistence (IndexedDB), image-gen, clear/compact/stop/regenerate.
+-- **Model**: local Ollama over the **Responses API**, streaming. The shim (`ollama.ts`) subclasses `OpenAIResponsesModel` with a `ChatCompletions`-containing name so apply_patch + structured tools fall back to function tools; the OpenAI client fetches over LNA.
+-- **Capabilities** (all five, the SDK's): `shell()`, `filesystem()` (apply_patch V4A), `skills()` (lazy `gitRepo`), `memory()`, `compaction()`. Plus the `web_search` function tool and any MCP server's tools.
++- **Model**: a provider layer (`@automo/inference`) over **Ollama / vLLM / HuggingFace / in-browser** (transformers.js WebGPU, roadmap), streaming over LNA. `model.ts` is provider-aware — **vLLM's native Responses transport unlocks native apply_patch + server compaction**; Ollama/HF use the `ChatCompletions`-named shim so apply_patch + structured tools fall back to function tools. Browser hardware detection recommends a model size on Connect.
++- **Capabilities** (all five, the SDK's): `shell()`, `filesystem()` (apply_patch V4A), `skills()` (lazy `gitRepo`), `memory()` (generation flushed via a session pre-stop hook), `compaction()` (server-side; a client-side fallback in `compact.ts` runs under the shim). Plus the `web_search` function tool and **MCP tools via the real SDK client** — with **elicitation** (schema forms), **roots** (the sandbox workspace), and **tasks** (long-running tool calls). One typed `AutomoContext` (session/settings/env/log) threads through every tool, guardrail, and the dynamic instructions.
+ - **The sandbox is real**: `BrowserSandboxClient` (`sandbox.ts`) proxies every `SandboxSession`/`Editor` call over WS to the bridge, which runs the SDK's **`UnixLocalSandboxClient`** — real processes, real diffs, real snapshots.
+ - **Human-in-the-loop** (`transport.ts` + `approvals.ts`): tools with `needsApproval` pause the run (`result.interruptions`); the transport wraps the pause→approve→resume loop in one `createUIMessageStream` (`writer.merge` per run), awaits the user's decision via the approval registry, then `state.approve/reject` and resumes from `result.state` — all within one streamed chat turn.
+ - **Guardrails** (`guardrails.ts`): agent `inputGuardrails`/`outputGuardrails` + tool `inputGuardrails`/`outputGuardrails` on `web_search`, gated on the `guardrails` setting. Focused on credential safety.
+@@ -60,7 +65,7 @@ The only local process. Two channels over one WebSocket (127.0.0.1:7967, LNA-gat
+ bun run bridge        # BRIDGE_TOKEN=dev bun servers/bridge.ts → 127.0.0.1:7967
+ ```
+ 
+-Token + spawn allowlist, bound to 127.0.0.1. The sandbox `exec` is intentionally not allowlisted (it *is* the agent's shell), so **the token is the whole perimeter** — a spawn/exec endpoint reachable from a public origin is RCE. Guard the token; never widen without saying so.
++**HMAC-SHA256 nonce challenge** (the shared token is never sent in plaintext; plaintext fallback for older clients) + spawn allowlist, bound to 127.0.0.1 (`BRIDGE_PORT` overridable). The sandbox `exec` is intentionally not allowlisted (it *is* the agent's shell), so **the token is the whole perimeter** — a spawn/exec endpoint reachable from a public origin is RCE. Guard the token; never widen without saying so.
+ 
+ ## The connection model (for chat)
+ 
+@@ -72,7 +77,7 @@ Token + spawn allowlist, bound to 127.0.0.1. The sandbox `exec` is intentionally
+ 
+ - **Bun** everywhere. `web/` is React + Tailwind, compiled by the **React Compiler** and bundled by `bun build` to static `dist/`. `build.ts` also injects the SEO `<head>`, generates the service worker, and copies `public/`; the site URL is derived (CNAME → repo → env), never hardcoded. Verify UI with a screenshot; verify agent runs against a live bridge + Ollama (the Node-safe path in `sandbox.ts`/`transport.ts` runs under Bun for smoke tests).
+ - **Non-hosted by default** — the model is local; nothing touches a hosted service.
+-- `@openai/agents/sandbox/local` (`UnixLocalSandboxClient`) is **Node-only** — import it ONLY in `servers/bridge.ts`, never in the browser bundle. The browser bundles `@openai/agents` core, `@openai/agents/sandbox` (SandboxAgent, capabilities, Manifest), `@openai/agents-extensions/ai-sdk-ui`, `ai`, and `@ai-sdk/react`.
++- `@openai/agents/sandbox/local` (`UnixLocalSandboxClient`) is **Node-only** — import it ONLY in `servers/bridge.ts`, never in the browser bundle. The browser bundles `@openai/agents` core, `@openai/agents/sandbox` (SandboxAgent, capabilities, Manifest), `@openai/agents-extensions/ai-sdk-ui`, the raw `@modelcontextprotocol/sdk` client (browser-safe Streamable HTTP + our bridge-stdio transport; the SDK's own browser MCP classes are stubs that throw), the `@automo/inference` workspace, `ai`, and `@ai-sdk/react`. Three-workspace Bun repo: `web/` · `servers/` · `inference/`. No file over ~235 LOC; `agent/` is split (index/build/connect).
+ 
+ ## Deploy
+ 
+
+commit 446ca61627b6bafeae7bb40cf46dba7180bf23a1
+Author: Author 1 [b1b875]
+Date:   2026-07-16 03:35:16 -0600
+
+    docs: bring README + AGENTS.md current
+    
+    Reflect the full stack added since the last doc pass: AI SDK UI (useChat) chat layer via
+    LocalAgentTransport + createAiSdkUiMessageStream, human-in-the-loop approvals, agent+tool
+    guardrails, web_search, service worker/PWA, and the self-configuring (CNAME/repo/env) site URL.
+    Layout updated to the real src/lib + chat.tsx + components/Approvals.tsx + public/. Verified
+    every listed file, script, and dependency exists.
+    
+    🤖 Generated with Claude Code
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index eb8041a..0c145fb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -2,7 +2,7 @@
+ 
+ AUTOMO is a **local-first browser AI agent**. It's a static page on GitHub Pages; the "backend" is the visitor's own machine — their local model, files, shell, and MCP tools — reached over Chrome's **Local Network Access (LNA)**. The page has no server it controls; it orchestrates *your* local compute.
+ 
+-**AUTOMO is a real `@openai/agents` SandboxAgent, running in the browser.** Not a reimplementation — the actual SDK. Inference goes to the local model over LNA; the sandbox (shell, filesystem/apply_patch, skills, memory, compaction) is the SDK's, hosted on the machine by the bridge and reached over LNA.
++**AUTOMO is a real `@openai/agents` SandboxAgent, running in the browser.** Not a reimplementation — the actual SDK. Inference goes to the local model over LNA; the sandbox (shell, filesystem/apply_patch, skills, memory, compaction) is the SDK's, hosted on the machine by the bridge and reached over LNA. The chat surface is the **Vercel AI SDK UI** (`useChat`), driven by a custom transport that runs the agent locally.
+ 
+ The repo is named `lna` for historical reasons (it started as an LNA reference).
+ 
+@@ -16,31 +16,39 @@ A public HTTPS page can, with one user-granted LNA permission, open a connection
+ lna/
+ ├── package.json              workspace root; scripts: bridge
+ ├── web/                      @automo/web — THE agent (React + Tailwind, bundled by Bun → static Pages site)
+-│   ├── index.html            entry (root div + main.tsx)
+-│   ├── build.ts              Bun.build → dist/ (React Compiler + Tailwind plugins, publicPath /lna/)
+-│   ├── react-compiler-plugin.ts  runs babel-plugin-react-compiler over .tsx (Bun's transpiler doesn't run Babel)
++│   ├── index.html            entry (root div + main.tsx); SEO <head> + service worker injected at build
++│   ├── build.ts              Bun.build → dist/ (React Compiler + Tailwind), inject SEO, gen sw.js, copy public/
++│   ├── react-compiler-plugin.ts   runs babel-plugin-react-compiler over .tsx
+ │   ├── bunfig.toml           dev-server Tailwind plugin
++│   ├── public/               favicon/icons, og-image, robots.txt, sitemap.xml, manifest.webmanifest (URL-tokenized)
+ │   └── src/
+-│       ├── main.tsx · App.tsx · store.ts (external store via useSyncExternalStore) · styles.css
+-│       ├── components/       Header · ConnectGate · Thread · Composer · Settings
++│       ├── main.tsx · App.tsx · store.ts (external store) · styles.css
++│       ├── chat.tsx          ChatProvider/useAutomoChat — useChat + session persistence + multimodal + image-gen
++│       ├── components/       Header · ConnectGate · Thread · Composer · Settings · Approvals
+ │       └── lib/
+-│           ├── agent.ts      builds the SandboxAgent + run() streaming; connection; sessions; multimodal
++│           ├── agent.ts      buildAgent (capabilities + tools + guardrails); connection; sessions (UIMessages); sandbox
++│           ├── transport.ts  LocalAgentTransport — runs the agent, createAiSdkUiMessageStream, HITL interruption loop
+ │           ├── ollama.ts     Responses transport shim (browser OpenAI client, fetch over LNA)
+ │           ├── sandbox.ts    BrowserSandboxClient/Session/Editor — RPC proxy to the bridge
+-│           ├── mcp.ts · net.ts · idb.ts · opfs.ts · tools.ts
++│           ├── search.ts     web_search tool (DuckDuckGo via CORS proxy / sandbox curl) + needsApproval + tool guardrails
++│           ├── approvals.ts  human-in-the-loop approval registry (useApprovals)
++│           ├── guardrails.ts agent + tool credential guardrails
++│           ├── mcp.ts · net.ts · idb.ts · opfs.ts · tools.ts · session-ref.ts
+ ├── servers/                  @automo/servers — the local access daemon
+-│   └── bridge.ts             WS ⇄ (sandbox host + stdio pipe)
++│   └── bridge.ts             WS ⇄ (sandbox host via UnixLocalSandboxClient + stdio pipe)
+ ├── .agents/skills/           repo-hosted skills the SandboxAgent can load (skills capability, via gitRepo)
+ └── .github/workflows/pages.yml   bun install + bun run build → deploy web/dist
+ ```
+ 
+ ## How the agent works
+ 
+-- **Model**: local Ollama over the **Responses API** (`/v1/responses`), streaming. The SDK's `OpenAIResponsesModel` is subclassed with a name containing `ChatCompletions` (the shim) so apply_patch + structured tools register as ordinary function tools — which Ollama's Responses endpoint supports — while inference still hits `/v1/responses`. Vision (`input_image`) and image generation (`/v1/images/generations`) are direct Responses calls.
+-- **Agent loop**: `run(agent, input, { sandbox: { session }, stream: true })`. Stream events (`raw_model_stream_event`, `run_item_stream_event`: `tool_called` / `tool_output` / `reasoning_item_created` / `message_output_created`) render into the store thread.
+-- **Capabilities** (all five, the SDK's): `shell()`, `filesystem()` (apply_patch V4A), `skills()` (lazy from a `gitRepo`), `memory()` (local phase models via the shim), `compaction()`.
+-- **The sandbox is real**: `BrowserSandboxClient` implements the SDK's `SandboxClient`/`SandboxSession`/`Editor` as a thin WS proxy. Every session method (`exec`, `createEditor`→create/update/deleteFile, `readFile`, `listDir`, `materializeEntry`, `persistWorkspace`/`hydrateWorkspace`…) RPCs to the bridge, which runs the SDK's **`UnixLocalSandboxClient`** — real processes, real diffs, real snapshots.
+-- **Sessions**: multi-conversation history in IndexedDB (loaded on open, saved after every turn). **Snapshots** persist the real sandbox workspace (`persistWorkspace` tar) + conversation.
++- **Chat**: `useChat` (`@ai-sdk/react`) with `LocalAgentTransport` (in `transport.ts`). `sendMessages` converts UIMessages → agent input (text + `input_image`), runs `run(SandboxAgent, input, { sandbox, stream: true })`, and returns `createAiSdkUiMessageStream(run)` (from `@openai/agents-extensions/ai-sdk-ui`) as the UIMessage stream. No server. `chat.tsx` owns per-session `UIMessage` persistence (IndexedDB), image-gen, clear/compact/stop/regenerate.
++- **Model**: local Ollama over the **Responses API**, streaming. The shim (`ollama.ts`) subclasses `OpenAIResponsesModel` with a `ChatCompletions`-containing name so apply_patch + structured tools fall back to function tools; the OpenAI client fetches over LNA.
++- **Capabilities** (all five, the SDK's): `shell()`, `filesystem()` (apply_patch V4A), `skills()` (lazy `gitRepo`), `memory()`, `compaction()`. Plus the `web_search` function tool and any MCP server's tools.
++- **The sandbox is real**: `BrowserSandboxClient` (`sandbox.ts`) proxies every `SandboxSession`/`Editor` call over WS to the bridge, which runs the SDK's **`UnixLocalSandboxClient`** — real processes, real diffs, real snapshots.
++- **Human-in-the-loop** (`transport.ts` + `approvals.ts`): tools with `needsApproval` pause the run (`result.interruptions`); the transport wraps the pause→approve→resume loop in one `createUIMessageStream` (`writer.merge` per run), awaits the user's decision via the approval registry, then `state.approve/reject` and resumes from `result.state` — all within one streamed chat turn.
++- **Guardrails** (`guardrails.ts`): agent `inputGuardrails`/`outputGuardrails` + tool `inputGuardrails`/`outputGuardrails` on `web_search`, gated on the `guardrails` setting. Focused on credential safety.
++- **Sessions & snapshots**: multi-conversation history (IndexedDB, UIMessages); snapshots persist the real sandbox workspace (`persistWorkspace` tar) + conversation.
+ 
+ ## The bridge (`servers/bridge.ts`)
+ 
+@@ -58,13 +66,13 @@ Token + spawn allowlist, bound to 127.0.0.1. The sandbox `exec` is intentionally
+ 
+ 1. **LNA permission** — public page → `localhost` prompts; user clicks Allow (Chrome ≥142, or the flag on 138–141).
+ 2. **CORS** — Ollama must allow the origin: `OLLAMA_ORIGINS='https://damionrashford.github.io' ollama serve`. AUTOMO diagnoses this exactly (a no-cors probe distinguishes "running but blocked" from "down").
+-3. **Ollama running + a model pulled** (AUTOMO can pull models in-browser via `/api/pull`). The **bridge** must run for shell/filesystem/skills/memory (the sandbox); chat-only works without it.
++3. **Ollama running + a model pulled** (in-browser via `/api/pull`). The **bridge** must run for the sandbox (shell/filesystem/skills/memory); chat-only + web_search-via-proxy work without it.
+ 
+ ## Conventions
+ 
+-- **Bun** everywhere. `web/` is React + Tailwind, compiled by the **React Compiler** and bundled by `bun build` to static `dist/`. Verify UI with a screenshot (`cdp-headless` / scrapling); verify agent runs against a live bridge + Ollama (the Node-safe path in `sandbox.ts` runs under Bun for smoke tests).
++- **Bun** everywhere. `web/` is React + Tailwind, compiled by the **React Compiler** and bundled by `bun build` to static `dist/`. `build.ts` also injects the SEO `<head>`, generates the service worker, and copies `public/`; the site URL is derived (CNAME → repo → env), never hardcoded. Verify UI with a screenshot; verify agent runs against a live bridge + Ollama (the Node-safe path in `sandbox.ts`/`transport.ts` runs under Bun for smoke tests).
+ - **Non-hosted by default** — the model is local; nothing touches a hosted service.
+-- `@openai/agents/sandbox/local` (`UnixLocalSandboxClient`) is **Node-only** — import it ONLY in `servers/bridge.ts`, never in the browser bundle. The browser imports `@openai/agents` core + `@openai/agents/sandbox` (SandboxAgent, capabilities, Manifest), which bundle for the browser.
++- `@openai/agents/sandbox/local` (`UnixLocalSandboxClient`) is **Node-only** — import it ONLY in `servers/bridge.ts`, never in the browser bundle. The browser bundles `@openai/agents` core, `@openai/agents/sandbox` (SandboxAgent, capabilities, Manifest), `@openai/agents-extensions/ai-sdk-ui`, `ai`, and `@ai-sdk/react`.
+ 
+ ## Deploy
+ 
+
+commit bf9bd756ad78830d0581d3479b9a10fb12d013fd
+Author: Author 1 [b1b875]
+Date:   2026-07-16 02:22:16 -0600
+
+    feat(automo): real @openai/agents SandboxAgent in the browser + React/Tailwind/RC
+    
+    The web app IS the agent — a genuine @openai/agents SandboxAgent running in the
+    browser, not a reimplemented loop. Inference hits local Ollama /v1/responses over
+    LNA (ChatCompletions-named shim → function-tool fallbacks); the sandbox is the SDK's,
+    hosted on the machine by the bridge and reached over LNA.
+    
+    - servers/bridge.ts: hosts UnixLocalSandboxClient, proxies every session method
+      (exec, editor apply_patch, readFile/listDir, materializeEntry, persist/hydrate)
+      over one WS channel; stdio spawn kept for stdio MCP. Token is the whole perimeter.
+    - web/: React + Tailwind, bundled by Bun to static /lna/ assets, compiled by the
+      React Compiler (babel plugin wired into build.ts, since Bun's transpiler isn't Babel).
+      - lib/sandbox.ts  BrowserSandboxClient/Session/Editor — thin RPC proxy to the bridge
+      - lib/ollama.ts   Responses transport shim (OpenAI client fetches over LNA)
+      - lib/agent.ts    SandboxAgent + shell/filesystem/skills/memory/compaction + run() streaming
+    - pages.yml: bun install + bun run build → deploy web/dist
+    - Node-only @openai/agents/sandbox/local imported ONLY in the bridge.
+    
+    Verified e2e (gpt-oss:20b): reasoning → exec_command → apply_patch → result.txt=59.
+    
+    🤖 Generated with Claude Code
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a1925dd..eb8041a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -2,56 +2,70 @@
+ 
+ AUTOMO is a **local-first browser AI agent**. It's a static page on GitHub Pages; the "backend" is the visitor's own machine — their local model, files, shell, and MCP tools — reached over Chrome's **Local Network Access (LNA)**. The page has no server it controls; it orchestrates *your* local compute.
+ 
+-**AUTOMO is the single agent.** The whole thing lives in one file, `web/index.html`. There is no separate agent process — the browser *is* the agent and the persistent, developer-owned sandbox.
++**AUTOMO is a real `@openai/agents` SandboxAgent, running in the browser.** Not a reimplementation — the actual SDK. Inference goes to the local model over LNA; the sandbox (shell, filesystem/apply_patch, skills, memory, compaction) is the SDK's, hosted on the machine by the bridge and reached over LNA.
+ 
+ The repo is named `lna` for historical reasons (it started as an LNA reference).
+ 
+ ## The one idea
+ 
+-A public HTTPS page can, with one user-granted LNA permission, open a connection to `localhost` / the LAN. AUTOMO uses that to talk to a local model (Ollama, Responses API) and to a small local daemon that spawns processes and stdio MCP servers. **Hosted UI, local everything else.**
++A public HTTPS page can, with one user-granted LNA permission, open a connection to `localhost` / the LAN. AUTOMO uses that to (a) talk to a local model (Ollama, Responses API) and (b) drive a real Unix sandbox on the machine through a small local daemon. **Hosted UI, local everything else.**
+ 
+ ## Layout (Bun workspace)
+ 
+ ```
+ lna/
+-├── package.json          workspace root; scripts: serve · bridge
+-├── web/                  @automo/web — THE agent (static, GitHub Pages, Actions-deployed)
+-│   └── index.html        the entire app: chat + tool loop + sessions + workspace + settings
+-├── servers/              @automo/servers — the local access daemon
+-│   └── bridge.ts         WebSocket ⇄ process stdin/stdout; runs bash (shell tool) + stdio MCP servers
+-├── .agents/skills/       repo-hosted skills (folders) the browser can clone into its workspace
+-└── .github/workflows/pages.yml   deploys web/ to Pages
++├── package.json              workspace root; scripts: bridge
++├── web/                      @automo/web — THE agent (React + Tailwind, bundled by Bun → static Pages site)
++│   ├── index.html            entry (root div + main.tsx)
++│   ├── build.ts              Bun.build → dist/ (React Compiler + Tailwind plugins, publicPath /lna/)
++│   ├── react-compiler-plugin.ts  runs babel-plugin-react-compiler over .tsx (Bun's transpiler doesn't run Babel)
++│   ├── bunfig.toml           dev-server Tailwind plugin
++│   └── src/
++│       ├── main.tsx · App.tsx · store.ts (external store via useSyncExternalStore) · styles.css
++│       ├── components/       Header · ConnectGate · Thread · Composer · Settings
++│       └── lib/
++│           ├── agent.ts      builds the SandboxAgent + run() streaming; connection; sessions; multimodal
++│           ├── ollama.ts     Responses transport shim (browser OpenAI client, fetch over LNA)
++│           ├── sandbox.ts    BrowserSandboxClient/Session/Editor — RPC proxy to the bridge
++│           ├── mcp.ts · net.ts · idb.ts · opfs.ts · tools.ts
++├── servers/                  @automo/servers — the local access daemon
++│   └── bridge.ts             WS ⇄ (sandbox host + stdio pipe)
++├── .agents/skills/           repo-hosted skills the SandboxAgent can load (skills capability, via gitRepo)
++└── .github/workflows/pages.yml   bun install + bun run build → deploy web/dist
+ ```
+ 
+-## What the agent is (all in `web/index.html`)
++## How the agent works
+ 
+-- **Model**: local Ollama over the **Responses API** (`/v1/responses`), streaming, reasoning-aware, with vision (`input_image`) and image generation (`/v1/images/generations`).
+-- **Tool loop**: streaming `function_call` → execute in-browser → `function_call_output` → continue. Optional human-in-the-loop approval per call. Large outputs spill to OPFS; the model reads them back by range.
+-- **Tools**: `mem_*` (OPFS private memory, mirrored to `.automo/memory/` on a granted folder), `fs_*` + `apply_patch` (File System Access — the local-bind mount), `shell` (bash via the bridge — Unix-local exec), `http_fetch` (reach exposed localhost/LAN ports over LNA, or the web), and any **MCP** server's tools (Streamable HTTP with auth, or stdio via the bridge; filtering + prefixed names).
+-- **Workspace** = OPFS (virtual FS) + the granted folder + **GitHub repos cloned into OPFS** (the `gitRepo()` equivalent, concurrency-tuned).
+-- **Sessions**: persistent multi-conversation memory (IndexedDB) with the Session interface; **snapshots** save workspace + conversation; resume across reloads is automatic.
+-- **Context management**: configurable system `instructions` + live run context, a context-window budget, and client-side compaction (Ollama has no `responses.compact`).
++- **Model**: local Ollama over the **Responses API** (`/v1/responses`), streaming. The SDK's `OpenAIResponsesModel` is subclassed with a name containing `ChatCompletions` (the shim) so apply_patch + structured tools register as ordinary function tools — which Ollama's Responses endpoint supports — while inference still hits `/v1/responses`. Vision (`input_image`) and image generation (`/v1/images/generations`) are direct Responses calls.
++- **Agent loop**: `run(agent, input, { sandbox: { session }, stream: true })`. Stream events (`raw_model_stream_event`, `run_item_stream_event`: `tool_called` / `tool_output` / `reasoning_item_created` / `message_output_created`) render into the store thread.
++- **Capabilities** (all five, the SDK's): `shell()`, `filesystem()` (apply_patch V4A), `skills()` (lazy from a `gitRepo`), `memory()` (local phase models via the shim), `compaction()`.
++- **The sandbox is real**: `BrowserSandboxClient` implements the SDK's `SandboxClient`/`SandboxSession`/`Editor` as a thin WS proxy. Every session method (`exec`, `createEditor`→create/update/deleteFile, `readFile`, `listDir`, `materializeEntry`, `persistWorkspace`/`hydrateWorkspace`…) RPCs to the bridge, which runs the SDK's **`UnixLocalSandboxClient`** — real processes, real diffs, real snapshots.
++- **Sessions**: multi-conversation history in IndexedDB (loaded on open, saved after every turn). **Snapshots** persist the real sandbox workspace (`persistWorkspace` tar) + conversation.
+ 
+ ## The bridge (`servers/bridge.ts`)
+ 
+-The only local process. It spawns commands and pipes stdio over a WebSocket, so AUTOMO's `shell` tool and stdio MCP servers work. Token + command allowlist, bound to `127.0.0.1`. Not needed for chat/files/memory/HTTP-MCP — only for shell and stdio MCP.
++The only local process. Two channels over one WebSocket (127.0.0.1:7967, LNA-gated, token-gated):
++1. **sandbox RPC** — hosts `UnixLocalSandboxClient`; proxies every session method. This is how the browser SandboxAgent gets a genuine Unix sandbox.
++2. **stdio pipe** — spawns a process and pipes stdio (for stdio MCP servers).
+ 
+ ```bash
+ bun run bridge        # BRIDGE_TOKEN=dev bun servers/bridge.ts → 127.0.0.1:7967
+ ```
+ 
++Token + spawn allowlist, bound to 127.0.0.1. The sandbox `exec` is intentionally not allowlisted (it *is* the agent's shell), so **the token is the whole perimeter** — a spawn/exec endpoint reachable from a public origin is RCE. Guard the token; never widen without saying so.
++
+ ## The connection model (for chat)
+ 
+ 1. **LNA permission** — public page → `localhost` prompts; user clicks Allow (Chrome ≥142, or the flag on 138–141).
+ 2. **CORS** — Ollama must allow the origin: `OLLAMA_ORIGINS='https://damionrashford.github.io' ollama serve`. AUTOMO diagnoses this exactly (a no-cors probe distinguishes "running but blocked" from "down").
+-3. **Ollama running + a model pulled** (AUTOMO can pull models in-browser via `/api/pull`).
++3. **Ollama running + a model pulled** (AUTOMO can pull models in-browser via `/api/pull`). The **bridge** must run for shell/filesystem/skills/memory (the sandbox); chat-only works without it.
+ 
+ ## Conventions
+ 
+-- **Bun**, no build step. `web/index.html` is self-contained (HTML+CSS+JS) — verify UI changes with a screenshot (`cdp-headless`); the Ollama connection can't be exercised from `file://` (needs a public origin + `OLLAMA_ORIGINS`).
++- **Bun** everywhere. `web/` is React + Tailwind, compiled by the **React Compiler** and bundled by `bun build` to static `dist/`. Verify UI with a screenshot (`cdp-headless` / scrapling); verify agent runs against a live bridge + Ollama (the Node-safe path in `sandbox.ts` runs under Bun for smoke tests).
+ - **Non-hosted by default** — the model is local; nothing touches a hosted service.
+-- `servers/bridge.ts` spawns processes — never widen its allowlist or drop the token without saying so; a spawn endpoint reachable from a public origin is RCE.
++- `@openai/agents/sandbox/local` (`UnixLocalSandboxClient`) is **Node-only** — import it ONLY in `servers/bridge.ts`, never in the browser bundle. The browser imports `@openai/agents` core + `@openai/agents/sandbox` (SandboxAgent, capabilities, Manifest), which bundle for the browser.
+ 
+ ## Deploy
+ 
+-Push to `main` with changes under `web/**` → `pages.yml` deploys. Live: https://damionrashford.github.io/lna/
++Push to `main` with changes under `web/**` → `pages.yml` runs `bun install && bun run build` and deploys `web/dist`. Live: https://damionrashford.github.io/lna/
+
+commit 4397eff2c357fc638f7d996a873a12e563938996
+Author: Author 1 [b1b875]
+Date:   2026-07-16 01:29:43 -0600
+
+    refactor: AUTOMO is the single agent — remove redundant agent/ + dead test daemon
+    
+    - delete agent/ (the standalone Node SandboxAgent experiment) — web/ IS the agent
+    - remove servers/test.ts (dead since the test page was removed); bridge.ts stays
+    - workspace = [web, servers]; AGENTS.md rewritten around the single-agent reality
+    
+    🤖 Generated with Claude Code
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b28e233..a1925dd 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,71 +1,57 @@
+ # AGENTS.md — AUTOMO
+ 
+-AUTOMO is a **local-first browser AI agent**. The UI is a static page on GitHub Pages; the "backend" is the visitor's own machine — their local model, files, shell, and MCP tools — reached over Chrome's **Local Network Access (LNA)**. The page never sends anything to a server it controls; it orchestrates *your* local compute.
++AUTOMO is a **local-first browser AI agent**. It's a static page on GitHub Pages; the "backend" is the visitor's own machine — their local model, files, shell, and MCP tools — reached over Chrome's **Local Network Access (LNA)**. The page has no server it controls; it orchestrates *your* local compute.
+ 
+-The repo is named `lna` for historical reasons (it started as an LNA reference); the product is **AUTOMO**.
++**AUTOMO is the single agent.** The whole thing lives in one file, `web/index.html`. There is no separate agent process — the browser *is* the agent and the persistent, developer-owned sandbox.
++
++The repo is named `lna` for historical reasons (it started as an LNA reference).
+ 
+ ## The one idea
+ 
+-A public HTTPS page can, with one user-granted LNA permission, open a connection to `localhost` / the LAN. AUTOMO uses that to talk to a local model (Ollama) and, optionally, a local daemon that spawns processes and stdio MCP servers. **Hosted UI, local everything else.**
++A public HTTPS page can, with one user-granted LNA permission, open a connection to `localhost` / the LAN. AUTOMO uses that to talk to a local model (Ollama, Responses API) and to a small local daemon that spawns processes and stdio MCP servers. **Hosted UI, local everything else.**
+ 
+ ## Layout (Bun workspace)
+ 
+ ```
+ lna/
+-├── package.json          workspace root; scripts: serve · bridge · test-daemon · agent
+-├── web/                  @automo/web — the static site (GitHub Pages, Actions-deployed)
+-│   └── index.html        the AUTOMO chat app (self-contained: HTML+CSS+JS, no build)
+-├── servers/              @automo/servers — local daemons reached over LNA
+-│   ├── bridge.ts         WebSocket ⇄ child-process stdin/stdout; spawns shells + stdio MCP servers
+-│   └── test.ts           CORS/JSON + WS echo daemon (LNA connectivity harness)
+-├── agent/                @automo/agent — non-hosted OpenAI Agents JS sandbox agent
+-│   ├── agent.ts          full sandbox agent (shell+filesystem+skills+memory), local Ollama
+-│   ├── ollama.ts         transport shim (see below)
+-│   ├── skills.ts         skills pulled from GitHub (.agents/skills)
+-│   └── mounts.ts         all mount providers (local bind verified; cloud = Docker/hosted)
+-├── .agents/skills/       repo-hosted skills (folders: SKILL.md + scripts/), served to the agent via GitHub
++├── package.json          workspace root; scripts: serve · bridge
++├── web/                  @automo/web — THE agent (static, GitHub Pages, Actions-deployed)
++│   └── index.html        the entire app: chat + tool loop + sessions + workspace + settings
++├── servers/              @automo/servers — the local access daemon
++│   └── bridge.ts         WebSocket ⇄ process stdin/stdout; runs bash (shell tool) + stdio MCP servers
++├── .agents/skills/       repo-hosted skills (folders) the browser can clone into its workspace
+ └── .github/workflows/pages.yml   deploys web/ to Pages
+ ```
+ 
+-## Run it
+-
+-```bash
+-bun install                       # workspace install (root)
+-bun run serve                     # serve web/ locally (LNA won't fire from localhost — deploy to test it)
+-bun run bridge                    # BRIDGE_TOKEN=dev bun servers/bridge.ts  → 127.0.0.1:7967
+-bun run test-daemon               # bun servers/test.ts                     → 127.0.0.1:7966
+-bun run agent                     # the sandbox agent (needs Ollama running)
+-```
+-
+-The agent needs its own deps: `cd agent && bun install` is covered by the root workspace install.
++## What the agent is (all in `web/index.html`)
+ 
+-## The connection model (critical)
++- **Model**: local Ollama over the **Responses API** (`/v1/responses`), streaming, reasoning-aware, with vision (`input_image`) and image generation (`/v1/images/generations`).
++- **Tool loop**: streaming `function_call` → execute in-browser → `function_call_output` → continue. Optional human-in-the-loop approval per call. Large outputs spill to OPFS; the model reads them back by range.
++- **Tools**: `mem_*` (OPFS private memory, mirrored to `.automo/memory/` on a granted folder), `fs_*` + `apply_patch` (File System Access — the local-bind mount), `shell` (bash via the bridge — Unix-local exec), `http_fetch` (reach exposed localhost/LAN ports over LNA, or the web), and any **MCP** server's tools (Streamable HTTP with auth, or stdio via the bridge; filtering + prefixed names).
++- **Workspace** = OPFS (virtual FS) + the granted folder + **GitHub repos cloned into OPFS** (the `gitRepo()` equivalent, concurrency-tuned).
++- **Sessions**: persistent multi-conversation memory (IndexedDB) with the Session interface; **snapshots** save workspace + conversation; resume across reloads is automatic.
++- **Context management**: configurable system `instructions` + live run context, a context-window budget, and client-side compaction (Ollama has no `responses.compact`).
+ 
+-For the hosted page to reach local Ollama, three things must line up — the chat UI's onboarding guides all three:
++## The bridge (`servers/bridge.ts`)
+ 
+-1. **LNA permission** — public page → `localhost` is a loopback request; Chrome prompts, user clicks Allow. (Chrome ≥142 by default; 138–141 need `chrome://flags/#local-network-access-check` = Enabled.)
+-2. **CORS** — Ollama must allow the Pages origin: `OLLAMA_ORIGINS='https://damionrashford.github.io' ollama serve`. Without it the connection is allowed but the read is blocked. This is the non-obvious step.
+-3. **Ollama running + a model pulled.**
++The only local process. It spawns commands and pipes stdio over a WebSocket, so AUTOMO's `shell` tool and stdio MCP servers work. Token + command allowlist, bound to `127.0.0.1`. Not needed for chat/files/memory/HTTP-MCP — only for shell and stdio MCP.
+ 
+-The chat streams from **Ollama's Responses API** (`/v1/responses`, supported since Ollama 0.13.3) — NOT Chat Completions. It passes the whole conversation as `input` each turn (Ollama's Responses is non-stateful), parses SSE events, renders `response.output_text.delta` as the answer, and shows a `thinking…` state during `response.reasoning_summary_text.delta` (reasoning models emit heavy reasoning first).
++```bash
++bun run bridge        # BRIDGE_TOKEN=dev bun servers/bridge.ts → 127.0.0.1:7967
++```
+ 
+-## The transport shim (`agent/ollama.ts`)
++## The connection model (for chat)
+ 
+-The OpenAI Agents SDK gates `apply_patch` / structured-tool / memory transports on `!modelConstructorName.includes('ChatCompletions')`. A plain Responses model claims the *native* apply_patch transport, which Ollama's `/v1/responses` doesn't implement. The shim subclasses the Responses model with a name containing `ChatCompletions`, forcing the **function-tool fallback** (Ollama-compatible) while inference stays on `/v1/responses`. Installed as the default model provider so the agent AND memory's phase models use it.
++1. **LNA permission** — public page → `localhost` prompts; user clicks Allow (Chrome ≥142, or the flag on 138–141).
++2. **CORS** — Ollama must allow the origin: `OLLAMA_ORIGINS='https://damionrashford.github.io' ollama serve`. AUTOMO diagnoses this exactly (a no-cors probe distinguishes "running but blocked" from "down").
++3. **Ollama running + a model pulled** (AUTOMO can pull models in-browser via `/api/pull`).
+ 
+ ## Conventions
+ 
+-- **Bun**, TypeScript, ESM. No build step for `web/` — the app is one self-contained `index.html`.
+-- **Non-hosted by default.** Model = local Ollama; execution = `UnixLocalSandboxClient`; nothing touches a hosted service.
+-- **NO secrets in the repo.** The bridge's `BRIDGE_TOKEN` gates process spawning; keep it secret if you front the bridge with a public tunnel (a spawn endpoint reachable from a public origin is RCE).
+-- **Skills are folders** (`SKILL.md` + optional `scripts/`, `references/`, `assets/`). The agent pulls them from `github.com/damionrashford/lna` `.agents/skills` on `load_skill`.
++- **Bun**, no build step. `web/index.html` is self-contained (HTML+CSS+JS) — verify UI changes with a screenshot (`cdp-headless`); the Ollama connection can't be exercised from `file://` (needs a public origin + `OLLAMA_ORIGINS`).
++- **Non-hosted by default** — the model is local; nothing touches a hosted service.
++- `servers/bridge.ts` spawns processes — never widen its allowlist or drop the token without saying so; a spawn endpoint reachable from a public origin is RCE.
+ 
+ ## Deploy
+ 
+-Push to `main` with changes under `web/**` → the `pages.yml` Actions workflow uploads `web/` and deploys to Pages. Live: https://damionrashford.github.io/lna/
+-
+-## Safety notes for agents editing this repo
+-
+-- Editing `web/index.html` is the app. It's static; verify with a screenshot (`cdp-headless`) — the connection to Ollama can't be exercised from `file://` (needs a public origin + `OLLAMA_ORIGINS`).
+-- `servers/bridge.ts` spawns processes. Never widen its command allowlist or drop the token check without saying so explicitly.
+-- The Pages deploy is public. Confirm before pushing changes to `web/`.
++Push to `main` with changes under `web/**` → `pages.yml` deploys. Live: https://damionrashford.github.io/lna/
+
+commit 01b1c25a7e022b06fb83bb38c0ff61e618827aa6
+Author: Author 1 [b1b875]
+Date:   2026-07-15 22:46:22 -0600
+
+    docs: AGENTS.md — monorepo map, connection model, transport shim, conventions
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..b28e233
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,71 @@
++# AGENTS.md — AUTOMO
++
++AUTOMO is a **local-first browser AI agent**. The UI is a static page on GitHub Pages; the "backend" is the visitor's own machine — their local model, files, shell, and MCP tools — reached over Chrome's **Local Network Access (LNA)**. The page never sends anything to a server it controls; it orchestrates *your* local compute.
++
++The repo is named `lna` for historical reasons (it started as an LNA reference); the product is **AUTOMO**.
++
++## The one idea
++
++A public HTTPS page can, with one user-granted LNA permission, open a connection to `localhost` / the LAN. AUTOMO uses that to talk to a local model (Ollama) and, optionally, a local daemon that spawns processes and stdio MCP servers. **Hosted UI, local everything else.**
++
++## Layout (Bun workspace)
++
++```
++lna/
++├── package.json          workspace root; scripts: serve · bridge · test-daemon · agent
++├── web/                  @automo/web — the static site (GitHub Pages, Actions-deployed)
++│   └── index.html        the AUTOMO chat app (self-contained: HTML+CSS+JS, no build)
++├── servers/              @automo/servers — local daemons reached over LNA
++│   ├── bridge.ts         WebSocket ⇄ child-process stdin/stdout; spawns shells + stdio MCP servers
++│   └── test.ts           CORS/JSON + WS echo daemon (LNA connectivity harness)
++├── agent/                @automo/agent — non-hosted OpenAI Agents JS sandbox agent
++│   ├── agent.ts          full sandbox agent (shell+filesystem+skills+memory), local Ollama
++│   ├── ollama.ts         transport shim (see below)
++│   ├── skills.ts         skills pulled from GitHub (.agents/skills)
++│   └── mounts.ts         all mount providers (local bind verified; cloud = Docker/hosted)
++├── .agents/skills/       repo-hosted skills (folders: SKILL.md + scripts/), served to the agent via GitHub
++└── .github/workflows/pages.yml   deploys web/ to Pages
++```
++
++## Run it
++
++```bash
++bun install                       # workspace install (root)
++bun run serve                     # serve web/ locally (LNA won't fire from localhost — deploy to test it)
++bun run bridge                    # BRIDGE_TOKEN=dev bun servers/bridge.ts  → 127.0.0.1:7967
++bun run test-daemon               # bun servers/test.ts                     → 127.0.0.1:7966
++bun run agent                     # the sandbox agent (needs Ollama running)
++```
++
++The agent needs its own deps: `cd agent && bun install` is covered by the root workspace install.
++
++## The connection model (critical)
++
++For the hosted page to reach local Ollama, three things must line up — the chat UI's onboarding guides all three:
++
++1. **LNA permission** — public page → `localhost` is a loopback request; Chrome prompts, user clicks Allow. (Chrome ≥142 by default; 138–141 need `chrome://flags/#local-network-access-check` = Enabled.)
++2. **CORS** — Ollama must allow the Pages origin: `OLLAMA_ORIGINS='https://damionrashford.github.io' ollama serve`. Without it the connection is allowed but the read is blocked. This is the non-obvious step.
++3. **Ollama running + a model pulled.**
++
++The chat streams from **Ollama's Responses API** (`/v1/responses`, supported since Ollama 0.13.3) — NOT Chat Completions. It passes the whole conversation as `input` each turn (Ollama's Responses is non-stateful), parses SSE events, renders `response.output_text.delta` as the answer, and shows a `thinking…` state during `response.reasoning_summary_text.delta` (reasoning models emit heavy reasoning first).
++
++## The transport shim (`agent/ollama.ts`)
++
++The OpenAI Agents SDK gates `apply_patch` / structured-tool / memory transports on `!modelConstructorName.includes('ChatCompletions')`. A plain Responses model claims the *native* apply_patch transport, which Ollama's `/v1/responses` doesn't implement. The shim subclasses the Responses model with a name containing `ChatCompletions`, forcing the **function-tool fallback** (Ollama-compatible) while inference stays on `/v1/responses`. Installed as the default model provider so the agent AND memory's phase models use it.
++
++## Conventions
++
++- **Bun**, TypeScript, ESM. No build step for `web/` — the app is one self-contained `index.html`.
++- **Non-hosted by default.** Model = local Ollama; execution = `UnixLocalSandboxClient`; nothing touches a hosted service.
++- **NO secrets in the repo.** The bridge's `BRIDGE_TOKEN` gates process spawning; keep it secret if you front the bridge with a public tunnel (a spawn endpoint reachable from a public origin is RCE).
++- **Skills are folders** (`SKILL.md` + optional `scripts/`, `references/`, `assets/`). The agent pulls them from `github.com/damionrashford/lna` `.agents/skills` on `load_skill`.
++
++## Deploy
++
++Push to `main` with changes under `web/**` → the `pages.yml` Actions workflow uploads `web/` and deploys to Pages. Live: https://damionrashford.github.io/lna/
++
++## Safety notes for agents editing this repo
++
++- Editing `web/index.html` is the app. It's static; verify with a screenshot (`cdp-headless`) — the connection to Ollama can't be exercised from `file://` (needs a public origin + `OLLAMA_ORIGINS`).
++- `servers/bridge.ts` spawns processes. Never widen its command allowlist or drop the token check without saying so explicitly.
++- The Pages deploy is public. Confirm before pushing changes to `web/`.

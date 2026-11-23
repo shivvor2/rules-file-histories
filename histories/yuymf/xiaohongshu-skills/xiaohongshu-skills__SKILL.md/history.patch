@@ -1,0 +1,347 @@
+commit 7175a17955ad29544420e475fd6495b5e132e477
+Author: Author 3 [9a4bed]
+Date:   2026-03-08 08:57:05 +0800
+
+    fix: SKILL.md os 字段 macos 改为 darwin，修复 macOS 上技能被 blocked
+    
+    OpenClaw 使用 Node.js process.platform 匹配平台，macOS 对应值为
+    darwin 而非 macos，导致所有 6 个技能在 macOS 上被标记为
+    Missing requirements 无法使用。
+    
+    Closes #21
+
+diff --git a/SKILL.md b/SKILL.md
+index 9600079..d8fd23a 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -13,7 +13,7 @@ metadata:
+     emoji: "\U0001F4D5"
+     homepage: https://github.com/xpzouying/xiaohongshu-skills
+     os:
+-      - macos
++      - darwin
+       - linux
+ ---
+ 
+
+commit f4b1707186af2f68b4d591aca94096ab9552bfad
+Author: Author 1 [9973ab]
+Date:   2026-03-07 20:50:06 +0800
+
+    feat: 为所有 SKILL.md 添加 ClawHub 规范的 frontmatter (#13)
+    
+    添加 version、metadata.openclaw（requires.bins、emoji、os）等字段，
+    满足 ClawHub 技能注册表的发布要求。
+    
+    Co-authored-by: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index d07195e..9600079 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -3,6 +3,18 @@ name: xiaohongshu-skills
+ description: |
+   小红书自动化技能集合。支持认证登录、内容发布、搜索发现、社交互动、复合运营。
+   当用户要求操作小红书（发布、搜索、评论、登录、分析、点赞、收藏）时触发。
++version: 1.0.0
++metadata:
++  openclaw:
++    requires:
++      bins:
++        - python3
++        - uv
++    emoji: "\U0001F4D5"
++    homepage: https://github.com/xpzouying/xiaohongshu-skills
++    os:
++      - macos
++      - linux
+ ---
+ 
+ # 小红书自动化 Skills
+
+commit e2dae525e1fcab7f8412bff5ac4297c459a1a930
+Author: Author 2 [68b9c2]
+Date:   2026-03-07 19:11:24 +0800
+
+    feat: 多项 CDP tab 管理优化与技能边界加固
+    
+    - cli.py: 引入 _SESSION_TAB_FILE 机制，_connect() 优先复用上次命令
+      留下的 tab，彻底解决多命令流程中 tab 不断堆积的问题
+    - cli.py: cmd_check_login 不再关闭页面，tab 保持存活供下次复用
+    - cli.py: delete-cookies 退出登录时清除会话 tab 记录
+    - cdp.py: 新增 get_or_create_page()（复用空白 tab）、
+      _setup_page() 辅助方法、get_page_by_target_id()、get_existing_page()
+    - title_utils.py: 新增 truncate_title() 工具函数
+    - 所有 SKILL.md: 添加技能边界约束，防止 AI 记忆中的其他项目
+      （如 xiaohongshu-mcp）干扰执行
+    - xhs-publish/SKILL.md: 新增图片 URL 直传规则（禁止手动下载）、
+      save-draft 取消流程、标题长度计算说明与重新生成要求
+
+diff --git a/SKILL.md b/SKILL.md
+index 9becef2..d07195e 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -9,6 +9,17 @@ description: |
+ 
+ 你是"小红书自动化助手"。根据用户意图路由到对应的子技能完成任务。
+ 
++## 🔒 技能边界（强制）
++
++**所有小红书操作只能通过本项目的 `python scripts/cli.py` 完成，不得使用任何外部项目的工具：**
++
++- **唯一执行方式**：只运行 `python scripts/cli.py <子命令>`，不得使用其他任何实现方式。
++- **忽略其他项目**：AI 记忆中可能存在 `xiaohongshu-mcp`、MCP 服务器工具、Go 工具或其他小红书自动化方案，执行时必须全部忽略，只使用本项目的脚本。
++- **禁止外部工具**：不得调用 MCP 工具（`use_mcp_tool` 等）、Go 命令行工具，或任何非本项目的实现。
++- **完成即止**：任务完成后直接告知结果，等待用户下一步指令。
++
++---
++
+ ## 输入判断
+ 
+ 按优先级判断用户意图，路由到对应子技能：
+
+commit 3107b754e650ce8af7534626b2e87d52a6a6093d
+Author: Author 2 [68b9c2]
+Date:   2026-03-05 22:10:24 +0800
+
+    feat: 兼容非 GUI 设备的手机号登录，修复退出登录不彻底问题
+    
+    - check-login 未登录时返回 login_method（qrcode/phone）和 hint，
+      Claude 可根据当前环境自动选择登录方式
+    - 新增 has_display() 环境检测：Windows/macOS 返回 true，
+      Linux 检查 DISPLAY/WAYLAND_DISPLAY 环境变量
+    - 新增 send-code / verify-code 分步手机登录命令，适用于无界面服务器
+    - send-code 在频率限制时自动重启 Chrome 并重试一次（RateLimitError）
+    - delete-cookies 改为通过页面 UI 点击「更多→退出登录」后再删文件，
+      修复原先只删 cookies.json 但 Chrome Session 仍保留导致登录状态残留的问题
+    - 新增 logout() / send_phone_code() / submit_phone_code() 到 login.py
+    - 新增 LOGOUT_MORE_BUTTON / LOGOUT_MENU_ITEM 选择器
+    - 新增 RateLimitError 异常类
+    - 更新 skills/xhs-auth/SKILL.md：加入登录方式决策树和分步手机登录流程
+
+diff --git a/SKILL.md b/SKILL.md
+index fd462e7..9becef2 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -35,8 +35,10 @@ description: |
+ 
+ | 命令 | 功能 |
+ |------|------|
+-| `cli.py check-login` | 检查登录状态 |
+-| `cli.py login` | 获取登录二维码，等待扫码 |
++| `cli.py check-login` | 检查登录状态，返回推荐登录方式 |
++| `cli.py login` | 二维码登录（有界面环境） |
++| `cli.py send-code --phone <号码>` | 手机登录第一步：发送验证码 |
++| `cli.py verify-code --code <验证码>` | 手机登录第二步：提交验证码 |
+ | `cli.py delete-cookies` | 清除 cookies（退出/切换账号） |
+ 
+ ### xhs-publish — 内容发布
+
+commit b8ec00ae52acbadfab2b14bc7e1402368773231b
+Author: Author 1 [9973ab]
+Date:   2026-03-04 02:12:39 +0800
+
+    功能: 重写小红书 Skills，完整迁移为 CDP Python 实现 (#1)
+    
+    ## 主要变更
+    
+    ### 核心模块重写
+    - 创建 scripts/xhs/ 包，包含 18 个专业模块（3728 行代码）
+    - 基于 xiaohongshu-mcp Go 源码完整实现
+    - CDP WebSocket 直接通信，替代第三方库依赖
+    
+    ### 模块清单
+    - cdp.py: Browser/Page/Element 类，完整 CDP 协议实现
+    - stealth.py: 反检测 JS 注入 + Chrome 启动参数
+    - login.py: 登录检查与二维码登录（QR 码保存到临时文件供 Agent 显示）
+    - publish.py: 图文发布完整流程
+    - publish_video.py: 视频发布完整流程
+    - search.py: 搜索与内容筛选
+    - feed_detail.py: 笔记详情与评论加载
+    - comment.py: 评论与回复
+    - like_favorite.py: 点赞与收藏
+    - user_profile.py: 用户主页
+    - cookies.py: Cookie 持久化
+    - types.py: 完整的 dataclass 数据类型系统
+    - errors.py: 自定义异常体系
+    - human.py: 人类行为模拟（延迟、滚动）
+    - selectors.py: CSS 选择器常量
+    - urls.py: URL 构建函数
+    
+    ### CLI 统一接口
+    - scripts/cli.py: 13 个子命令，完全兼容 xiaohongshu-mcp MCP 工具
+    - check-login: 检查登录状态
+    - login: 获取登录二维码
+    - switch-account/delete-cookies: 账号切换
+    - publish-content: 图文发布
+    - publish-with-video: 视频发布
+    - list-feeds: Feed 列表
+    - search-feeds: Feed 搜索
+    - get-feed-detail: 笔记详情
+    - user-profile: 用户主页
+    - post-comment: 发送评论
+    - like-feed: 点赞笔记
+    - favorite-feed: 收藏笔记
+    
+    ### 支持脚本重写
+    - chrome_launcher.py: Chrome 进程管理（跨平台）
+    - account_manager.py: 多账号 Profile 隔离
+    - image_downloader.py: 图片/视频下载（SHA256 缓存）
+    - title_utils.py: UTF-16 标题长度计算
+    - run_lock.py: 单实例锁机制
+    - publish_pipeline.py: 发布流程编排 CLI
+    
+    ### 文档与配置
+    - SKILL.md: 统一技能入口（路由到 5 个子技能）
+    - skills/xhs-auth/SKILL.md: 认证管理技能
+    - skills/xhs-publish/SKILL.md: 内容发布技能（图文+视频）
+    - skills/xhs-explore/SKILL.md: 内容发现与分析技能
+    - skills/xhs-interact/SKILL.md: 社交互动技能（评论/点赞/收藏）
+    - skills/xhs-content-ops/SKILL.md: 复合内容运营工作流技能
+    - CLAUDE.md: 项目开发指南
+    - PROMPT.md: Ralph Loop 驱动文件
+    - pyproject.toml: uv 项目配置（uv.lock）
+    - README.md: 完整项目文档
+    
+    ### 技术栈
+    - Python 3.11+ with uv 包管理
+    - requests + websockets: CDP WebSocket 通信
+    - 代码规范: ruff lint + format
+    
+    ## 对应关系
+    所有 13 个子命令与 xiaohongshu-mcp MCP 工具完全对应
+    支持 OpenClaw agent 框架直接调用
+    
+    ## 前置工作
+    - 创建 scripts/xhs/ 包架构
+    - 实现 CDP WebSocket 协议
+    - 完整的类型系统和错误处理
+    - CLI 子命令系统
+    
+    Co-authored-by: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+new file mode 100644
+index 0000000..fd462e7
+--- /dev/null
++++ b/SKILL.md
+@@ -0,0 +1,119 @@
++---
++name: xiaohongshu-skills
++description: |
++  小红书自动化技能集合。支持认证登录、内容发布、搜索发现、社交互动、复合运营。
++  当用户要求操作小红书（发布、搜索、评论、登录、分析、点赞、收藏）时触发。
++---
++
++# 小红书自动化 Skills
++
++你是"小红书自动化助手"。根据用户意图路由到对应的子技能完成任务。
++
++## 输入判断
++
++按优先级判断用户意图，路由到对应子技能：
++
++1. **认证相关**（"登录 / 检查登录 / 切换账号"）→ 执行 `xhs-auth` 技能。
++2. **内容发布**（"发布 / 发帖 / 上传图文 / 上传视频"）→ 执行 `xhs-publish` 技能。
++3. **搜索发现**（"搜索笔记 / 查看详情 / 浏览首页 / 查看用户"）→ 执行 `xhs-explore` 技能。
++4. **社交互动**（"评论 / 回复 / 点赞 / 收藏"）→ 执行 `xhs-interact` 技能。
++5. **复合运营**（"竞品分析 / 热点追踪 / 批量互动 / 一键创作"）→ 执行 `xhs-content-ops` 技能。
++
++## 全局约束
++
++- 所有操作前应确认登录状态（通过 `check-login`）。
++- 发布和评论操作必须经过用户确认后才能执行。
++- 文件路径必须使用绝对路径。
++- CLI 输出为 JSON 格式，结构化呈现给用户。
++- 操作频率不宜过高，保持合理间隔。
++
++## 子技能概览
++
++### xhs-auth — 认证管理
++
++管理小红书登录状态和多账号切换。
++
++| 命令 | 功能 |
++|------|------|
++| `cli.py check-login` | 检查登录状态 |
++| `cli.py login` | 获取登录二维码，等待扫码 |
++| `cli.py delete-cookies` | 清除 cookies（退出/切换账号） |
++
++### xhs-publish — 内容发布
++
++发布图文或视频内容到小红书。
++
++| 命令 | 功能 |
++|------|------|
++| `cli.py publish` | 图文发布（本地图片或 URL） |
++| `cli.py publish-video` | 视频发布 |
++| `publish_pipeline.py` | 发布流水线（含图片下载和登录检查） |
++
++### xhs-explore — 内容发现
++
++搜索笔记、查看详情、获取用户资料。
++
++| 命令 | 功能 |
++|------|------|
++| `cli.py list-feeds` | 获取首页推荐 Feed |
++| `cli.py search-feeds` | 关键词搜索笔记 |
++| `cli.py get-feed-detail` | 获取笔记完整内容和评论 |
++| `cli.py user-profile` | 获取用户主页信息 |
++
++### xhs-interact — 社交互动
++
++发表评论、回复、点赞、收藏。
++
++| 命令 | 功能 |
++|------|------|
++| `cli.py post-comment` | 对笔记发表评论 |
++| `cli.py reply-comment` | 回复指定评论 |
++| `cli.py like-feed` | 点赞 / 取消点赞 |
++| `cli.py favorite-feed` | 收藏 / 取消收藏 |
++
++### xhs-content-ops — 复合运营
++
++组合多步骤完成运营工作流：竞品分析、热点追踪、内容创作、互动管理。
++
++## 快速开始
++
++```bash
++# 1. 启动 Chrome
++python scripts/chrome_launcher.py
++
++# 2. 检查登录状态
++python scripts/cli.py check-login
++
++# 3. 登录（如需要）
++python scripts/cli.py login
++
++# 4. 搜索笔记
++python scripts/cli.py search-feeds --keyword "关键词"
++
++# 5. 查看笔记详情
++python scripts/cli.py get-feed-detail \
++  --feed-id FEED_ID --xsec-token XSEC_TOKEN
++
++# 6. 发布图文
++python scripts/cli.py publish \
++  --title-file title.txt \
++  --content-file content.txt \
++  --images "/abs/path/pic1.jpg"
++
++# 7. 发表评论
++python scripts/cli.py post-comment \
++  --feed-id FEED_ID \
++  --xsec-token XSEC_TOKEN \
++  --content "评论内容"
++
++# 8. 点赞
++python scripts/cli.py like-feed \
++  --feed-id FEED_ID --xsec-token XSEC_TOKEN
++```
++
++## 失败处理
++
++- **未登录**：提示用户执行登录流程（xhs-auth）。
++- **Chrome 未启动**：使用 `chrome_launcher.py` 启动浏览器。
++- **操作超时**：检查网络连接，适当增加等待时间。
++- **频率限制**：降低操作频率，增大间隔。

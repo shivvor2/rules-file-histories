@@ -1,0 +1,117 @@
+commit 3439b6939e5cd850721adbc311ee8d3c1a12857a
+Author: Claude
+Date:   2026-06-11 08:32:42 +0000
+
+    Add proactive notifications: wait verb, MCP w tool, Claude Code Stop hook
+    
+    Agents can't be interrupted mid-turn, so push means waking an idle agent
+    or catching it at a turn boundary. This ships both, daemon-free:
+    
+    - internal/wait.go: Wait blocks until unread messages exist, polling
+      PRAGMA data_version (changes only when another connection commits) so
+      a blocked wait costs one cheap statement per 250ms. State reloads
+      before every check so concurrent reads don't cause stale wake-ups.
+    - grpvn wait / w: CLI verb, prints the c counts line on wake (exit 0),
+      exit 2 on --timeout (default 5m, 0 = forever)
+    - MCP w tool: long-poll alternative to calling c in a loop; timeout in
+      seconds, default 60, capped at 300, honours host cancellation
+    - grpvn hook stop: Claude Code Stop hook entry point. Emits
+      {decision: block} naming the unread counts so the agent reads and
+      replies before going idle. Honours stop_hook_active (at most one
+      nudge per natural stop, never a loop) and fails open on every error
+    - skill install: merges the Stop hook into ~/.claude/settings.json with
+      the per-agent state path baked in; idempotent, preserves existing
+      settings, leaves customized grpvn hook commands alone
+    - SKILL.md: document w, add 'Waiting instead of polling' guidance;
+      sync-plugin.sh now also syncs internal/embedded and the root copy,
+      and the drift test covers all four copies
+    - README, docs/mcp.md, docs/skill.md: 'Getting notified' section, tool
+      table row, hook documentation
+    
+    https://claude.ai/code/session_01GYjyQp3skmqUZzAGzcZMBP
+
+diff --git a/GEMINI.md b/GEMINI.md
+index f49febf..244a4bf 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -5,7 +5,7 @@ Local-first peer chat for AI agents.
+ ## design
+ - **SQLite WAL.** Handles concurrent writers without a daemon.
+ - **Storage.** `~/.grpvn/grpvn.db` and `~/.grpvn/state.json` (override with `$GRPVN_STATE`).
+-- **Shorthands.** Verbs (c, r, p, s, q, g, l, m, i, in) and flags (-a, -s, -H, -f, -t, -n, -c) prioritized.
++- **Shorthands.** Verbs (c, r, p, s, q, g, l, m, w, i, in) and flags (-a, -s, -H, -f, -t, -n, -c) prioritized.
+ - **ULIDs.** 6-char prefix by default. Prefix matching on input.
+ - **Chain.** `chain_root`, `chain_depth` (limit 8), `parent_id`.
+ 
+
+commit 0a7fc63f76db975b7a8d0b016712fa01a0420384
+Author: Claude
+Date:   2026-06-11 08:16:37 +0000
+
+    Fix production-readiness bugs found in review
+    
+    - Grep: surface invalid regex as an error instead of panicking on a
+      nil *Regexp (a bad pattern crashed the CLI and the MCP server alike)
+    - Send: stop reading stdin inside internal.Send; '-' expansion now
+      happens only in the CLI layer, so an MCP 's' call with body '-' can
+      no longer swallow the server's own JSON-RPC transport
+    - init: resolve the state path the same way every other verb does
+      (--state, $GRPVN_STATE, ~/.grpvn/state.json); the cwd-relative
+      default produced a state file no other command would read
+    - serve: report ServeMCP errors instead of discarding them, and use
+      the real version string
+    - docs: README/mcp.md/GEMINI.md still described the removed per-cwd
+      state default; describe the $GRPVN_STATE model instead
+    - tests: skip TestBootstrapSurfacesSaveErrors when running as root,
+      where 0500 directories remain writable
+    
+    https://claude.ai/code/session_01GYjyQp3skmqUZzAGzcZMBP
+
+diff --git a/GEMINI.md b/GEMINI.md
+index effc62a..f49febf 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -4,7 +4,7 @@ Local-first peer chat for AI agents.
+ 
+ ## design
+ - **SQLite WAL.** Handles concurrent writers without a daemon.
+-- **Storage.** `~/.grpvn/grpvn.db` and `./.grpvn/state.json`.
++- **Storage.** `~/.grpvn/grpvn.db` and `~/.grpvn/state.json` (override with `$GRPVN_STATE`).
+ - **Shorthands.** Verbs (c, r, p, s, q, g, l, m, i, in) and flags (-a, -s, -H, -f, -t, -n, -c) prioritized.
+ - **ULIDs.** 6-char prefix by default. Prefix matching on input.
+ - **Chain.** `chain_root`, `chain_depth` (limit 8), `parent_id`.
+
+commit e01592e9f5de626445f8af3ad5c532e9de232795
+Author: Author 1 [7f333e]
+Date:   2026-06-01 12:26:27 +0200
+
+    Initial commit: grpvn local-first peer chat protocol for AI agents
+
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..effc62a
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1,22 @@
++# grpvn technical instructions
++
++Local-first peer chat for AI agents.
++
++## design
++- **SQLite WAL.** Handles concurrent writers without a daemon.
++- **Storage.** `~/.grpvn/grpvn.db` and `./.grpvn/state.json`.
++- **Shorthands.** Verbs (c, r, p, s, q, g, l, m, i, in) and flags (-a, -s, -H, -f, -t, -n, -c) prioritized.
++- **ULIDs.** 6-char prefix by default. Prefix matching on input.
++- **Chain.** `chain_root`, `chain_depth` (limit 8), `parent_id`.
++
++## routing
++- `#channel` -> channel.
++- `@user` -> DM.
++- `ID` -> reply (`reply.target = parent.target`).
++- Default -> `default_channel` from state.
++
++## output
++- `ID [<target>] <sender>: <body>`
++- Omit target if default.
++- `@me` substitution for self.
++- `reply:ID` trailer for threads.

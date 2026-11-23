@@ -1,0 +1,188 @@
+commit aa332654c36227f4a40418008dfd90518a651b60
+Author: Author 1 [b973cb]
+Date:   2026-09-04 21:27:27 -0300
+
+    docs: update documentation to reflect changes in theme structure and component methods
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 0f9ee60..8cc8f3b 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -14,15 +14,18 @@ The 7.x version prioritizes **simplicity, an adaptable native skeleton, and inde
+ 
+ ## 2. Architecture & Theming
+ 
+-* **Root `/themes` Directory:** This folder is strictly for PHP classes (Tailwind, DaisyUI, Flux).
+-* **Strict Key Mapping:** All CSS/theme logic is managed through a new unified `struct()` method.
+-* **Absolute Separation:** HTML structure is completely separated from visual styles.
++* **Theme classes (`src/Themes`):** Tailwind (root), DaisyUI and Flux extend it via `parentTheme`.
++* **Section-based authoring:** A theme exposes per-section methods (`layout()`, `header()`, `table()`, `footer()`, `cols()`, `tabs()`, plus `filter()`/`editable()`/`toggleable()`), each returning a token slice; they are auto-merged by `themeTokenMethods()`. `struct()` only sets `baseView()`. Write a slice as a plain nested array (6.x style) or with the fluent builder via the `section()` helper. `ArrayTheme` builds a whole theme from an array.
++* **Selection & registry:** `config('livewire-powergrid.theme')` accepts a registered name (`'tailwind'`|`'daisyui'`|`'flux'`) or an FQCN, resolved through `PowerGridManager::$themes` / `registerTheme()`.
++* **No-code overrides:** `config('livewire-powergrid.theme_overrides')` merges token overrides at the highest precedence — restyle any token without a Theme class.
++* **Absolute Separation:** HTML structure is separated from visual styles; classes live in tokens read by the `theme()` helper.
+ 
+ ## 3. Views
+ 
+ * **No Theme Conditionals:** Do not use logic like `@if($theme == 'bootstrap')` in Blade files.
+-* **Micro-files Strategy:** Table views are divided into single-purpose micro-files (e.g., `index.blade.php`, `tbody.blade.php`, `td.blade.php`).
+-* **Directives:** Rely strictly on `@theme()` directives.
++* **Micro-files Strategy:** Table views are single-purpose micro-files under `resources/views/components/structure/` (e.g. `table.blade.php`, `partials/tbody.blade.php`, `table/row.blade.php`).
++* **Token-driven, minimal overrides:** A theme ships a blade only when the HTML structure genuinely differs; class-only differences live in tokens. DaisyUI ships **zero** blades (fully token-driven, inheriting Tailwind's views); Flux keeps blades that use `<flux:*>` components.
++* **Helpers:** Read tokens with `theme('key')` (or `@theme('key')`) and resolve views with `theme_view('alias')`.
+ 
+ ## 4. Server-Side Actions
+ 
+
+commit d31dccc24bc3388671f1e79a79c5d54e4ffaffdb
+Author: Author 1 [b973cb]
+Date:   2026-08-06 18:29:06 -0300
+
+    docs: update references and instructions for AI-assisted development and theme migration
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 61bde7c..0f9ee60 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -47,14 +47,14 @@ The 7.x version prioritizes **simplicity, an adaptable native skeleton, and inde
+ 
+ ## 7. Skills
+ 
+-PowerGrid 7.x provides specialized [Agent Skills](https://agentskills.io/home) for common tasks. Skills are located in `.ai/skills/` and provide detailed, step-by-step instructions for complex operations.
++PowerGrid 7.x provides specialized [Agent Skills](https://agentskills.io/home) for common tasks, distributed via [Laravel Boost](https://laravel.com/docs/13.x/boost). In this repository they live in `resources/boost/skills/`. Consumer apps install them into their AI agents by running `php artisan boost:install` (or `php artisan boost:update --discover`).
+ 
+ ### Available Skills
+ 
+ | Skill | Use When |
+ |-------|----------|
+ | `powergrid-theme` | Creating a new theme OR updating an existing theme |
+-| `upgrade-theme-classfrom-v6-to-v7` | Migrating a v6 Theme class to v7 architecture |
++| `upgrade-theme-v6-to-v7` | Migrating a v6 Theme class to v7 architecture |
+ | `create-powergrid-plugin` | Creating a new PowerGrid plugin (Column behavior with Blade/JS/events) |
+ 
+ ### Skill Triggers
+@@ -68,7 +68,7 @@ Examples:
+ - "Update the Tailwind theme to add dark mode support"
+ - "I need a custom theme for Vuetify"
+ 
+-#### upgrade-theme-classfrom-v6-to-v7
++#### upgrade-theme-v6-to-v7
+ 
+ Use this skill when the user mentions "migrate", "upgrade from v6", "convert v6 theme", "update old theme".
+ 
+@@ -89,7 +89,7 @@ Examples:
+ ### Skill Usage Protocol
+ 
+ 1. **Recognize the trigger:** Identify if the user's request matches a skill scenario
+-2. **Load the skill:** Read the corresponding `.ai/skills/<skill-name>/SKILL.md` file
++2. **Load the skill:** Read the corresponding `resources/boost/skills/<skill-name>/SKILL.md` file
+ 3. **Follow the workflow:** Skills contain detailed step-by-step instructions -- follow them precisely
+ 4. **Use provided resources:** Skills may reference additional files (e.g., `REFERENCE.md`) in the same directory
+ 5. **Complete all steps:** Ensure all checklist items in the skill are completed before marking the task done
+
+commit b44686a08a320ee3774180f73e179d66e76e0645
+Author: Author 1 [b973cb]
+Date:   2026-06-05 16:28:44 -0300
+
+    Add new skills and guidelines for PowerGrid 7.x AI agents, including plugin creation and architectural principles
+
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..61bde7c
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1,95 @@
++# PowerGrid 7.x AI Guidelines
++
++This document outlines the architectural guidelines for AI agents working with **PowerGrid 7.x**.
++
++## 1. Core Principles
++
++The 7.x version prioritizes **simplicity, an adaptable native skeleton, and independent test components**, discarding legacy dependencies.
++
++* **PHP:** 8.3+
++* **Livewire:** 4.0+
++* **Tailwind CSS:** 4.x+
++* **Removed Legacy Dependencies:** Bootstrap, third-party select integrations, Lazy components, and Pulse files.
++* **New Required Package:** `power-components/partials` (imported locally).
++
++## 2. Architecture & Theming
++
++* **Root `/themes` Directory:** This folder is strictly for PHP classes (Tailwind, DaisyUI, Flux).
++* **Strict Key Mapping:** All CSS/theme logic is managed through a new unified `struct()` method.
++* **Absolute Separation:** HTML structure is completely separated from visual styles.
++
++## 3. Views
++
++* **No Theme Conditionals:** Do not use logic like `@if($theme == 'bootstrap')` in Blade files.
++* **Micro-files Strategy:** Table views are divided into single-purpose micro-files (e.g., `index.blade.php`, `tbody.blade.php`, `td.blade.php`).
++* **Directives:** Rely strictly on `@theme()` directives.
++
++## 4. Server-Side Actions
++
++* **No Cache or JS processing for Actions:** Action logic and buttons are no longer processed via JavaScript or cached.
++* **Full Blade Rendering:** Actions are fully rendered as server-side Blade components/fragments via `renderActions()`.
++
++## 5. Performance & Partials
++
++* **Livewire DOM Isolation:** Use the `power-components/partials` fragments to isolate DOM updates and boost performance.
++* **Hot Zones:** There are three demarcated Hot Zones for updates:
++  1. `pg-tbody`
++  2. `pg-pagination`
++  3. `pg-filters`
++
++## 6. Testing Strategy
++
++* **Self-sufficient Tests:** Tests must be independent and immune to themes.
++* **Core Focus:** Focus testing strictly on core engine capabilities: Search, Filters, Order, and Pagination.
++* **No Global Fixtures:** Build mini-components at runtime within the test files instead of using global fixtures.
++
++---
++
++## 7. Skills
++
++PowerGrid 7.x provides specialized [Agent Skills](https://agentskills.io/home) for common tasks. Skills are located in `.ai/skills/` and provide detailed, step-by-step instructions for complex operations.
++
++### Available Skills
++
++| Skill | Use When |
++|-------|----------|
++| `powergrid-theme` | Creating a new theme OR updating an existing theme |
++| `upgrade-theme-classfrom-v6-to-v7` | Migrating a v6 Theme class to v7 architecture |
++| `create-powergrid-plugin` | Creating a new PowerGrid plugin (Column behavior with Blade/JS/events) |
++
++### Skill Triggers
++
++#### powergrid-theme
++
++Use this skill when the user asks to "create a theme", "add a new theme", "update theme X", "modify theme classes".
++
++Examples:
++- "Create a new PrimeReact theme"
++- "Update the Tailwind theme to add dark mode support"
++- "I need a custom theme for Vuetify"
++
++#### upgrade-theme-classfrom-v6-to-v7
++
++Use this skill when the user mentions "migrate", "upgrade from v6", "convert v6 theme", "update old theme".
++
++Examples:
++- "Migrate my Bootstrap theme from v6 to v7"
++- "Upgrade the old Tailwind theme class to the new struct() format"
++- "Convert this v6 theme to v7"
++
++#### create-powergrid-plugin
++
++Use this skill when the user asks to "create a plugin", "add a new column behavior", "make a selectable/colorpicker/rating column", "build a plugin".
++
++Examples:
++- "Create a selectable plugin for Column::add()->selectable([...])"
++- "I need a rating stars plugin for PowerGrid"
++- "Build a colorpicker plugin that saves on change"
++
++### Skill Usage Protocol
++
++1. **Recognize the trigger:** Identify if the user's request matches a skill scenario
++2. **Load the skill:** Read the corresponding `.ai/skills/<skill-name>/SKILL.md` file
++3. **Follow the workflow:** Skills contain detailed step-by-step instructions -- follow them precisely
++4. **Use provided resources:** Skills may reference additional files (e.g., `REFERENCE.md`) in the same directory
++5. **Complete all steps:** Ensure all checklist items in the skill are completed before marking the task done

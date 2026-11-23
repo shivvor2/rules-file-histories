@@ -1,0 +1,314 @@
+commit fcdb799eec3576fc31e4473b69d289abc20b24bc
+Author: Author 1 [c9e7bd]
+Date:   2026-08-13 09:27:53 +0200
+
+    Switch RLlib multi-agent example to the new API stack (#68)
+    
+    * Switch RLlibMAWrapper/examples/rllib.ipynb to RLlib's new API stack
+    
+    RLlib's "new API stack" (RLModule + EnvRunners, default since Ray ~2.4x for PPO) had
+    previously been deliberately disabled for mobile-env's multi-agent PPO example because it
+    appeared to break with `RLlibMAWrapper`. Root-caused and fixed the two actual issues:
+    
+    - `RLlibMAWrapper` only defined a single flat action/observation space for the whole env and
+      never set `possible_agents`/`agents`. The new stack's vectorized multi-agent env runner
+      requires per-agent `observation_spaces`/`action_spaces` dicts (or `get_observation_space()`/
+      `get_action_space()`) plus `possible_agents` to build/validate per-policy RLModules.
+      `MComMAHandler` already exposes a `gymnasium.spaces.Dict` keyed by `ue_id` on the wrapped env,
+      so reuse that instead of re-deriving flat spaces.
+    - The new stack's `MultiAgentEpisode` requires a final ("truncation") observation and reward
+      for any agent that acted in the step it becomes truncated (needed for value-function
+      bootstrapping); mobile-env's handler only reports observations/rewards for UEs that are both
+      active and the episode isn't over, so both individually-departing UEs and, on an episode's
+      last step, every other UE need synthetic final values. Also fixed `policy_mapping_fn`'s
+      signature: the old stack's `(agent_id, episode, worker, **kwargs)` call convention doesn't
+      match the new stack's `(agent_id, episode, **kwargs)`.
+    
+    Update examples/rllib.ipynb and tests/test_rllib.py to match: drop the `.api_stack(...)` opt-out,
+    switch inference from the removed `Algorithm.compute_single_action()` to fetching the trained
+    RLModule via `Algorithm.get_module()` and calling `forward_inference()` directly, and update the
+    TensorBoard/best-result metric name (`episode_reward_mean` -> `env_runners/episode_return_mean`).
+    The notebook now also notes RLlib's two common ways to run training (`ray.tune.Tuner`, used in
+    the notebook, vs. a manual `config.build_algo()` + `algo.train()` loop, used in the test).
+    
+    Verified: pytest (11 passed, incl. tests/test_rllib.py's train/checkpoint/reload/infer flow on
+    the new stack), ruff check/format, and all three example notebooks (test.ipynb via nbmake;
+    demo.ipynb and rllib.ipynb run end-to-end locally, network-dependent %pip install/%tensorboard
+    cells stripped for headless execution) all pass with no errors or warnings in any cell output.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01X4RPjRuz4qpmA9XFRkKKRM
+    
+    * Run notebook
+    
+    ---------
+    
+    Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d7e080d..c545b1d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -105,9 +105,10 @@ returned by `reset()`/`step()` is the handler's info merged with the monitor's l
+   the SNR threshold).
+ - `README.md` and `docs/components.md` both show `from mobile_env.core.channel import Channel`; the
+   module is `mobile_env/core/channels.py`. The README snippet fails verbatim.
+-- `mobile_env/wrappers/multi_agent.py` imports `ray.rllib` at module top, but ray is commented out of
+-  `tests/requirements.txt` (Ray >= 2.39 requires gymnasium 1.0, which is not yet supported). The RLlib
+-  wrapper is therefore untested by CI and needs a separate ray install. `PettingZooWrapper` is a stub.
++- `mobile_env/wrappers/multi_agent.py` imports `ray.rllib` at module top; `ray[rllib]` is in
++  `tests/requirements.txt` and `tests/test_rllib.py` exercises `RLlibMAWrapper` (train, checkpoint,
++  reload, infer) in CI on Ray's "new API stack" (see `tests/requirements.txt` for what that requires
++  of the wrapper). `PettingZooWrapper` is a stub.
+ - `gymnasium` is unpinned in `setup.py` as of 2.1.0 (the earlier `<1.0.0` pin was lifted), but
+   stable-baselines3 support constrains what actually works — see `tests/requirements.txt`.
+ - The package version lives only in `setup.py`.
+
+commit 9a137bcd787bdd905ba5607e06e4bd468798fe7f
+Author: Author 1 [c9e7bd]
+Date:   2026-08-12 15:26:10 +0200
+
+    Replace black/flake8/isort with ruff for lint + format (#67)
+    
+    * Replace black/flake8/isort with ruff for lint + format
+    
+    - Add ruff.toml: line-length 100 (matches the old flake8 setting), select
+      E/F/W/I (I replaces isort), and a per-file F401 ignore for __init__.py
+      (previously only passed on the CI flake8 command line, so pre-commit never
+      enforced it). Exclude *.ipynb and *.md from `ruff format` -- black never
+      touched notebooks, and ruff's markdown support reformats embedded Python
+      code fences in the docs, which is out of scope here.
+    - Delete setup.cfg (only held the flake8 config).
+    - .pre-commit-config.yaml: drop black/flake8/isort hooks, add
+      astral-sh/ruff-pre-commit (ruff-check --fix, ruff-format); bump the stale
+      pre-commit-hooks pin (v2.3.0 -> v6.0.0).
+    - CI: replace the flake8 lint step with `ruff check .`, and add a new
+      `ruff format --check .` step -- CI previously never checked formatting at
+      all (black/isort only ran via pre-commit).
+    - tests/requirements.txt: flake8 -> ruff.
+    - Reformat all Python sources with `ruff format` (mostly re-wrapping lines
+      that black had wrapped at 88 chars, now allowed up to 100) and apply
+      `ruff check --fix` (clean; no violations beyond formatting).
+    - README: swap the "Code Style: Black" badge for the official Ruff badge;
+      also point the Colab links at `main` instead of `master` (the repo has no
+      master branch -- these only worked via GitHub's redirect).
+    - CLAUDE.md: update the Commands/gotcha text that referenced flake8, black,
+      isort, and setup.cfg; also correct a stale "Python >= 3.9" note that no
+      longer matched setup.py/CI (>=3.10).
+    
+    Dependency updates beyond the ruff swap itself: pre-commit-hooks v2.3.0 ->
+    v6.0.0. Core runtime deps (gymnasium, numpy, pandas, matplotlib, pygame,
+    shapely) were already bumped and verified in the immediately preceding
+    commit (b07257b); nothing there is newly outdated except transitive
+    CUDA/nvidia/pydantic-core pins and gymnasium 1.2.2 (pinned by ray[rllib],
+    already inside setup.py's >=0.29.1,<2.0 range), so those were left alone.
+    
+    Verified: pytest (11 passed), pytest --nbmake examples/test.ipynb (1
+    passed), and pre-commit run --all-files (clean) all pass locally.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01X4RPjRuz4qpmA9XFRkKKRM
+    
+    * README: fix broken PyPI badge, add License badge
+    
+    The old "PyPI" badge was actually the python-publish.yml workflow-status
+    badge, which only runs on release tags, so it reads as stale/broken most of
+    the time. Replace it with the actual PyPI version badge (links to the
+    package's PyPI page instead of a CI workflow run). Also add a License badge
+    since none existed despite the project being MIT-licensed.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01X4RPjRuz4qpmA9XFRkKKRM
+    
+    ---------
+    
+    Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7a67a40..d7e080d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -18,8 +18,9 @@ pytest                                                       # full suite
+ pytest tests/test_env_stepping.py -k "small and central"     # single parametrized case
+ pytest tests/test_central_envs.py::TestCentralEnvs::test_central_small
+ pytest --nbmake examples/test.ipynb                          # notebooks are part of CI
+-flake8 mobile_env --per-file-ignores="__init__.py:F401"      # exact CI invocation
+-pre-commit run --all-files                                   # black, isort, flake8, yaml
++ruff check .                                                  # lint, exact CI invocation
++ruff format --check .                                         # format check, exact CI invocation
++pre-commit run --all-files                                   # ruff (lint + format), yaml checks
+ ```
+ 
+ Docs (Sphinx, published to ReadTheDocs via `.readthedocs.yaml`):
+@@ -34,9 +35,10 @@ cd docs && make html          # output in docs/_build/html
+ stubs, not generated at build time — a new module needs a matching rst entry (note that
+ `mobile_env.wrappers` is currently missing from `docs/source/mobile_env.rst`).
+ 
+-flake8 config is in `setup.cfg` (max-line-length 100, ignores E203); there is no `pyproject.toml`.
+-Black/isort run only via pre-commit — CI does not check formatting.
+-Python >= 3.9; CI matrix is 3.9–3.12 on ubuntu/macos/windows.
++ruff (lint + format) config is in `ruff.toml` (line-length 100, select `E`, `F`, `W`, `I`); there is
++no `pyproject.toml`. Both `ruff check` and `ruff format --check` run in CI and via pre-commit.
++Python >= 3.10; CI matrix is 3.10–3.13 on ubuntu/macos/windows (see `.github/workflows/python-package.yml`
++for the windows+3.13 exclusion).
+ 
+ ## Architecture
+ 
+
+commit 2b39c78cc26812744d4a862885adfcb5740344ac
+Author: Author 1 [c9e7bd]
+Date:   2026-08-11 17:31:45 +0200
+
+    Add CLAUDE.md with dev commands and architecture notes (#65)
+    
+    * Add CLAUDE.md with dev commands and architecture notes
+    
+    Documents the test/lint/docs commands used by CI, the strategy-pattern
+    configuration and handler indirection that shape the codebase, and a few
+    gotchas that are easy to hit (broken RateFair scheduler, no-op assert in
+    MComCentralHandler.check, wrong channel import path in the README).
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01FwsNCFkXMUJhHtq4XDL2oU
+    
+    * Fix CI: matplotlib.cm.get_cmap removal and RTD ubuntu-20.04 deprecation
+    
+    matplotlib >= 3.9 dropped cm.get_cmap(); use matplotlib.colormaps[name]
+    instead, which has been the documented replacement since matplotlib 3.5
+    and works unpinned. This was breaking the nbmake notebook test in CI.
+    
+    Also bump Read the Docs build.os from ubuntu-20.04 (no longer a valid
+    value) to ubuntu-22.04, since the RTD build was failing immediately
+    (config-time, ~2s) rather than actually running.
+    
+    * Fix rgb_array rendering: FigureCanvasAgg.tostring_rgb() removal
+    
+    matplotlib >= 3.10 removed FigureCanvasAgg.tostring_rgb(). Use
+    buffer_rgba() (already used for the human render mode) and drop the
+    alpha channel to get an RGB array. This was the next matplotlib
+    deprecation surfaced by CI, only visible on jobs with matplotlib
+    3.10+ (macos-3.10 here); macos-3.9 had already passed since Python
+    3.9 caps matplotlib below that version. Verified locally against
+    matplotlib 3.11.1.
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..7a67a40
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,111 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Commands
++
++Setup (editable install + test/lint deps):
++
++```bash
++pip install -e .
++pip install -r tests/requirements.txt
++```
++
++Test / lint (mirrors `.github/workflows/python-package.yml`):
++
++```bash
++pytest                                                       # full suite
++pytest tests/test_env_stepping.py -k "small and central"     # single parametrized case
++pytest tests/test_central_envs.py::TestCentralEnvs::test_central_small
++pytest --nbmake examples/test.ipynb                          # notebooks are part of CI
++flake8 mobile_env --per-file-ignores="__init__.py:F401"      # exact CI invocation
++pre-commit run --all-files                                   # black, isort, flake8, yaml
++```
++
++Docs (Sphinx, published to ReadTheDocs via `.readthedocs.yaml`):
++
++```bash
++pip install -r docs/requirements.txt
++cd docs && make html          # output in docs/_build/html
++```
++
++`docs/requirements.txt` pins old versions (sphinx 3.5.4, myst-parser 0.15.2) and RTD builds on Python
++3.8, so a local build may need its own virtualenv. `docs/source/*.rst` are checked-in sphinx-apidoc
++stubs, not generated at build time — a new module needs a matching rst entry (note that
++`mobile_env.wrappers` is currently missing from `docs/source/mobile_env.rst`).
++
++flake8 config is in `setup.cfg` (max-line-length 100, ignores E203); there is no `pyproject.toml`.
++Black/isort run only via pre-commit — CI does not check formatting.
++Python >= 3.9; CI matrix is 3.9–3.12 on ubuntu/macos/windows.
++
++## Architecture
++
++### Environment registration
++
++`import mobile_env` → `mobile_env/scenarios/__init__.py` → `scenarios/registry.py`, which registers the
++cross-product of 3 scenarios (`small`/`medium`/`large`) × 2 handlers (`central`/`ma`) as
++`mobile-{scenario}-{handler}-v0`. Registration is a pure import side effect, which is why tests import
++`mobile_env` with `# noqa: F401`. A scenario subclass (`scenarios/*.py`) only fixes the map size, BS
++positions, and UE count; everything else comes from `MComCore`.
++
++### Strategy-pattern configuration
++
++`MComCore.default_config()` returns a dict whose values for `arrival`, `channel`, `scheduler`,
++`movement`, `utility`, and `handler` are **classes**, each paired with a `<name>_params` dict passed to
++its constructor. User config is merged over the defaults with `deep_dict_merge`, then `seeding()`
++assigns each component `seed + n + 1` so components get distinct but deterministic RNGs.
++
++Extending any simulation aspect therefore means: subclass the base class in `mobile_env/core/`
++(`Channel`, `Arrival`, `Movement`, `Scheduler`, `Utility`), then set both `config['<name>']` and
++`config['<name>_params']` — no source changes needed. See `docs/components.md`.
++
++Each component exposes `reset()` plus its own abstract methods; components that own RNG state honour
++`reset_rng_episode` (default `False`, i.e. randomness continues across episodes rather than repeating).
++
++### Handlers are the Gym seam
++
++`MComCore` itself is agnostic to the RL interface. `MComCore.features()` computes a **superset** of
++per-UE features (`connections`, `snrs`, `utility`, `bcast`, `stations_connected`; lengths declared in
++`self.feature_sizes`). Each `Handler` (`mobile_env/handlers/`) declares a `features` class attribute
++selecting a subset, and owns `action_space`, `observation_space`, `action()` (reshaping into the
++`{ue_id: action}` dict the core expects), `observation()`, `reward()`, `check()`, and `info()`.
++
++- `MComCentralHandler`: `MultiDiscrete` action, one flat `Box` observation concatenated over all UEs,
++  reward = mean scaled utility.
++- `MComMAHandler`: `Dict` spaces keyed by `ue_id`, observations/rewards only for currently active UEs.
++
++Adding an observation feature requires touching three places: `features()`, `feature_sizes`, and the
++handler's `features` list.
++
++### `step()` semantics worth knowing
++
++- `terminated` is always `False`; `truncated` is `time_is_up`, i.e. `time >= min(EP_MAX_TIME, max_departure)`.
++- Data rates are recomputed twice per step: after applying actions, and again after UEs move.
++- `if not self.active and not self.time_is_up: return self.step({})` — a single `env.step()` call can
++  advance several simulation time steps when no UE is requesting service.
++- Utilities are scaled to `[-1, 1]` before rewards are computed; `render()` unscales them again.
++
++### Monitoring
++
++`config['metrics']` holds `scalar_metrics` / `ue_metrics` / `bs_metrics` dicts of `callable(sim)`.
++`MComCore.__init__` injects the four scalar metrics that `render()` depends on. The `info` dict
++returned by `reset()`/`step()` is the handler's info merged with the monitor's latest values;
++`Monitor.load_results()` returns the full episode history as DataFrames.
++
++## Gotchas
++
++- `MComCentralHandler.check()` asserts a list comprehension (always truthy), so the "central env cannot
++  handle a changing number of UEs" constraint is **not** actually enforced. A custom `Arrival` with real
++  departures is only meaningful with the MA handler.
++- `RateFair` in `core/schedules.py` is broken as a drop-in replacement for the default `ResourceFair`:
++  `share()` returns a scalar instead of a per-UE list (`station_allocation` zips over it), and it
++  divides by zero for any connected UE whose data rate is `0.0` (what `Channel.datarate` returns below
++  the SNR threshold).
++- `README.md` and `docs/components.md` both show `from mobile_env.core.channel import Channel`; the
++  module is `mobile_env/core/channels.py`. The README snippet fails verbatim.
++- `mobile_env/wrappers/multi_agent.py` imports `ray.rllib` at module top, but ray is commented out of
++  `tests/requirements.txt` (Ray >= 2.39 requires gymnasium 1.0, which is not yet supported). The RLlib
++  wrapper is therefore untested by CI and needs a separate ray install. `PettingZooWrapper` is a stub.
++- `gymnasium` is unpinned in `setup.py` as of 2.1.0 (the earlier `<1.0.0` pin was lifted), but
++  stable-baselines3 support constrains what actually works — see `tests/requirements.txt`.
++- The package version lives only in `setup.py`.

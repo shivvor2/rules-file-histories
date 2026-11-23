@@ -1,0 +1,1351 @@
+commit 09ee6d0a548c9d99e9311f1c4d21cba1e5fb6683
+Author: Author 1 [5c5114]
+Date:   2026-10-14 21:39:10 -0700
+
+    feat(auth): add Registered Accounts on Firebase
+    
+    - New auth feature (hexagon): AccountUsername/AccountPassword value
+      objects, AccountRepository port, and register/sign-in/sign-out/
+      delete/recover/watch use cases. Guest-to-account conversion links the
+      on-device profile (guest_profiles.account_uid, drift v18) so its
+      history travels with it; renaming is rejected once linked.
+    - FirebaseAccountRepository on Android/Web/Windows (Firebase Auth +
+      Firestore profile reads); UnsupportedAccountRepository keeps Linux a
+      Guest-only, offline install, as FlutterFire has no Linux client.
+      Callable Cloud Functions go through a hand-rolled REST client
+      (cloud_functions has no Windows support).
+    - Cloud Functions (functions/, TypeScript gen 2, southamerica-east1):
+      register (admin-side user with the synthetic email, username
+      reservation, hashed one-time recovery code), recoverAccount (constant-
+      time check, reissues the code) and deleteAccount (authenticated).
+      Firestore rules: owner-only profile reads, server-only usernames and
+      recoveryCodes, deny by default.
+    - UI: register (one-time recovery-code reveal), sign-in, recover, an
+      account card on Profile, and sign-in on a fresh device from the
+      profile-creation screen; en/es strings.
+    - Project wiring: firebase.json/.firebaserc, firebase_options.dart,
+      google-services Gradle plugin, firebase_core/auth/firestore + http
+      deps, and a guarded Firebase bootstrap in main.dart.
+    - Docs: STACK.md section 5 rewritten for Firebase (with a decision
+      note), AGENTS/CLAUDE/README/Memory updated.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index fbd4634..d4fe0a3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -12,7 +12,7 @@ Ridge is a typing-practice game for programmers (Flutter, hexagonal
+ architecture). Business logic lives in **`SPEC.md`** (game modes, metrics
+ engine, accounts, competition, business model — zero technical detail);
+ technical architecture lives in **`STACK.md`** (Flutter/Riverpod stack,
+-Supabase plan, offline sync, hexagonal rules, per-OS package compatibility
++Firebase plan, offline sync, hexagonal rules, per-OS package compatibility
+ matrix, versioning/deployment). Any non-trivial code decision should trace
+ to a rule written in one of these two docs. Both are in Spanish; code,
+ identifiers, and comments are in English.
+@@ -33,12 +33,16 @@ describes a removed Tasks scaffold. Trust `lib/features/` and `Memory.md`
+ over it.
+ 
+ Currently implemented (`lib/features/`): `content`, `practice`,
+-`progression`, `learning_paths`, `achievements`, `profile`, `settings`,
+-`lock`, `onboarding`, `data_management`, `daily_challenge`. Everything
+-online — auth, duels, squads, leaderboards, Supabase sync (`STACK.md
+-§5`–`§6`) — is specified but **not yet implemented**; there is no Supabase
+-dependency in `pubspec.yaml` yet and the app is offline-only today (local
+-`drift`/SQLite + `flutter_secure_storage` + `shared_preferences`).
++`progression`, `learning_paths`, `achievements`, `profile`, `auth`,
++`settings`, `lock`, `onboarding`, `data_management`, `daily_challenge`.
++`auth` (SPEC.md §7.2 Registered Accounts on Firebase — username+password,
++no email, one-time recovery code, guest→account conversion) is implemented
++on Android/Web/Windows; **Linux has no FlutterFire client and stays a
++Guest-only, offline install** (`STACK.md §5.1`). Everything else online —
++duels, squads, leaderboards, history sync (`STACK.md §5`–`§6`) — is
++specified but **not yet implemented**; the app remains offline-first (local
++`drift`/SQLite + `flutter_secure_storage` + `shared_preferences`), with the
++Firebase pieces additionally wired for accounts.
+ 
+ ## Commands
+ 
+
+commit 5093e529ae0894be0feb75819dc671d7726ea759
+Author: Author 1 [5c5114]
+Date:   2026-09-29 18:25:13 -0700
+
+    feat(content): add SwiftUI, TypeScript React and Kotlin Android course routes
+    
+    Three new course-only routes land together; the shared wiring (categories,
+    l10n, asset registration, drift expectations) depends on all of them, so they
+    ship as one changeset.
+    
+    swift-swiftui-calculator-v1 (34 lessons, 2 new categories)
+      Builds a working calculator: `@main`/`App`/`WindowGroup`, the `View`
+      protocol, layout containers, modifier chains, `Button`, `ForEach`, `Grid`,
+      `Color`, previews, Dynamic Type and accessibility; then a pure-Swift
+      `Calculator` engine with an XCTest suite; then `@State`, `@Binding`,
+      `ObservableObject`, `@StateObject`, `@EnvironmentObject`, an `Identifiable`
+      key model, `TextField`, derived state, `.onChange`, `@AppStorage` and
+      animation, closing on the whole app in one file.
+    
+      Apple ships no SwiftUI for Linux, so `import SwiftUI` fails inside the
+      `swift:6.2` image and the view snippets cannot be compiled against the real
+      framework here. tool/swiftui_stub/ is a hand-written stub module whose
+      declarations carry real Swift signatures, so the real swiftc front end still
+      typechecks every snippet. The 7 engine lessons are pure Swift and are
+      compiled cumulatively and RUN for real; the route's XCTest lesson is a real
+      SwiftPM `Tests/` file with 19 green tests, and the capstone's model is
+      generated from that same engine so the suite provably tests what ships.
+    
+    typescript-react-v1 (12 lessons) and the Kotlin Android calculator route
+      React components, JSX syntax, props/state, events, lists and keys, forms,
+      hooks, effects, context, async data and testing, with a new JSX scanner for
+      the TypeScript tokenizer; and a project-style Android route over a new
+      `android_v1.json` catalog (Gradle setup through a Compose UI).
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 466165f..fbd4634 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -222,15 +222,43 @@ course-only — its catalog contains exactly the snippets its bundled
+ Learning Path(s) reference, no orphans (Bash, SQL, Rust, Zig, Python —
+ including the three Django courses — JavaScript, TypeScript, Haskell, C,
+ C++, Java, Crystal, Swift, CSS, C#, Dart, Kotlin, PHP, Git, Linux, GitHub
+-Actions, and Docker). Zig 0.16.0's current catalog is
++Actions, and Docker). Kotlin's catalog is split across two bundled assets sharing the same
++`language` value: `kotlin_v1.json` (53 snippets behind
++`kotlin-foundations-v1`, `kotlin-algorithms-v1` and
++`kotlin-advanced-v1`) and `android_v1.json` (32 snippets behind the
++project-style `kotlin-android-calculator-v1`, which builds one real
++calculator app from Gradle setup to a Compose UI). `SnippetLocalDataSource`
++merges every bundled catalog it is given, and
++`snippet_catalog_completeness_test.dart`'s `_catalogAssetByLanguage` is a
++`Map<ProgrammingLanguage, List<String>>` precisely so a language may own
++more than one. That route adds ten categories of its own (`gradleBuild`,
++`androidAppSetup`, `numberFormatting`, `composeUi`, `androidState`,
++`androidViewModels`, `androidTheming`, `androidAccessibility`,
++`androidUnitTesting`, `androidUiTesting`); its `code` is strict ASCII
++(`-` `*` `/` `+` `+/-` `%`, never `−` `×` `÷`) because
++`key_layout_map_test.dart` requires every character of every catalog
++`code` to resolve to a US-QWERTY physical key.
++
++Zig 0.16.0's current catalog is
+ `assets/content/snippets/zig_v1.json` with 46 active snippets:
+ `zig-foundations-v1` has 34 and `zig-algorithms-v1` has the standard 12
+ search/sort/graph lessons. Zig reuses the existing categories and adds
+ `comptime` (compile-time evaluation and generics) plus `testing`. Foundations
+ routes target beginners and mostly reuse Go's generic
+ categories; CSS and PHP are full exceptions with categories of their own.
+-Per-route details (categories, snippet counts, special cases) live in
+-`Memory.md` and the skill below — trust those over any summary.
++Swift's catalog is 81 active snippets across four routes
++(`swift-foundations-v1` 20, `swift-algorithms-v1` 12, `swift-advanced-v1` 15
++and `swift-swiftui-calculator-v1` 34) and adds the two SwiftUI categories
++`swiftUIViews` and `swiftUIState`. **SwiftUI has no Linux toolchain** — Apple
++does not ship it, and `import SwiftUI` fails inside the `swift:6.2` image — so
++its view snippets are typechecked by the real swiftc front end against the
++hand-written stub module in `tool/swiftui_stub/`
++(`bash tool/swiftui_stub/verify.sh <file>`), and the route is additionally
++compiled as one assembled app, because per-snippet typechecking alone missed a
++breakage where a later lesson made an earlier one stop compiling. The route's
++pure-Swift engine lessons are compiled and run for real. Per-route details
++(categories, snippet counts, special cases) live in `Memory.md` and the skill
++below — trust those over any summary.
+ 
+ Use the `content-curriculum` skill (`.claude/skills/`) before editing
+ either JSON: it encodes the DTO/domain/drift mapping, the two failed
+
+commit ff047e079f3eef5902b055ec86a66da8283cf9a6
+Author: Author 1 [5c5114]
+Date:   2026-09-25 20:37:32 -0700
+
+    feat(content): add Zig 0.16 learning paths
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c23600a..466165f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -219,10 +219,15 @@ lesson order (`assets/content/learning_paths/*.json`) are versioned JSON
+ assets, not code. Two catalog tiers (SPEC.md §3.2): Go backs free practice
+ with a dense (category, difficulty) grid; every other language is
+ course-only — its catalog contains exactly the snippets its bundled
+-Learning Path(s) reference, no orphans (Bash, SQL, Rust, Python — including
+-the three Django courses — JavaScript, TypeScript, Haskell, C, C++, Java,
+-Crystal, Swift, CSS, C#, Dart, Kotlin, PHP, Git, Linux, GitHub Actions, and
+-Docker). Foundations routes target beginners and mostly reuse Go's generic
++Learning Path(s) reference, no orphans (Bash, SQL, Rust, Zig, Python —
++including the three Django courses — JavaScript, TypeScript, Haskell, C,
++C++, Java, Crystal, Swift, CSS, C#, Dart, Kotlin, PHP, Git, Linux, GitHub
++Actions, and Docker). Zig 0.16.0's current catalog is
++`assets/content/snippets/zig_v1.json` with 46 active snippets:
++`zig-foundations-v1` has 34 and `zig-algorithms-v1` has the standard 12
++search/sort/graph lessons. Zig reuses the existing categories and adds
++`comptime` (compile-time evaluation and generics) plus `testing`. Foundations
++routes target beginners and mostly reuse Go's generic
+ categories; CSS and PHP are full exceptions with categories of their own.
+ Per-route details (categories, snippet counts, special cases) live in
+ `Memory.md` and the skill below — trust those over any summary.
+
+commit 90037067bebaa3e5548c32e968894532d802cd43
+Author: Author 1 [5c5114]
+Date:   2026-09-13 10:28:35 -0700
+
+    feat(profile): full keyboard customization with 3D editor and firmware RGB
+    
+    Persist a KeyboardCustomization blob (drift v17) covering the board shape/silhouette, keycap shape and light transmission, custom colors, 11 firmware RGB effects with optional per-key lights, switch/material metadata, legend overrides, free geometry (100% custom canvas), extra keys and functional remaps.
+    
+    Add the dedicated /profile/keyboard/customize editor: pinned orbiting 3D preview with key-tap editing, card sections with quick nav, visual effect grid and total reset; the profile hero card shows a spec summary and the viewer a full spec sheet.
+    
+    Renderer: wave/aurora/stars/rain/gradient/ripple effects, additive per-key glow through transparent caps, ripple splash on press, and the viewer/editor react to the real keyboard (sink, light, sound). Practice applies the shift-aware functional remaps while metrics keep the physical key (SPEC.md 7.3).
+    
+    Gate: bash tool/check.sh green - 822 tests.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3788e8b..c23600a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -244,11 +244,24 @@ JSON against the real DTOs.
+   `elevation: 0`; depth comes from Material 3 tonal surface-container
+   roles (`lib/core/theme/app_theme.dart`). One sanctioned exception: the
+   profile keyboard visual (`KeyboardLayoutPainter` + `keyboard_scene_3d
+-  .dart`), a real-3D software renderer whose tapered keycaps and extruded
+-  case carry per-face directional lighting plus a subtle two-stop
+-  gradient on the top faces, with Geist Mono cap legends projected onto
+-  the key planes by the same camera — never blur shadows; see
+-  `STACK.md` §2.5.
++  .dart` + `keyboard_scene_shading.dart`), a real-3D software renderer
++  whose tapered keycaps and extruded case carry per-face directional
++  lighting plus gradients on the top faces and the RGB backlight halo,
++  with Geist Mono cap legends projected onto the key planes by the same
++  camera — never blur shadows; see `STACK.md` §2.5. Its dedicated editor
++  (`/profile/keyboard/customize` and `keyboard_editor/`) is a full
++  configurator: card sections with a quick-nav strip, keycap shapes and
++  light transmission (opaque/shine-through/pudding/translucent), custom
++  keycap/case colors, the eleven standard firmware RGB effects (static,
++  breathing, rainbow, color cycle, wave, aurora, stars, rain, gradient,
++  reactive, ripple) with optional per-key light colors, free geometry (a
++  chosen form factor replaces the model's, including a 100% custom blank
++  canvas built from extra keys), per-key legends, extra keys and
++  functional remaps, all persisted as one JSON blob in
++  `guest_profiles.keyboard_customization_json` (drift schema v17); the
++  pinned preview orbits live, taps straight into per-key editing, and —
++  like the fullscreen viewer — sinks, lights and clicks as you type on
++  your real keyboard.
+ - Expressive color from a single seed (`ColorScheme.fromSeed(...,
+   DynamicSchemeVariant.expressive)`), toggleable in Settings
+   (`lib/core/theme/app_colors.dart`).
+
+commit ab524f3f6887a8e61ef90a95869e668338323648
+Author: Author 1 [5c5114]
+Date:   2026-09-13 08:09:56 -0700
+
+    feat(scope): ready
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c4e64ec..3788e8b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -243,9 +243,12 @@ JSON against the real DTOs.
+ - Flat, no shadows/gradients — every elevation-bearing widget is themed
+   `elevation: 0`; depth comes from Material 3 tonal surface-container
+   roles (`lib/core/theme/app_theme.dart`). One sanctioned exception: the
+-  profile keyboard visual (`KeyboardLayoutPainter`), whose VIA-style
+-  keycaps render depth as a solid extruded side plus a subtle two-stop
+-  gradient on the top face — never blur shadows; see `STACK.md` §2.5.
++  profile keyboard visual (`KeyboardLayoutPainter` + `keyboard_scene_3d
++  .dart`), a real-3D software renderer whose tapered keycaps and extruded
++  case carry per-face directional lighting plus a subtle two-stop
++  gradient on the top faces, with Geist Mono cap legends projected onto
++  the key planes by the same camera — never blur shadows; see
++  `STACK.md` §2.5.
+ - Expressive color from a single seed (`ColorScheme.fromSeed(...,
+   DynamicSchemeVariant.expressive)`), toggleable in Settings
+   (`lib/core/theme/app_colors.dart`).
+
+commit 9c4fc268eaebe4299408d70344184cfcff486703
+Author: Author 1 [5c5114]
+Date:   2026-09-12 15:46:17 -0700
+
+    feat(scope): ready
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index bd889ac..c4e64ec 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -61,6 +61,11 @@ bash tool/format.sh                # auto-format the whole repo (check.sh only v
+ dart run tool/check_architecture.dart   # just the layering + 500-line-file rules
+ ```
+ 
++On Linux, `flutter test` and any `dart run tool/*` resolve the package and
++therefore compile flutter_soloud's native build hook, which links ALSA —
++install `libasound2-dev` (Debian/Ubuntu) / `alsa-lib` (Arch) first or those
++commands fail. CI installs it in both jobs for this reason.
++
+ Regenerate code (`build_runner`) after touching any `@freezed`,
+ `@riverpod`/`@Riverpod`, `@JsonSerializable`/DTO, drift `Table`/DAO, or
+ `.arb` file — CI fails the build if generated output (`*.g.dart`,
+@@ -74,7 +79,10 @@ COOP/COEP headers (`web/_headers`) for `drift`/OPFS, and per-platform
+ packaging (AAB, MSIX, Flatpak) — is wired in
+ `.github/workflows/release-builds.yml`, but that workflow only runs on a
+ `v*.*.*` tag push (never on a PR or a plain push to `main`); it builds and
+-uploads artifacts, it does not publish to any store yet.
++uploads artifacts, it does not publish to any store yet. Known gap: the
++release tag is pushed by CI with `GITHUB_TOKEN`, and GitHub does not
++trigger workflows from that token, so release-builds currently does not
++run automatically after a release — see `Memory.md`.
+ 
+ ## Architecture
+ 
+@@ -108,7 +116,11 @@ Cross-cutting code lives under `lib/core/`: design system (`theme/`),
+ (`persistence/drift/`), the custom desktop titlebar/window-frame chrome on
+ Linux/Windows via `window_manager` (`window/`), and the on-device
+ directory for user-supplied "content pack" JSON (`content_packs/` — see
+-below).
++below). Keystroke SFX live in `audio/` on `flutter_soloud` (PCM WAV only:
++`mechanical` is hand-recorded, the rest regenerate with
++`dart run tool/generate_sound_packs.dart`; pubspec's
++`flutter_soloud.no_xiph_libs: true` hook deliberately skips the Xiph
++codecs).
+ 
+ ### Error handling
+ 
+@@ -125,13 +137,18 @@ Each feature owns its own `Table`/DAO under its own `infrastructure/`
+ (`infrastructure/tables/*.dart` + a DAO), but they're all registered on the
+ single `AppDatabase` — schema and migrations are centralized in that one
+ file. Any schema change bumps `schemaVersion` and adds an `if (from < N)`
+-block to the `onUpgrade` migration (see the existing v1→v12 history there
++block to the `onUpgrade` migration (see the existing v1→v16 history there
+ for the pattern: additive `addColumn`/`createTable`, comments explaining
+ what changed and why existing rows are unaffected). Custom indices that
+ drift's `Table` class can't express inline are created via a helper
+ (`_createPracticeIndices`-style) called from both `onCreate` and the
+ migration step that introduces the table.
+ 
++On Web the DB opener loads `web/sqlite3.wasm` + `web/drift_worker.js`,
++checked-in copies of the drift release matching `pubspec.lock` (currently
++2.35.0) — bumping `drift` requires re-copying both from that same drift
++release or Web silently loses its database.
++
+ ### Content sourcing
+ 
+ Snippet/Learning Path catalogs come from two merged sources, combined by a
+@@ -197,105 +214,29 @@ writing new constructors instead of writing `const ClassName(...)`.
+ 
+ ## Content / curriculum editing
+ 
+-Editing snippets (`assets/content/snippets/{go,bash,sql,rust,python,javascript,typescript,haskell,c,cpp,java,crystal,swift,css,csharp,dart,kotlin,php,git,linux,github_actions,docker}_v1.json`), a
+-Learning Path's lesson order (`assets/content/learning_paths/*.json`), or
+-adding a new bilingual (en/es) content field is covered by the
+-`content-curriculum` skill — use it rather than hand-editing these JSON
+-files, since lesson ordering has produced real beginner-incoherence bugs
+-before. Note the two catalog tiers (SPEC.md §3.2): Go backs free practice
+-and keeps a dense (category, difficulty) grid; Bash, SQL, Rust, Python,
+-JavaScript, TypeScript, Haskell, C, C++, Java, Crystal, Swift, CSS, C#, Dart,
+-Kotlin, PHP, Git, Linux, GitHub Actions, and Docker are course-only and contain exactly the snippets their
+-Learning Path(s) use
+-(`bash-foundations-v1`, `sql-foundations-v1`, `rust-foundations-v1`,
+-`python-foundations-v1`, `javascript-foundations-v1`,
+-`typescript-foundations-v1`, `haskell-foundations-v1`,
+-`c-foundations-v1`, `c-systems-v1`, `cpp-foundations-v1`,
+-`cpp-advanced-v1`, `java-foundations-v1`, `crystal-foundations-v1`,
+-`swift-foundations-v1`, `csharp-foundations-v1`, `css-foundations-v1`,
+-`dart-foundations-v1`, `kotlin-foundations-v1`, `php-foundations-v1` — each
+-of these foundations routes targets beginners and reuses Go's generic
+-categories; Haskell's has no loops block, presenting recursion as the
+-functional substitute for iteration, TypeScript's broader tour adds
+-`classesAndObjects` and `modules` as its own two categories, C's
+-routes add `arraysAndStrings`, `memoryManagement`, `preprocessor`, and
+-`fileIO`, with `c-systems-v1` as a separate non-beginner course, C++'s
+-routes add `templates` and `stlContainers`, with
+-`cpp-advanced-v1` as a separate non-beginner course, Java's adds no
+-categories of its own, Crystal's adds `blocksAndProcs`,
+-`collections`, and `nilSafety`, Swift's adds `optionals`, `closures`,
+-and `enumsAndPatternMatching` (with `swift-advanced-v1` as a separate
+-non-beginner course that adds `codable` and `propertyWrappers`), C#'s
+-three routes add `patternMatching`, `delegatesAndEvents`, `linq`, and
+-`asyncProgramming` (with `csharp-advanced-v1` as a separate non-beginner
+-course), and
+-CSS is a full exception: none of Go's
+-categories represent a CSS concept, so its routes add eight of their own
+-(`cssSelectors`, `cssBoxModel`, `cssColorsAndTypography`, `cssLayout`,
+-`cssPositioning`, `cssCustomProperties`, `cssResponsive`, and
+-`cssTransitionsAndAnimations`), with `css-layout-v1` and
+-`css-advanced-v1` as separate courses, and Dart's adds `recordsAndPatterns`
+-(reusing `collections`, `nullSafety`, and `asyncProgramming`) with
+-`dart-advanced-v1` as a separate non-beginner course, and Kotlin's adds
+-`nullSafety`, `dataClasses`, `lambdas`, `extensions`, and `coroutines`
+-(reusing `collections`) with `kotlin-advanced-v1` as a separate
+-non-beginner course, and PHP is a full exception like CSS: neither its
+-language concepts nor its web focus map onto Go's categories, so its
+-routes add nineteen of their own (`phpBasics`, `phpStrings`,
+-`phpConditionals`, `phpLoops`, `phpArrays`, `phpFunctions`, `phpClasses`,
+-`phpEnums`, `phpErrorHandling`, `phpNamespaces`, `phpSuperglobals`,
+-`phpForms`, `phpSessions`, `phpDatabase`, `phpJson`, `phpFiles`,
+-`phpSearching`, `phpSorting`, `phpGraphs`), with `php-web-v1` and
+-`php-algorithms-v1` as separate courses). Git is another full exception: none of Go's categories
+-represent version control, so its three routes (`git-foundations-v1`,
+-`git-workflows-v1`, `git-internals-v1`) add ten of their own (`gitBasics`,
+-`gitCommits`, `gitBranching`, `gitRemotes`, `gitHistory`, `gitUndo`,
+-`gitCollaboration`, `gitObjects`, `gitRefs`, `gitMaintenance`). Linux is another
+-full exception: an operating system shares no concept with Go's categories, so
+-its three routes (`linux-foundations-v1`, `linux-admin-v1`,
+-`linux-networking-v1`) add twelve of their own (`linuxBasics`, `linuxFiles`,
+-`permissions`, `usersAndGroups`, `processes`, `packages`, `services`, `logs`,
+-`storage`, `networking`, `scheduling`, `backupAndArchives`), authored as real
+-command lines and verified in disposable Arch Linux containers (plain,
+-privileged, and systemd-enabled). GitHub Actions is another full exception:
+-YAML CI/CD pipelines share no concept with Go's categories, so its three
+-routes (`github-actions-foundations-v1`, `github-actions-pipelines-v1`,
+-`github-actions-devops-v1`) add thirteen of their own (`workflowBasics`,
+-`workflowTriggers`, `jobsAndSteps`, `expressionsAndContexts`,
+-`runnersAndMatrix`, `secretsAndVariables`, `cachingAndArtifacts`,
+-`reusableAndComposite`, `containersAndDocker`, `pipelinePatterns`,
+-`securityHardening`, `deploymentsAndReleases`, `ciOperations`), verified
+-with `actionlint` + ShellCheck, `action-validator`, the Dependabot schema,
+-and 33 workflows actually executed with `act`. Docker is another full
+-exception: containers share no concept with Go's categories, so its three
+-routes (`docker-foundations-v1`, `docker-compose-v1`,
+-`docker-advanced-v1`) add nine of their own (`dockerBasics`,
+-`dockerImages`, `dockerFiles`, `dockerContainers`, `dockerVolumes`,
+-`dockerNetworking`, `dockerRegistries`, `dockerCompose`,
+-`dockerMaintenance`), verified by executing every snippet (commands,
+-Dockerfiles, `.dockerignore` and `compose.yaml`) against real Docker.
+-Python also
+-adds three Django courses —
+-`python-django-foundations-v1`, `python-django-orm-v1`, and
+-`python-django-rest-v1` — whose sixteen own categories (`djangoProject`,
+-`djangoModels`, `djangoViews`, `djangoTemplates`, `djangoForms`,
+-`djangoAdmin`, `djangoTesting`, `djangoRelationships`, `djangoOrm`,
+-`djangoMigrations`, `djangoRestSetup`, `djangoSerializers`,
+-`djangoRestViews`, `djangoRestAuth`, `djangoRestFiltering`,
+-`djangoRestTesting`) take a bookmarks app from `django-admin
+-startproject` to a DRF REST API with token auth. Go,
+-Rust, Python, JavaScript, TypeScript, Haskell, C, C++, Java, Crystal,
+-Swift, C#, Dart, Kotlin, and PHP additionally
+-each have a standalone, non-beginner "Algorithms" course
+-(`go-algorithms-v1`, `rust-algorithms-v1`,
+-`python-algorithms-v1`, `javascript-algorithms-v1`,
+-`typescript-algorithms-v1`, `haskell-algorithms-v1`,
+-`c-algorithms-v1`, `cpp-algorithms-v1`, `java-algorithms-v1`,
+-`crystal-algorithms-v1`, `swift-algorithms-v1`,
+-`csharp-algorithms-v1`, `dart-algorithms-v1`,
+-`kotlin-algorithms-v1`, `php-algorithms-v1`) with its own three
+-categories (searching/sorting/graph algorithms), separate from that
+-language's foundations route.
++Snippet catalogs (`assets/content/snippets/*_v1.json`) and Learning Path
++lesson order (`assets/content/learning_paths/*.json`) are versioned JSON
++assets, not code. Two catalog tiers (SPEC.md §3.2): Go backs free practice
++with a dense (category, difficulty) grid; every other language is
++course-only — its catalog contains exactly the snippets its bundled
++Learning Path(s) reference, no orphans (Bash, SQL, Rust, Python — including
++the three Django courses — JavaScript, TypeScript, Haskell, C, C++, Java,
++Crystal, Swift, CSS, C#, Dart, Kotlin, PHP, Git, Linux, GitHub Actions, and
++Docker). Foundations routes target beginners and mostly reuse Go's generic
++categories; CSS and PHP are full exceptions with categories of their own.
++Per-route details (categories, snippet counts, special cases) live in
++`Memory.md` and the skill below — trust those over any summary.
++
++Use the `content-curriculum` skill (`.claude/skills/`) before editing
++either JSON: it encodes the DTO/domain/drift mapping, the two failed
++automated lesson-ordering approaches (strict difficulty blocks and pure
++code-length sort — both produced real beginner-incoherence bugs), and the
++rule that every new snippet must be executed for real in its toolchain (Go,
++PostgreSQL 16, Docker, disposable Arch containers, etc.) before merge.
++Adding a new bilingual field means touching schema + domain + drift +
++presentation in lockstep. `dart run tool/validate_content_pack.dart
++--type=<snippets|learning-path> <file.json>` validates external content-pack
++JSON against the real DTOs.
+ 
+ ## Design system
+ 
+
+commit f4fae56f7c45dbe03944f664fc85a69217039766
+Author: Author 1 [5c5114]
+Date:   2026-09-12 13:01:25 -0700
+
+    feat(content): finalize Docker foundations, compose, and advanced routes
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4e6a8b3..bd889ac 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -197,7 +197,7 @@ writing new constructors instead of writing `const ClassName(...)`.
+ 
+ ## Content / curriculum editing
+ 
+-Editing snippets (`assets/content/snippets/{go,bash,sql,rust,python,javascript,typescript,haskell,c,cpp,java,crystal,swift,css,csharp,dart,kotlin,php,git,linux,github_actions}_v1.json`), a
++Editing snippets (`assets/content/snippets/{go,bash,sql,rust,python,javascript,typescript,haskell,c,cpp,java,crystal,swift,css,csharp,dart,kotlin,php,git,linux,github_actions,docker}_v1.json`), a
+ Learning Path's lesson order (`assets/content/learning_paths/*.json`), or
+ adding a new bilingual (en/es) content field is covered by the
+ `content-curriculum` skill — use it rather than hand-editing these JSON
+@@ -205,7 +205,7 @@ files, since lesson ordering has produced real beginner-incoherence bugs
+ before. Note the two catalog tiers (SPEC.md §3.2): Go backs free practice
+ and keeps a dense (category, difficulty) grid; Bash, SQL, Rust, Python,
+ JavaScript, TypeScript, Haskell, C, C++, Java, Crystal, Swift, CSS, C#, Dart,
+-Kotlin, PHP, Git, Linux, and GitHub Actions are course-only and contain exactly the snippets their
++Kotlin, PHP, Git, Linux, GitHub Actions, and Docker are course-only and contain exactly the snippets their
+ Learning Path(s) use
+ (`bash-foundations-v1`, `sql-foundations-v1`, `rust-foundations-v1`,
+ `python-foundations-v1`, `javascript-foundations-v1`,
+@@ -266,7 +266,15 @@ routes (`github-actions-foundations-v1`, `github-actions-pipelines-v1`,
+ `reusableAndComposite`, `containersAndDocker`, `pipelinePatterns`,
+ `securityHardening`, `deploymentsAndReleases`, `ciOperations`), verified
+ with `actionlint` + ShellCheck, `action-validator`, the Dependabot schema,
+-and 33 workflows actually executed with `act`. Python also
++and 33 workflows actually executed with `act`. Docker is another full
++exception: containers share no concept with Go's categories, so its three
++routes (`docker-foundations-v1`, `docker-compose-v1`,
++`docker-advanced-v1`) add nine of their own (`dockerBasics`,
++`dockerImages`, `dockerFiles`, `dockerContainers`, `dockerVolumes`,
++`dockerNetworking`, `dockerRegistries`, `dockerCompose`,
++`dockerMaintenance`), verified by executing every snippet (commands,
++Dockerfiles, `.dockerignore` and `compose.yaml`) against real Docker.
++Python also
+ adds three Django courses —
+ `python-django-foundations-v1`, `python-django-orm-v1`, and
+ `python-django-rest-v1` — whose sixteen own categories (`djangoProject`,
+
+commit d8350a243d377efd55f981af2bbd6901c4665427
+Author: Author 1 [5c5114]
+Date:   2026-09-12 12:34:52 -0700
+
+    feat(scope): ready
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2d48d9a..4e6a8b3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -197,7 +197,7 @@ writing new constructors instead of writing `const ClassName(...)`.
+ 
+ ## Content / curriculum editing
+ 
+-Editing snippets (`assets/content/snippets/{go,bash,sql,rust,python,javascript,typescript,haskell,c,cpp,java,crystal,swift,css,csharp,dart,kotlin,php,git}_v1.json`), a
++Editing snippets (`assets/content/snippets/{go,bash,sql,rust,python,javascript,typescript,haskell,c,cpp,java,crystal,swift,css,csharp,dart,kotlin,php,git,linux,github_actions}_v1.json`), a
+ Learning Path's lesson order (`assets/content/learning_paths/*.json`), or
+ adding a new bilingual (en/es) content field is covered by the
+ `content-curriculum` skill — use it rather than hand-editing these JSON
+@@ -205,7 +205,7 @@ files, since lesson ordering has produced real beginner-incoherence bugs
+ before. Note the two catalog tiers (SPEC.md §3.2): Go backs free practice
+ and keeps a dense (category, difficulty) grid; Bash, SQL, Rust, Python,
+ JavaScript, TypeScript, Haskell, C, C++, Java, Crystal, Swift, CSS, C#, Dart,
+-Kotlin, PHP, and Git are course-only and contain exactly the snippets their
++Kotlin, PHP, Git, Linux, and GitHub Actions are course-only and contain exactly the snippets their
+ Learning Path(s) use
+ (`bash-foundations-v1`, `sql-foundations-v1`, `rust-foundations-v1`,
+ `python-foundations-v1`, `javascript-foundations-v1`,
+@@ -250,7 +250,23 @@ routes add nineteen of their own (`phpBasics`, `phpStrings`,
+ represent version control, so its three routes (`git-foundations-v1`,
+ `git-workflows-v1`, `git-internals-v1`) add ten of their own (`gitBasics`,
+ `gitCommits`, `gitBranching`, `gitRemotes`, `gitHistory`, `gitUndo`,
+-`gitCollaboration`, `gitObjects`, `gitRefs`, `gitMaintenance`). Python also
++`gitCollaboration`, `gitObjects`, `gitRefs`, `gitMaintenance`). Linux is another
++full exception: an operating system shares no concept with Go's categories, so
++its three routes (`linux-foundations-v1`, `linux-admin-v1`,
++`linux-networking-v1`) add twelve of their own (`linuxBasics`, `linuxFiles`,
++`permissions`, `usersAndGroups`, `processes`, `packages`, `services`, `logs`,
++`storage`, `networking`, `scheduling`, `backupAndArchives`), authored as real
++command lines and verified in disposable Arch Linux containers (plain,
++privileged, and systemd-enabled). GitHub Actions is another full exception:
++YAML CI/CD pipelines share no concept with Go's categories, so its three
++routes (`github-actions-foundations-v1`, `github-actions-pipelines-v1`,
++`github-actions-devops-v1`) add thirteen of their own (`workflowBasics`,
++`workflowTriggers`, `jobsAndSteps`, `expressionsAndContexts`,
++`runnersAndMatrix`, `secretsAndVariables`, `cachingAndArtifacts`,
++`reusableAndComposite`, `containersAndDocker`, `pipelinePatterns`,
++`securityHardening`, `deploymentsAndReleases`, `ciOperations`), verified
++with `actionlint` + ShellCheck, `action-validator`, the Dependabot schema,
++and 33 workflows actually executed with `act`. Python also
+ adds three Django courses —
+ `python-django-foundations-v1`, `python-django-orm-v1`, and
+ `python-django-rest-v1` — whose sixteen own categories (`djangoProject`,
+
+commit dac8ab9321bd24878e2039c49bed6e81b4c3d3c1
+Author: Author 1 [5c5114]
+Date:   2026-09-12 11:30:52 -0700
+
+    feat(scope): ready
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 28ec804..2d48d9a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -197,26 +197,79 @@ writing new constructors instead of writing `const ClassName(...)`.
+ 
+ ## Content / curriculum editing
+ 
+-Editing snippets (`assets/content/snippets/{go,bash,sql,rust,python,javascript,typescript,haskell}_v1.json`), a
++Editing snippets (`assets/content/snippets/{go,bash,sql,rust,python,javascript,typescript,haskell,c,cpp,java,crystal,swift,css,csharp,dart,kotlin,php,git}_v1.json`), a
+ Learning Path's lesson order (`assets/content/learning_paths/*.json`), or
+ adding a new bilingual (en/es) content field is covered by the
+ `content-curriculum` skill — use it rather than hand-editing these JSON
+ files, since lesson ordering has produced real beginner-incoherence bugs
+ before. Note the two catalog tiers (SPEC.md §3.2): Go backs free practice
+ and keeps a dense (category, difficulty) grid; Bash, SQL, Rust, Python,
+-JavaScript, TypeScript, and Haskell are course-only and contain exactly
+-the snippets their Learning Path(s) use (`bash-foundations-v1`,
+-`sql-foundations-v1`, `rust-foundations-v1`, `python-foundations-v1`,
+-`javascript-foundations-v1`, `typescript-foundations-v1`,
+-`haskell-foundations-v1` — each of these foundations routes targets
+-beginners and reuses Go's generic categories; Haskell's has no loops
+-block, presenting recursion as the functional substitute for iteration,
+-and TypeScript's broader tour adds `classesAndObjects` and `modules` as
+-its own two categories). Go, Rust, Python, JavaScript, TypeScript, and
+-Haskell additionally each have a standalone, non-beginner "Algorithms"
+-course (`go-algorithms-v1`, `rust-algorithms-v1`,
++JavaScript, TypeScript, Haskell, C, C++, Java, Crystal, Swift, CSS, C#, Dart,
++Kotlin, PHP, and Git are course-only and contain exactly the snippets their
++Learning Path(s) use
++(`bash-foundations-v1`, `sql-foundations-v1`, `rust-foundations-v1`,
++`python-foundations-v1`, `javascript-foundations-v1`,
++`typescript-foundations-v1`, `haskell-foundations-v1`,
++`c-foundations-v1`, `c-systems-v1`, `cpp-foundations-v1`,
++`cpp-advanced-v1`, `java-foundations-v1`, `crystal-foundations-v1`,
++`swift-foundations-v1`, `csharp-foundations-v1`, `css-foundations-v1`,
++`dart-foundations-v1`, `kotlin-foundations-v1`, `php-foundations-v1` — each
++of these foundations routes targets beginners and reuses Go's generic
++categories; Haskell's has no loops block, presenting recursion as the
++functional substitute for iteration, TypeScript's broader tour adds
++`classesAndObjects` and `modules` as its own two categories, C's
++routes add `arraysAndStrings`, `memoryManagement`, `preprocessor`, and
++`fileIO`, with `c-systems-v1` as a separate non-beginner course, C++'s
++routes add `templates` and `stlContainers`, with
++`cpp-advanced-v1` as a separate non-beginner course, Java's adds no
++categories of its own, Crystal's adds `blocksAndProcs`,
++`collections`, and `nilSafety`, Swift's adds `optionals`, `closures`,
++and `enumsAndPatternMatching` (with `swift-advanced-v1` as a separate
++non-beginner course that adds `codable` and `propertyWrappers`), C#'s
++three routes add `patternMatching`, `delegatesAndEvents`, `linq`, and
++`asyncProgramming` (with `csharp-advanced-v1` as a separate non-beginner
++course), and
++CSS is a full exception: none of Go's
++categories represent a CSS concept, so its routes add eight of their own
++(`cssSelectors`, `cssBoxModel`, `cssColorsAndTypography`, `cssLayout`,
++`cssPositioning`, `cssCustomProperties`, `cssResponsive`, and
++`cssTransitionsAndAnimations`), with `css-layout-v1` and
++`css-advanced-v1` as separate courses, and Dart's adds `recordsAndPatterns`
++(reusing `collections`, `nullSafety`, and `asyncProgramming`) with
++`dart-advanced-v1` as a separate non-beginner course, and Kotlin's adds
++`nullSafety`, `dataClasses`, `lambdas`, `extensions`, and `coroutines`
++(reusing `collections`) with `kotlin-advanced-v1` as a separate
++non-beginner course, and PHP is a full exception like CSS: neither its
++language concepts nor its web focus map onto Go's categories, so its
++routes add nineteen of their own (`phpBasics`, `phpStrings`,
++`phpConditionals`, `phpLoops`, `phpArrays`, `phpFunctions`, `phpClasses`,
++`phpEnums`, `phpErrorHandling`, `phpNamespaces`, `phpSuperglobals`,
++`phpForms`, `phpSessions`, `phpDatabase`, `phpJson`, `phpFiles`,
++`phpSearching`, `phpSorting`, `phpGraphs`), with `php-web-v1` and
++`php-algorithms-v1` as separate courses). Git is another full exception: none of Go's categories
++represent version control, so its three routes (`git-foundations-v1`,
++`git-workflows-v1`, `git-internals-v1`) add ten of their own (`gitBasics`,
++`gitCommits`, `gitBranching`, `gitRemotes`, `gitHistory`, `gitUndo`,
++`gitCollaboration`, `gitObjects`, `gitRefs`, `gitMaintenance`). Python also
++adds three Django courses —
++`python-django-foundations-v1`, `python-django-orm-v1`, and
++`python-django-rest-v1` — whose sixteen own categories (`djangoProject`,
++`djangoModels`, `djangoViews`, `djangoTemplates`, `djangoForms`,
++`djangoAdmin`, `djangoTesting`, `djangoRelationships`, `djangoOrm`,
++`djangoMigrations`, `djangoRestSetup`, `djangoSerializers`,
++`djangoRestViews`, `djangoRestAuth`, `djangoRestFiltering`,
++`djangoRestTesting`) take a bookmarks app from `django-admin
++startproject` to a DRF REST API with token auth. Go,
++Rust, Python, JavaScript, TypeScript, Haskell, C, C++, Java, Crystal,
++Swift, C#, Dart, Kotlin, and PHP additionally
++each have a standalone, non-beginner "Algorithms" course
++(`go-algorithms-v1`, `rust-algorithms-v1`,
+ `python-algorithms-v1`, `javascript-algorithms-v1`,
+-`typescript-algorithms-v1`, `haskell-algorithms-v1`) with its own three
++`typescript-algorithms-v1`, `haskell-algorithms-v1`,
++`c-algorithms-v1`, `cpp-algorithms-v1`, `java-algorithms-v1`,
++`crystal-algorithms-v1`, `swift-algorithms-v1`,
++`csharp-algorithms-v1`, `dart-algorithms-v1`,
++`kotlin-algorithms-v1`, `php-algorithms-v1`) with its own three
+ categories (searching/sorting/graph algorithms), separate from that
+ language's foundations route.
+ 
+@@ -224,7 +277,10 @@ language's foundations route.
+ 
+ - Flat, no shadows/gradients — every elevation-bearing widget is themed
+   `elevation: 0`; depth comes from Material 3 tonal surface-container
+-  roles (`lib/core/theme/app_theme.dart`).
++  roles (`lib/core/theme/app_theme.dart`). One sanctioned exception: the
++  profile keyboard visual (`KeyboardLayoutPainter`), whose VIA-style
++  keycaps render depth as a solid extruded side plus a subtle two-stop
++  gradient on the top face — never blur shadows; see `STACK.md` §2.5.
+ - Expressive color from a single seed (`ColorScheme.fromSeed(...,
+   DynamicSchemeVariant.expressive)`), toggleable in Settings
+   (`lib/core/theme/app_colors.dart`).
+
+commit fd1c61ea444ecfcbde50c727912c6929bc825387
+Author: Author 1 [5c5114]
+Date:   2026-09-12 07:55:23 -0700
+
+    feat(content): add Haskell and TypeScript language wiring
+    
+    - Haskell: haskell-foundations-v1 (12 lessons) + haskell-algorithms-v1 (12), 24 GHC-9.8-verified bilingual snippets, recursive-only foundations (no loops category; recursion is presented as the functional substitute for iteration), tokenizer and tests.
+    - TypeScript: typescript-foundations-v1 (17) + typescript-algorithms-v1 (12) wiring (catalogs already committed in 982351f) with two own categories (classesAndObjects, modules), tokenizer and tests.
+    - Shared: ProgrammingLanguage cases, l10n (en/es), asset paths, learning-path repository, completeness/drift/key-layout tests, audit_lesson_order.py, SPEC.md, AGENTS.md/CLAUDE.md and the content-curriculum skill.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3ce2e86..28ec804 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -197,23 +197,28 @@ writing new constructors instead of writing `const ClassName(...)`.
+ 
+ ## Content / curriculum editing
+ 
+-Editing snippets (`assets/content/snippets/{go,bash,sql,rust,python,javascript}_v1.json`), a
++Editing snippets (`assets/content/snippets/{go,bash,sql,rust,python,javascript,typescript,haskell}_v1.json`), a
+ Learning Path's lesson order (`assets/content/learning_paths/*.json`), or
+ adding a new bilingual (en/es) content field is covered by the
+ `content-curriculum` skill — use it rather than hand-editing these JSON
+ files, since lesson ordering has produced real beginner-incoherence bugs
+ before. Note the two catalog tiers (SPEC.md §3.2): Go backs free practice
+ and keeps a dense (category, difficulty) grid; Bash, SQL, Rust, Python,
+-and JavaScript are course-only and contain exactly the snippets their
+-Learning Path(s) use (`bash-foundations-v1`, `sql-foundations-v1`,
+-`rust-foundations-v1`, `python-foundations-v1`,
+-`javascript-foundations-v1` — each of these foundations routes is
+-beginner-only and reuses Go's generic categories). Go, Rust, Python, and
+-JavaScript additionally each have a standalone, non-beginner "Algorithms"
+-course (`go-algorithms-v1`, `rust-algorithms-v1`, `python-algorithms-v1`,
+-`javascript-algorithms-v1`) with its own three categories
+-(searching/sorting/graph algorithms), separate from that language's
+-foundations route.
++JavaScript, TypeScript, and Haskell are course-only and contain exactly
++the snippets their Learning Path(s) use (`bash-foundations-v1`,
++`sql-foundations-v1`, `rust-foundations-v1`, `python-foundations-v1`,
++`javascript-foundations-v1`, `typescript-foundations-v1`,
++`haskell-foundations-v1` — each of these foundations routes targets
++beginners and reuses Go's generic categories; Haskell's has no loops
++block, presenting recursion as the functional substitute for iteration,
++and TypeScript's broader tour adds `classesAndObjects` and `modules` as
++its own two categories). Go, Rust, Python, JavaScript, TypeScript, and
++Haskell additionally each have a standalone, non-beginner "Algorithms"
++course (`go-algorithms-v1`, `rust-algorithms-v1`,
++`python-algorithms-v1`, `javascript-algorithms-v1`,
++`typescript-algorithms-v1`, `haskell-algorithms-v1`) with its own three
++categories (searching/sorting/graph algorithms), separate from that
++language's foundations route.
+ 
+ ## Design system
+ 
+
+commit 1baa8367d1a98477ac2db985cc4e23ab5986cead
+Author: Author 1 [5c5114]
+Date:   2026-09-11 20:34:16 -0700
+
+    docs: add AGENTS.md mirror and CODE_STANDARDS.md
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1f4e0df..3ce2e86 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,6 +1,10 @@
+-# CLAUDE.md
++# Ridge — Agent Guide
+ 
+-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++> Mirror file: `AGENTS.md` and `CLAUDE.md` are kept byte-identical. If you
++> edit one, copy it over the other (`cp AGENTS.md CLAUDE.md`).
++
++This file provides guidance to coding agents (OpenCode, Claude Code, etc.)
++when working in this repository.
+ 
+ ## What this is
+ 
+@@ -24,13 +28,17 @@ start of a work session and update it when you finish one — it exists so
+ context survives across sessions. `CHANGELOG.md` is auto-generated from
+ Conventional Commits and is never edited by hand.
+ 
++`README.md` is partially stale — its "Features shipped" section still
++describes a removed Tasks scaffold. Trust `lib/features/` and `Memory.md`
++over it.
++
+ Currently implemented (`lib/features/`): `content`, `practice`,
+ `progression`, `learning_paths`, `achievements`, `profile`, `settings`,
+-`lock`, `onboarding`, `data_management`. Everything online — auth, duels,
+-squads, leaderboards, Supabase sync (`STACK.md §5`–`§6`) — is specified but
+-**not yet implemented**; there is no Supabase dependency in `pubspec.yaml`
+-yet and the app is offline-only today (local `drift`/SQLite +
+-`flutter_secure_storage` + `shared_preferences`).
++`lock`, `onboarding`, `data_management`, `daily_challenge`. Everything
++online — auth, duels, squads, leaderboards, Supabase sync (`STACK.md
++§5`–`§6`) — is specified but **not yet implemented**; there is no Supabase
++dependency in `pubspec.yaml` yet and the app is offline-only today (local
++`drift`/SQLite + `flutter_secure_storage` + `shared_preferences`).
+ 
+ ## Commands
+ 
+@@ -49,6 +57,7 @@ flutter test                      # whole suite
+ flutter test test/features/practice/finish_practice_session_usecase_test.dart   # single file
+ 
+ bash tool/check.sh                 # the full gate: format check, analyze, architecture check, tests — same as pre-push/CI
++bash tool/format.sh                # auto-format the whole repo (check.sh only verifies formatting)
+ dart run tool/check_architecture.dart   # just the layering + 500-line-file rules
+ ```
+ 
+@@ -175,13 +184,16 @@ writing new constructors instead of writing `const ClassName(...)`.
+   produces the wrong release.
+ - `tool/git-hooks/pre-push` and CI both run `tool/check.sh`: format
+   check, `flutter analyze --fatal-infos --fatal-warnings`,
+-  `tool/check_architecture.dart`, `flutter test`. CI additionally
++  `tool/check_architecture.dart`, `flutter test`. CI
++  (`.github/workflows/ci.yml`, Flutter 3.47.2 stable) additionally
+   re-runs `build_runner build` and fails if generated output differs
+   from what's committed.
+ - Lints: `very_good_analysis` (strict superset of `flutter_lints`) plus
+   `strict-casts`/`strict-inference`/`strict-raw-types`, configured in
+   `analysis_options.yaml`. Any disabled rule there carries an inline
+   `# Disabled:` comment explaining why.
++- Full rationale for the gate split, what each gate enforces, and the
++  Conventional Commits → release contract lives in `CODE_STANDARDS.md`.
+ 
+ ## Content / curriculum editing
+ 
+@@ -208,7 +220,7 @@ foundations route.
+ - Flat, no shadows/gradients — every elevation-bearing widget is themed
+   `elevation: 0`; depth comes from Material 3 tonal surface-container
+   roles (`lib/core/theme/app_theme.dart`).
+-- Expressive color from a single seed (`ColorScheme.fromSeed(..., 
++- Expressive color from a single seed (`ColorScheme.fromSeed(...,
+   DynamicSchemeVariant.expressive)`), toggleable in Settings
+   (`lib/core/theme/app_colors.dart`).
+ - Shape: a Material 3 shape scale built on `RoundedSuperellipseBorder`
+
+commit 85412d98f87a96fb5d29873c80a61e9d620fe9a3
+Author: Author 1 [5c5114]
+Date:   2026-09-11 15:48:30 -0700
+
+    feat: add Algorithms/foundations courses for Go/Rust/Python/JS, plus deep links, build hardening, and fixes
+    
+    Content & curriculum:
+    - New "Algorithms" Learning Paths for Go, Rust, Python, and JavaScript
+      (go/rust/python/javascript-algorithms-v1) — 12 lessons each, same order
+      (search -> sort -> graph), same 3 new shared categories
+      (searchingAlgorithms/sortingAlgorithms/graphAlgorithms). Every snippet
+      actually compiled/ran (gofmt/go run, rustfmt/rustc, black/python3,
+      prettier/node) before entering the catalog.
+    - Python and JavaScript added as new course-only languages (like
+      Bash/SQL/Rust): new ProgrammingLanguage cases, new single-pass syntax
+      tokenizers, new python/javascript-foundations-v1 beginner courses
+      (12 lessons each, reusing generic categories).
+    - SPEC.md/CLAUDE.md updated: Python/JS moved off the "out of scope for
+      v1" list; documents the two-tier course model (beginner foundations
+      reusing generic categories vs. a standalone Algorithms course with its
+      own categories) per language.
+    - Independent adversarial reviews run against all new content/tokenizers
+      before merging; fixed the two real issues found (an unnecessary
+      self-referential closure in Go's DFS, four Rust sort signatures using
+      `&mut Vec<i32>` instead of idiomatic `&mut [i32]`).
+    
+    Practice engine:
+    - Fix auto-indent-on-Enter to recognize a leading space run, not just
+      tabs, so it actually fires for every language except Go (the only one
+      that indents with tabs).
+    - Add deep-linkable lessons (`/practice/:pathId/lessons/:lessonId`) with
+      a share action, backed by a custom `ridge://` URL scheme.
+    
+    Platform/build:
+    - Windows and Web scaffolding, plus release-build hardening across all
+      four platforms (Android R8/signing, Dart obfuscation, Web COOP/COEP
+      headers, MSIX/Flatpak packaging) wired into a tag-triggered
+      release-builds workflow.
+    
+    Other:
+    - Bash toolkit Learning Route, settings/theme and progression tweaks,
+      session-result UI adjustments.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8f4f623..1f4e0df 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -57,8 +57,15 @@ Regenerate code (`build_runner`) after touching any `@freezed`,
+ `.arb` file — CI fails the build if generated output (`*.g.dart`,
+ `*.freezed.dart`) is stale.
+ 
+-Windows and Web aren't scaffolded yet (`flutter create
+---platforms=windows,web .` before first run on those targets).
++All four target platforms (Android, Linux, Windows, Web) are scaffolded.
++Release-build hardening — Android R8 minify/shrink + release signing
++(`android/key.properties`, gitignored, see `key.properties.example`),
++Dart `--obfuscate --split-debug-info` on Android/Windows/Linux, Web
++COOP/COEP headers (`web/_headers`) for `drift`/OPFS, and per-platform
++packaging (AAB, MSIX, Flatpak) — is wired in
++`.github/workflows/release-builds.yml`, but that workflow only runs on a
++`v*.*.*` tag push (never on a PR or a plain push to `main`); it builds and
++uploads artifacts, it does not publish to any store yet.
+ 
+ ## Architecture
+ 
+@@ -178,16 +185,23 @@ writing new constructors instead of writing `const ClassName(...)`.
+ 
+ ## Content / curriculum editing
+ 
+-Editing snippets (`assets/content/snippets/{go,bash,sql,rust}_v1.json`), a
++Editing snippets (`assets/content/snippets/{go,bash,sql,rust,python,javascript}_v1.json`), a
+ Learning Path's lesson order (`assets/content/learning_paths/*.json`), or
+ adding a new bilingual (en/es) content field is covered by the
+ `content-curriculum` skill — use it rather than hand-editing these JSON
+ files, since lesson ordering has produced real beginner-incoherence bugs
+ before. Note the two catalog tiers (SPEC.md §3.2): Go backs free practice
+-and keeps a dense (category, difficulty) grid; Bash, SQL, and Rust are
+-course-only and contain exactly the snippets their Learning Path(s) use
+-(`bash-foundations-v1`, `sql-foundations-v1`, `rust-foundations-v1` —
+-Rust is beginner-only and reuses Go's generic categories).
++and keeps a dense (category, difficulty) grid; Bash, SQL, Rust, Python,
++and JavaScript are course-only and contain exactly the snippets their
++Learning Path(s) use (`bash-foundations-v1`, `sql-foundations-v1`,
++`rust-foundations-v1`, `python-foundations-v1`,
++`javascript-foundations-v1` — each of these foundations routes is
++beginner-only and reuses Go's generic categories). Go, Rust, Python, and
++JavaScript additionally each have a standalone, non-beginner "Algorithms"
++course (`go-algorithms-v1`, `rust-algorithms-v1`, `python-algorithms-v1`,
++`javascript-algorithms-v1`) with its own three categories
++(searching/sorting/graph algorithms), separate from that language's
++foundations route.
+ 
+ ## Design system
+ 
+
+commit 943717767bde4a0a232f4522d9a69cc3ce3942bc
+Author: Author 1 [5c5114]
+Date:   2026-09-11 09:50:28 -0700
+
+    feat(docs): new module
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0622d70..8f4f623 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -129,6 +129,15 @@ it). The app never writes to the pack directory itself — it's a
+ drop-in extension point for externally supplied JSON in the same DTO
+ shape, not a user-facing feature yet.
+ 
++The profile feature's `assets/content/keyboard_layouts/` (a `manifest.json`
++model→file map plus one curated JSON per model, real physical key
++geometry extracted from public open-source keyboard-firmware repos, with
++attribution/license in that directory's `THIRD_PARTY_SOURCES.md`) is
++another bundled-asset content bank, following Learning Paths' simpler
++variant of the pattern: no drift table, no external-pack seam, read
++straight from the bundle (`keyboard_visual_layout_local_data_source.dart`)
++since it's static, never user-mutated reference content.
++
+ ### Riverpod
+ 
+ State management is Riverpod 3 with `@riverpod`/`@Riverpod(keepAlive: true)`
+
+commit a2fd31ae083c6da83fc16af4cf16d40335a41b78
+Author: Author 1 [5c5114]
+Date:   2026-09-10 17:26:37 -0700
+
+    docs(marketing): add MARKETING.md, logo exports, and log today's sessions
+    
+    MARKETING.md (repo root, same style/language as SPEC.md/STACK.md,
+    referenced from CLAUDE.md) documents brand positioning, voice/tone, the
+    official slogan and why it was chosen, the mark's rules, and a
+    design-system reference (typography, platforms, color/palettes, shape,
+    iconography, layout/navigation, components, motion) — every value in
+    it traced to STACK.md/app_theme.dart/app_shapes.dart/
+    app_typography.dart/app_shell.dart/app_palette_catalog.dart, not
+    invented.
+    
+    Positioning framed around bridging two audiences the product already
+    serves in practice, not just in copy: programmers (real code catalog)
+    and mechanical-keyboard/typing enthusiasts (the profile's keyboard
+    layout/brand/model fields with a shape preview, the keystroke sound
+    packs — Mechanical, Soft, Typewriter, Arcade, Pop — and the mark
+    itself, a keycap with a letter on it).
+    
+    marketing/logo/r-mark-{16..1024}.png: transparent-background exports of
+    the mark in the brand Ember color, rasterized with rsvg-convert.
+    Reference material only — deliberately not listed in pubspec.yaml, so
+    nothing extra ships in the app bundle. Regeneration command is in
+    MARKETING.md §6.
+    
+    Also logs the day's several sessions (Daily Challenge, the Enter-key
+    comfort accommodation, the Progress JSON debug screen, the keyboard
+    scroll shortcuts fix, the splash/WindowBar/settings-flash fixes, and
+    the three-round mark redesign) in Memory.md, per this repo's own
+    convention for surviving context across sessions.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b571da4..0622d70 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -13,6 +13,11 @@ matrix, versioning/deployment). Any non-trivial code decision should trace
+ to a rule written in one of these two docs. Both are in Spanish; code,
+ identifiers, and comments are in English.
+ 
++Brand/marketing (positioning, tagline, voice, mark/logo rules) lives in
++**`MARKETING.md`** (repo root, Spanish) — any user-facing copy or visual
++brand asset should trace to it the same way a code decision traces to
++`SPEC.md`/`STACK.md`.
++
+ Progress/status lives in **`Memory.md`** (repo root, Spanish): current
+ state, dated session log, durable decisions, and next steps. Read it at the
+ start of a work session and update it when you finish one — it exists so
+
+commit 335294664c73a15233c3c786d8b0ad1818e69c8a
+Author: Author 1 [5c5114]
+Date:   2026-09-10 11:10:44 -0700
+
+    fix(content): stop guided lessons from requiring typed comments
+    
+    go-tui-notes-v1 was extracted verbatim from a reference Go app and
+    carried its doc comments into 27 of 29 snippets, forcing learners to
+    type `//` lines during practice. sql-basics-006 intentionally taught
+    `--` comment syntax, but guided lessons must always be pure code with
+    zero comments, so its lesson was rewritten to focus solely on integer
+    division instead.
+    
+    Also folds in a concurrent CLAUDE.md docs update (content sourcing,
+    window chrome, and the Rust catalog tier) that landed in the same
+    commit due to a shared working tree with another session.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index cfc1210..b571da4 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -80,9 +80,14 @@ under `lib/` exceeding 500 lines. Generated files (`*.g.dart`,
+ `*.freezed.dart`, `lib/core/i18n/gen/**`) are exempt from every hand-authored
+ rule (analyzer, architecture check, line limit).
+ 
+-Cross-cutting code (design system, `Result`/`AppFailure` error vocabulary,
+-router, secure storage, shared preferences, the drift database) lives under
+-`lib/core/`.
++Cross-cutting code lives under `lib/core/`: design system (`theme/`),
++`Result`/`AppFailure` error vocabulary (`error/`, `utils/`), router
++(`router/`), secure storage (`security/`), shared preferences
++(`persistence/preferences_provider.dart`), the drift database
++(`persistence/drift/`), the custom desktop titlebar/window-frame chrome on
++Linux/Windows via `window_manager` (`window/`), and the on-device
++directory for user-supplied "content pack" JSON (`content_packs/` — see
++below).
+ 
+ ### Error handling
+ 
+@@ -106,6 +111,19 @@ drift's `Table` class can't express inline are created via a helper
+ (`_createPracticeIndices`-style) called from both `onCreate` and the
+ migration step that introduces the table.
+ 
++### Content sourcing
++
++Snippet/Learning Path catalogs come from two merged sources, combined by a
++`composite_snippet_catalog_source.dart`-style adapter in each content
++feature's `infrastructure/`: the bundled read-only assets
++(`assets/content/{snippets,learning_paths}/*.json`, edited per the
++`content-curriculum` skill) and an optional on-device "content pack"
++directory (`lib/core/content_packs/content_packs_directory.dart` resolves
++it under app-support storage; `external_snippet_pack_source.dart` reads
++it). The app never writes to the pack directory itself — it's a
++drop-in extension point for externally supplied JSON in the same DTO
++shape, not a user-facing feature yet.
++
+ ### Riverpod
+ 
+ State management is Riverpod 3 with `@riverpod`/`@Riverpod(keepAlive: true)`
+@@ -146,15 +164,16 @@ writing new constructors instead of writing `const ClassName(...)`.
+ 
+ ## Content / curriculum editing
+ 
+-Editing snippets (`assets/content/snippets/{go,bash,sql}_v1.json`), a
++Editing snippets (`assets/content/snippets/{go,bash,sql,rust}_v1.json`), a
+ Learning Path's lesson order (`assets/content/learning_paths/*.json`), or
+ adding a new bilingual (en/es) content field is covered by the
+ `content-curriculum` skill — use it rather than hand-editing these JSON
+ files, since lesson ordering has produced real beginner-incoherence bugs
+ before. Note the two catalog tiers (SPEC.md §3.2): Go backs free practice
+-and keeps a dense (category, difficulty) grid; Bash and SQL are
+-course-only and contain exactly the snippets `bash-foundations-v1` and
+-`sql-foundations-v1` use, respectively.
++and keeps a dense (category, difficulty) grid; Bash, SQL, and Rust are
++course-only and contain exactly the snippets their Learning Path(s) use
++(`bash-foundations-v1`, `sql-foundations-v1`, `rust-foundations-v1` —
++Rust is beginner-only and reuses Go's generic categories).
+ 
+ ## Design system
+ 
+
+commit fe284a67f70291a7b8e9ccdb5fe6dd6a7018cbae
+Author: Author 1 [5c5114]
+Date:   2026-09-10 10:31:13 -0700
+
+    feat: rebrand product to Ridge and switch Lucide icons to weight 300
+    
+    - Rename product from "Just In Time" to Ridge across the app, docs, and
+      infra: Dart package (`ridge`), Android applicationId/label, Linux
+      binary/window title, l10n strings (en/es), root widget class
+      (RidgeApp), local database filename (ridge.db), and the GitHub
+      repo/local project folder.
+    - Add a Ridge-branded Android launcher icon (flat squircle, brand ember
+      orange, two-peak "ridge" mark) generated from a new 1024x1024 source
+      in assets/icons/.
+    - Switch presentation-layer Lucide icons from the default 600 weight to
+      the lighter 300 weight for a softer visual style.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b5e4bb1..cfc1210 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ 
+ ## What this is
+ 
+-Just In Time is a typing-practice game for programmers (Flutter, hexagonal
++Ridge is a typing-practice game for programmers (Flutter, hexagonal
+ architecture). Business logic lives in **`SPEC.md`** (game modes, metrics
+ engine, accounts, competition, business model — zero technical detail);
+ technical architecture lives in **`STACK.md`** (Flutter/Riverpod stack,
+
+commit 0913a725fbe923fe155f90f119517303906a48b6
+Author: Author 1 [5c5114]
+Date:   2026-09-10 07:48:18 -0700
+
+    docs: add Memory.md progress log and link it from CLAUDE.md
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7f49b72..b5e4bb1 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -13,6 +13,12 @@ matrix, versioning/deployment). Any non-trivial code decision should trace
+ to a rule written in one of these two docs. Both are in Spanish; code,
+ identifiers, and comments are in English.
+ 
++Progress/status lives in **`Memory.md`** (repo root, Spanish): current
++state, dated session log, durable decisions, and next steps. Read it at the
++start of a work session and update it when you finish one — it exists so
++context survives across sessions. `CHANGELOG.md` is auto-generated from
++Conventional Commits and is never edited by hand.
++
+ Currently implemented (`lib/features/`): `content`, `practice`,
+ `progression`, `learning_paths`, `achievements`, `profile`, `settings`,
+ `lock`, `onboarding`, `data_management`. Everything online — auth, duels,
+
+commit 42cfc2f80466da2de858bbe2972e78b2b04d38e4
+Author: Author 1 [5c5114]
+Date:   2026-09-10 07:42:53 -0700
+
+    feat: add Bash and SQL learning routes and Survival mode
+    
+    - Add course-only Bash (Arch Linux) and SQL (PostgreSQL, shared library database) catalogs and learning routes, plus the SQL syntax tokenizer, categories, labels and assets wiring.
+    - Scope free practice/Sprint and the snippet browser by language.
+    - Add Survival practice mode: lives, combo multiplier and run score (SPEC.md 5.8).
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 49f0110..7f49b72 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -140,11 +140,15 @@ writing new constructors instead of writing `const ClassName(...)`.
+ 
+ ## Content / curriculum editing
+ 
+-Editing Go snippets (`assets/content/snippets/go_v1.json`), a Learning
+-Path's lesson order (`assets/content/learning_paths/*.json`), or adding a
+-new bilingual (en/es) content field is covered by the `content-curriculum`
+-skill — use it rather than hand-editing these JSON files, since lesson
+-ordering has produced real beginner-incoherence bugs before.
++Editing snippets (`assets/content/snippets/{go,bash,sql}_v1.json`), a
++Learning Path's lesson order (`assets/content/learning_paths/*.json`), or
++adding a new bilingual (en/es) content field is covered by the
++`content-curriculum` skill — use it rather than hand-editing these JSON
++files, since lesson ordering has produced real beginner-incoherence bugs
++before. Note the two catalog tiers (SPEC.md §3.2): Go backs free practice
++and keeps a dense (category, difficulty) grid; Bash and SQL are
++course-only and contain exactly the snippets `bash-foundations-v1` and
++`sql-foundations-v1` use, respectively.
+ 
+ ## Design system
+ 
+
+commit 5a80a0027f269a305635de8e3bf6ac71d807c28c
+Author: Author 1 [5c5114]
+Date:   2026-09-10 06:04:19 -0700
+
+    docs: add CLAUDE.md project guide
+    
+    Documents commands, hexagonal-architecture conventions, the drift
+    persistence model, and the codebase-wide `new(...)` constructor
+    convention for future Claude Code sessions working in this repo.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..49f0110
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,169 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## What this is
++
++Just In Time is a typing-practice game for programmers (Flutter, hexagonal
++architecture). Business logic lives in **`SPEC.md`** (game modes, metrics
++engine, accounts, competition, business model — zero technical detail);
++technical architecture lives in **`STACK.md`** (Flutter/Riverpod stack,
++Supabase plan, offline sync, hexagonal rules, per-OS package compatibility
++matrix, versioning/deployment). Any non-trivial code decision should trace
++to a rule written in one of these two docs. Both are in Spanish; code,
++identifiers, and comments are in English.
++
++Currently implemented (`lib/features/`): `content`, `practice`,
++`progression`, `learning_paths`, `achievements`, `profile`, `settings`,
++`lock`, `onboarding`, `data_management`. Everything online — auth, duels,
++squads, leaderboards, Supabase sync (`STACK.md §5`–`§6`) — is specified but
++**not yet implemented**; there is no Supabase dependency in `pubspec.yaml`
++yet and the app is offline-only today (local `drift`/SQLite +
++`flutter_secure_storage` + `shared_preferences`).
++
++## Commands
++
++```sh
++flutter pub get
++bash tool/install_hooks.sh        # once per clone — wires tool/git-hooks/ via core.hooksPath
++
++flutter gen-l10n                  # regen lib/core/i18n/gen/ after editing lib/l10n/*.arb
++dart run build_runner build --delete-conflicting-outputs   # freezed / json_serializable / riverpod_generator / drift
++dart run build_runner watch --delete-conflicting-outputs   # same, watching
++
++flutter run -d linux
++flutter run -d android
++
++flutter test                      # whole suite
++flutter test test/features/practice/finish_practice_session_usecase_test.dart   # single file
++
++bash tool/check.sh                 # the full gate: format check, analyze, architecture check, tests — same as pre-push/CI
++dart run tool/check_architecture.dart   # just the layering + 500-line-file rules
++```
++
++Regenerate code (`build_runner`) after touching any `@freezed`,
++`@riverpod`/`@Riverpod`, `@JsonSerializable`/DTO, drift `Table`/DAO, or
++`.arb` file — CI fails the build if generated output (`*.g.dart`,
++`*.freezed.dart`) is stale.
++
++Windows and Web aren't scaffolded yet (`flutter create
++--platforms=windows,web .` before first run on those targets).
++
++## Architecture
++
++Each feature under `lib/features/<name>/` is a self-contained hexagon:
++
++```
++domain/           Pure Dart. Entities, value objects, repository *ports*
++                  (abstract interfaces). No Flutter, no JSON, no storage.
++application/      Use cases — one class per user intent, orchestrating the
++                  domain through a port.
++infrastructure/   Adapters: DTOs + mappers + drift Table/DAO implementing
++                  the domain ports.
++presentation/     Riverpod providers, screens, widgets. The only layer
++                  allowed to import Flutter and know about use cases.
++```
++
++Dependency direction is inward only: `presentation → application → domain`,
++with `infrastructure` implementing `domain` interfaces from the outside.
++This is not just convention — `tool/check_architecture.dart` **hard-fails**
++(exits 1, blocks commit/push/CI) if any file under a `domain/` or
++`application/` segment imports `package:flutter/`, an `infrastructure/`
++path, or a `presentation/` path. It also hard-fails any non-generated file
++under `lib/` exceeding 500 lines. Generated files (`*.g.dart`,
++`*.freezed.dart`, `lib/core/i18n/gen/**`) are exempt from every hand-authored
++rule (analyzer, architecture check, line limit).
++
++Cross-cutting code (design system, `Result`/`AppFailure` error vocabulary,
++router, secure storage, shared preferences, the drift database) lives under
++`lib/core/`.
++
++### Error handling
++
++Every port boundary returns `Result<S, F>` (`lib/core/utils/result.dart`, an
++`Ok`/`Err` sealed pair with `fold`/`map`) wrapping `AppFailure`
++(`lib/core/error/app_failure.dart`: `ValidationFailure`, `NotFoundFailure`,
++`StorageFailure`, `UnauthorizedFailure`, `UnexpectedFailure`) — never a
++thrown exception across a port. Follow this in new use cases/repositories.
++
++### Persistence
++
++One shared drift (SQLite) database, `lib/core/persistence/drift/app_database.dart`.
++Each feature owns its own `Table`/DAO under its own `infrastructure/`
++(`infrastructure/tables/*.dart` + a DAO), but they're all registered on the
++single `AppDatabase` — schema and migrations are centralized in that one
++file. Any schema change bumps `schemaVersion` and adds an `if (from < N)`
++block to the `onUpgrade` migration (see the existing v1→v12 history there
++for the pattern: additive `addColumn`/`createTable`, comments explaining
++what changed and why existing rows are unaffected). Custom indices that
++drift's `Table` class can't express inline are created via a helper
++(`_createPracticeIndices`-style) called from both `onCreate` and the
++migration step that introduces the table.
++
++### Riverpod
++
++State management is Riverpod 3 with `@riverpod`/`@Riverpod(keepAlive: true)`
++codegen (`riverpod_generator`) — providers live in
++`presentation/providers/*.dart` with a generated `.g.dart` part file.
++Navigation is `go_router`, wired reactively to auth/lock/settings state via
++a `ChangeNotifier` refresh listener in `lib/core/router/app_router.dart`.
++
++## Codebase-wide constructor convention
++
++Constructors throughout this codebase are declared as `new(...)` rather
++than repeating the class name (e.g. `const new(this.value);` inside class
++`Ok<S, F>`, `const new(super.message);` inside `ValidationFailure`,
++`new(Ref ref) { ... }` inside `_RouterRefreshNotifier`). This is
++deliberate and used in ~all hand-written files, not a typo — match it when
++writing new constructors instead of writing `const ClassName(...)`.
++
++## Quality gates
++
++- `tool/git-hooks/pre-commit` (staged files only): auto-formats staged
++  Dart, runs the architecture check, and scans the staged diff for
++  likely secrets.
++- `tool/git-hooks/commit-msg`: enforces Conventional Commits
++  (`<type>(<scope>)?: description`, type one of `feat fix perf refactor
++  docs style test chore build ci revert`) — `tool/version_bump.dart` /
++  `tool/release.sh` derive the next semver bump and `CHANGELOG.md`
++  entries from this history on every push to `main`, so a wrong prefix
++  produces the wrong release.
++- `tool/git-hooks/pre-push` and CI both run `tool/check.sh`: format
++  check, `flutter analyze --fatal-infos --fatal-warnings`,
++  `tool/check_architecture.dart`, `flutter test`. CI additionally
++  re-runs `build_runner build` and fails if generated output differs
++  from what's committed.
++- Lints: `very_good_analysis` (strict superset of `flutter_lints`) plus
++  `strict-casts`/`strict-inference`/`strict-raw-types`, configured in
++  `analysis_options.yaml`. Any disabled rule there carries an inline
++  `# Disabled:` comment explaining why.
++
++## Content / curriculum editing
++
++Editing Go snippets (`assets/content/snippets/go_v1.json`), a Learning
++Path's lesson order (`assets/content/learning_paths/*.json`), or adding a
++new bilingual (en/es) content field is covered by the `content-curriculum`
++skill — use it rather than hand-editing these JSON files, since lesson
++ordering has produced real beginner-incoherence bugs before.
++
++## Design system
++
++- Flat, no shadows/gradients — every elevation-bearing widget is themed
++  `elevation: 0`; depth comes from Material 3 tonal surface-container
++  roles (`lib/core/theme/app_theme.dart`).
++- Expressive color from a single seed (`ColorScheme.fromSeed(..., 
++  DynamicSchemeVariant.expressive)`), toggleable in Settings
++  (`lib/core/theme/app_colors.dart`).
++- Shape: a Material 3 shape scale built on `RoundedSuperellipseBorder`
++  (true squircle) — `lib/core/theme/app_shapes.dart`.
++- Motion: hand-tuned durations/curves approximating Material 3
++  Expressive springs — `lib/core/theme/app_motion.dart`. Deliberately
++  restrained; the PIN-entry shake is the only "loud" animation.
++- Type: Geist / Geist Mono (bundled, SIL OFL) — Mono is also the typing
++  game's snippet-display font, where consistent character width is
++  functional, not stylistic.
++- i18n: `en`/`es` via `.arb` files in `lib/l10n/`, generated output in
++  `lib/core/i18n/gen/` (excluded from analysis/architecture checks).
++
++Full rationale for every design/architecture rule is in `STACK.md`
++(§2.5 for design, §4 for architecture, §11–§12 for testing/deployment).

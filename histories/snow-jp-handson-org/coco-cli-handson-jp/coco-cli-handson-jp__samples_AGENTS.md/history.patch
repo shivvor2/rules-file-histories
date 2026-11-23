@@ -1,0 +1,95 @@
+commit 5040effe2f8aab2cccdfbab4744173f445861e9b
+Author: Author 1 [e30d24]
+Date:   2026-05-14 00:04:02 +0900
+
+    Update AGENTS.md
+
+diff --git a/samples/AGENTS.md b/samples/AGENTS.md
+index 4258fcc..3763526 100644
+--- a/samples/AGENTS.md
++++ b/samples/AGENTS.md
+@@ -2,7 +2,8 @@
+ 
+ ## プロジェクト概要
+ 
+-EC（オンライン）と実店舗（リテール）の両チャネルを持つ GlacierStyle のデータ分析プロジェクト。
++EC（オンライン）と実店舗（リテール）の両チャネルを持つ SnowRetail のデータ分析プロジェクト。
++
+ データベース: `SNOWRETAIL_DB`、スキーマ: `SNOWRETAIL_SCHEMA`
+ 
+ ## ビジネス定義
+
+commit 47c115e02187f2d47373db01430310e1214d1c90
+Author: Author 1 [e30d24]
+Date:   2026-05-07 16:37:16 +0900
+
+    Update prompt.md and AGENTS.md for Step 1-3
+
+diff --git a/samples/AGENTS.md b/samples/AGENTS.md
+index c799f0e..4258fcc 100644
+--- a/samples/AGENTS.md
++++ b/samples/AGENTS.md
+@@ -1,4 +1,4 @@
+-# GlacierStyle プロジェクトルール
++# SnowRetail プロジェクトルール
+ 
+ ## プロジェクト概要
+ 
+
+commit 63539c96c48dbd15db64c14d1803b75d2a8d304f
+Author: Author 1 [e30d24]
+Date:   2026-04-30 16:27:58 +0900
+
+    Add Step 3 handson material and edit prompt.md
+
+diff --git a/samples/AGENTS.md b/samples/AGENTS.md
+new file mode 100644
+index 0000000..c799f0e
+--- /dev/null
++++ b/samples/AGENTS.md
+@@ -0,0 +1,45 @@
++# GlacierStyle プロジェクトルール
++
++## プロジェクト概要
++
++EC（オンライン）と実店舗（リテール）の両チャネルを持つ GlacierStyle のデータ分析プロジェクト。
++データベース: `SNOWRETAIL_DB`、スキーマ: `SNOWRETAIL_SCHEMA`
++
++## ビジネス定義
++
++| 用語 | 定義 |
++|------|------|
++| 売上 | `TOTAL_PRICE` カラムの値（税込金額） |
++| チャネル | EC（オンライン販売）または RETAIL（実店舗販売）。`CHANNEL` カラムで識別 |
++| カテゴリ | 商品の大分類。`CATEGORY` カラムで識別 |
++| 売上月 | `TRANSACTION_DATE` カラムを DATE_TRUNC('MONTH', ...) で処理して利用 |
++
++## SQL規約
++
++- チャネル横断の売上分析・集計には **必ず `MART_SALES`** を使用すること
++- CTE（WITH句）を使用し、サブクエリのネストは避けること
++- 日本語のカラムエイリアスを使用し、ダブルクォート（"）で囲むこと（例: `SUM(AMOUNT) AS "売上合計"`）
++- ORDER BY には必ず明示的なソート方向（DESC / ASC）を付けること
++- LIMIT を付けて結果件数を制御すること
++
++## 禁止事項
++
++- `EC_DATA` と `RETAIL_DATA` を直接 JOIN してはならない（`MART_SALES` を使うこと）
++- 本番テーブルへの INSERT / UPDATE / DELETE は禁止
++- DROP TABLE / TRUNCATE TABLE は禁止
++- CTE 名やカラム参照での日本語使用は禁止
++
++## テーブル構成
++
++| テーブル名 | 説明 | 用途 |
++|-----------|------|------|
++| EC_DATA | EC チャネルの生トランザクション | 参照のみ（分析には MART_SALES を使う） |
++| RETAIL_DATA | 実店舗チャネルの生トランザクション | 参照のみ（分析には MART_SALES を使う） |
++| PRODUCT_MASTER | 商品マスタ（カテゴリ・商品名） | マスタ参照 |
++| MART_SALES | EC + 実店舗を統合した分析用 Dynamic Table | **メインの分析対象** |
++| CUSTOMER_REVIEWS | 商品レビューデータ | レビュー分析 |
++| SNOW_RETAIL_DOCUMENTS | 社内ドキュメント（マニュアル・FAQ等） | ドキュメント検索 |
++
++## ウェアハウス
++
++- 分析クエリには `COMPUTE_WH` を使用すること

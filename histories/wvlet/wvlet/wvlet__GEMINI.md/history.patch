@@ -1,0 +1,1595 @@
+commit 5372206f1f1551e98b980d2ef5f74eacfa9b6351
+Author: Author 1 [563094]
+Date:   2026-10-03 15:24:00 -0700
+
+    internal: Update Trino to 483 and drop Delta Lake test support (#2095)
+    
+    ## Description
+    
+    Trino stopped publishing `io.trino:trino-delta-lake` to Maven Central
+    after 476, which blocked the Scala Steward update (#1914, now closed).
+    Delta Lake is no longer needed, so this PR removes it instead of working
+    around the missing artifact. Iceberg or DuckLake via DuckDB can cover
+    table formats if needed.
+    
+    - Remove the Delta Lake catalog from `TestTrinoServer` (now
+    `withMemoryPlugin`), `TestingDeltaLakePlugin`, the Delta Lake tests, and
+    `spec/delta` sample data
+    - Drop the `trino-delta-lake`, `trino-hive`, and `trino-hdfs` test
+    dependencies
+    - Bump Trino to 483:
+    - Declare `trino-exchange-filesystem` with `.jar()` (sbt#7407
+    `trino-plugin` packaging)
+    - Add `--add-modules=jdk.incubator.vector`, which TestingTrinoServer
+    needs in 477+
+    - Adapt `CustomMemoryPlugin` to SPI changes
+    (`MemoryModule`/`ConnectorContextModule`, `dynamicFilterColumns`, table
+    credentials parameter)
+    - Regenerate the bundled Trino function catalog (new functions; Trino
+    now reports type variables in uppercase, which is cosmetic since the
+    typer doesn't bind them)
+    - Remove Delta Lake mentions from CLAUDE.md, GEMINI.md, and the docs
+    
+    ## Tests
+    - `runnerJVM/test`: all pass
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index c5759416..c7b124a8 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -116,7 +116,6 @@ pnpm --filter website run build
+ ### Database Connectors
+ - **DuckDB**: Default for testing and lightweight execution
+ - **Trino**: Production distributed query engine
+-- **Delta Lake**: Support for Delta table format
+ 
+ ## Testing Framework
+ 
+
+commit 416a42bf9c2e839a062fdd480a4122bd0eeb54be
+Author: Author 1 [563094]
+Date:   2026-07-03 17:06:47 -0700
+
+    internal: Raise typing-coverage ratchets and fix stale testing notes in CLAUDE.md (#1812)
+    
+    ## What
+    - Raises the `TyperCoverageCheck` ratchet thresholds 0.89/0.86/0.88 →
+    **0.90/0.87/0.89**, locking in the coverage gains from the #71
+    typer/symbol work (measured on main: relations 91.0%, expressions 87.4%,
+    tpe-set 90.3%)
+    - Fixes stale testing notes in CLAUDE.md: tests extend
+    `wvlet.uni.test.UniTest` (AirSpec-style assertions), not
+    `wvlet.airspec.AirSpec`, which no longer compiles in wvlet-lang
+    
+    ## Tests
+    `langJVM/testOnly *TyperCoverageCheck` passes with the new thresholds.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    ---------
+    
+    Co-authored-by: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 3d50da56..c5759416 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -120,7 +120,7 @@ pnpm --filter website run build
+ 
+ ## Testing Framework
+ 
+-- Uses AirSpec testing framework https://wvlet.org/airspec/
++- Tests extend `wvlet.uni.test.UniTest` (AirSpec-style assertions: `shouldBe`, `shouldContain`, `shouldBeTheSameInstanceAs`, `intercept[...]`, `shouldMatch`). Importing `wvlet.airspec.AirSpec` in wvlet-lang fails to compile; check a neighboring test's imports first
+ - Test files end with `Test.scala` or `Spec.scala`
+ - Avoid using mock as it increases maintenance cost and creates brittle tests that break when internal implementation changes
+ - Ensure tests cover new functionality and bug fixes with good test coverage
+@@ -274,4 +274,4 @@ For error reporting, use WvletLangException and StatusCode enum. If necessary er
+ - To monitor debug logs, use `-l debug` option. For example, ./sbt "langJVM/testOnly *Test -- -l debug"
+ 
+ ## Testing Notes
+-- Use `shouldContain "(keyword)"` for checking string fragment in AirSpec
++- Use `shouldContain "(keyword)"` for checking string fragment in UniTest
+
+commit f00043accb664f45e6c8c706b4487fa726eeac99
+Author: Author 1 [563094]
+Date:   2026-05-03 15:59:16 -0700
+
+    build: Migrate from npm to pnpm (#1668)
+    
+    ## Summary
+    
+    Switch the JS/TS toolchain from npm to pnpm. All seven JS packages now
+    live in
+    a single pnpm workspace at the repo root with one shared
+    `pnpm-lock.yaml`.
+    
+    - Adds `pnpm-workspace.yaml`, `.npmrc`, and pins `packageManager:
+    "[email]"`.
+    - Removes six `package-lock.json` files (root + 5 sub-packages);
+    replaces with
+      one root `pnpm-lock.yaml` covering all workspaces.
+    - Updates every CI workflow to install pnpm via `pnpm/action-setup@v4`
+    and use
+      `pnpm install --frozen-lockfile` / `pnpm --filter` everywhere.
+    - Updates `build.sbt` `cli/pack` to invoke `pnpm` instead of `npm`.
+    - Updates internal docs (CLAUDE.md, GEMINI.md, AGENTS.md,
+    vscode-wvlet/*,
+    sdks/typescript/PUBLISHING.md, website/docs/development/*, etc.) to use
+    `pnpm` for dev workflows. Downstream `npm install @wvlet/...` snippets
+    in
+      publish READMEs are kept as-is so consumers are not forced onto pnpm.
+    - Consolidates dependabot to point at the single root `pnpm-lock.yaml`
+    and
+      re-groups workspace-wide ecosystems (Docusaurus, React, VS Code, etc).
+    
+    ## Notable side fixes uncovered by pnpm's stricter resolution
+    
+    - `website/` now declares `prismjs` as a direct dependency (it was being
+    hoisted via Docusaurus before; pnpm's strict resolution made the phantom
+      dep visible).
+    - Loosened the Docusaurus version pin from `3.10.0` to `^3.10.0` so all
+      transitive `@docusaurus/*` packages can resolve to the same minor.
+    - `vsce package`/`vsce publish` now runs with `--no-dependencies`;
+    esbuild
+    already bundles every JS dep into `out/`, so vsce no longer needs to
+    walk
+      pnpm's symlinked `node_modules`.
+    - Allow-listed lifecycle scripts for `esbuild`, `keytar`,
+    `@vscode/vsce-sign`,
+      `core-js`, and `unrs-resolver` via `pnpm.onlyBuiltDependencies`.
+    - Consolidated all `pnpm.overrides` (serialize-javascript, uuid,
+    webpackbar,
+    dompurify, diff) into the workspace root since pnpm ignores
+    per-workspace
+      overrides.
+    
+    ## Plan
+    
+    See
+    [`plans/2026-05-03-migrate-npm-to-pnpm.md`](./plans/2026-05-03-migrate-npm-to-pnpm.md)
+    for the full design, including risks, mitigations, and rollback steps.
+    
+    ## Test plan
+    
+    - [x] `pnpm install --frozen-lockfile` from a clean root completes
+    without
+          warnings.
+    - [x] `pnpm --filter website run build` produces `website/build/`.
+    - [x] `pnpm --filter @wvlet/highlightjs-wvlet run build` and `test`
+    pass.
+    - [x] `pnpm --filter @wvlet/prismjs-wvlet run build` passes.
+    - [x] `pnpm --filter wvlet run package` produces the VS Code `.vsix`
+    (verified
+          bundles correctly with `--no-dependencies`).
+    - [x] `./sbt scalafmtCheck scalafmtSbtCheck` passes.
+    - [ ] CI green on this PR (Scala.js + Playground + website + vsce +
+    npm-publish
+          job dry-runs).
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-authored-by: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index b286e6d0..3d50da56 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -75,24 +75,27 @@ cd wvc-lib && make test
+ 
+ ### UI Development
+ ```bash
++# Install JS dependencies once after clone
++pnpm install
++
+ # Start main UI development server
+-npm run ui
++pnpm run ui
+ 
+ # Start playground development server
+-npm run playground
++pnpm run playground
+ 
+ # Build UI for production
+-npm run build-ui
+-npm run build-playground
++pnpm run build-ui
++pnpm run build-playground
+ ```
+ 
+ ### Documentation
+ ```bash
+ # Start documentation server at localhost:3000
+-cd website && npm start
++pnpm --filter website run start
+ 
+ # Build documentation
+-cd website && npm run build
++pnpm --filter website run build
+ ```
+ 
+ ## Architecture Overview
+
+commit 1f509e07c8aae0cd67e52620cf8946b5cea95722
+Author: Author 1 [563094]
+Date:   2025-06-26 12:34:22 +0900
+
+    doc: Add GEMINI.md for project guidance (#1033)
+    
+    This PR introduces GEMINI.md, a guidance document for Gemini, based on
+    the existing CLAUDE.md.
+
+diff --git a/CLAUDE.md b/GEMINI.md
+similarity index 97%
+copy from CLAUDE.md
+copy to GEMINI.md
+index ebe5a615..b286e6d0 100644
+--- a/CLAUDE.md
++++ b/GEMINI.md
+@@ -1,6 +1,6 @@
+-# CLAUDE.md
++# GEMINI.md
+ 
+-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++This file provides guidance to Gemini when working with code in this repository.
+ 
+ ## Project Overview
+ 
+@@ -194,7 +194,7 @@ test _.output should be """
+ - **JDK**: Minimum JDK 17, JDK 24+ required for Trino connector testing
+ - **Native Builds**: clang, llvm, libstdc++-12-dev, libgc (Boehm GC)
+ - **Node.js**: 18+ for UI development and documentation
+-- **SBT**: 1.11.1 (specified in project/build.properties)
++- **SBT**: 1.11.2 (specified in project/build.properties)
+ 
+ ## Release Process
+ 
+@@ -207,7 +207,7 @@ The project follows semantic versioning and uses SBT plugins for cross-platform
+ - Pattern: `<prefix>/<description>-$(date +"%Y%m%d_%H%M%S")` or `<prefix>/$(date +"%Y%m%d_%H%M%S")-<description>`
+ - Use appropriate prefixes: `feature/`, `fix/`, `doc/`, `internal/`
+ - Examples:
+-  - `feature/add-claude-guidance-20250605_205837`
++  - `feature/add-gemini-guidance`
+   - `fix/20250605_210000-correct-sbt-syntax`
+   - `doc/improve-testing-docs-20250605_210100`
+ 
+@@ -246,7 +246,7 @@ For error reporting, use WvletLangException and StatusCode enum. If necessary er
+ 
+ ## Commit Guidance
+ 
+-- **Include CLAUDE.md changes as needed to the commit**
++- **Include GEMINI.md changes as needed to the commit**
+   - If modifying project structure, development processes, or adding new guidelines, update this file
+   - Ensure the guidance remains clear, concise, and helpful for developers
+ 
+
+commit c916a7f17df4c154356cabfaa541e1bf9abfb4ff
+Author: Author 1 [563094]
+Date:   2025-06-25 13:05:45 +0900
+
+    feature: Add INSERT INTO code generation support for Trino (#1028) (#1030)
+    
+    ## Summary
+    - Implements Phase 2 of INSERT INTO support: SQL code generation for
+    different database types
+    - Adds Trino-specific handling for VALUES clause syntax (requires
+    parentheses)
+    - Includes comprehensive test coverage for various INSERT INTO patterns
+    
+    ## Changes
+    - Add `InsertInto` case handling in `SqlGenerator.update()` method
+    - Modify `values()` function to respect `DBType.requireParenForValues`
+    setting
+    - Create test suite `InsertIntoCodegenTest` with 5 test cases covering:
+      - Basic INSERT INTO with VALUES
+      - INSERT INTO with column list specification
+      - Multi-row VALUES insertion
+      - INSERT INTO with SELECT statement
+      - Qualified table names (catalog.schema.table)
+    
+    ## Test Plan
+    - [x] All existing tests pass
+    - [x] New test suite `InsertIntoCodegenTest` passes for Generic, Trino,
+    and DuckDB dialects
+    - [x] Verified Trino generates `(values ...)` while Generic/DuckDB
+    generate `values ...`
+    
+    ## Related Issues
+    - Fixes Phase 2 of #1028
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    ---------
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4c0701a6..ebe5a615 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -265,4 +265,10 @@ For error reporting, use WvletLangException and StatusCode enum. If necessary er
+ ### Python SDK Testing
+ - Quick tests run on every PR (~2 minutes)
+ - Full wheel tests run only on tags, PRs with `test-wheels` label, or weekly schedule
+-- Add `test-wheels` label for platform-specific changes
+\ No newline at end of file
++- Add `test-wheels` label for platform-specific changes
++
++## Debugging
++- To monitor debug logs, use `-l debug` option. For example, ./sbt "langJVM/testOnly *Test -- -l debug"
++
++## Testing Notes
++- Use `shouldContain "(keyword)"` for checking string fragment in AirSpec
+
+commit 15c105e4814ea5257d2dabb6f25e303046da17de
+Author: Author 1 [563094]
+Date:   2025-06-22 16:41:35 +0900
+
+    internal: Optimize Python CI to reduce test time (#1019)
+    
+    ## Summary
+    
+    This PR optimizes the Python SDK CI workflow to significantly reduce
+    test time for most pull requests.
+    
+    ### Changes:
+    - Add `python-test.yml` for quick tests that run on every PR (~2
+    minutes)
+    - Modify `python-publish.yml` to run full cross-platform wheel tests
+    only when needed
+    - Add documentation for Python CI workflows
+    - Add test coverage analysis documentation
+    
+    ### CI Time Reduction:
+    - **Before**: Every PR runs 9 test jobs (3 OS × 3 Python versions)
+    taking ~20 minutes
+    - **After**: Most PRs run only 1 quick test job taking ~2 minutes
+    
+    ### When Full Tests Run:
+    - On version tags (for releases)
+    - On PRs labeled with `test-wheels`
+    - Weekly scheduled runs (Sundays)
+    - Manual workflow dispatch
+    
+    ### Test Plan:
+    - [x] Create new workflow files
+    - [x] Test conditions for when workflows run
+    - [x] Verify quick tests provide adequate coverage for most changes (see
+    TEST_COVERAGE.md)
+    - [x] Confirm full tests still run for releases
+    
+    ### Test Coverage Verification:
+    The quick tests have been verified to provide adequate coverage for most
+    changes:
+    - Unit tests for core functionality
+    - Type checking with mypy
+    - Linting with ruff
+    - Import verification
+    
+    Full cross-platform tests are only needed for platform-specific changes,
+    native library modifications, or packaging updates.
+    
+    This change will significantly improve developer experience by providing
+    faster feedback on PRs while still maintaining thorough testing for
+    releases and platform-specific changes.
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    ---------
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a6787245..4c0701a6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -258,4 +258,11 @@ For error reporting, use WvletLangException and StatusCode enum. If necessary er
+ ## Workflow for PR Checks
+ 
+ - Check pr status and fix issues like code format, compilation failure, test failures
+-- After merging pr, updated the related issues to reflect completed and remaining tasks
+\ No newline at end of file
++- After merging pr, updated the related issues to reflect completed and remaining tasks
++
++## CI Optimization
++
++### Python SDK Testing
++- Quick tests run on every PR (~2 minutes)
++- Full wheel tests run only on tags, PRs with `test-wheels` label, or weekly schedule
++- Add `test-wheels` label for platform-specific changes
+\ No newline at end of file
+
+commit dfdd4d604035860a9363a37ddb92da01f311cbd5
+Author: Author 1 [563094]
+Date:   2025-06-22 12:02:04 +0900
+
+    feature: Add JSON API to libwvlet for better error handling (#1009)
+    
+    ## Summary
+    - Add `wvlet_compile_query_json` function to libwvlet that returns
+    structured JSON responses
+    - Include StatusCode.statusType in error responses for proper error
+    categorization
+    - Provide comprehensive error information for better debugging and error
+    handling
+    
+    ## Changes
+    
+    ### New API Function
+    - `wvlet_compile_query_json`: Compiles Wvlet queries and returns JSON
+    with either SQL or detailed error information
+    - Returns structured responses that include:
+      - Success case: `{"success": true, "sql": "..."}`
+    - Error case: `{"success": false, "error": {"code": "...", "statusType":
+    "...", "message": "...", "location": {...}}}`
+    
+    ### Error Handling Improvements
+    - Captures WvletLangException with full error details including source
+    location
+    - Includes StatusCode.statusType to help clients categorize errors:
+      - `UserError`: Query/syntax errors (not retryable)
+      - `InternalError`: System errors (usually retryable)
+      - `ResourceExhausted`: Resource limitations (retry later)
+    - Graceful fallback for JSON serialization failures
+    
+    ### Testing and Documentation
+    - Added C test program demonstrating various error scenarios
+    - Created Python example showing how to use the API from language
+    bindings
+    - Updated Makefile with new test target
+    
+    ## Test Plan
+    - [ ] Build libwvlet: `cd wvc-lib && make`
+    - [ ] Run C test: `make c-json`
+    - [ ] Test Python example with valid and invalid queries
+    - [ ] Verify error messages include proper status types
+    - [ ] Check that source location information is correctly populated
+    
+    ## Benefits
+    - Language bindings can now handle compilation errors programmatically
+    - Clients can implement proper retry logic based on error types
+    - Better debugging with detailed error locations and context
+    - Consistent error handling across all language SDKs
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    ---------
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1bb28c3b..a6787245 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -253,9 +253,9 @@ For error reporting, use WvletLangException and StatusCode enum. If necessary er
+ ## Memory
+ - In git worktree environment, create a new branch based on origin/main
+ - For creating temporary files, use target folder, which will be ignored in git
++- **Before making changes, always create a new branch for pull request**
+ 
+ ## Workflow for PR Checks
+ 
+ - Check pr status and fix issues like code format, compilation failure, test failures
+-- After merging pr, updated the related issues to reflect completed and remaining tasks
+-
++- After merging pr, updated the related issues to reflect completed and remaining tasks
+\ No newline at end of file
+
+commit 1e3e5d88cbc0fc0bf3912fff2e4a426798301235
+Author: Author 1 [563094]
+Date:   2025-06-08 23:47:38 -0700
+
+    doc: Add comprehensive documentation and examples for Python SDK (Phase 3) (#994)
+    
+    ## Summary
+    
+    This PR completes Phase 3 of the Python SDK implementation (#987) by
+    adding comprehensive documentation, examples, and API reference.
+    
+    ## Changes
+    
+    ### Documentation Enhancements
+    - **Enhanced Python SDK README** with:
+      - Detailed feature overview
+      - Installation instructions
+      - Usage guide with code examples
+      - Integration examples (DuckDB, pandas, SQLAlchemy)
+      - Platform support matrix
+      - Troubleshooting guide
+    
+    ### Example Scripts
+    Added complete example scripts in \:
+    - \ - Demonstrates core Wvlet features
+    - \ - Real-world analytics patterns (sales analysis, cohort analysis,
+    etc.)
+    - \ - Integration with popular Python data tools
+    - \ - Interactive Jupyter notebook tutorial
+    - \ - Guide to the examples
+    
+    ### Website Documentation
+    - Updated \ with comprehensive Python SDK guide
+    - Enhanced \ to highlight Python SDK availability
+    - Added platform support information and integration examples
+    
+    ### API Reference
+    - Created detailed \ with complete API documentation
+    - Enhanced code docstrings using NumPy documentation style
+    - Added \ exception class for better error handling
+    - Documented environment variables support
+    
+    ### Code Improvements
+    - Added proper module and class docstrings
+    - Improved error handling with specific exception types
+    - Added support for \ environment variable
+    - Enhanced compile function documentation
+    
+    ## Related Issues
+    - Implements Phase 3 of #987
+    
+    ## Test Plan
+    - [x] All examples run successfully
+    - [x] Documentation renders correctly
+    - [x] API reference is complete and accurate
+    - [x] Existing tests pass
+    
+    ## Screenshots
+    N/A - Documentation changes
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    ---------
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f54bdd0e..1bb28c3b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -251,7 +251,7 @@ For error reporting, use WvletLangException and StatusCode enum. If necessary er
+   - Ensure the guidance remains clear, concise, and helpful for developers
+ 
+ ## Memory
+-- 
++- In git worktree environment, create a new branch based on origin/main
+ - For creating temporary files, use target folder, which will be ignored in git
+ 
+ ## Workflow for PR Checks
+@@ -259,4 +259,3 @@ For error reporting, use WvletLangException and StatusCode enum. If necessary er
+ - Check pr status and fix issues like code format, compilation failure, test failures
+ - After merging pr, updated the related issues to reflect completed and remaining tasks
+ 
+-
+
+commit 45bc4934cf2519bfcba6c3e97d545e7be013dae6
+Author: scala-steward-wvlet[bot]
+Date:   2025-06-08 19:53:41 +0000
+
+    Update trino-delta-lake, trino-hdfs, ... to 476 (#974)
+    
+    ## About this PR
+    📦 Updates
+    * [io.trino:trino-delta-lake](https://github.com/trinodb/trino)
+    * [io.trino:trino-hdfs](https://github.com/trinodb/trino)
+    * [io.trino:trino-hive](https://github.com/trinodb/trino)
+    * [io.trino:trino-jdbc](https://github.com/trinodb/trino)
+    * [io.trino:trino-memory](https://github.com/trinodb/trino)
+    * [io.trino:trino-testing](https://github.com/trinodb/trino)
+    
+     from `475` to `476`
+    
+    📜 [GitHub Release
+    Notes](https://github.com/trinodb/trino/releases/tag/476) - [Version
+    Diff](https://github.com/trinodb/trino/compare/475...476)
+    
+    ## Usage
+    ✅ **Please merge!**
+    
+    I'll automatically update this PR to resolve conflicts as long as you
+    don't change it yourself.
+    
+    If you'd like to skip this version, you can just close this PR. If you
+    have any feedback, just mention me in the comments below.
+    
+    Configure Scala Steward for your repository with a
+    [`.scala-steward.conf`](https://github.com/scala-steward-org/scala-steward/blob/31f8cb648396db258f0ae31b31be0fef04a641dc/docs/repo-specific-configuration.md)
+    file.
+    
+    _Have a fantastic day writing Scala!_
+    
+    <details>
+    <summary>🔍 Files still referring to the old version number</summary>
+    
+    The following files still refer to the old version number (475).
+    You might want to review and update them manually.
+    ```
+    logos/wvlet-banner-1280x640.svg
+    logos/wvlet-banner-transparent-1280x640.svg
+    spec/sql/tpc-ds/08.sql
+    spec/sql/tpc-ds/15.sql
+    spec/sql/tpc-ds/45.sql
+    website/docs/img/wvlet-architecture.svg
+    website/package-lock.json
+    website/static/img/demo-2024-09-09.cast
+    website/static/img/logos/wvlet-banner-1280x640.svg
+    website/static/img/logos/wvlet-banner-transparent-1280x640.svg
+    website/static/img/undraw_docusaurus_mountain.svg
+    website/static/img/undraw_docusaurus_tree.svg
+    ```
+    </details>
+    <details>
+    <summary>⚙ Adjust future updates</summary>
+    
+    Add this to your `.scala-steward.conf` file to ignore future updates of
+    this dependency:
+    ```
+    updates.ignore = [ { groupId = "io.trino" } ]
+    ```
+    Or, add this to slow down future updates of this dependency:
+    ```
+    dependencyOverrides = [{
+      pullRequests = { frequency = "30 days" },
+      dependency = { groupId = "io.trino" }
+    }]
+    ```
+    </details>
+    
+    <sup>
+    labels: library-update, old-version-remains, commit-count:1
+    </sup>
+    
+    <!-- scala-steward = {
+      "Update" : {
+        "ForGroupId" : {
+          "forArtifactIds" : [
+            {
+              "ForArtifactId" : {
+                "crossDependency" : [
+                  {
+                    "groupId" : "io.trino",
+                    "artifactId" : {
+                      "name" : "trino-delta-lake",
+                      "maybeCrossName" : null
+                    },
+                    "version" : "475",
+                    "sbtVersion" : null,
+                    "scalaVersion" : null,
+                    "configurations" : "test"
+                  }
+                ],
+                "newerVersions" : [
+                  "476"
+                ],
+                "newerGroupId" : null,
+                "newerArtifactId" : null
+              }
+            },
+            {
+              "ForArtifactId" : {
+                "crossDependency" : [
+                  {
+                    "groupId" : "io.trino",
+                    "artifactId" : {
+                      "name" : "trino-hdfs",
+                      "maybeCrossName" : null
+                    },
+                    "version" : "475",
+                    "sbtVersion" : null,
+                    "scalaVersion" : null,
+                    "configurations" : "test"
+                  }
+                ],
+                "newerVersions" : [
+                  "476"
+                ],
+                "newerGroupId" : null,
+                "newerArtifactId" : null
+              }
+            },
+            {
+              "ForArtifactId" : {
+                "crossDependency" : [
+                  {
+                    "groupId" : "io.trino",
+                    "artifactId" : {
+                      "name" : "trino-hive",
+                      "maybeCrossName" : null
+                    },
+                    "version" : "475",
+                    "sbtVersion" : null,
+                    "scalaVersion" : null,
+                    "configurations" : "test"
+                  }
+                ],
+                "newerVersions" : [
+                  "476"
+                ],
+                "newerGroupId" : null,
+                "newerArtifactId" : null
+              }
+            },
+            {
+              "ForArtifactId" : {
+                "crossDependency" : [
+                  {
+                    "groupId" : "io.trino",
+                    "artifactId" : {
+                      "name" : "trino-jdbc",
+                      "maybeCrossName" : null
+                    },
+                    "version" : "475",
+                    "sbtVersion" : null,
+                    "scalaVersion" : null,
+                    "configurations" : null
+                  }
+                ],
+                "newerVersions" : [
+                  "476"
+                ],
+                "newerGroupId" : null,
+                "newerArtifactId" : null
+              }
+            },
+            {
+              "ForArtifactId" : {
+                "crossDependency" : [
+                  {
+                    "groupId" : "io.trino",
+                    "artifactId" : {
+                      "name" : "trino-memory",
+                      "maybeCrossName" : null
+                    },
+                    "version" : "475",
+                    "sbtVersion" : null,
+                    "scalaVersion" : null,
+                    "configurations" : "test"
+                  }
+                ],
+                "newerVersions" : [
+                  "476"
+                ],
+                "newerGroupId" : null,
+                "newerArtifactId" : null
+              }
+            },
+            {
+              "ForArtifactId" : {
+                "crossDependency" : [
+                  {
+                    "groupId" : "io.trino",
+                    "artifactId" : {
+                      "name" : "trino-testing",
+                      "maybeCrossName" : null
+                    },
+                    "version" : "475",
+                    "sbtVersion" : null,
+                    "scalaVersion" : null,
+                    "configurations" : "test"
+                  }
+                ],
+                "newerVersions" : [
+                  "476"
+                ],
+                "newerGroupId" : null,
+                "newerArtifactId" : null
+              }
+            }
+          ]
+        }
+      },
+      "Labels" : [
+        "library-update",
+        "old-version-remains",
+        "commit-count:1"
+      ]
+    } -->
+    
+    ---------
+    
+    Co-authored-by: scala-steward
+    Co-authored-by: Author 1 [563094]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c19424f9..f54bdd0e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -191,7 +191,7 @@ test _.output should be """
+ 
+ ## Environment Requirements
+ 
+-- **JDK**: Minimum JDK 17, JDK 23+ required for Trino connector testing
++- **JDK**: Minimum JDK 17, JDK 24+ required for Trino connector testing
+ - **Native Builds**: clang, llvm, libstdc++-12-dev, libgc (Boehm GC)
+ - **Node.js**: 18+ for UI development and documentation
+ - **SBT**: 1.11.1 (specified in project/build.properties)
+
+commit 5838cc3cb99b14237eec2fbb01860ac9aa77a9bb
+Author: Author 1 [563094]
+Date:   2025-06-07 23:36:57 -0700
+
+    test: Verify static catalog CLI flags and add E2E tests (#983)
+    
+    ## Summary
+    
+    This PR adds comprehensive tests for the static catalog CLI
+    functionality that was already implemented. The CLI flags
+    `--use-static-catalog` and `--static-catalog-path` were already wired up
+    but lacked test coverage.
+    
+    ## What's Changed
+    
+    ### Added Tests
+    1. **StaticCatalogCompileTest**: Basic unit tests for static catalog
+    compilation
+       - Verifies queries compile correctly using static catalog metadata
+       - Tests default catalog path behavior (./catalog)
+    
+    2. **StaticCatalogE2ETest**: End-to-end workflow tests
+       - Import catalog from running DuckDB instance
+       - Save catalog metadata to disk as JSON files
+       - Load static catalog and compile queries offline
+       - Test multi-schema catalog support
+    
+    ### Improvements
+    - Updated test utilities to use `target/test-temp` directory for
+    temporary files (as requested)
+    - Added comprehensive test coverage for Phase 3 functionality
+    
+    ## Testing
+    
+    All tests pass:
+    ```
+    ✓ compile with static catalog
+    ✓ compile with --use-static-catalog flag defaults to ./catalog
+    ✓ end-to-end: import catalog and compile with it
+    ✓ static catalog with multiple schemas
+    ```
+    
+    ## Related Issues
+    
+    Part of #920 (Static Catalog Infrastructure)
+    Completes Phase 3 tasks from #981
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    ---------
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ae40b375..c19424f9 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -248,4 +248,15 @@ For error reporting, use WvletLangException and StatusCode enum. If necessary er
+ 
+ - **Include CLAUDE.md changes as needed to the commit**
+   - If modifying project structure, development processes, or adding new guidelines, update this file
+-  - Ensure the guidance remains clear, concise, and helpful for developers
+\ No newline at end of file
++  - Ensure the guidance remains clear, concise, and helpful for developers
++
++## Memory
++- 
++- For creating temporary files, use target folder, which will be ignored in git
++
++## Workflow for PR Checks
++
++- Check pr status and fix issues like code format, compilation failure, test failures
++- After merging pr, updated the related issues to reflect completed and remaining tasks
++
++
+
+commit fdb34e843be0cbe9f0f516fbc418831a4336c112
+Author: Author 1 [563094]
+Date:   2025-06-07 23:00:13 -0700
+
+    fix: Add DataType serialization codec to handle complex function signatures (#982)
+    
+    ## Summary
+    
+    This PR fixes the DataType serialization issue that was preventing
+    catalog imports from working properly when functions had complex type
+    signatures from external databases like DuckDB.
+    
+    ## What's Changed
+    
+    - Added a custom `DataTypeCodec` that serializes DataType objects to
+    their string representation
+    - Implemented fallback logic to use `GenericType` for unparseable type
+    strings
+    - Updated `CatalogSerializer` to use the custom codec factory with
+    DataTypeCodec
+    - Added comprehensive tests for DataType serialization
+    
+    ## Problem
+    
+    When importing catalogs from DuckDB, functions with complex return types
+    like `array(decimal(18,3))` would cause deserialization failures
+    because:
+    1. DuckDB returns these as strings in its function metadata
+    2. Our `DataType.parse()` method doesn't support all complex type
+    formats
+    3. The default MessageCodec couldn't handle this mismatch
+    
+    ## Solution
+    
+    The custom codec:
+    - Serializes DataType objects to their string representation
+    - Attempts to parse them back using `DataType.parse()`
+    - Falls back to `GenericType` with a warning for unparseable types
+    - Ensures catalog import/export works reliably across all database types
+    
+    ## Testing
+    
+    - Added `DataTypeCodecTest` with tests for basic types, complex nested
+    types, and fallback behavior
+    - Tested end-to-end catalog import/export with DuckDB
+    - All existing tests pass
+    
+    ## Related Issues
+    
+    Part of #920 (Static Catalog Infrastructure)
+    Implements first fix from #981
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    ---------
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 07cb9b07..ae40b375 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -225,11 +225,13 @@ The project follows semantic versioning and uses SBT plugins for cross-platform
+ ### Code Reviews
+ 
+ - Gemini will review pull requests for code quality, adherence to guidelines, and test coverage. Reflect on feedback and make necessary changes.
++- After creating a PR, wait for review from Gemini for a while, and reflect on the suggestions, and update the PR.
+ - To ask Gemini review the code change again, comment `/gemini review` to the pull request 
+ 
+ ### Development Workflow
+ 
+ - To develop a code, create a new branch and create a pull request
++- **Before addressing a new task, switch to main and pull, and then create a new branch**
+ 
+ ## Error Handling
+ 
+@@ -246,4 +248,4 @@ For error reporting, use WvletLangException and StatusCode enum. If necessary er
+ 
+ - **Include CLAUDE.md changes as needed to the commit**
+   - If modifying project structure, development processes, or adding new guidelines, update this file
+-  - Ensure the guidance remains clear, concise, and helpful for developers
++  - Ensure the guidance remains clear, concise, and helpful for developers
+\ No newline at end of file
+
+commit 03f3b08bdaf44b86bb7f01c6d5c8d08580e953e5
+Author: Author 1 [563094]
+Date:   2025-06-07 22:16:17 -0700
+
+    feature: Add 'wv catalog' CLI commands for static catalog management (#980)
+    
+    ## Summary
+    - Implements Phase 2 of #920 - CLI commands for catalog import/export
+    - Adds `wv catalog` command with import/list/show/refresh subcommands
+    - Enables offline catalog metadata management for static catalog
+    compilation
+    
+    ## Description
+    
+    This PR adds CLI commands to manage static catalog metadata, allowing
+    users to import catalog information from their databases and store it
+    locally for offline compilation.
+    
+    ### New Commands
+    - `wv catalog import` - Import catalog metadata from a database
+    - `wv catalog list` - List available static catalogs
+    - `wv catalog show` - Display details of a specific catalog
+    - `wv catalog refresh` - Update existing catalog metadata
+    
+    ### Implementation Details
+    - Uses `Launcher.addModule[CatalogCommand]` pattern for proper
+    subcommand registration
+    - Commands are available under both `wv` and `wvlet` CLI tools
+    - Supports DuckDB and Trino database connectors
+    - Metadata is saved as JSON files organized by:
+    `<path>/<dbtype>/<catalog>/`
+      - `schemas.json` - List of database schemas
+      - `<schema>.json` - Table definitions for each schema
+      - `functions.json` - SQL function definitions
+    
+    ### Example Usage
+    ```bash
+    # Import catalog from DuckDB
+    wv catalog import -t duckdb -p ./catalog
+    
+    # List available catalogs
+    wv catalog list -p ./catalog
+    
+    # Show catalog details
+    wv catalog show duckdb/default -p ./catalog
+    ```
+    
+    ### Known Issues
+    - DataType serialization issue with function metadata causes
+    deserialization errors
+    - This will be addressed in a follow-up PR
+    
+    ## Test plan
+    - [x] Manually tested catalog import with DuckDB
+    - [x] Verified catalog list command works
+    - [x] Confirmed file structure is created correctly
+    - [ ] Integration tests to be added in Phase 5
+    
+    ## Related Issues
+    - Part of #920 (Static Catalog Infrastructure)
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ec9f5810..07cb9b07 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -23,6 +23,8 @@ sbt:wvlet> wvcLib/nativeLink
+ sbt:wvlet> wvc/nativeLink
+ ```
+ 
++Note: The `wv` command is implemented in WvletREPLMain, while `wvlet` is implemented in WvletMain.
++
+ ### Code Formatting
+ 
+ Ensure the code is formatted with `scalafmtAll` command for consistent code style. CI will check formatting on pull requests.
+
+commit 24b5c35329873d76c19e326674884cd728712889
+Author: Author 1 [563094]
+Date:   2025-06-07 21:36:03 -0700
+
+    feature: Static Catalog Infrastructure (Phase 1 of #920) (#978)
+    
+    ## Summary
+    - Implements Phase 1 of #920: Static Catalog Infrastructure for offline
+    compilation
+    - Eliminates remote catalog calls during compilation by loading metadata
+    from local JSON files
+    - Significantly improves compilation performance, especially with
+    multiple table references
+    - **Updated**: Added cross-platform support using Compat pattern for
+    JVM, Scala.js, and Scala Native
+    - **Updated**: Refactored to maximize code sharing and merged
+    FileIOCompat into IOCompat
+    
+    ## Motivation
+    The current `ConnectorCatalog` makes remote calls during compilation
+    whenever:
+    - `TypeResolver` resolves table references
+    - `GenSQL` generates SQL for tables
+    - Cache expires after 5 minutes
+    
+    This causes network latency to compound with the number of table
+    references, slowing down the compilation process.
+    
+    ## Implementation Details
+    
+    ### New Components
+    1. **StaticCatalog**: Read-only Catalog implementation that loads from
+    persisted storage
+    2. **StaticCatalogProvider**: Shared provider for loading catalogs
+    across all platforms
+    3. **CatalogSerializer**: JSON serialization/deserialization using
+    Airframe codec
+    4. **CompilerOptions enhancements**: Added `dbType`, `staticCatalogPath`
+    and `useStaticCatalog` configuration
+    
+    ### Key Features
+    - Maintains same `Catalog` trait interface for drop-in compatibility
+    - Efficient in-memory lookups with lazy-loaded Maps
+    - Graceful fallback to InMemoryCatalog if static catalog loading fails
+    - Comprehensive error handling with appropriate StatusCode exceptions
+    - **Cross-platform support**: Works on JVM, Scala.js, and Scala Native
+    - **Unified I/O abstraction**: File I/O operations consolidated in
+    IOCompat trait
+    
+    ### File Structure
+    ```
+    <basePath>/
+    ├── duckdb/
+    │   └── catalog_name/
+    │       ├── schemas.json     # List of schemas
+    │       ├── main.json        # Tables in main schema
+    │       ├── analytics.json   # Tables in analytics schema
+    │       └── functions.json   # SQL functions
+    └── trino/
+        └── catalog_name/
+            └── ...
+    ```
+    
+    ### Platform Support
+    - **JVM**: Full file I/O support with java.nio.file APIs
+    - **Scala Native**: Full file I/O support with java.nio.file APIs
+    - **Scala.js**: Gracefully degrades to InMemoryCatalog (no file I/O
+    support)
+    
+    ## Changes Made
+    
+    ### Initial Implementation
+    - Created core static catalog infrastructure components
+    - Added JSON serialization support
+    - Integrated with compiler through CompilerOptions
+    
+    ### PR Review Fixes (Gemini feedback)
+    - Fixed hardcoded DBType issue by adding dbType parameter to
+    CompilerOptions
+    - Improved test assertions to verify actual compiler behavior
+    - Enhanced error messages with more context about which file failed
+    - Added validation to prevent directory traversal attacks
+    
+    ### Cross-Platform Refactoring
+    - Refactored to maximize code sharing across platforms
+    - Moved StaticCatalogProvider to shared source directory
+    - Created minimal platform-specific I/O implementations
+    - Removed redundant StaticCatalogCompat trait
+    
+    ### I/O Abstraction Consolidation
+    - Merged FileIOCompat into existing IOCompat trait
+    - Extracted catalog loading logic to GlobalContext
+    - Simplified platform abstraction layer
+    - Maintained full compatibility across all platforms
+    
+    ## Architecture Improvements
+    
+    ### Before
+    - Duplicate static catalog logic in each platform
+    - Separate FileIOCompat and IOCompat traits
+    - Complex Compat pattern with multiple layers
+    
+    ### After
+    - Single shared StaticCatalogProvider implementation
+    - Unified IOCompat trait for all I/O operations
+    - Clean platform-specific implementations only for actual I/O
+    - Catalog loading logic properly encapsulated in GlobalContext
+    
+    ## Test Plan
+    ✅ Unit tests for all new components:
+    - StaticCatalogTest: Catalog operations and error cases
+    - CatalogSerializerTest: JSON serialization/deserialization
+    - StaticCatalogProviderTest: Loading catalogs from filesystem
+    (JVM/Native only)
+    - StaticCatalogCompilerTest: Compiler integration (JVM/Native only)
+    
+    ✅ All tests passing on all platforms (JVM, Scala.js, Scala Native)
+    ✅ Proper error handling with enhanced error messages
+    ✅ Security validation to prevent directory traversal
+    
+    ## Next Steps
+    This PR lays the foundation for:
+    - Phase 2: CLI commands to import/export catalog metadata
+    - Phase 3: Full integration into compilation pipeline
+    - Phase 4: Automatic catalog refresh and incremental updates
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    ---------
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4a3957ff..ec9f5810 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -29,10 +29,10 @@ Ensure the code is formatted with `scalafmtAll` command for consistent code styl
+ 
+ ```bash
+ # Format code
+-sbt scalafmtAll
++./sbt scalafmtAll
+ 
+ # Check formatting
+-sbt scalafmtCheck
++./sbt scalafmtCheck
+ ```
+ 
+ ### Testing
+@@ -40,11 +40,18 @@ sbt scalafmtCheck
+ # Run all tests
+ ./sbt test
+ 
+-
+ # Run specific module tests
+ ./sbt "runner/test"
+ ./sbt "langJVM/test"
+ 
++# Test specific module for Scala.js
++./sbt "langJS/test"
++
++# Compile all projects for individual platforms
++./sbt "projectJVM/Test/compile"
++./sbt "projectJS/Test/compile"
++./sbt "projectNative/Test/compile"
++
+ # Run specific test class
+ ./sbt "runner/testOnly *BasicSpec"
+ 
+@@ -147,6 +154,7 @@ test _.output should be """
+ - `.wv` files: Wvlet query language source files
+ - Scala sources: Follow standard Maven/SBT directory structure
+ - Cross-platform code: Use `%%%` for multi-platform dependencies
++- **Platform specific code needs to be placed in .jvm/src/main/scala, .js/src/main/scala, .native/src/main/scala folders**
+ 
+ ### Code Style
+ - **Scala 3**: Latest Scala version (check `SCALA_VERSION` file). No Scala 2 support needed.
+@@ -164,8 +172,15 @@ test _.output should be """
+ 
+ ### Multi-Platform Considerations
+ - Use `%%%` for cross-platform library dependencies (JVM/JS/Native)
+-- Avoid platform-specific APIs in shared code (`wvlet-api`, `wvlet-lang`)
++- To add platform-specific code, use XXXCompat trait, e.g., IOCompat. IOCompat consumes file I/O differences between Scala.js, which has no file I/O support, and others. No need to support file I/O in Scala.js code.
+ - Native builds require specific C library dependencies
++- **In Scala.js code, avoid using Java-specific libraries**
++- Platform-specific implementations:
++  - Shared trait in `src/main/scala`: `trait FileIOCompat`
++  - JVM implementation in `.jvm/src/main/scala`: `trait FileIOCompatImpl extends FileIOCompat`
++  - JS implementation in `.js/src/main/scala`: `trait FileIOCompatImpl extends FileIOCompat`
++  - Native implementation in `.native/src/main/scala`: `trait FileIOCompatImpl extends FileIOCompat`
++  - Shared object: `object Compat extends FileIOCompatImpl`
+ 
+ ### Performance
+ - Parser uses efficient TokenBuffer for lookahead
+@@ -208,3 +223,25 @@ The project follows semantic versioning and uses SBT plugins for cross-platform
+ ### Code Reviews
+ 
+ - Gemini will review pull requests for code quality, adherence to guidelines, and test coverage. Reflect on feedback and make necessary changes.
++- To ask Gemini review the code change again, comment `/gemini review` to the pull request 
++
++### Development Workflow
++
++- To develop a code, create a new branch and create a pull request
++
++## Error Handling
++
++For error reporting, use WvletLangException and StatusCode enum. If necessary error code is missing, add to StatusCode
++
++## Deployment and Documentation
++
++- For new features, update the documentation at website/docs folder
++
++## Development Checklist
++- Before commiting changes, confirm compilation passes for src/main, src/test, and Scala.js
++
++## Commit Guidance
++
++- **Include CLAUDE.md changes as needed to the commit**
++  - If modifying project structure, development processes, or adding new guidelines, update this file
++  - Ensure the guidance remains clear, concise, and helpful for developers
+
+commit c48218e09d7f6e470d49cf7f944b8156767d6ebc
+Author: Author 1 [563094]
+Date:   2025-06-06 01:05:01 -0700
+
+    feature: Add support for tuple IN expressions (#702) (#973)
+    
+    ## Summary
+    
+    Implements issue #702 - Support for list arguments in condition
+    expressions like `(a, b, c) IN (select a, b, c, ...)`.
+    
+    This enables tuple-based IN expressions with syntax:
+    - `(a, b, c) IN ((1, 'x', true), (2, 'y', false))`
+    - `(a, b) NOT IN ((1, 'x'), (2, 'y'))`
+    
+    ## Changes
+    
+    ### AST Extensions
+    - Added `TupleIn`, `TupleNotIn`, `TupleInRelation`, `TupleNotInRelation`
+    expression nodes
+    - Enhanced existing `RowConstructor` support for tuple expressions
+    
+    ### Parser Enhancements
+    - Improved parenthesized expression parsing to handle multi-element
+    tuples
+    - Modified IN expression detection to create appropriate tuple vs scalar
+    AST nodes
+    - Fixed expression parsing to support any expression type in tuples
+    
+    ### SQL Generation
+    - Added `RowConstructor` SQL generation for `(a, b, c)` syntax
+    - Implemented tuple IN expression SQL generation
+    - Maintains backward compatibility with existing single-element IN
+    expressions
+    
+    ### Testing
+    - `spec/basic/tuple-in.wv` - Tests tuple IN functionality
+    - `spec/basic/tuple-not-in.wv` - Tests tuple NOT IN functionality
+    - All existing tests continue to pass (109/109 BasicSpec tests passing)
+    
+    ## Test plan
+    
+    - [x] Run `./sbt "runner/testOnly wvlet.lang.runner.BasicSpec --
+    --include=tuple"` - Both new tests pass
+    - [x] Run `./sbt "runner/testOnly wvlet.lang.runner.BasicSpec"` - All
+    109 tests pass, no regressions
+    - [x] Verify SQL generation produces correct multi-column IN syntax
+    - [x] Test parsing of various tuple expression combinations
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    ---------
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 21ec5a30..4a3957ff 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -23,16 +23,36 @@ sbt:wvlet> wvcLib/nativeLink
+ sbt:wvlet> wvc/nativeLink
+ ```
+ 
++### Code Formatting
++
++Ensure the code is formatted with `scalafmtAll` command for consistent code style. CI will check formatting on pull requests.
++
++```bash
++# Format code
++sbt scalafmtAll
++
++# Check formatting
++sbt scalafmtCheck
++```
++
+ ### Testing
+ ```bash
+ # Run all tests
+ ./sbt test
+ 
++
+ # Run specific module tests
+ ./sbt "runner/test"
++./sbt "langJVM/test"
+ 
+ # Run specific test class
+-./sbt "testOnly *BasicSpec"
++./sbt "runner/testOnly *BasicSpec"
++
++# Run a specific .wv spec file in BasicSpec
++./sbt "runner/testOnly *BasicSpec -- spec:basic:hello.wv"
++
++# Run a specific .wv spec files with wild card pattern
++./sbt "runner/testOnly *BasicSpec -- spec:basic:query*.wv"
+ 
+ # Run test and stay in SBT shell
+ ./sbt
+@@ -108,6 +128,7 @@ The project uses a unique **spec-driven testing approach** where `.wv` files in
+ - **Embedded Assertions**: `.wv` files contain `test` statements for validation
+ - **SpecRunner**: Core engine that compiles and executes .wv files as test cases
+ 
++
+ ### Test Assertions in .wv Files
+ ```wv
+ from 'data.json'
+
+commit aef2c53ea52cc0d5756cdb30a82412fee910036d
+Author: Author 1 [563094]
+Date:   2025-06-05 21:20:29 -0700
+
+    Add development guidance for Claude Code (#971)
+    
+    ## Summary
+    - Add comprehensive CLAUDE.md file with project overview, development
+    commands, architecture details, and coding guidelines
+    - Include AirSpec testing framework instructions for generating proper
+    test cases
+    - Add code review prompt template to ensure thorough PR reviews
+    
+    ## Test plan
+    - [x] Verify all documentation files are properly formatted
+    - [x] Confirm development commands and examples are accurate
+    - [x] Review architectural descriptions match current codebase structure
+    - [x] Validate that coding guidelines align with project standards
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    ---------
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 00000000..21ec5a30
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,189 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project Overview
++
++Wvlet is a cross-SQL flow-style query language for functional data modeling and interactive data exploration. It compiles .wv query files into SQL for various database engines (DuckDB, Trino, Hive). The project consists of a language compiler, runtime system, web UI, and multi-platform bindings.
++
++## Key Development Commands
++
++### Building and Installing
++```bash
++# Enter SBT shell
++./sbt
++
++# Install wvlet CLI command to ~/local/bin/wv
++sbt:wvlet> cli/packInstall
++
++# Build native library (requires clang, llvm, libgc)
++sbt:wvlet> wvcLib/nativeLink
++
++# Build standalone native compiler
++sbt:wvlet> wvc/nativeLink
++```
++
++### Testing
++```bash
++# Run all tests
++./sbt test
++
++# Run specific module tests
++./sbt "runner/test"
++
++# Run specific test class
++./sbt "testOnly *BasicSpec"
++
++# Run test and stay in SBT shell
++./sbt
++sbt:wvlet> test
++sbt:wvlet> runner/test
++sbt:wvlet> testOnly *SpecRunner*
++
++# Test native library with various languages
++cd wvc-lib && make test
++```
++
++### UI Development
++```bash
++# Start main UI development server
++npm run ui
++
++# Start playground development server
++npm run playground
++
++# Build UI for production
++npm run build-ui
++npm run build-playground
++```
++
++### Documentation
++```bash
++# Start documentation server at localhost:3000
++cd website && npm start
++
++# Build documentation
++cd website && npm run build
++```
++
++## Architecture Overview
++
++### Multi-Module SBT Structure
++- **Core Language**: `wvlet-lang` (compiler, parser, analyzer), `wvlet-api` (cross-platform APIs)
++- **Execution**: `wvlet-runner` (query executor with DB connectors), `wvlet-cli` (command-line interface)
++- **Web Stack**: `wvlet-server` (HTTP API), `wvlet-ui*` (React/Scala.js components)
++- **Multi-Platform**: JVM, JavaScript (Scala.js), Native (Scala Native) support
++- **Language Bindings**: `wvc-lib` for C/C++/Rust integration
++
++### Compiler Pipeline
++1. **Parser**: Wvlet syntax (.wv files) → AST using custom parser combinators
++2. **Analyzer**: Type resolution, symbol resolution, dependency analysis
++3. **Code Generator**: AST → SQL for target database engines
++4. **Runner**: SQL execution via database-specific connectors
++
++### Database Connectors
++- **DuckDB**: Default for testing and lightweight execution
++- **Trino**: Production distributed query engine
++- **Delta Lake**: Support for Delta table format
++
++## Testing Framework
++
++- Uses AirSpec testing framework https://wvlet.org/airspec/
++- Test files end with `Test.scala` or `Spec.scala`
++- Avoid using mock as it increases maintenance cost and creates brittle tests that break when internal implementation changes
++- Ensure tests cover new functionality and bug fixes with good test coverage
++- Test names should be concise and descriptive, written in plain English
++    - Good: `"should parse JSON with nested objects"`, `"should handle connection timeout gracefully"`
++    - Avoid: `"testParseJSON"`, `"test1"`, `"shouldWork"`
++
++
++### Spec-Driven Testing
++The project uses a unique **spec-driven testing approach** where `.wv` files in `spec/` directory serve as executable test cases:
++
++- `spec/basic/`: Core functionality tests (149+ .wv files)
++- `spec/tpch/`: TPC-H benchmark queries
++- `spec/neg/`: Negative test cases (expect compilation/execution errors)
++- `spec/cdp_*/`: Customer Data Platform behavior tests
++
++- **Embedded Assertions**: `.wv` files contain `test` statements for validation
++- **SpecRunner**: Core engine that compiles and executes .wv files as test cases
++
++### Test Assertions in .wv Files
++```wv
++from 'data.json'
++test _.size should be 10
++test _.columns should contain 'user_id'
++test _.output should be """
++| user_id | name     |
++|---------|----------|
++| 1       | Alice    |
++"""
++```
++
++## Development Patterns
++
++### File Organization
++- `.wv` files: Wvlet query language source files
++- Scala sources: Follow standard Maven/SBT directory structure
++- Cross-platform code: Use `%%%` for multi-platform dependencies
++
++### Code Style
++- **Scala 3**: Latest Scala version (check `SCALA_VERSION` file). No Scala 2 support needed.
++- For cross-platform projects, use .jvm, .js, and .native folders for platform-specific code
++- Omit `new` for object instantiation (e.g., `StringBuilder()` instead of `new StringBuilder()`)
++- Always enclose expressions in string interpolation with brackets: `${...}`
++- Document public APIs (classes, methods, objects) with [Scaladoc comments](https://docs.scala-lang.org/style/scaladoc.html)
++- Avoid returning Try[A] as it forces monadic-style usage
++- Configuration case classes should have `withXXX(...)` methods for all fields and `noXXX(...)` methods for optional fields
++    - Example: `case class Config(host: String, port: Int, timeout: Option[Duration])` should have:
++        - `def withHost(host: String): Config = copy(host = host)`
++        - `def withPort(port: Int): Config = copy(port = port)`
++        - `def withTimeout(timeout: Duration): Config = copy(timeout = Some(timeout))`
++        - `def noTimeout(): Config = copy(timeout = None)`
++
++### Multi-Platform Considerations
++- Use `%%%` for cross-platform library dependencies (JVM/JS/Native)
++- Avoid platform-specific APIs in shared code (`wvlet-api`, `wvlet-lang`)
++- Native builds require specific C library dependencies
++
++### Performance
++- Parser uses efficient TokenBuffer for lookahead
++- Compiler phases are designed for incremental compilation
++- DuckDB used for fast test execution
++
++## Environment Requirements
++
++- **JDK**: Minimum JDK 17, JDK 23+ required for Trino connector testing
++- **Native Builds**: clang, llvm, libstdc++-12-dev, libgc (Boehm GC)
++- **Node.js**: 18+ for UI development and documentation
++- **SBT**: 1.11.1 (specified in project/build.properties)
++
++## Release Process
++
++The project follows semantic versioning and uses SBT plugins for cross-platform publishing. Check `project/release.rb` for release automation scripts.
++
++## Git and Development Workflow
++
++### Branching
++- Create descriptive branches with timestamp for uniqueness
++- Pattern: `<prefix>/<description>-$(date +"%Y%m%d_%H%M%S")` or `<prefix>/$(date +"%Y%m%d_%H%M%S")-<description>`
++- Use appropriate prefixes: `feature/`, `fix/`, `doc/`, `internal/`
++- Examples:
++  - `feature/add-claude-guidance-20250605_205837`
++  - `fix/20250605_210000-correct-sbt-syntax`
++  - `doc/improve-testing-docs-20250605_210100`
++
++### Commit Messages
++- Use prefixes: `feature` (new features), `fix` (bug fixes), `internal` (non-user facing), `doc` (documentation)
++- Focus on "why" rather than "what" or "how"
++- Good example: `feature: Add XXX to improve user experience`
++- Avoid: `feature: Add XXX class`
++
++### Pull Requests
++- Use [`gh pr create`](https://cli.github.com/manual/gh_pr_create) with clear title and detailed body
++- Follow .github/pull_request_template.md format
++- Merge with squash via `gh pr merge --squash --auto` for clean history
++
++### Code Reviews
++
++- Gemini will review pull requests for code quality, adherence to guidelines, and test coverage. Reflect on feedback and make necessary changes.

@@ -1,0 +1,176 @@
+commit 9f39e4b56998a690ec660568acfefa19792ce8f8
+Author: Author 1 [8e2b5d]
+Date:   2026-06-01 17:05:51 +0200
+
+    Consolidate documentation
+    
+    - Create docs/architecture.md as the new active architecture document (merges previous vision + phase-1-direction)
+    - Deprecate docs/vision.md and docs/phase-1-direction.md with clear notices
+    - Tighten prompts/system/CORE_PROMPT.md to focus on principles and operating model
+    - Update all cross-references in README, TODO, rules, and reset prompt
+    - Add docs/README.md explaining the documentation structure
+    - Add context reset prompt in prompts/resets/
+
+diff --git a/.cursorrules b/.cursorrules
+index df83886..ab20c90 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -4,12 +4,12 @@
+ 
+ Read the canonical brief before coding or planning:
+ 
+-- **Primary:** `prompts/system/CORE_PROMPT.md`
+-- **Alternate:** `prompts/system/PROJECT_BRIEF.md` (same substance, plain format)
++- **Primary:** `prompts/system/CORE_PROMPT.md` (foundational principles + operating model)
++- **Architecture & Current Direction:** `docs/architecture.md`
+ 
+ Additional prompts live under `prompts/`:
+ 
+-- `prompts/cursor/` — Cursor-specific task prompts
++- `prompts/cursor/` — Cursor-specific task prompts and handoff system
+ - `prompts/grok-build/` — Grok / build-agent prompts
+ - `docs/` — architecture and human documentation
+ 
+
+commit 58a9d005f6d281d324739c611363eccfc41c6abd
+Author: Author 1 [8e2b5d]
+Date:   2026-06-01 16:39:24 +0200
+
+    Reorganize Cursor handoff system under prompts/cursor/
+    
+    - Move next/, in-progress/, done/, and WORKFLOW.md into prompts/cursor/
+    - Add prompts/cursor/README.md with quick overview
+    - Update all references in WORKFLOW.md, Cursor rules, and .cursorrules
+    - Add reorganization note to WORKFLOW.md
+    
+    This improves organization and aligns with the existing prompts/cursor/ and prompts/grok-build/ structure.
+
+diff --git a/.cursorrules b/.cursorrules
+index 56ced3f..df83886 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -34,14 +34,14 @@ When the user says any of these:
+ - "Start the next prompt"
+ 
+ **You must:**
+-1. Scan `prompts/next/`
++1. Scan `prompts/cursor/next/`
+ 2. Pick the oldest file (sort alphabetically)
+-3. **Move it immediately** to `prompts/in-progress/` (this claims the task)
++3. **Move it immediately** to `prompts/cursor/in-progress/` (this claims the task)
+ 4. Read and execute the prompt
+-5. Create output in `prompts/done/<task-name>/` with at least:
++5. Create output in `prompts/cursor/done/<task-name>/` with at least:
+    - `prompt.md` (copy of the original)
+    - `output.md` (clear summary of what was done + decisions)
+-6. **Remove only the specific file you claimed** from `prompts/in-progress/`.
++6. **Remove only the specific file you claimed** from `prompts/cursor/in-progress/`.
+    - Do **not** delete, move, or touch any other files present in `in-progress/`.
+    - "Helpful" cleanup of other files will break parallel execution.
+    - Note unexpected files in your output but leave them alone.
+@@ -51,4 +51,4 @@ If a prompt defines explicit scope boundaries, stay inside them. If you believe
+ 
+ Full details: `prompts/WORKFLOW.md`
+ 
+-Never work on a file while it's still in `prompts/next/`. The move to `in-progress/` is mandatory.
++Never work on a file while it's still in `prompts/cursor/next/`. The move to `in-progress/` is mandatory.
+
+commit 32b71eb52aef4ae5a05c84c8574e4a511e6b793e
+Author: Author 1 [8e2b5d]
+Date:   2026-06-01 16:33:46 +0200
+
+    Complete follow-up cleanup tasks and workflow reviews
+    
+    - Rename orchestrator → supervisor (1730)
+    - Documentation cleanup for old derivative language (1735)
+    - Add legacy database guidance (1740)
+    - Add review.md files for recent tasks (1655, 1658, 1659, 1700, 1730, 1735, 1740)
+    - Add Cursor agent handoff workflow (WORKFLOW.md + .cursor/rules/04-cursor-workflow.mdc)
+    - Strengthen scope discipline and parallel safety rules
+    - Update .cursorrules and phase-1-direction.md
+    
+    All recent prompt-based work and reviews.
+
+diff --git a/.cursorrules b/.cursorrules
+index d0dfade..56ced3f 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -25,3 +25,30 @@ Additional prompts live under `prompts/`:
+ 1. Align with `prompts/system/CORE_PROMPT.md`
+ 2. Propose a short plan for non-trivial work
+ 3. Implement incrementally with types, tests where appropriate, and tracing hooks
++
++## Cursor Agent Handoffs (Cheat Sheet)
++
++When the user says any of these:
++- "Work on the next task"
++- "Pick up the next task"
++- "Start the next prompt"
++
++**You must:**
++1. Scan `prompts/next/`
++2. Pick the oldest file (sort alphabetically)
++3. **Move it immediately** to `prompts/in-progress/` (this claims the task)
++4. Read and execute the prompt
++5. Create output in `prompts/done/<task-name>/` with at least:
++   - `prompt.md` (copy of the original)
++   - `output.md` (clear summary of what was done + decisions)
++6. **Remove only the specific file you claimed** from `prompts/in-progress/`.
++   - Do **not** delete, move, or touch any other files present in `in-progress/`.
++   - "Helpful" cleanup of other files will break parallel execution.
++   - Note unexpected files in your output but leave them alone.
++
++**Scope Discipline (Critical):**
++If a prompt defines explicit scope boundaries, stay inside them. If you believe out-of-scope changes are necessary, stop and document the issue instead of making the changes.
++
++Full details: `prompts/WORKFLOW.md`
++
++Never work on a file while it's still in `prompts/next/`. The move to `in-progress/` is mandatory.
+
+commit 25ff6880757dbfa733c30bdf336dfe839f9c6c2e
+Author: Author 1 [8e2b5d]
+Date:   2026-06-01 14:43:50 +0200
+
+    Initial commit
+    
+    - Core models and minimal Person schema (id + name + employer only)
+    - Dead-simple CoreStorage (core people table only)
+    - Supervisor + Enrich + Validator graph with SQLite checkpointer
+    - MCP server (FastMCP) exposing query + submit tools
+    - Basic CLI
+    - Phase 1 direction and TODO documentation
+    - Strong architectural notes on agent-owned data model
+
+diff --git a/.cursorrules b/.cursorrules
+new file mode 100644
+index 0000000..d0dfade
+--- /dev/null
++++ b/.cursorrules
+@@ -0,0 +1,27 @@
++# Mycelium — Cursor rules
++
++## Project context
++
++Read the canonical brief before coding or planning:
++
++- **Primary:** `prompts/system/CORE_PROMPT.md`
++- **Alternate:** `prompts/system/PROJECT_BRIEF.md` (same substance, plain format)
++
++Additional prompts live under `prompts/`:
++
++- `prompts/cursor/` — Cursor-specific task prompts
++- `prompts/grok-build/` — Grok / build-agent prompts
++- `docs/` — architecture and human documentation
++
++## Enforce from the brief
++
++- LangGraph (Python): explicit graphs, nodes, edges; Postgres checkpointer for state
++- Python 3.12+, Pydantic, full type hints; no god-agents
++- Layout: `src/agents/`, `src/graphs/`, `src/tools/`, `src/models/`, `src/persistence/`, `tests/`
++- LangSmith tracing; small reviewable diffs; clean architecture over hacks
++
++## Workflow
++
++1. Align with `prompts/system/CORE_PROMPT.md`
++2. Propose a short plan for non-trivial work
++3. Implement incrementally with types, tests where appropriate, and tracing hooks

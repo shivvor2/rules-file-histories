@@ -1,0 +1,364 @@
+commit a8ea371eec165e558c39016edaa4ccdeeb8cb8bd
+Author: Author 1 [9a8265]
+Date:   2026-08-05 17:22:11 +0200
+
+    build: add a staticlib target to the Makefile
+    
+    lib already builds the shared library out of $(OBJ), which is every source
+    but the CLI entry point. staticlib archives the same objects, so embedders
+    who link gravity statically no longer have to drive ar by hand.
+    
+    Requested in #427 by Jock Murphy (jockm). The clean fix from that pull
+    request is already in: clean removes the shared library under each of its
+    platform specific names.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 016cedf..f62ab43 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -12,6 +12,7 @@ Gravity is a dynamically typed, embeddable programming language written in porta
+ make                    # Build the gravity CLI executable
+ make mode=debug         # Debug build (-g -O0 -DDEBUG)
+ make lib                # Build shared library (libgravity.dylib/so/dll)
++make staticlib          # Build static library (libgravity.a)
+ make example            # Build the C API example
+ make clean              # Clean all build artifacts
+ ```
+
+commit 1236a3c3c42e7bfbf4830d7a818ad172b32a2b89
+Author: Author 1 [9a8265]
+Date:   2026-08-05 15:49:02 +0200
+
+    docs: correct the default bytecode output file name
+    
+    The CLI compiles to gravity.g (DEFAULT_OUTPUT), but the usage text and
+    both README.md and CLAUDE.md still documented the older gravity.json.
+    Print DEFAULT_OUTPUT in the usage text so the two cannot drift again.
+    
+    Also gitignore gravity.g, which a plain gravity -c drops in the working
+    directory.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 75ca664..016cedf 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -24,8 +24,8 @@ Compiler flags: `-std=gnu99 -fgnu89-inline -fPIC -DBUILD_GRAVITY_API`
+ ./gravity -t test/unittest              # Run all unit tests
+ ./test/unittest/run_all.sh              # Run all tests via shell script (with timeouts)
+ ./gravity test/unittest/somefile.gravity # Run a single test file
+-./gravity -c test.gravity               # Compile only (produces gravity.json)
+-./gravity -x gravity.json               # Execute compiled bytecode
++./gravity -c test.gravity               # Compile only (produces gravity.g)
++./gravity -x gravity.g                  # Execute compiled bytecode
+ ./gravity -i 'print("hello")'           # Inline execution
+ ```
+ 
+
+commit 9b337c3eae5833c3956bed1fc01c21c14fd443f2
+Author: Author 1 [9a8265]
+Date:   2026-08-05 09:44:41 +0200
+
+    fix: harden the JSON executable loader and scanner (#444, #447, #448)
+    
+    gravity_vm_loadbuffer() trusted the shape of the JSON it was handed, and
+    the scanner underneath it had several out of bounds and overflow issues.
+    All of them are reachable through `gravity -x` with a hand written file.
+    
+    gravity_vm_loadbuffer:
+      - a top level entry was tested for emptiness through u.object.length
+        before its type was checked, reading an unset union member whenever
+        the entry was not an object
+      - a deserialized function may legitimately have a NULL identifier
+        (missing field, or an anonymous function serialized as $anon_), and
+        strlen() was called on it unconditionally: {"x":{"type":"function"}}
+        was enough to crash the loader (#444). A top level function must be
+        named, so a NULL identifier is now a load error
+      - string_casencmp(identifier, INITMODULE_NAME, strlen(identifier))
+        compared only as many characters as the identifier is long, so any
+        prefix of $moduleinit was accepted as the module initializer. Use
+        string_cmp() for a full comparison
+    
+    json_parse_ex:
+      - the "\uXXXX" escape, the trailing surrogate, and the true/false/null
+        literals all checked one byte less than they consume, so each could
+        read one byte past the end of a buffer that is not NUL terminated
+        (#448). gravity_vm_loadbuffer accepts exactly such a buffer
+      - during the first pass u.object.values is a byte tally, not a pointer,
+        and was incremented through a json_char pointer: undefined behaviour
+        on a null pointer, which traps under -fsanitize=undefined (#448).
+        Keep the tally in a uintptr_t, which also stops it truncating on
+        LLP64 targets
+      - integer and exponent accumulators were multiplied without any range
+        check, overflowing signed 64-bit on a long digit run (#447). The
+        integer accumulator now reports an out of range literal, the exponent
+        saturates, and fraction digits below the precision of a double are
+        dropped while keeping the fraction scale in sync
+    
+    murmur3_32 read the key four bytes at a time through a uint32_t pointer,
+    which is undefined for an unaligned key and faults outright on strict
+    alignment targets. memcpy each block instead; byte order and therefore
+    every hash value is unchanged, and compilers fold it back to a single
+    unaligned load.
+    
+    Adds test/loadbuffer/: one malformed executable per rejection path plus a
+    valid round trip as a positive control, and json_bounds.c for what the
+    CLI cannot reach, since the CLI always hands the loader a NUL terminated
+    buffer while the API does not. Build it with `make jsontest`, ideally
+    under a sanitizer.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1f68242..75ca664 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -32,8 +32,10 @@ Compiler flags: `-std=gnu99 -fgnu89-inline -fPIC -DBUILD_GRAVITY_API`
+ The `test/` directory also contains:
+ - `test/fuzzy/` — randomised fuzzing inputs; all must compile/run without crashing
+ - `test/infiniteloop/` — programs that must terminate with a `RUNTIME` error (not hang)
++- `test/loadbuffer/` — malformed JSON executables for the `gravity -x` loader; each must be
++  rejected as a load error without crashing. Run with `test/loadbuffer/run_all.sh`
+ 
+-CI runs: `make && test/unittest/run_all.sh`
++CI runs: `make && test/unittest/run_all.sh && test/loadbuffer/run_all.sh`
+ 
+ ## Architecture
+ 
+
+commit 18b9195598d9b944376754c6d1ad76e38a4adca1
+Author: Author 1 [9a8265]
+Date:   2026-04-14 14:00:20 +0200
+
+    Bump version to 0.9.6 — OOM safety, init-chain fix, docs, and test suite improvements
+    
+    Runtime / VM:
+    - Add configurable fiber stack size limit (DEFAULT_MAXSTACK_SIZE = 1M slots).
+      Infinite recursion and stack exhaustion now produce a clean RUNTIME error
+      instead of a hard crash or silent failure.
+    - Expose GRAVITY_VM_MAXSTACK key via gravity_vm_get/set for runtime tuning.
+    - Fix gravity_fiber_reassign stack growth: large register-window in $moduleinit
+      could push stacktop past the initial allocation (issue #437).
+    
+    Compiler:
+    - Fix class $init chain infinite recursion: parent $init helpers ($init2,
+      $init3, …) previously used a dynamic name lookup against self, which
+      resolved to the wrong override in subclass context. Now emits a direct
+      static closure reference (LOADK) via ircode_patch_init_direct.
+    
+    Tests:
+    - Re-enable test/disabled/heap.gravity and test/disabled/loop1.gravity,
+      moved to test/unittest/. Both now pass with the new OOM error reporting.
+    - Fix two bugs in heap.gravity (wrong variable assigned, wrong constructor called).
+    - Add regression test for issue #437 (bugfix_stack_overflow_large_regwin).
+    - Delete test/disabled/ directory.
+    
+    Docs:
+    - Add CHANGELOG.md covering all versions from 0.2.8 to 0.9.6.
+    - Update README: CMake build instructions, Testing section, Embedding API
+      example, CHANGELOG link, replace Gitter with GitHub Discussions.
+    - Update CLAUDE.md: document fuzzy/infiniteloop test dirs and gravity_vm_get/set.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ac6258e..1f68242 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -29,6 +29,10 @@ Compiler flags: `-std=gnu99 -fgnu89-inline -fPIC -DBUILD_GRAVITY_API`
+ ./gravity -i 'print("hello")'           # Inline execution
+ ```
+ 
++The `test/` directory also contains:
++- `test/fuzzy/` — randomised fuzzing inputs; all must compile/run without crashing
++- `test/infiniteloop/` — programs that must terminate with a `RUNTIME` error (not hang)
++
+ CI runs: `make && test/unittest/run_all.sh`
+ 
+ ## Architecture
+@@ -59,6 +63,7 @@ Core API in `src/runtime/` and example usage in `examples/example.c`:
+ - `gravity_compiler_create/run` — compile source to closures
+ - `gravity_vm_new/runmain/runclosure` — create VM and execute code
+ - `gravity_vm_loadfile/loadbuffer` — load from file or memory
++- `gravity_vm_get/gravity_vm_set` — read/write VM configuration at runtime (e.g. `GRAVITY_VM_MAXSTACK` to cap fiber stack growth)
+ 
+ ## Code Style
+ 
+
+commit bb850e88847d4c07c07468c5b1b38c4875f723af
+Author: Author 1 [9a8265]
+Date:   2026-02-23 13:24:01 +0100
+
+    Bump version to 0.9.5 — extensive bug fixes, memory safety improvements, and documentation
+    
+    ## Compiler
+    
+    - Lexer: fix off-by-one in PEEK_NEXT/PEEK_NEXT2 boundary checks
+    - Parser: fix memory leaks in parse_file_expression, parse_variable_declaration,
+      and string interpolation handling; fix undersized buffer for escaped strings
+    - Semacheck2: fix wrong constant in upvalue limit error message (MAX_LOCALS → MAX_UPVALUES)
+    - Codegen: fix wrong variable name in for-loop register allocation (temp2 → temp3);
+      replace multiple early-return paths in visit_postfix_expr with goto cleanup to
+      prevent leaking self_list/args arrays; fix register clobbering in
+      LOCATION_CLASS_IVAR_OUTER assignment; remove unnecessary NOP for empty statements;
+      add VISIT_MOVE_OPT macro to consolidate pragma patterns
+    - Optimizer: fix constant folding checking wrong register (inst2->p2 → inst2->p1);
+      fix NEG optimization writing to wrong destination register (inst->p2 → inst->p1);
+      fix OPCODE_SET_FOUR8bit macro missing opcode field
+    - IR code: convert register allocation from bool[256] array to compact bitmask
+      (32 bytes), improving cache efficiency; add bounds checks on empty label stacks;
+      add assertion after inst_new allocation
+    
+    ## Runtime / VM
+    
+    - Fix boolean fast-path comparison incorrectly applied to ordered comparisons
+      (LT, GT, LEQ, GEQ) — now restricted to EQ/NEQ only
+    - Fix crash in gravity_vm_setslot/gravity_vm_getslot when no frames exist
+    - Fix OPCODE_GET_FOUR8bit macro inconsistency with encoder
+    - Fix list_iterator_next out-of-bounds read (add bounds check)
+    - Fix list_storeat duplicate marray_set after resize
+    - Fix range_contains not handling reversed ranges correctly
+    - Fix function_exec default-arg filling using wrong index formula
+    - Fix int_random truncation from gravity_int_t to int
+    - Fix string_count broken partial-match logic (rewrite using string_strnstr)
+    - Fix string_upper/string_lower off-by-one (iterated one byte past end)
+    - Fix string_loadat UTF-8 corruption when reversing multi-byte sequences
+    - Fix string_loop iterating byte-by-byte instead of by UTF-8 character
+    - Fix string_iterator/string_iterator_next missing bounds checks
+    - Fix fiber_abort wrong nargs check (args[0] is self, not the message)
+    - Fix system_input blindly stripping last char instead of checking for newline
+    - Fix convert_map2string/convert_list2string losing original pointer on realloc failure
+    - Fix gravity_class_grow discarding existing ivar values when growing
+    - Add overflow guard to gravity_function_cpool_add (uint16_t limit)
+    
+    ## Optional Modules
+    
+    - Math: fix atan2 → atan2f for float builds; use POW macro consistently in
+      math_xrt and math_round; fix division-by-zero in math_logx when base=1;
+      fix integer overflow in math_random when range endpoint is GRAVITY_INT_MAX;
+      fix pointer arithmetic bugs in math_round string truncation
+    - File: fix memory leak in file_buildpath (result string not freed); fix leak
+      in scan_directory recursive path; fix wrong nargs check in file_open; fix
+      leaked FILE* when instance creation fails; fix crash on negative read size;
+      fix swapped fread/fwrite arguments (size vs count); fix integer overflow
+      in read buffer resize; fix typo "enought" → "enough"
+    - JSON: rewrite string escaping in JSON.stringify to properly escape backslashes,
+      quotes, control characters, and handle large strings
+    - ENV: add Windows compatibility for environ access; simplify key-length loop
+    
+    ## Utilities
+    
+    - Debug: add buffer overflow protection in DUMP_VM macros; add bounds check in
+      opcode_name; fix memory leak in gravity_disassemble
+    - JSON serializer: fix escape buffer too small (len*2 → len*6+1); add control
+      character escaping (\uXXXX); add overflow check
+    - Utils: fix uninitialized fd in file_read; fix swapped PathCombineA arguments on
+      Windows; fix file_name_frompath returning NULL when no separator found; add NULL
+      check in string_dup; fix signed arithmetic and missing digit validation in
+      number_from_bin
+    
+    ## Shared / Core Data Structures
+    
+    - gravity_array.h: fix marray_push updating capacity before confirming realloc
+      succeeded; add bounds check before write; fix marray_resize/marray_resize0 to
+      check realloc result
+    - gravity_hash.c: fix gravity_hash_memsize counting buckets as nodes; improve
+      float hashing precision (%f → %.17g)
+    
+    ## CLI
+    
+    - Fix memory leaks in unittest_scan (full_path not freed on skip/recurse)
+    - Fix inline execution buffer leak
+    
+    ## Documentation
+    
+    - Add comprehensive ARCHITECTURE.md covering the full compilation pipeline, VM
+      internals, value system, garbage collector, instruction set, and embedding API
+    - Add CLAUDE.md with project conventions for Claude Code
+    - Update README.md: add Building, Usage, and Project Structure sections; update
+      line counts to reflect current codebase size; enhance Features list; add links
+      to ARCHITECTURE.md
+    
+    ## Tests
+    
+    - Add 30 new unit tests covering all major bug fixes: bool comparison, string
+      operations (count, upper/lower, UTF-8 iteration/reversal), math functions
+      (round, logx, xrt, random), file I/O, JSON escaping, range operations,
+      list bounds, fiber abort, optimizer constant folding, and more
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..ac6258e
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,67 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project Overview
++
++Gravity is a dynamically typed, embeddable programming language written in portable C99 with no external dependencies (except stdlib). It features Swift-like syntax and supports procedural, OOP, functional, and prototype-based programming paradigms. Originally developed for the Creo project for cross-platform iOS/Android scripting.
++
++## Build Commands
++
++```bash
++make                    # Build the gravity CLI executable
++make mode=debug         # Debug build (-g -O0 -DDEBUG)
++make lib                # Build shared library (libgravity.dylib/so/dll)
++make example            # Build the C API example
++make clean              # Clean all build artifacts
++```
++
++Compiler flags: `-std=gnu99 -fgnu89-inline -fPIC -DBUILD_GRAVITY_API`
++
++## Testing
++
++```bash
++./gravity -t test/unittest              # Run all unit tests
++./test/unittest/run_all.sh              # Run all tests via shell script (with timeouts)
++./gravity test/unittest/somefile.gravity # Run a single test file
++./gravity -c test.gravity               # Compile only (produces gravity.json)
++./gravity -x gravity.json               # Execute compiled bytecode
++./gravity -i 'print("hello")'           # Inline execution
++```
++
++CI runs: `make && test/unittest/run_all.sh`
++
++## Architecture
++
++The codebase follows a multi-pass compiler pipeline feeding into a bytecode VM:
++
++**Source → Lexer → Parser → AST → Semantic Check (2 passes) → IR → Optimizer → Bytecode → VM**
++
++### Source Layout
++
++- **`src/compiler/`** — Multi-pass compiler: lexer, parser, AST, two semantic analysis passes (`semacheck1`, `semacheck2`), IR code generation, optimizer, and final codegen
++- **`src/runtime/`** — Stack-based virtual machine (`gravity_vm`), built-in classes/functions (`gravity_core`), VM execution macros
++- **`src/shared/`** — Value representation and type system (`gravity_value`), hash table, dynamic array, memory management/GC, opcode definitions
++- **`src/utils/`** — Debug utilities, JSON serialization, file I/O helpers
++- **`src/optionals/`** — Optional modules (math, file, json, env) registered via `gravity_opt_register()`
++- **`src/cli/gravity.c`** — CLI entry point
++
++### Key Design Patterns
++
++- The compiler uses an AST visitor pattern (`gravity_visitor`) for tree traversal
++- The VM is stack-based with a mark-and-sweep garbage collector
++- Optional modules are self-contained and registered at runtime
++- The embedding API uses a delegate pattern (`gravity_delegate_t`) for callbacks (errors, logging, etc.)
++
++### Embedding API
++
++Core API in `src/runtime/` and example usage in `examples/example.c`:
++- `gravity_compiler_create/run` — compile source to closures
++- `gravity_vm_new/runmain/runclosure` — create VM and execute code
++- `gravity_vm_loadfile/loadbuffer` — load from file or memory
++
++## Code Style
++
++- Private functions are `static` and don't use the `gravity_` prefix
++- Public API functions use the `gravity_` prefix
++- Unit tests are individual `.gravity` source files in `test/unittest/`, organized by compiler phase and feature area

@@ -1,0 +1,826 @@
+commit 0123ecf4f9c500dea47330db7605eefbed30d594
+Author: Author 1 [00b818]
+Date:   2026-10-21 07:27:38 +0800
+
+    docs: rebuild the README with screenshots, GIFs and a walkthrough video
+    
+    Theme-aware hero, phone shots, Remix/drag/phone GIFs and a 24 s MP4 make the app clear before anyone
+    opens it; a Mermaid diagram, pnpm commands and an AI-agents section point both readers at AGENTS.md.
+    AGENTS.md now records the live speed before and after the CJK font fix. docs/media is kept out of
+    Vercel uploads.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d31b2f7..a7d75a9 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -204,9 +204,9 @@ The words about MaskLab live in two places that must say the same thing: the fal
+ ## Verifying a change
+ 
+ ```bash
+-npx tsc -b --noEmit    # types
+-npm run build          # types + production bundle
+-npx oxlint src         # lint
++pnpm exec tsc -b --noEmit  # types
++pnpm build                 # types + production bundle
++pnpm exec oxlint src       # lint
+ ```
+ 
+ **There is no test suite. This app is verified by driving it in a browser.** No unit tests, no integration tests, no snapshot tests — none. Do not claim tests pass, do not report "all tests green", and do not add an assertion to a test file that does not exist. If you want a behavioural guarantee, either drive the running app and measure the output, or add a real test harness as its own change.
+@@ -214,7 +214,7 @@ npx oxlint src         # lint
+ Driving it:
+ 
+ ```bash
+-npm run dev
++pnpm dev
+ ```
+ 
+ In a dev build only, `window.__masklab` is the Zustand store, so you can drive and inspect the running app from the console or an automation tool:
+@@ -224,7 +224,7 @@ window.__masklab.getState().setTemplate('triskelion');
+ window.__masklab.getState().composition.fills;
+ ```
+ 
+-**Performance: measure with the real-throttle harness, not by eye.** Run `node ~/Developer/jitsu-os/scripts/real-perf.mjs https://zucity-aesthetics.vercel.app/`. It applies a real 4× CPU slowdown, starts a fresh Chrome per run, proves its own slowdown took effect, and fails on any of: blocking time over 200 ms, longest freeze over 300 ms, any same-origin 404, any failed font. Measured 20 Oct 2026 on five cold mobile loads: median blocking 158 ms, longest freeze 208 ms, largest paint about 700 ms. That is close to Lighthouse, so Lighthouse's numbers for this app are roughly right. That boot long task (about 55 ms unthrottled) was not JavaScript: it was the first layout, where Chrome spent ~50 ms in per-character system font fallback to find glyphs for the ticker's Japanese and the kaomoji. Naming `'Hiragino Sans'` and `'Noto Sans CJK JP'` in `--font-sans` and `--font-mono` (`index.css`) lets those characters resolve from the list, and the task is gone. Measured 20 Oct 2026 on the local production build, back to back under the same load (load average 170–200 on 14 cores, so all numbers read high): before, median blocking 360 / 341 ms and longest freeze 308 / 332 ms; after, median blocking 121 / 87 ms and longest freeze 99 / 81 ms. **Keep a CJK family named in both font stacks**; any new non-Latin text that falls through to system fallback brings the long task back. To see what is inside a long task, trace it (`devtools.timeline` plus the `blink,fonts` categories) rather than reading only a JS CPU profile, which shows layout and font work as opaque `(program)` time. (An earlier note here claimed Lighthouse overstated blocking time several times over. That was wrong: the harness used to check it never applied its 4× slowdown. Do not repeat it.)
++**Performance: measure with the real-throttle harness, not by eye.** Run `node ~/Developer/jitsu-os/scripts/real-perf.mjs https://zucity-aesthetics.vercel.app/`. It applies a real 4× CPU slowdown, starts a fresh Chrome per run, proves its own slowdown took effect, and fails on any of: blocking time over 200 ms, longest freeze over 300 ms, any same-origin 404, any failed font. Before the font fix below, measured 20 Oct 2026 on five cold mobile loads of the live site: median blocking 158 ms, longest freeze 208 ms, largest paint about 700 ms. After it (live, 20 Oct, load average 254 on 14 cores, measured slowdown 3.0–4.6×): median blocking 28 ms, longest freeze 72 ms, largest paint 588 ms. That is close to Lighthouse, so Lighthouse's numbers for this app are roughly right. That boot long task (about 55 ms unthrottled) was not JavaScript: it was the first layout, where Chrome spent ~50 ms in per-character system font fallback to find glyphs for the ticker's Japanese and the kaomoji. Naming `'Hiragino Sans'` and `'Noto Sans CJK JP'` in `--font-sans` and `--font-mono` (`index.css`) lets those characters resolve from the list, and the task is gone. Measured 20 Oct 2026 on the local production build, back to back under the same load (load average 170–200 on 14 cores, so all numbers read high): before, median blocking 360 / 341 ms and longest freeze 308 / 332 ms; after, median blocking 121 / 87 ms and longest freeze 99 / 81 ms. **Keep a CJK family named in both font stacks**; any new non-Latin text that falls through to system fallback brings the long task back. To see what is inside a long task, trace it (`devtools.timeline` plus the `blink,fonts` categories) rather than reading only a JS CPU profile, which shows layout and font work as opaque `(program)` time. (An earlier note here claimed Lighthouse overstated blocking time several times over. That was wrong: the harness used to check it never applied its 4× slowdown. Do not repeat it.)
+ 
+ The high-value checks are the ones that measure pixels rather than read code: render a composition to a canvas, export the same composition to SVG, rasterise both at the same size, and compare ink bounding boxes. That is how the defects below were found, and how the ones in `git log` were found before them — the commit bodies are worth reading, since several document a bug and the reasoning that fixed it.
+ 
+
+commit 2096423973bf9331d098fc8d613f11037606a39b
+Author: Author 1 [00b818]
+Date:   2026-10-20 21:23:43 +0800
+
+    perf: name CJK fonts in the font stacks so boot layout skips system font fallback
+    
+    The one long task at boot was not JavaScript. A trace of the first layout
+    showed ~50 ms of its ~55 ms (unthrottled) in FontCache::FallbackFontForCharacter:
+    Chrome searching system fonts, character by character, for the ticker's
+    Japanese and the kaomoji, because no family in --font-mono or --font-sans
+    covers them. Naming 'Hiragino Sans' (Apple) and 'Noto Sans CJK JP' (Android)
+    before the generic family lets those glyphs resolve from the list; the layout
+    drops to ~35 ms with no fallback calls and no long task unthrottled.
+    
+    Measured with real-perf.mjs (mobile, real 4x CPU slowdown, 5 cold loads per
+    set) on the local production build, before and after interleaved back to back
+    (load average 170-200 on 14 cores, so absolute numbers read high):
+      before: median blocking 360 / 341 ms, longest freeze 308 / 332 ms
+      after:  median blocking 121 /  87 ms, longest freeze  99 /  81 ms
+    Lighthouse mobile on the same local builds (uncompressed preview server):
+    88 vs 86 performance, TBT 5 vs 0 ms, a11y/best-practices/SEO 100 both.
+    
+    Only visible change: the two Han characters in the ticker (文字) draw in
+    Hiragino Sans, matching the kana beside them, instead of PingFang SC.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 45e7d39..d31b2f7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -224,7 +224,7 @@ window.__masklab.getState().setTemplate('triskelion');
+ window.__masklab.getState().composition.fills;
+ ```
+ 
+-**Performance: measure with the real-throttle harness, not by eye.** Run `node ~/Developer/jitsu-os/scripts/real-perf.mjs https://zucity-aesthetics.vercel.app/`. It applies a real 4× CPU slowdown, starts a fresh Chrome per run, proves its own slowdown took effect, and fails on any of: blocking time over 200 ms, longest freeze over 300 ms, any same-origin 404, any failed font. Measured 20 Oct 2026 on five cold mobile loads: median blocking 158 ms, longest freeze 208 ms, largest paint about 700 ms. That is close to Lighthouse, so Lighthouse's numbers for this app are roughly right. The one remaining long task is about 55 ms unthrottled, at boot. (An earlier note here claimed Lighthouse overstated blocking time several times over. That was wrong: the harness used to check it never applied its 4× slowdown. Do not repeat it.)
++**Performance: measure with the real-throttle harness, not by eye.** Run `node ~/Developer/jitsu-os/scripts/real-perf.mjs https://zucity-aesthetics.vercel.app/`. It applies a real 4× CPU slowdown, starts a fresh Chrome per run, proves its own slowdown took effect, and fails on any of: blocking time over 200 ms, longest freeze over 300 ms, any same-origin 404, any failed font. Measured 20 Oct 2026 on five cold mobile loads: median blocking 158 ms, longest freeze 208 ms, largest paint about 700 ms. That is close to Lighthouse, so Lighthouse's numbers for this app are roughly right. That boot long task (about 55 ms unthrottled) was not JavaScript: it was the first layout, where Chrome spent ~50 ms in per-character system font fallback to find glyphs for the ticker's Japanese and the kaomoji. Naming `'Hiragino Sans'` and `'Noto Sans CJK JP'` in `--font-sans` and `--font-mono` (`index.css`) lets those characters resolve from the list, and the task is gone. Measured 20 Oct 2026 on the local production build, back to back under the same load (load average 170–200 on 14 cores, so all numbers read high): before, median blocking 360 / 341 ms and longest freeze 308 / 332 ms; after, median blocking 121 / 87 ms and longest freeze 99 / 81 ms. **Keep a CJK family named in both font stacks**; any new non-Latin text that falls through to system fallback brings the long task back. To see what is inside a long task, trace it (`devtools.timeline` plus the `blink,fonts` categories) rather than reading only a JS CPU profile, which shows layout and font work as opaque `(program)` time. (An earlier note here claimed Lighthouse overstated blocking time several times over. That was wrong: the harness used to check it never applied its 4× slowdown. Do not repeat it.)
+ 
+ The high-value checks are the ones that measure pixels rather than read code: render a composition to a canvas, export the same composition to SVG, rasterise both at the same size, and compare ink bounding boxes. That is how the defects below were found, and how the ones in `git log` were found before them — the commit bodies are worth reading, since several document a bug and the reasoning that fixed it.
+ 
+
+commit 1da9371c88b94010768964d37ff5c48bc236e08f
+Author: Author 1 [00b818]
+Date:   2026-10-20 20:22:09 +0800
+
+    docs: document themes and the guide page, correct the performance note
+    
+    The AGENTS.md claim that Lighthouse overstated blocking time 3.5x came from a harness that never
+    applied its CPU slowdown; measured properly the two agree. Agents now measure with real-perf.mjs.
+    Also themes the crawlable fallback's colours, which were hard-coded dark and read light-on-light
+    in light theme until the app mounted.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5c04442..45e7d39 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,7 +8,7 @@ MaskLab is a client-only React + TypeScript app that fills the individual region
+ 
+ There is no backend, no router, no test suite, and no environment configuration.
+ 
+-**There is no `llms.txt`, on purpose.** No search engine or AI crawler consumes it, so it is not shipped; do not re-add it. Agent-readiness comes from this file, semantic HTML with correct accessible names, the JSON-LD `@graph` in `index.html`, and the crawlable HTML inside `#root`. Search and AI visibility, and the rules for changing site copy, are in [docs/seo.md](docs/seo.md).
++**There is no `llms.txt`, on purpose.** No search engine or AI crawler consumes it, so it is not shipped; do not re-add it. Agent-readiness comes from this file, semantic HTML with correct accessible names, the JSON-LD `@graph` in `index.html`, and the crawlable HTML inside `#root`. Search and AI visibility (including the static `public/guide.html` answer page), and the rules for changing site copy, are in [docs/seo.md](docs/seo.md).
+ 
+ ---
+ 
+@@ -145,26 +145,29 @@ Drop the file in `public/fonts/` and add an entry to `BUILTIN_FONTS` in `src/lib
+ 
+ The words about MaskLab live in two places that must say the same thing: the fallback HTML inside `<div id="root">` in `index.html` (what crawlers that do not run JavaScript read) and `src/components/About.tsx` (what people see). Change both in the same commit. Title and description rules, and what to update when the domain changes, are in [docs/seo.md](docs/seo.md).
+ 
++`public/guide.html` repeats its answers in JSON-LD (FAQPage and HowTo). **Each structured-data answer must match its visible text word for word.** To change an answer, change the visible `<p>` or `<li>` and its JSON-LD twin in the same commit. Never edit one alone.
++
+ ---
+ 
+ ## File map
+ 
+ | File | What it owns |
+ |---|---|
+-| `index.html` | Title, description, canonical, Open Graph and Twitter tags, PWA and icon links, Space Mono `woff2` preloads, the JSON-LD `@graph` (Organization, WebSite, WebApplication), and the crawlable fallback HTML inside `#root` that must match `About.tsx` (see [docs/seo.md](docs/seo.md)) |
++| `index.html` | Title, description, canonical, Open Graph and Twitter tags, PWA and icon links, Space Mono `woff2` preloads, the JSON-LD `@graph` (Organization, WebSite, WebApplication), the crawlable fallback HTML inside `#root` that must match `About.tsx` (see [docs/seo.md](docs/seo.md)), and the theme boot code in `<head>`: an inline script that applies the stored `masklab-theme` choice and an inline `<style>` that paints the `<html>` background for the right theme before the CSS loads. `<body>` carries no inline background, on purpose |
+ | `vercel.json` | Cache-Control headers only (see "Caching" below) |
+ | `public/manifest.webmanifest` | PWA manifest: standalone display, icons. No service worker, on purpose |
+ | `public/og.png` | 1200 × 630 social preview image named by `og:image` and `twitter:image`. A static asset; no script in the repo generates it |
+ | `public/robots.txt` | Allows all crawlers, names the search and AI crawlers explicitly, and points at the sitemap |
+-| `public/sitemap.xml` | One URL (the root) with a hand-written `lastmod` |
++| `public/sitemap.xml` | Two URLs (the root and `/guide.html`), each with a hand-written `lastmod` |
++| `public/guide.html` | Static, no-JavaScript answer page at `/guide.html`: eight question headings, numbered steps for the how-tos, and JSON-LD (FAQPage, HowTo, BreadcrumbList) that points at the `@id`s in `index.html`. Visible text and JSON-LD must match word for word. Follows the OS light/dark setting only; it has no toggle |
+ | `public/3e7a11ffb764d796ce88a0d7894582cf.txt` | IndexNow key file. Its name and contents are the key in `scripts/indexnow.mjs`; never delete or rename it |
+-| `scripts/indexnow.mjs` | Pings IndexNow with the root URL. Run `node scripts/indexnow.mjs` after every production deploy; it refuses to run until the key file is live |
++| `scripts/indexnow.mjs` | Pings IndexNow with the root URL and `/guide.html`. Run `node scripts/indexnow.mjs` after every production deploy; it refuses to run until the key file is live |
+ | `docs/seo.md` | What ships for search and AI visibility, owner-only off-site actions, and agent rules for changing copy |
+ | `public/textures/` | Five bundled starter textures (`.webp`) that dress the first visit |
+ | `public/fonts/` | Bundled OFL fonts, `.ttf` for the typesetter plus `woff2` copies of Space Mono for the UI, and `LICENSE.txt` |
+ | `src/main.tsx` | React root, `StrictMode` mount |
+-| `src/App.tsx` | Layout shell, header with the zucity.org and social links (X → Instagram → Substack), skip link, the first-visit starter look, the phone tab state and the selection→Regions subscription, the `ready` flag that mounts the inspector in a transition, the sticky `data-sticky-stage` wrapper around Stage and `InspectorTabs`, installs keyboard hook |
+-| `src/index.css` | Tailwind v4 theme tokens, `@font-face`, and the unlayered `.btn` / `.navlink` / `.tab` / `.label` / `.num` / `.panel` / `.checkerboard` / `.ticker` classes |
++| `src/App.tsx` | Layout shell, header with the zucity.org and social links (X → Instagram → Substack) and the theme toggle, skip link, the first-visit starter look, the phone tab state and the selection→Regions subscription, the `ready` flag that mounts the inspector in a transition, the sticky `data-sticky-stage` wrapper around Stage and `InspectorTabs`, installs keyboard hook |
++| `src/index.css` | The colour tokens as raw CSS variables (dark on `:root`, light under `prefers-color-scheme` and `[data-theme='light']`), the `@theme inline` block that points Tailwind at them, `@font-face`, and the unlayered `.btn` / `.navlink` / `.tab` / `.label` / `.num` / `.panel` / `.checkerboard` / `.ticker` classes |
+ | `src/types.ts` | The whole data model: `Region`, `Template`, `Fill`, `Asset`, `Composition`, `TextSpec`, `FontAsset`, `MaskLabFile`, `BLEND_MODES` |
+ | `src/opentype-js.d.ts` | Ambient declarations for opentype.js v2 — the package ships no types and the DefinitelyTyped package describes the 1.x API. Must stay a standalone `.d.ts`: a `declare module` inside a file that has its own imports is treated as module *augmentation*, not an ambient declaration, and would not satisfy the import. |
+ | `src/store.ts` | Zustand state, 30-step undo and redo, the gesture/history contract, `carryFills()` (fills follow paint-order position across a template switch), `randomize()` (Remix), toasts, dev-only `window.__masklab` |
+@@ -184,6 +187,7 @@ The words about MaskLab live in two places that must say the same thing: the fal
+ | `src/templates/splitCircle.ts` | 2 regions, the minimal case |
+ | `src/templates/triskelion.ts` | 6 regions, arcs generated programmatically |
+ | `src/templates/quadrantGrid.ts` | 4 regions, deliberately plain |
++| `src/components/ThemeToggle.tsx` | Three-state header button (System → Light → Dark). Owns the `masklab-theme` localStorage key, sets or clears `data-theme` on `<html>`, and copies the live `--ground` into the `theme-color` metas |
+ | `src/components/Stage.tsx` | Canvas element, sizing, drawing, selection outlines, `isPointInPath` hit-testing, drag/wheel/pinch-and-twist gestures, drop and paste, and the tool strip under the art (Buddy hint plus Undo / Redo / Add photos / Remix) |
+ | `src/components/Buddy.tsx` | Kaomoji companion in the stage's tool strip; pointer-aware gesture hints, one truncated line on phones |
+ | `src/components/Ticker.tsx` | Scrolling "Tips" strip that reads live state; pauses on hover, keyboard focus, tap, and off-screen |
+@@ -220,7 +224,7 @@ window.__masklab.getState().setTemplate('triskelion');
+ window.__masklab.getState().composition.fills;
+ ```
+ 
+-**Performance: measure real long tasks before optimising.** Lighthouse simulates CPU throttling, and on this app it overstated total blocking time by about 3.5× compared with long tasks measured under real DevTools CPU throttling. Record a throttled performance trace (or a `PerformanceObserver` on `longtask`) and optimise what it shows, not the Lighthouse score.
++**Performance: measure with the real-throttle harness, not by eye.** Run `node ~/Developer/jitsu-os/scripts/real-perf.mjs https://zucity-aesthetics.vercel.app/`. It applies a real 4× CPU slowdown, starts a fresh Chrome per run, proves its own slowdown took effect, and fails on any of: blocking time over 200 ms, longest freeze over 300 ms, any same-origin 404, any failed font. Measured 20 Oct 2026 on five cold mobile loads: median blocking 158 ms, longest freeze 208 ms, largest paint about 700 ms. That is close to Lighthouse, so Lighthouse's numbers for this app are roughly right. The one remaining long task is about 55 ms unthrottled, at boot. (An earlier note here claimed Lighthouse overstated blocking time several times over. That was wrong: the harness used to check it never applied its 4× slowdown. Do not repeat it.)
+ 
+ The high-value checks are the ones that measure pixels rather than read code: render a composition to a canvas, export the same composition to SVG, rasterise both at the same size, and compare ink bounding boxes. That is how the defects below were found, and how the ones in `git log` were found before them — the commit bodies are worth reading, since several document a bug and the reasoning that fixed it.
+ 
+@@ -258,4 +262,5 @@ Left recorded because the reasoning is reusable, and because each was found by m
+ - **Heavy below-the-fold UI goes inside the inspector's transition.** `App` mounts the inspector only after `ready` flips in `startTransition`, scheduled by `requestAnimationFrame` *and* a 120 ms `setTimeout`. Keep the timeout: background tabs never fire rAF, and without it a page opened in a background tab shows empty controls until it is focused. New heavy UI belongs inside `Inspector` (or another component behind `ready`), not rendered beside `Stage` in the first paint.
+ - **Phones render only the active tab panel.** Inactive `role="tabpanel"` shells stay in the DOM, `hidden` and empty, so `aria-controls` resolves. A component in an inactive tab is unmounted, so it must not hold state the user expects to survive a tab switch; keep such state in the store.
+ - **`content-visibility` with an intrinsic-size estimate caused layout shift here; prefer not rendering hidden panels.** A `.cv-auto` class (`content-visibility: auto; contain-intrinsic-size: auto 480px`) was tried on inspector sections and removed: sections snapped from 480 px to their real height and pushed About down, a 0.062 desktop layout shift.
++- **Themes: every colour is a token defined in both themes.** The palette is raw CSS variables in `index.css`, dark on `:root`, light under `@media (prefers-color-scheme: light)` (skipped when dark is pinned with `[data-theme='dark']`) and under `[data-theme='light']`. A new colour must be added as a variable in **all three** blocks and exposed through `@theme inline`. Never hard-code a hex in a component. Never put an inline `background` on `<body>`: an inline style beats the CSS, and it once kept the body dark in the light theme. The storage key `masklab-theme` appears twice, in `ThemeToggle.tsx` and in the inline script in the `<head>` of `index.html`, and the two hex values in the inline `<style>` beside it must match `--ground` in each theme; change them together. Canvas selection outlines are the same in both themes on purpose, because they are drawn on the artwork, which does not change with the theme. Every text token must stay at 4.5:1 or better in both themes; recompute if you touch one.
+ - **Selection drives the phone tab.** `App` subscribes to the store and switches to Regions when `selectedId` changes to a new value. Anything that sets `selectedId` (canvas, keys, cards) therefore opens Regions on a phone. Do not move this into a component that subscribes to `selectedId` through a hook, or `App` re-renders on every selection.
+
+commit 0b3763c592739aa5c913db0e7a0e9852c2caf217
+Author: Author 1 [00b818]
+Date:   2026-10-20 19:55:01 +0800
+
+    Document the phone layout, first-load path and SEO, for humans and agents
+    
+    - docs/seo.md (new): what ships for search and AI search and where, the
+      rule that the #root fallback and About.tsx must say the same thing,
+      IndexNow after every deploy, and a ranked table of the off-site steps
+      only ZuCity can take (a link from zucity.org first, then a
+      masklab.zucity.org subdomain, Search Console and Bing Webmaster Tools,
+      social posts), with the files to update after a domain move.
+    - how-to-use.md: the four phone tabs, the tool strip under the art,
+      tapping a region opens Regions, the X / Instagram / Substack order.
+    - architecture.md: stage-first mount in a transition (and why a timeout
+      backs up the animation frame), active-tab-only rendering, lazy Text
+      panel, img.decode(), and why content-visibility was tried and removed.
+    - AGENTS.md: new files in the map, a recipe for changing site copy, and
+      sharp edges (static imports undo the split, keep heavy UI inside the
+      transition, .navlink vs .btn, content-visibility caused layout shift).
+    - README and CHANGELOG updated to match.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bcab07b..5c04442 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,7 +8,7 @@ MaskLab is a client-only React + TypeScript app that fills the individual region
+ 
+ There is no backend, no router, no test suite, and no environment configuration.
+ 
+-**There is no `llms.txt`, on purpose.** No search engine or AI crawler consumes it, so it is not shipped; do not re-add it. Agent-readiness comes from this file, semantic HTML with correct accessible names, and the `WebApplication` JSON-LD block in `index.html`.
++**There is no `llms.txt`, on purpose.** No search engine or AI crawler consumes it, so it is not shipped; do not re-add it. Agent-readiness comes from this file, semantic HTML with correct accessible names, the JSON-LD `@graph` in `index.html`, and the crawlable HTML inside `#root`. Search and AI visibility, and the rules for changing site copy, are in [docs/seo.md](docs/seo.md).
+ 
+ ---
+ 
+@@ -141,20 +141,30 @@ Most of the work is already done: `lib/ingest.ts` accepts **any** `image/*` MIME
+ 
+ Drop the file in `public/fonts/` and add an entry to `BUILTIN_FONTS` in `src/lib/textTemplate.ts` with an `id`, `name`, `source: 'builtin'`, a **relative** `url` (`./fonts/…`, because `vite.config.ts` sets `base: './'`), and an honest `coverage` string — the UI shows it next to the name and uses it to warn about CJK/Latin mismatches. **Any font you add must be redistributable, and its licence obligations become the repository's** (see the OFL note in the README).
+ 
++### To change copy on the site
++
++The words about MaskLab live in two places that must say the same thing: the fallback HTML inside `<div id="root">` in `index.html` (what crawlers that do not run JavaScript read) and `src/components/About.tsx` (what people see). Change both in the same commit. Title and description rules, and what to update when the domain changes, are in [docs/seo.md](docs/seo.md).
++
+ ---
+ 
+ ## File map
+ 
+ | File | What it owns |
+ |---|---|
+-| `index.html` | Meta tags, PWA and icon links, Space Mono `woff2` preloads, the `WebApplication` JSON-LD block |
++| `index.html` | Title, description, canonical, Open Graph and Twitter tags, PWA and icon links, Space Mono `woff2` preloads, the JSON-LD `@graph` (Organization, WebSite, WebApplication), and the crawlable fallback HTML inside `#root` that must match `About.tsx` (see [docs/seo.md](docs/seo.md)) |
+ | `vercel.json` | Cache-Control headers only (see "Caching" below) |
+ | `public/manifest.webmanifest` | PWA manifest: standalone display, icons. No service worker, on purpose |
++| `public/og.png` | 1200 × 630 social preview image named by `og:image` and `twitter:image`. A static asset; no script in the repo generates it |
++| `public/robots.txt` | Allows all crawlers, names the search and AI crawlers explicitly, and points at the sitemap |
++| `public/sitemap.xml` | One URL (the root) with a hand-written `lastmod` |
++| `public/3e7a11ffb764d796ce88a0d7894582cf.txt` | IndexNow key file. Its name and contents are the key in `scripts/indexnow.mjs`; never delete or rename it |
++| `scripts/indexnow.mjs` | Pings IndexNow with the root URL. Run `node scripts/indexnow.mjs` after every production deploy; it refuses to run until the key file is live |
++| `docs/seo.md` | What ships for search and AI visibility, owner-only off-site actions, and agent rules for changing copy |
+ | `public/textures/` | Five bundled starter textures (`.webp`) that dress the first visit |
+ | `public/fonts/` | Bundled OFL fonts, `.ttf` for the typesetter plus `woff2` copies of Space Mono for the UI, and `LICENSE.txt` |
+ | `src/main.tsx` | React root, `StrictMode` mount |
+-| `src/App.tsx` | Layout shell, header with the zucity.org and social links, skip link, the first-visit starter look, mounts Ticker/Stage/Inspector/Toasts, installs keyboard hook |
+-| `src/index.css` | Tailwind v4 theme tokens, `@font-face`, and the unlayered `.btn` / `.label` / `.num` / `.panel` / `.checkerboard` / `.ticker` / `.cv-auto` classes |
++| `src/App.tsx` | Layout shell, header with the zucity.org and social links (X → Instagram → Substack), skip link, the first-visit starter look, the phone tab state and the selection→Regions subscription, the `ready` flag that mounts the inspector in a transition, the sticky `data-sticky-stage` wrapper around Stage and `InspectorTabs`, installs keyboard hook |
++| `src/index.css` | Tailwind v4 theme tokens, `@font-face`, and the unlayered `.btn` / `.navlink` / `.tab` / `.label` / `.num` / `.panel` / `.checkerboard` / `.ticker` classes |
+ | `src/types.ts` | The whole data model: `Region`, `Template`, `Fill`, `Asset`, `Composition`, `TextSpec`, `FontAsset`, `MaskLabFile`, `BLEND_MODES` |
+ | `src/opentype-js.d.ts` | Ambient declarations for opentype.js v2 — the package ships no types and the DefinitelyTyped package describes the 1.x API. Must stay a standalone `.d.ts`: a `declare module` inside a file that has its own imports is treated as module *augmentation*, not an ambient declaration, and would not satisfy the import. |
+ | `src/store.ts` | Zustand state, 30-step undo and redo, the gesture/history contract, `carryFills()` (fills follow paint-order position across a template switch), `randomize()` (Remix), toasts, dev-only `window.__masklab` |
+@@ -168,17 +178,18 @@ Drop the file in `public/fonts/` and add an entry to `BUILTIN_FONTS` in `src/lib
+ | `src/lib/ingest.ts` | Image decode pipeline, the format matrix, downscaling, animation sniffing (`isAnimated()`), drag-drop and clipboard file extraction, the failure surface |
+ | `src/lib/svgImport.ts` | `parseSvgToTemplate()` — uploaded SVG to `Template`, primitive lowering, transform baking policy, path scanner |
+ | `src/lib/textTemplate.ts` | `BUILTIN_FONTS`, `defaultTextSpec()`, `loadFont()`, `fontFromFile()`, `buildTextTemplate()` — typed text to `Template`, horizontal and vertical layout |
+-| `src/lib/imageCache.ts` | Decode-once asset cache: `loadImage()`, `useImages()`, `ensureImages()` |
++| `src/lib/imageCache.ts` | Decode-once asset cache: `loadImage()` (awaits `img.decode()` so decoding happens off the main thread), `useImages()`, `ensureImages()` |
+ | `src/templates/index.ts` | Registry, `CUSTOM_TEMPLATE_ID` / `TEXT_TEMPLATE_ID` / `DEFAULT_TEMPLATE_ID`, `findTemplate()`, `sortedRegions()` |
+ | `src/templates/yinYang.ts` | Default template, 4 regions |
+ | `src/templates/splitCircle.ts` | 2 regions, the minimal case |
+ | `src/templates/triskelion.ts` | 6 regions, arcs generated programmatically |
+ | `src/templates/quadrantGrid.ts` | 4 regions, deliberately plain |
+-| `src/components/Stage.tsx` | Canvas element, sizing, drawing, selection outlines, `isPointInPath` hit-testing, drag/wheel/pinch-and-twist gestures, drop and paste, and the on-stage Undo / Redo / Add photos / Remix buttons |
+-| `src/components/Buddy.tsx` | Kaomoji companion in the stage footer; pointer-aware gesture hints |
++| `src/components/Stage.tsx` | Canvas element, sizing, drawing, selection outlines, `isPointInPath` hit-testing, drag/wheel/pinch-and-twist gestures, drop and paste, and the tool strip under the art (Buddy hint plus Undo / Redo / Add photos / Remix) |
++| `src/components/Buddy.tsx` | Kaomoji companion in the stage's tool strip; pointer-aware gesture hints, one truncated line on phones |
+ | `src/components/Ticker.tsx` | Scrolling "Tips" strip that reads live state; pauses on hover, keyboard focus, tap, and off-screen |
+-| `src/components/Inspector.tsx` | Right-hand panel shell, template picker, SVG upload, text entry point, section order (Template → Text → Output → Regions → Composition), `RegionList` (collapses past 12 regions) |
+-| `src/components/TextPanel.tsx` | Text spec editing, debounce, stale-rebuild tickets, font picker and upload, CJK coverage warning |
++| `src/components/Inspector.tsx` | Inspector shell (empty until `ready`), `InspectorTabs` and the `Tab` type, the desktop/phone split via `matchMedia`, template picker, SVG upload, text entry point (dynamic `import('../lib/textTemplate')`), the lazy `TextPanel`, desktop section order (Template → Text → Output → Regions → Composition → About), phone panels (Shape / Regions / Look / Export), `RegionList` (collapses past 12 regions, scrolls the selected card into view below the sticky stage) |
++| `src/components/TextPanel.tsx` | Text spec editing, debounce, stale-rebuild tickets, font picker and upload, CJK coverage warning. Lazy-loaded; never import it statically |
++| `src/components/About.tsx` | In-app About section (desktop: foot of the inspector; phone: Export tab). Must say the same as the `#root` fallback in `index.html` |
+ | `src/components/RegionCard.tsx` | Per-region row (memoised): swatch, drop target, file picker, and the expanded fill controls |
+ | `src/components/Controls.tsx` | `SliderRow` / `ColorRow` / `ToggleRow` primitives (with the gesture-start contract) and the composition-wide controls |
+ | `src/components/Toolbar.tsx` | The four exports, JSON import, Undo, Redo, Remix, Reset, the desktop shortcuts line, and job/error handling |
+@@ -233,8 +244,8 @@ Left recorded because the reasoning is reusable, and because each was found by m
+ 
+ - **Stage's draw effect has no dependency array**, so it runs on every render. That is deliberate — the canvas must repaint on any state change — but it means anything you add to that effect runs every commit.
+ - **Re-render discipline.** A drag rewrites `composition.fills` every frame. `RegionCard` is wrapped in `memo`, and untouched regions keep their fill object's identity, so only the dragged card re-renders. `RegionList` owns the `fills` subscription, `Controls` subscribes to each composition field separately, and `Toolbar` reads `useStore.getState()` at click time. **Never subscribe a component to all of `composition`** (or to `assets`) unless it paints from it, as `Stage` does; it will re-render on every drag frame.
+-- **`.btn` is unlayered CSS, so it beats Tailwind utilities.** Tailwind v4 puts utilities in `@layer utilities`, and an unlayered rule wins over any layered one regardless of specificity. On an element with `class="btn …"`, utilities for properties `.btn` sets (`color`, `background`, `border`, `padding`, `min-height`, `display`, `font-*`, `gap`, `transform` on hover) are ignored. Utilities for properties it does not set (`w-full`, `min-w-11`, position) work. To vary a button, add a modifier class next to `.btn-accent` in `index.css`.
+-- **Caching: only fingerprinted files are immutable.** `vercel.json` gives `/assets/*` (Vite's hashed output) `max-age=31536000, immutable`. `/fonts/*` and `/textures/*` keep their names across releases, so they get 30 days plus `stale-while-revalidate=86400`; replacing one of those files in place can take up to 30 days to reach a returning visitor, so rename it if it must change at once. Icons and the manifest get one day. `index.html` has no rule and falls to Vercel's default, revalidated on each request. Never mark an unhashed path immutable.
++- **`.btn` is unlayered CSS, so it beats Tailwind utilities.** Tailwind v4 puts utilities in `@layer utilities`, and an unlayered rule wins over any layered one regardless of specificity. On an element with `class="btn …"`, utilities for properties `.btn` sets (`color`, `background`, `border`, `padding`, `min-height`, `display`, `font-*`, `gap`, `transform` on hover) are ignored. Utilities for properties it does not set (`w-full`, `min-w-11`, position) work. To vary a button, add a modifier class next to `.btn-accent` in `index.css`. **A link that should not look like a button must not use `.btn` at all**: the header links once did, with utilities to unbox them, and rendered as boxed grey buttons. They use `.navlink` (plain text or icon, 44 px target) and `.navlink-primary` for the zucity.org link. Use `.navlink` for header-style links, `.btn` for actions.
++- **Caching: only fingerprinted files are immutable.** `vercel.json` gives `/assets/*` (Vite's hashed output) `max-age=31536000, immutable`. `/fonts/*` and `/textures/*` keep their names across releases, so they get 30 days plus `stale-while-revalidate=86400`; replacing one of those files in place can take up to 30 days to reach a returning visitor, so rename it if it must change at once. Icons, the manifest, `og.png`, `robots.txt`, `sitemap.xml` and the IndexNow key file get one day. `index.html` has no rule and falls to Vercel's default, revalidated on each request. Never mark an unhashed path immutable.
+ - **CSS `url()` resolves relative to the built stylesheet, which lives in `/assets/`.** `vite.config.ts` sets `base: './'`, and a relative `url('./fonts/…')` in `index.css` became `/assets/fonts/…` in production and 404'd, so Space Mono never loaded. The `@font-face` rules now use absolute `/fonts/…` URLs (`woff2` first, `ttf` fallback), matching the preloads in `index.html`. JavaScript `fetch` URLs are different: they resolve against the page, so `BUILTIN_FONTS` and `starterTextures.ts` correctly use `./fonts/…` and `./textures/…`.
+ - **SVG textures rasterise at two different resolutions** depending on where they enter. `Stage.tsx` (drop, paste and Add photos) passes `rasterSize: composition.exportSize`; `RegionCard.tsx` calls `ingestFiles(files)` with no options and gets the 2048 default.
+ - **Switching template carries fills by paint-order position** (`carryFills()`), because region ids differ between templates. Text is the exception: arriving at text from a shape starts fresh in ink (`defaultFills`); retyping within text carries.
+@@ -243,3 +254,8 @@ Left recorded because the reasoning is reusable, and because each was found by m
+ - **WOFF2 fonts are rejected on purpose.** opentype.js v2 needs an external Brotli decompressor that this app does not ship, so `fontFromFile()` refuses `.woff2` with a message telling the user to convert. Do not "fix" this by adding the extension to `FONT_MIME`; it would fail later and less clearly.
+ - **Text is capped at 500 glyphs** (`MAX_GLYPHS`). Every region is a separate clip-and-draw per frame, so the cap is a real performance boundary, not a guess.
+ - **opentype.js is dynamically imported** in `textTemplate.ts` to keep ~250 kB out of the initial bundle. Keep it behind the dynamic import; a static import at the top of any eagerly-loaded module undoes the split.
++- **Never import `TextPanel` or `lib/textTemplate` statically from an eagerly loaded module** (`App`, `Inspector`, `Stage`, `store`, `Toolbar`, anything they import). `Inspector.tsx` loads `TextPanel` with `React.lazy` and `textTemplate` with `await import()` inside the Text button handler; one static `import { … } from '../lib/textTemplate'` pulls the typesetter back into the main bundle (85.5 kB gzipped today, 89.1 kB before the split). If you need a constant from `textTemplate.ts` in eager code, move the constant, not the import.
++- **Heavy below-the-fold UI goes inside the inspector's transition.** `App` mounts the inspector only after `ready` flips in `startTransition`, scheduled by `requestAnimationFrame` *and* a 120 ms `setTimeout`. Keep the timeout: background tabs never fire rAF, and without it a page opened in a background tab shows empty controls until it is focused. New heavy UI belongs inside `Inspector` (or another component behind `ready`), not rendered beside `Stage` in the first paint.
++- **Phones render only the active tab panel.** Inactive `role="tabpanel"` shells stay in the DOM, `hidden` and empty, so `aria-controls` resolves. A component in an inactive tab is unmounted, so it must not hold state the user expects to survive a tab switch; keep such state in the store.
++- **`content-visibility` with an intrinsic-size estimate caused layout shift here; prefer not rendering hidden panels.** A `.cv-auto` class (`content-visibility: auto; contain-intrinsic-size: auto 480px`) was tried on inspector sections and removed: sections snapped from 480 px to their real height and pushed About down, a 0.062 desktop layout shift.
++- **Selection drives the phone tab.** `App` subscribes to the store and switches to Regions when `selectedId` changes to a new value. Anything that sets `selectedId` (canvas, keys, cards) therefore opens Regions on a phone. Do not move this into a component that subscribes to `selectedId` through a hook, or `App` re-renders on every selection.
+
+commit bbef3e7020445417027e8735e72e383db0dee596
+Author: Author 1 [00b818]
+Date:   2026-10-20 19:28:10 +0800
+
+    Update docs for the audit fixes, for humans and agents
+    
+    README, AGENTS.md, docs/how-to-use.md and docs/architecture.md now
+    describe the code as it stands after fabba63, and a CHANGELOG.md
+    (Keep a Changelog) is reconstructed from the commit history.
+    
+    For people: phone-first walkthroughs for playing with your own photos
+    (Add photos, Remix, Undo/Redo, Export), the new keyboard and gesture
+    tables, and corrections to stale text (the selection outline is violet,
+    the button is Remix, saved text pieces stay editable).
+    
+    For agents: AGENTS.md gains two binding rules. History records on the
+    first real change, so a gesture that changes nothing records nothing.
+    Templates and regions are immutable once built, because the render
+    caches, shape bounds and undo snapshots all key on object identity.
+    Its sharp edges now cover the .btn-beats-Tailwind cascade, the
+    re-render discipline, the caching split, and the CSS url() font lesson.
+    
+    public/llms.txt is removed: no search engine or AI crawler reads it.
+    Agent-readiness comes from AGENTS.md, accessible names and the JSON-LD
+    block, and AGENTS.md says so in one line so it is not re-added.
+    
+    The font licence file now names the woff2 copies of Space Mono.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3e701cf..bcab07b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,6 +8,8 @@ MaskLab is a client-only React + TypeScript app that fills the individual region
+ 
+ There is no backend, no router, no test suite, and no environment configuration.
+ 
++**There is no `llms.txt`, on purpose.** No search engine or AI crawler consumes it, so it is not shipped; do not re-add it. Agent-readiness comes from this file, semantic HTML with correct accessible names, and the `WebApplication` JSON-LD block in `index.html`.
++
+ ---
+ 
+ ## The invariants
+@@ -43,7 +45,7 @@ A `Region` is an id, a name, an optional hint, **SVG path data**, a default fill
+ 
+ ### 3. Continuous controls snapshot once per gesture
+ 
+-`store.ts` keeps a 30-step history. Two setters exist deliberately:
++`store.ts` keeps a 30-step history with undo and redo. Any recorded edit clears the redo stack. Two setters exist deliberately:
+ 
+ | Setter | Records history? | Use for |
+ |---|---|---|
+@@ -51,17 +53,32 @@ A `Region` is an id, a name, an optional hint, **SVG path data**, a default fill
+ | `commitFill(id, patch)` | Yes | Discrete edits — toggles, selects, single presses |
+ | `setComposition(patch, record = true)` | Optional | Pass `false` for continuous |
+ 
+-A range input fires `onChange` on every pixel of a drag. If each one recorded, a single zoom drag would push ~100 snapshots and flush the entire 30-step history, destroying every real edit behind it. So **continuous controls call `pushHistory()` once at gesture start and then use the non-recording setter.**
++A range input fires `onChange` on every pixel of a drag. If each one recorded, a single zoom drag would push ~100 snapshots and flush the entire 30-step history, destroying every real edit behind it. So **continuous controls call `pushHistory()` once per gesture and then use the non-recording setter.**
++
++**A gesture that changes nothing records nothing.** Recording also clears redo, so a plain click that only selects a region must not cost an undo step or throw away the redo stack.
+ 
+-The gesture-start hooks already exist — reuse them rather than inventing a new pattern:
++The gesture hooks already exist — reuse them rather than inventing a new pattern:
+ 
+ - `useGestureStart()` in `components/Controls.tsx` (`onPointerDown`, plus `onKeyDown` for non-repeat arrow keys) is wired into `SliderRow` and `ColorRow`. A slider built from those primitives is already correct; its `onChange` **must not** record.
+-- `Stage.tsx` calls `pushHistory()` on pointer-down and pinch-start, and coalesces wheel events through `beginGesture()` with a 450 ms idle window.
++- `Stage.tsx` sets a `pending` flag on pointer-down and calls `pushHistory()` (via `recordOnce()`) on the first move that actually changes the fill. A pinch follows the same rule: touch-start sets `pending` (unless a pointer gesture is already running, in which case it shares that gesture's single entry), and the first pinch move records. A second finger never starts a new pointer gesture, so it never changes the selection. Wheel events coalesce through `beginGesture()` with a 450 ms idle window.
++- `useKeyboard.ts`: an arrow nudge records on the first press (`commitFill`) and uses `updateFill` for auto-repeats, so one held arrow key is one undo step.
+ - `TextPanel.tsx` trailing-debounces spec changes by 250 ms, because `setTextTemplate` records history and an undebounced rebuild has the same history-flushing problem.
+ 
+ Assets are deliberately **outside** the history: undoing a texture assignment must not also discard the decoded image.
+ 
+-### 4. Producers must not silently emit zero or empty where data is missing
++The first-visit starter look (`useStarterLook()` in `App.tsx`) applies its fills with `updateFill` and records nothing, so undo at boot never steps back to a blank canvas. It only dresses a pristine session.
++
++### 4. Templates and regions are immutable once built
++
++Never mutate a `Template` or a `Region` in place. To change a shape, build a new object. Four things rely on object identity:
++
++- `shapeBounds()` in `lib/geometry.ts` caches bounds in a `WeakMap` keyed on the template.
++- `pathOf()` in `lib/render.ts` caches one `Path2D` per region; `orderOf()` caches the paint-order array per template.
++- History snapshots hold `customTemplate` **by reference**, not a deep clone.
++
++A mutated template keeps its old cached paths, bounds and order, and silently rewrites every undo snapshot that points at it. Ids are not a substitute key: every text template is `'text'` and every uploaded SVG is `'custom'`.
++
++### 5. Producers must not silently emit zero or empty where data is missing
+ 
+ When a value is absent, say so. Do not substitute `0`, `''`, `[]`, or a hidden section, because a fallback renders forever without anyone noticing the producer stopped emitting.
+ 
+@@ -74,7 +91,7 @@ The codebase already holds this line and you should match it:
+ 
+ If you add a control or a readout, give it an explicit missing state. A conditional that hides the section is worse than a visible error, because the regression becomes invisible.
+ 
+-### 5. Region ids from user files are untrusted
++### 6. Region ids from user files are untrusted
+ 
+ Ids in an uploaded SVG are attacker- or exporter-controlled. `svgExport.ts` sanitises them through `clipId()` before they become fragment ids, and escapes every attribute value with `esc()`. Keep that up in any new serialiser.
+ 
+@@ -130,19 +147,25 @@ Drop the file in `public/fonts/` and add an entry to `BUILTIN_FONTS` in `src/lib
+ 
+ | File | What it owns |
+ |---|---|
++| `index.html` | Meta tags, PWA and icon links, Space Mono `woff2` preloads, the `WebApplication` JSON-LD block |
++| `vercel.json` | Cache-Control headers only (see "Caching" below) |
++| `public/manifest.webmanifest` | PWA manifest: standalone display, icons. No service worker, on purpose |
++| `public/textures/` | Five bundled starter textures (`.webp`) that dress the first visit |
++| `public/fonts/` | Bundled OFL fonts, `.ttf` for the typesetter plus `woff2` copies of Space Mono for the UI, and `LICENSE.txt` |
+ | `src/main.tsx` | React root, `StrictMode` mount |
+-| `src/App.tsx` | Layout shell, skip link, mounts Stage/Inspector/Toasts, installs keyboard hook |
+-| `src/index.css` | Tailwind v4 theme tokens and the `.btn` / `.label` / `.num` / `.panel` / `.checkerboard` classes |
++| `src/App.tsx` | Layout shell, header with the zucity.org and social links, skip link, the first-visit starter look, mounts Ticker/Stage/Inspector/Toasts, installs keyboard hook |
++| `src/index.css` | Tailwind v4 theme tokens, `@font-face`, and the unlayered `.btn` / `.label` / `.num` / `.panel` / `.checkerboard` / `.ticker` / `.cv-auto` classes |
+ | `src/types.ts` | The whole data model: `Region`, `Template`, `Fill`, `Asset`, `Composition`, `TextSpec`, `FontAsset`, `MaskLabFile`, `BLEND_MODES` |
+ | `src/opentype-js.d.ts` | Ambient declarations for opentype.js v2 — the package ships no types and the DefinitelyTyped package describes the 1.x API. Must stay a standalone `.d.ts`: a `declare module` inside a file that has its own imports is treated as module *augmentation*, not an ambient declaration, and would not satisfy the import. |
+-| `src/store.ts` | Zustand state, 30-step undo, the gesture/history contract, toasts, dev-only `window.__masklab` |
+-| `src/hooks/useKeyboard.ts` | Global shortcuts; inert while a form control has focus |
++| `src/store.ts` | Zustand state, 30-step undo and redo, the gesture/history contract, `carryFills()` (fills follow paint-order position across a template switch), `randomize()` (Remix), toasts, dev-only `window.__masklab` |
++| `src/hooks/useKeyboard.ts` | Global shortcuts, including undo/redo; inert while a form control has focus |
++| `src/lib/starterTextures.ts` | `loadStarterAssets()` (the visit's pair first, the other three streamed), `starterLook()`, `dress()` |
+ | `src/lib/geometry.ts` | `fillTransform()` (the placement contract), `shapeBounds()`, `ringGeometry()`, `pointToViewBox()`, `deltaToViewBox()` |
+-| `src/lib/render.ts` | `renderComposition()` — the shared canvas renderer for editor and PNG — plus the seeded grain tile |
++| `src/lib/render.ts` | `renderComposition()` — the shared canvas renderer for editor and PNG — the `pathOf()` / `orderOf()` identity caches, and the seeded grain tile |
+ | `src/lib/pngExport.ts` | `exportEdge()` clamping, `renderToBlob()`, `exportPng()`, `copyPngToClipboard()`, and the `ExportInput` shape |
+ | `src/lib/svgExport.ts` | `buildSvg()` / `exportSvg()` — vector document assembly, clip paths, blend-mode mapping, `feTurbulence` grain |
+ | `src/lib/fileIo.ts` | `downloadBlob()`, `exportJson()`, `importJson()` and its validation messages |
+-| `src/lib/ingest.ts` | Image decode pipeline, the format matrix, downscaling, drag-drop and clipboard file extraction, the failure surface |
++| `src/lib/ingest.ts` | Image decode pipeline, the format matrix, downscaling, animation sniffing (`isAnimated()`), drag-drop and clipboard file extraction, the failure surface |
+ | `src/lib/svgImport.ts` | `parseSvgToTemplate()` — uploaded SVG to `Template`, primitive lowering, transform baking policy, path scanner |
+ | `src/lib/textTemplate.ts` | `BUILTIN_FONTS`, `defaultTextSpec()`, `loadFont()`, `fontFromFile()`, `buildTextTemplate()` — typed text to `Template`, horizontal and vertical layout |
+ | `src/lib/imageCache.ts` | Decode-once asset cache: `loadImage()`, `useImages()`, `ensureImages()` |
+@@ -151,13 +174,15 @@ Drop the file in `public/fonts/` and add an entry to `BUILTIN_FONTS` in `src/lib
+ | `src/templates/splitCircle.ts` | 2 regions, the minimal case |
+ | `src/templates/triskelion.ts` | 6 regions, arcs generated programmatically |
+ | `src/templates/quadrantGrid.ts` | 4 regions, deliberately plain |
+-| `src/components/Stage.tsx` | Canvas element, sizing, drawing, selection outlines, `isPointInPath` hit-testing, drag/wheel/pinch gestures, drop and paste |
+-| `src/components/Inspector.tsx` | Right-hand panel shell, template picker, SVG upload, text entry point, section layout |
++| `src/components/Stage.tsx` | Canvas element, sizing, drawing, selection outlines, `isPointInPath` hit-testing, drag/wheel/pinch-and-twist gestures, drop and paste, and the on-stage Undo / Redo / Add photos / Remix buttons |
++| `src/components/Buddy.tsx` | Kaomoji companion in the stage footer; pointer-aware gesture hints |
++| `src/components/Ticker.tsx` | Scrolling "Tips" strip that reads live state; pauses on hover, keyboard focus, tap, and off-screen |
++| `src/components/Inspector.tsx` | Right-hand panel shell, template picker, SVG upload, text entry point, section order (Template → Text → Output → Regions → Composition), `RegionList` (collapses past 12 regions) |
+ | `src/components/TextPanel.tsx` | Text spec editing, debounce, stale-rebuild tickets, font picker and upload, CJK coverage warning |
+-| `src/components/RegionCard.tsx` | Per-region row: swatch, drop target, file picker, and the expanded fill controls |
++| `src/components/RegionCard.tsx` | Per-region row (memoised): swatch, drop target, file picker, and the expanded fill controls |
+ | `src/components/Controls.tsx` | `SliderRow` / `ColorRow` / `ToggleRow` primitives (with the gesture-start contract) and the composition-wide controls |
+-| `src/components/Toolbar.tsx` | The four exports, JSON import, Randomize, Reset, and job/error handling |
+-| `src/components/Toasts.tsx` | Notification stack |
++| `src/components/Toolbar.tsx` | The four exports, JSON import, Undo, Redo, Remix, Reset, the desktop shortcuts line, and job/error handling |
++| `src/components/Toasts.tsx` | Notification stack (`role="region"`, `aria-live="polite"`) |
+ 
+ ---
+ 
+@@ -184,6 +209,8 @@ window.__masklab.getState().setTemplate('triskelion');
+ window.__masklab.getState().composition.fills;
+ ```
+ 
++**Performance: measure real long tasks before optimising.** Lighthouse simulates CPU throttling, and on this app it overstated total blocking time by about 3.5× compared with long tasks measured under real DevTools CPU throttling. Record a throttled performance trace (or a `PerformanceObserver` on `longtask`) and optimise what it shows, not the Lighthouse score.
++
+ The high-value checks are the ones that measure pixels rather than read code: render a composition to a canvas, export the same composition to SVG, rasterise both at the same size, and compare ink bounding boxes. That is how the defects below were found, and how the ones in `git log` were found before them — the commit bodies are worth reading, since several document a bug and the reasoning that fixed it.
+ 
+ ---
+@@ -204,9 +231,14 @@ Left recorded because the reasoning is reusable, and because each was found by m
+ 
+ ### Smaller things
+ 
+-- **There is no redo.** `store.ts` maintains a `future` array and `undo()` pushes onto it, but nothing ever reads it — there is no `redo` action and no shortcut bound. It is write-only state.
+ - **Stage's draw effect has no dependency array**, so it runs on every render. That is deliberate — the canvas must repaint on any state change — but it means anything you add to that effect runs every commit.
+-- **SVG textures rasterise at two different resolutions** depending on where you drop them. `Stage.tsx` passes `rasterSize: composition.exportSize`; `RegionCard.tsx` calls `ingestFiles(files)` with no options and gets the 2048 default.
++- **Re-render discipline.** A drag rewrites `composition.fills` every frame. `RegionCard` is wrapped in `memo`, and untouched regions keep their fill object's identity, so only the dragged card re-renders. `RegionList` owns the `fills` subscription, `Controls` subscribes to each composition field separately, and `Toolbar` reads `useStore.getState()` at click time. **Never subscribe a component to all of `composition`** (or to `assets`) unless it paints from it, as `Stage` does; it will re-render on every drag frame.
++- **`.btn` is unlayered CSS, so it beats Tailwind utilities.** Tailwind v4 puts utilities in `@layer utilities`, and an unlayered rule wins over any layered one regardless of specificity. On an element with `class="btn …"`, utilities for properties `.btn` sets (`color`, `background`, `border`, `padding`, `min-height`, `display`, `font-*`, `gap`, `transform` on hover) are ignored. Utilities for properties it does not set (`w-full`, `min-w-11`, position) work. To vary a button, add a modifier class next to `.btn-accent` in `index.css`.
++- **Caching: only fingerprinted files are immutable.** `vercel.json` gives `/assets/*` (Vite's hashed output) `max-age=31536000, immutable`. `/fonts/*` and `/textures/*` keep their names across releases, so they get 30 days plus `stale-while-revalidate=86400`; replacing one of those files in place can take up to 30 days to reach a returning visitor, so rename it if it must change at once. Icons and the manifest get one day. `index.html` has no rule and falls to Vercel's default, revalidated on each request. Never mark an unhashed path immutable.
++- **CSS `url()` resolves relative to the built stylesheet, which lives in `/assets/`.** `vite.config.ts` sets `base: './'`, and a relative `url('./fonts/…')` in `index.css` became `/assets/fonts/…` in production and 404'd, so Space Mono never loaded. The `@font-face` rules now use absolute `/fonts/…` URLs (`woff2` first, `ttf` fallback), matching the preloads in `index.html`. JavaScript `fetch` URLs are different: they resolve against the page, so `BUILTIN_FONTS` and `starterTextures.ts` correctly use `./fonts/…` and `./textures/…`.
++- **SVG textures rasterise at two different resolutions** depending on where they enter. `Stage.tsx` (drop, paste and Add photos) passes `rasterSize: composition.exportSize`; `RegionCard.tsx` calls `ingestFiles(files)` with no options and gets the 2048 default.
++- **Switching template carries fills by paint-order position** (`carryFills()`), because region ids differ between templates. Text is the exception: arriving at text from a shape starts fresh in ink (`defaultFills`); retyping within text carries.
++- **Animated detection sniffs bytes.** `isAnimated()` reads the first 64 KB: WebP needs a `VP8X` header with the animation bit or an `ANIM` chunk; GIF needs a `NETSCAPE2.0` extension. A multi-frame GIF without that looping extension reads as static.
+ - **`blendOf()` in `svgExport.ts` silently degrades canvas-only composite operators** (`lighter`, `copy`, `xor`, `source-*`, `destination-*`) to `normal`. `BLEND_MODES` currently exposes none of them, so this is latent — but adding one to that list would create a PNG/SVG mismatch with no warning.
+ - **WOFF2 fonts are rejected on purpose.** opentype.js v2 needs an external Brotli decompressor that this app does not ship, so `fontFromFile()` refuses `.woff2` with a message telling the user to convert. Do not "fix" this by adding the extension to `FONT_MIME`; it would fail later and less clearly.
+ - **Text is capped at 500 glyphs** (`MAX_GLYPHS`). Every region is a separate clip-and-draw per frame, so the cap is a real performance boundary, not a guess.
+
+commit d5b8bbb1e6206bfe45c9ca4aac3897ba2f755968
+Author: Author 1 [00b818]
+Date:   2026-07-21 17:03:00 +0800
+
+    Fix three defects found while documenting the codebase
+    
+    All three were found by measuring the running app, and all three were the
+    kind that stay invisible until someone hits the exact combination.
+    
+    1. The SVG grain clip path was referenced but never defined. `defs` was
+       serialised into the document before the grain block appended the shape
+       clip path to it, so a transparent-background export with grain carried
+       clip-path="url(#masklab-shape)" and no matching definition — silently
+       defeating the transparent-grain fix from 2714fb2. The <defs> slot is now
+       reserved and spliced in after the body is built, so anything appended
+       while building still lands.
+    
+    2. shapeBounds() cached by template.id, which is not unique over time. Every
+       text template is id "text" and every uploaded SVG is "custom", so retyping
+       the words returned the previous run bounds — a ring sized for the words
+       you just replaced. Now keyed on the template object in a WeakMap.
+       Templates are immutable, so identity is the correct key.
+    
+    3. The JSON round trip lost the editable text run. exportJson wrote textSpec
+       and any uploaded font, and store.loadFile read them, but importJson never
+       copied them onto its return value, so a saved text piece reopened with
+       correct artwork and no way to edit the words. Now carried across, with
+       validation and a human message for each.
+    
+    A writer, a reader and a validator in three files is exactly the shape that
+    loses a field silently. Noted in AGENTS.md so the next field added to
+    MaskLabFile changes all three.
+    
+    Verified: zero dangling url(#...) references in a transparent+grain export;
+    "I" and "MMMMMM" now measure 16.6 and 440 wide rather than sharing a cached
+    16.6; textSpec and an uploaded font both survive import.
+    
+    Docs corrected — these were written up as live defects, and leaving that
+    standing would have been worse than not documenting them.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 85e3dc6..3e701cf 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -134,6 +134,7 @@ Drop the file in `public/fonts/` and add an entry to `BUILTIN_FONTS` in `src/lib
+ | `src/App.tsx` | Layout shell, skip link, mounts Stage/Inspector/Toasts, installs keyboard hook |
+ | `src/index.css` | Tailwind v4 theme tokens and the `.btn` / `.label` / `.num` / `.panel` / `.checkerboard` classes |
+ | `src/types.ts` | The whole data model: `Region`, `Template`, `Fill`, `Asset`, `Composition`, `TextSpec`, `FontAsset`, `MaskLabFile`, `BLEND_MODES` |
++| `src/opentype-js.d.ts` | Ambient declarations for opentype.js v2 — the package ships no types and the DefinitelyTyped package describes the 1.x API. Must stay a standalone `.d.ts`: a `declare module` inside a file that has its own imports is treated as module *augmentation*, not an ambient declaration, and would not satisfy the import. |
+ | `src/store.ts` | Zustand state, 30-step undo, the gesture/history contract, toasts, dev-only `window.__masklab` |
+ | `src/hooks/useKeyboard.ts` | Global shortcuts; inert while a form control has focus |
+ | `src/lib/geometry.ts` | `fillTransform()` (the placement contract), `shapeBounds()`, `ringGeometry()`, `pointToViewBox()`, `deltaToViewBox()` |
+@@ -189,25 +190,17 @@ The high-value checks are the ones that measure pixels rather than read code: re
+ 
+ ## Known sharp edges
+ 
+-Verified by measurement against the running app, not inferred from reading. Each is live at the time of writing — check before assuming it is still true.
++Verified by measurement against the running app, not inferred from reading. Check before assuming any of it is still true.
+ 
+-### The SVG grain clip path is referenced but never defined
++### Three defects that were found here and have since been fixed
+ 
+-In `lib/svgExport.ts`, the `defs` array is serialised into the output at the `<defs>` line, but the shape clip path for the grain overlay is pushed onto `defs` *after* that, inside the later `if (composition.grain > 0)` block. The push has no effect on the already-built string.
++Left recorded because the reasoning is reusable, and because each was found by measuring the running app rather than reading the source.
+ 
+-With `transparentBackground: true` and `grain > 0`, the emitted document contains `clip-path="url(#masklab-shape)"` and **no** `<clipPath id="masklab-shape">`. Confirmed on a probe composition: reference present, definition absent. An unresolvable `clip-path` reference is not portable across renderers — treat the grain on transparent SVG exports as unreliable until the `defs` push is moved above the serialisation.
++**The SVG grain clip path was referenced but never defined.** `defs` was serialised into the document before the grain block appended the shape clip path to it, so a `transparentBackground` + `grain > 0` export carried `clip-path="url(#masklab-shape)"` with no matching definition. Fixed by reserving the `<defs>` slot and splicing it in after the body is built, so anything appended while building still lands. If you add another `defs` entry from inside the body-building code, this is why it works.
+ 
+-### `shapeBounds()` caches by `template.id`, which is not unique over time
++**`shapeBounds()` cached by `template.id`, which is not unique over time.** Generated templates reuse a constant id — every text template is `'text'`, every uploaded SVG is `'custom'` — so retyping returned the previous run's bounds, visible as a ring sized for the old words. Fixed by keying the cache on the template *object* in a `WeakMap`. Templates are immutable, so identity is the correct key. Do not "optimise" this back to an id.
+ 
+-`geometry.ts` memoises the measured bounding box in a module-level `Map` keyed on `template.id`. But generated templates reuse a **constant** id: every text template is `'text'` and every uploaded SVG is `'custom'`. Retyping the words or loading a different SVG produces new geometry under the same key, so the cache returns the previous shape's bounds.
+-
+-Confirmed: two templates sharing an id with `10 × 10` and `90 × 90` geometry both report `10 × 10`. `ringGeometry()` is the consumer, so the visible symptom is a ring sized and positioned for the *previous* text — only when `ringWidth > 0`, which is why it is easy to miss. Any fix needs a cache key that changes with the geometry, or no cache for generated templates.
+-
+-### JSON round-trip loses the editable text run
+-
+-`exportJson()` writes `textSpec` (and an uploaded font) into the file, and `store.loadFile()` reads `file.textSpec` and `file.fonts`. But `importJson()` builds its return value from only `format`, `version`, `composition`, `assets`, and `customTemplate` — it never copies `textSpec` or `fonts` across, so both arrive as `undefined`.
+-
+-Confirmed by importing a document that contains both: neither survives. The practical effect is that reopening a saved text look restores the artwork and the fills (the glyph geometry rides along in `customTemplate`) but **not** the re-editable run — the Text panel falls back to "This template came from text, but the run that made it was not saved with it", even though the run is sitting in the file on disk.
++**The JSON round trip lost the editable text run.** `exportJson()` wrote `textSpec` and any uploaded font, and `store.loadFile()` read them, but `importJson()` never copied them onto its return value. Fixed, with validation and a human message for each. The general lesson: a writer, a reader and a validator in three files is exactly the shape that loses a field silently — when you add one to `MaskLabFile`, change all three.
+ 
+ ### Smaller things
+ 
+
+commit cff3e7fb9e05c49c0ed3663fedf01411e5a2a326
+Author: Author 1 [00b818]
+Date:   2026-07-21 16:53:03 +0800
+
+    Add text as a template: typed glyphs become fillable regions
+    
+    Type a word and every glyph becomes its own region, textured, transformed and
+    exported exactly like any other shape. Horizontal or vertical (CJK) layout,
+    three bundled OFL fonts plus upload of your own.
+    
+    The design decision that made this cheap: glyphs are lowered to real outline
+    path data via opentype.js and installed as an ordinary Template. There is no
+    text region kind, no fillText, no <text> element. Because Region.d stayed the
+    only shape interface, per-region zoom/blend, hit-testing, the ring, grain, PNG,
+    SVG and JSON all work on letterforms without a line of type-specific code
+    downstream. opentype.js is dynamically imported, so it costs the initial bundle
+    nothing until someone reaches for text (main 84.9 kB gz, opentype 67.7 kB gz in
+    its own chunk).
+    
+    Fixes the integration bug this feature exposed, which was mine:
+    
+      Both renderers assumed a SQUARE viewBox. The four built-in shapes are all
+      12x12, so scaling by width alone was invisibly wrong for a year of commits.
+      A vertical Japanese run is ~113x602, and scaling that by width renders the
+      top sixth of it at six times size — which is exactly what the first run
+      looked like. geometry.fitToSquare() now expresses the fit once, matching
+      SVG preserveAspectRatio="xMidYMid meet", and the canvas renderer, the stage
+      outlines and hit-testing all derive from it. geometry.outputSquare() covers
+      the matching problem for anything that must span the whole exported image
+      rather than the artwork: the background plate and the grain overlay would
+      otherwise letterbox differently in PNG and SVG.
+    
+      Verified after the fix: text template PNG vs SVG differ on 0.00% of pixels
+      with identical ink coverage (0.032 both), and the four built-ins are
+      unchanged — three circles at 0.544 coverage (pi*r^2/144 = 0.545) and the
+      quadrant grid at 0.694 ((10/12)^2). All six katakana hit-test to themselves
+      through the real pointer pipeline.
+    
+    Also: default glyph ink is light, not dark. Dark ink on the near-black default
+    background made a new text template look like a broken feature.
+    
+    Docs are now written for humans and agents both: README, AGENTS.md with the
+    invariants and task recipes, docs/how-to-use.md, docs/architecture.md, and
+    llms.txt. The three bundled fonts are SIL OFL 1.1 with attribution and the
+    full licence in public/fonts/LICENSE.txt.
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..85e3dc6
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,220 @@
++# AGENTS.md — MaskLab
++
++## Orientation
++
++MaskLab is a client-only React + TypeScript app that fills the individual regions of a vector shape with different user-supplied textures, live, and exports the result as PNG, SVG, or a JSON save file. Shapes come from three places — built-in templates, an uploaded SVG, and typed text — but all three converge on one type, `Template`, whose regions carry SVG path data.
++
++**The single sentence that most constrains changes here:** the canvas renderer and the SVG exporter must produce the same picture, and they stay in agreement only because they both derive their transform from one function rather than each computing it — so any change that re-derives placement, or introduces a third renderer, breaks the guarantee the whole app is built on.
++
++There is no backend, no router, no test suite, and no environment configuration.
++
++---
++
++## The invariants
++
++Break one of these and the failure is silent — a drifting export, a flushed undo history, or a `$0`-shaped lie on screen. Each rule has its reason attached, because the reason is what tells you whether your change is an exception.
++
++### 1. `fillTransform()` is the only place texture placement is computed
++
++`src/lib/geometry.ts` exports `fillTransform(fill, asset, viewBox)`. It returns the cover-fit scale, the centre after the user's offset, the drawn size, the rotation, and the flips. Both `lib/render.ts` and `lib/svgExport.ts` read it and emit the same ordered chain:
++
++```
++translate(cx, cy) → rotate(rotation) → scale(flipX, flipY) → draw centred at (-dw/2, -dh/2)
++```
++
++**Never re-derive the cover maths by hand in a second renderer**, and never "just inline" it because the call is inconvenient in your context. PNG/SVG parity is a property of this single-source arrangement, not something a reviewer re-checks by eye after every change. If you need placement in a new output format, call `fillTransform` and translate its result into that format's transform syntax — do not recompute it.
++
++The same reasoning covers `renderComposition()` in `lib/render.ts`: the live editor and the PNG exporter call the *same* function, so what a user sees is literally the code path they download. Do not fork it into an "editor version" and an "export version". The only sanctioned difference is the `forExport` flag, which exists solely so `transparentBackground` drops the plate on export while the editor still shows a backdrop.
++
++Two sibling helpers in `geometry.ts` extend the same discipline to **framing**, and matter because the output is always square while a viewBox need not be — text templates are wide, uploaded artboards can be anything:
++
++- `fitToSquare(vb, size)` — the contain-fit (scale plus centring offsets) the canvas uses.
++- `outputSquare(vb)` — the square region of viewBox space the output actually covers, used for the background plate and for the SVG root viewBox.
++
++Both renderers must frame through these rather than scaling by `size / vb.w` or emitting the raw viewBox. They deliberately reproduce SVG's default `xMidYMid meet`, which is what keeps a non-square template's PNG and SVG identical. Verified: wide `[0,0,200,50]`, tall `[0,0,50,200]`, and square `[0,0,12,12]` templates all produce byte-identical ink bounding boxes across the two outputs.
++
++### 2. `Region.d` is the only shape interface
++
++A `Region` is an id, a name, an optional hint, **SVG path data**, a default fill, and a paint order. That is the entire contract. Everything downstream — canvas `clip()`, `isPointInPath` hit-testing, the SVG `clipPath`, the ring, undo — operates on path data and knows nothing else.
++
++**Anything that wants to be fillable must lower itself to path data.** This is exactly how text works: `lib/textTemplate.ts` converts glyph outlines to path strings via opentype.js and emits ordinary `Region`s. There is no `fillText`, no `<text>` element, and no `kind: 'text'` anywhere in the renderer.
++
++**Do not add a parallel region kind.** If you are tempted to add `Region.text` or `Region.circle` or a `kind` discriminator so a renderer can branch, stop: you would be introducing a second code path that the SVG exporter, the hit-tester, and the ring all have to learn about independently, which is how the two outputs drift apart. Lower your new shape source to `d` and everything downstream works for free. `lib/svgImport.ts` follows the same discipline — every SVG primitive (`circle`, `rect`, `polygon`, …) is lowered to path data before anything else touches it.
++
++### 3. Continuous controls snapshot once per gesture
++
++`store.ts` keeps a 30-step history. Two setters exist deliberately:
++
++| Setter | Records history? | Use for |
++|---|---|---|
++| `updateFill(id, patch)` | No | Continuous edits — drags, sliders, wheel |
++| `commitFill(id, patch)` | Yes | Discrete edits — toggles, selects, single presses |
++| `setComposition(patch, record = true)` | Optional | Pass `false` for continuous |
++
++A range input fires `onChange` on every pixel of a drag. If each one recorded, a single zoom drag would push ~100 snapshots and flush the entire 30-step history, destroying every real edit behind it. So **continuous controls call `pushHistory()` once at gesture start and then use the non-recording setter.**
++
++The gesture-start hooks already exist — reuse them rather than inventing a new pattern:
++
++- `useGestureStart()` in `components/Controls.tsx` (`onPointerDown`, plus `onKeyDown` for non-repeat arrow keys) is wired into `SliderRow` and `ColorRow`. A slider built from those primitives is already correct; its `onChange` **must not** record.
++- `Stage.tsx` calls `pushHistory()` on pointer-down and pinch-start, and coalesces wheel events through `beginGesture()` with a 450 ms idle window.
++- `TextPanel.tsx` trailing-debounces spec changes by 250 ms, because `setTextTemplate` records history and an undebounced rebuild has the same history-flushing problem.
++
++Assets are deliberately **outside** the history: undoing a texture assignment must not also discard the decoded image.
++
++### 4. Producers must not silently emit zero or empty where data is missing
++
++When a value is absent, say so. Do not substitute `0`, `''`, `[]`, or a hidden section, because a fallback renders forever without anyone noticing the producer stopped emitting.
++
++The codebase already holds this line and you should match it:
++
++- `lib/ingest.ts` never throws away a bad file quietly. Every rejection becomes an `IngestFailure` naming the file and the reason, and the UI raises one toast per bad file while keeping the good ones.
++- `RegionCard.tsx` distinguishes "flat colour", "no fill data for this region yet", and "image missing — the asset it points to is not in this document". It does not render an empty swatch for all three.
++- `TextPanel.tsx` shows "Text not rebuilt" with the reason and states that the canvas is still showing the last run that worked, rather than blanking the stage.
++- `textTemplate.ts` refuses text the font cannot draw (`assertCovered`) instead of rendering a row of `.notdef` boxes, because a row of boxes is the one failure a user cannot diagnose.
++
++If you add a control or a readout, give it an explicit missing state. A conditional that hides the section is worse than a visible error, because the regression becomes invisible.
++
++### 5. Region ids from user files are untrusted
++
++Ids in an uploaded SVG are attacker- or exporter-controlled. `svgExport.ts` sanitises them through `clipId()` before they become fragment ids, and escapes every attribute value with `esc()`. Keep that up in any new serialiser.
++
++---
++
++## Task recipes
++
++### To add a template
++
++1. Create `src/templates/myShape.ts` exporting a `Template`: `id`, `name`, `viewBox` as `[minX, minY, w, h]`, and `regions[]`. Give every region an `id`, `name`, `d`, `defaultFill`, and ascending `z`. A `hint` is optional but shows in the region card.
++2. Register it in `src/templates/index.ts`: import it and add it to the `TEMPLATES` array.
++3. Nothing else. The template picker, region list, keyboard selection, and all four exports read region count, names, and paint order from the data.
++
++Keep the viewBox **square** unless you have read the non-square caveat below. All four built-ins use `[0, 0, 12, 12]`. Regions should be closed subpaths — an open path is not reliably fillable.
++
++If you generate paths programmatically, look at `triskelion.ts` first: it documents why it rounds to six decimals rather than the usual three, because a shortened arc chord makes SVG trim the sweep and the error grows as its square root.
++
++### To add an export format
++
++1. Add `src/lib/myExport.ts`. Take `ExportInput` (`{ template, composition, assets }`) from `lib/pngExport.ts` — it is the shared shape for all export paths.
++2. **Get placement from `fillTransform()`** (invariant 1) and iterate regions via `sortedRegions(template)` so paint order matches every other output.
++3. Honour `composition.transparentBackground` (skip the background plate), `globalRotation` (applied about the viewBox centre, before regions are painted, with the ring riding along), `ringWidth`/`ringColor` via `ringGeometry()`, and `grain`.
++4. Clamp any pixel size through `exportEdge(composition, override?)` — it guards a corrupted or hand-edited `exportSize` and clamps to 600–4096.
++5. Hand the result to `downloadBlob(blob, filename)` in `lib/fileIo.ts`. Do not build your own object-URL plumbing; that function revokes on a timer because Safari reads the URL asynchronously and revoking immediately yields a zero-byte download.
++6. Wire a button into `components/Toolbar.tsx`. Add your job to the `Job` union and `JOB_LABEL`, and run it through the existing `run()` helper so failures become toasts and the buttons disable while it works.
++
++Raster formats should go through `renderToBlob()` rather than re-rendering, and must `await ensureImages()` first — a half-decoded asset silently degrades to its flat colour.
++
++### To add a per-region control
++
++1. Add the field to `Fill` in `src/types.ts` and give it a value in `defaultFill()` in `src/store.ts`. Both are required: a `Fill` missing your field will render as `undefined` downstream.
++2. Consume it in **both** renderers — `lib/render.ts` and `lib/svgExport.ts` — in the same order relative to the existing transform chain. A control honoured in only one is a parity break.
++3. Add the UI in `components/RegionCard.tsx`. Use `SliderRow` / `ColorRow` from `components/Controls.tsx` for continuous values and wire them to `updateFill` (**not** `commitFill` — the row already snapshots history, see invariant 3). Use `commitFill` for discrete controls such as toggles and selects.
++4. Consider `randomize()` and `applyFillToAll()` in the store. `applyFillToAll` spreads the whole `Fill` object and needs no change; `randomize()` names fields explicitly and will ignore yours unless you add it.
++5. Old JSON files will not contain your field. `importJson` validates shallowly and does not migrate, so read it defensively or bump the file `version` and handle both.
++
++### To support another image format
++
++Most of the work is already done: `lib/ingest.ts` accepts **any** `image/*` MIME and lets the browser's decoder have the final say. A format the browser can decode generally already works.
++
++- If files arrive with an empty `file.type` (some OS/browser combinations), add the extension to `EXT_MIME`. That map is a fallback for typeless files, **not** an allowlist — do not turn it into one.
++- If the format needs a decoder the browser lacks, add the branch in `ingestFile()` next to the existing SVG branch, and produce an `Asset` with real `width`/`height` and a self-contained `dataUrl`. Assets must be base64 so the SVG and JSON exports stay portable.
++- Give failures a specific, actionable `IngestError` message. HEIC is the model: it names what to do ("Safari can open HEIC directly; on other browsers convert to JPG first") rather than saying "unsupported".
++- Respect `MAX_EDGE` (4096) so a 50 MP drop does not sit in memory all session, and set `downscaledFrom` when you shrink and `animatedSource` when you keep only frame 1.
++
++### To add a built-in font
++
++Drop the file in `public/fonts/` and add an entry to `BUILTIN_FONTS` in `src/lib/textTemplate.ts` with an `id`, `name`, `source: 'builtin'`, a **relative** `url` (`./fonts/…`, because `vite.config.ts` sets `base: './'`), and an honest `coverage` string — the UI shows it next to the name and uses it to warn about CJK/Latin mismatches. **Any font you add must be redistributable, and its licence obligations become the repository's** (see the OFL note in the README).
++
++---
++
++## File map
++
++| File | What it owns |
++|---|---|
++| `src/main.tsx` | React root, `StrictMode` mount |
++| `src/App.tsx` | Layout shell, skip link, mounts Stage/Inspector/Toasts, installs keyboard hook |
++| `src/index.css` | Tailwind v4 theme tokens and the `.btn` / `.label` / `.num` / `.panel` / `.checkerboard` classes |
++| `src/types.ts` | The whole data model: `Region`, `Template`, `Fill`, `Asset`, `Composition`, `TextSpec`, `FontAsset`, `MaskLabFile`, `BLEND_MODES` |
++| `src/store.ts` | Zustand state, 30-step undo, the gesture/history contract, toasts, dev-only `window.__masklab` |
++| `src/hooks/useKeyboard.ts` | Global shortcuts; inert while a form control has focus |
++| `src/lib/geometry.ts` | `fillTransform()` (the placement contract), `shapeBounds()`, `ringGeometry()`, `pointToViewBox()`, `deltaToViewBox()` |
++| `src/lib/render.ts` | `renderComposition()` — the shared canvas renderer for editor and PNG — plus the seeded grain tile |
++| `src/lib/pngExport.ts` | `exportEdge()` clamping, `renderToBlob()`, `exportPng()`, `copyPngToClipboard()`, and the `ExportInput` shape |
++| `src/lib/svgExport.ts` | `buildSvg()` / `exportSvg()` — vector document assembly, clip paths, blend-mode mapping, `feTurbulence` grain |
++| `src/lib/fileIo.ts` | `downloadBlob()`, `exportJson()`, `importJson()` and its validation messages |
++| `src/lib/ingest.ts` | Image decode pipeline, the format matrix, downscaling, drag-drop and clipboard file extraction, the failure surface |
++| `src/lib/svgImport.ts` | `parseSvgToTemplate()` — uploaded SVG to `Template`, primitive lowering, transform baking policy, path scanner |
++| `src/lib/textTemplate.ts` | `BUILTIN_FONTS`, `defaultTextSpec()`, `loadFont()`, `fontFromFile()`, `buildTextTemplate()` — typed text to `Template`, horizontal and vertical layout |
++| `src/lib/imageCache.ts` | Decode-once asset cache: `loadImage()`, `useImages()`, `ensureImages()` |
++| `src/templates/index.ts` | Registry, `CUSTOM_TEMPLATE_ID` / `TEXT_TEMPLATE_ID` / `DEFAULT_TEMPLATE_ID`, `findTemplate()`, `sortedRegions()` |
++| `src/templates/yinYang.ts` | Default template, 4 regions |
++| `src/templates/splitCircle.ts` | 2 regions, the minimal case |
++| `src/templates/triskelion.ts` | 6 regions, arcs generated programmatically |
++| `src/templates/quadrantGrid.ts` | 4 regions, deliberately plain |
++| `src/components/Stage.tsx` | Canvas element, sizing, drawing, selection outlines, `isPointInPath` hit-testing, drag/wheel/pinch gestures, drop and paste |
++| `src/components/Inspector.tsx` | Right-hand panel shell, template picker, SVG upload, text entry point, section layout |
++| `src/components/TextPanel.tsx` | Text spec editing, debounce, stale-rebuild tickets, font picker and upload, CJK coverage warning |
++| `src/components/RegionCard.tsx` | Per-region row: swatch, drop target, file picker, and the expanded fill controls |
++| `src/components/Controls.tsx` | `SliderRow` / `ColorRow` / `ToggleRow` primitives (with the gesture-start contract) and the composition-wide controls |
++| `src/components/Toolbar.tsx` | The four exports, JSON import, Randomize, Reset, and job/error handling |
++| `src/components/Toasts.tsx` | Notification stack |
++
++---
++
++## Verifying a change
++
++```bash
++npx tsc -b --noEmit    # types
++npm run build          # types + production bundle
++npx oxlint src         # lint
++```
++
++**There is no test suite. This app is verified by driving it in a browser.** No unit tests, no integration tests, no snapshot tests — none. Do not claim tests pass, do not report "all tests green", and do not add an assertion to a test file that does not exist. If you want a behavioural guarantee, either drive the running app and measure the output, or add a real test harness as its own change.
++
++Driving it:
++
++```bash
++npm run dev
++```
++
++In a dev build only, `window.__masklab` is the Zustand store, so you can drive and inspect the running app from the console or an automation tool:
++
++```js
++window.__masklab.getState().setTemplate('triskelion');
++window.__masklab.getState().composition.fills;
++```
++
++The high-value checks are the ones that measure pixels rather than read code: render a composition to a canvas, export the same composition to SVG, rasterise both at the same size, and compare ink bounding boxes. That is how the defects below were found, and how the ones in `git log` were found before them — the commit bodies are worth reading, since several document a bug and the reasoning that fixed it.
++
++---
++
++## Known sharp edges
++
++Verified by measurement against the running app, not inferred from reading. Each is live at the time of writing — check before assuming it is still true.
++
++### The SVG grain clip path is referenced but never defined
++
++In `lib/svgExport.ts`, the `defs` array is serialised into the output at the `<defs>` line, but the shape clip path for the grain overlay is pushed onto `defs` *after* that, inside the later `if (composition.grain > 0)` block. The push has no effect on the already-built string.
++
++With `transparentBackground: true` and `grain > 0`, the emitted document contains `clip-path="url(#masklab-shape)"` and **no** `<clipPath id="masklab-shape">`. Confirmed on a probe composition: reference present, definition absent. An unresolvable `clip-path` reference is not portable across renderers — treat the grain on transparent SVG exports as unreliable until the `defs` push is moved above the serialisation.
++
++### `shapeBounds()` caches by `template.id`, which is not unique over time
++
++`geometry.ts` memoises the measured bounding box in a module-level `Map` keyed on `template.id`. But generated templates reuse a **constant** id: every text template is `'text'` and every uploaded SVG is `'custom'`. Retyping the words or loading a different SVG produces new geometry under the same key, so the cache returns the previous shape's bounds.
++
++Confirmed: two templates sharing an id with `10 × 10` and `90 × 90` geometry both report `10 × 10`. `ringGeometry()` is the consumer, so the visible symptom is a ring sized and positioned for the *previous* text — only when `ringWidth > 0`, which is why it is easy to miss. Any fix needs a cache key that changes with the geometry, or no cache for generated templates.
++
++### JSON round-trip loses the editable text run
++
++`exportJson()` writes `textSpec` (and an uploaded font) into the file, and `store.loadFile()` reads `file.textSpec` and `file.fonts`. But `importJson()` builds its return value from only `format`, `version`, `composition`, `assets`, and `customTemplate` — it never copies `textSpec` or `fonts` across, so both arrive as `undefined`.
++
++Confirmed by importing a document that contains both: neither survives. The practical effect is that reopening a saved text look restores the artwork and the fills (the glyph geometry rides along in `customTemplate`) but **not** the re-editable run — the Text panel falls back to "This template came from text, but the run that made it was not saved with it", even though the run is sitting in the file on disk.
++
++### Smaller things
++
++- **There is no redo.** `store.ts` maintains a `future` array and `undo()` pushes onto it, but nothing ever reads it — there is no `redo` action and no shortcut bound. It is write-only state.
++- **Stage's draw effect has no dependency array**, so it runs on every render. That is deliberate — the canvas must repaint on any state change — but it means anything you add to that effect runs every commit.
++- **SVG textures rasterise at two different resolutions** depending on where you drop them. `Stage.tsx` passes `rasterSize: composition.exportSize`; `RegionCard.tsx` calls `ingestFiles(files)` with no options and gets the 2048 default.
++- **`blendOf()` in `svgExport.ts` silently degrades canvas-only composite operators** (`lighter`, `copy`, `xor`, `source-*`, `destination-*`) to `normal`. `BLEND_MODES` currently exposes none of them, so this is latent — but adding one to that list would create a PNG/SVG mismatch with no warning.
++- **WOFF2 fonts are rejected on purpose.** opentype.js v2 needs an external Brotli decompressor that this app does not ship, so `fontFromFile()` refuses `.woff2` with a message telling the user to convert. Do not "fix" this by adding the extension to `FONT_MIME`; it would fail later and less clearly.
++- **Text is capped at 500 glyphs** (`MAX_GLYPHS`). Every region is a separate clip-and-draw per frame, so the cap is a real performance boundary, not a guess.
++- **opentype.js is dynamically imported** in `textTemplate.ts` to keep ~250 kB out of the initial bundle. Keep it behind the dynamic import; a static import at the top of any eagerly-loaded module undoes the split.

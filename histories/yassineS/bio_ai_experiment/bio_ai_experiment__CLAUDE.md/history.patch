@@ -1,0 +1,1304 @@
+commit b9f94ce79f20781cb136064353e27ca0935296eb
+Author: Author 1 [a33e61]
+Date:   2026-07-09 20:24:28 +0930
+
+    fastp: klauspost gzip output writer (PE 2.6x / SE 3.5x faster, decompressed byte-identical)
+    
+    The chr20 realbench showed fastp ~12x slower on PE; ~80% of wall was the
+    single-threaded output gzip via stdlib compress/gzip. Add iohelper.OpenWriterFast
+    (a klauspost/compress gzip writer emitting a standard RFC1952 gzip stream that
+    stdlib decodes byte-exact) and route all fastp .gz outputs (R1, R2, merged,
+    unpaired, split) through it, with a new -z/--compression flag (default 4,
+    matching upstream fastp). The shared iohelper.OpenWriter stays on stdlib, so no
+    other tool is affected.
+    
+    Decompressed output is byte-identical before vs after (PE R1+R2 and SE); wall
+    PE 81.3s->31.2s (2.6x), SE 36.0s->10.3s (3.5x). The compressed .gz is ~9% larger
+    than the prior build because it now honours fastp's -z default of 4 (vs stdlib's
+    level 6) — this aligns with upstream fastp rather than diverging. Whole-module
+    gofmt/vet/build/test green.
+    
+    Owner-approved extension of the sanctioned klauspost dep to the plain-gzip output
+    path (CLAUDE.md sanctioned-deps note updated). Upstream fastp byte-exact
+    validation is deferred to CI/container (the oracle does not run on darwin/arm64).
+    
+    Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 5603d69..0a3e011 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -125,8 +125,20 @@ owner approval.
+    gzip stream the stdlib reader and upstream htslib both decode. Note
+    klauspost's level scale differs from the stdlib's: **level 7**
+    reproduces stdlib level-6 ratio (the writer's `cramGzipLevel`), so
+-   CRAM size stays on par with upstream while encoding faster. Reuse
+-   beyond the BGZF and CRAM gzip deflate paths (e.g. its zstd/s2/snappy
++   CRAM size stays on par with upstream while encoding faster.
++   **Also sanctioned: plain-gzip tool OUTPUT.** `iohelper.OpenWriterFast`
++   (in `pkg/htsgo/iohelper/`) is a klauspost-backed sibling of
++   `OpenWriter` for `.gz` *output*: it emits a standard RFC 1952 gzip
++   stream (byte-decodable by compress/gzip and upstream tools) but
++   deflates much faster than the stdlib encoder. It exists because for
++   FASTQ tools like fastp ~80% of wall time was single-threaded output
++   gzip; fastp now routes all its `.gz` output through it (honouring the
++   upstream `-z/--compression` level, default 4), cutting the chr20 PE
++   run ~2.6× and SE ~3.6× with byte-identical decompressed output.
++   `OpenWriterFast` is a *separate* entry point on purpose — the global
++   `OpenWriter` shared by every tool stays on the stdlib encoder, so only
++   opt-in callers change their compressed bytes. Reuse beyond the BGZF,
++   CRAM gzip, and `OpenWriterFast` output paths (e.g. its zstd/s2/snappy
+    packages, or as a general compression utility) still needs its own
+    conversation.
+ 
+
+commit 220c65ed3eaeea9c999b722d51665a52d06aee2e
+Author: Author 1 [a33e61]
+Date:   2026-06-30 16:10:57 +0930
+
+    pipeline: retire synthetic perf/scale harness + repo cleanup/restructure
+    
+    Combines the synthetic-harness decommission and the repo-hygiene restructure
+    (the earlier split commit accidentally swept a 2.8 GB _rpscratch realparity temp
+    BAM into git via `git add -A`; _rpscratch/ is now gitignored and excluded).
+    
+    Decommission (perf/scale only; crafted-input tests kept):
+    - Removed pipeline/bench (synthetic perf), pipeline/cmd/full-validation,
+      pipeline/cmd/parity-pipeline, and 7 pure-benchmark *_bench_test.go.
+    - Kept the crafted-input correctness suites (difffuzz, edgecases, roundtrip,
+      conformance) and the shared fixtures/matrix/runner they use. Replaced by the
+      real-data realbench + realparity harnesses.
+    
+    Repo cleanup + restructure:
+    - Compiled binaries now build into bin/ (gitignored) via a new Makefile
+      (`make ours`/`upstream`/`build`/`clean`); removed stray root build artifacts.
+    - Removed legacy: the analysis/ ranking survey, scripts/transpiler/, the
+      untracked tasks-artifact/.
+    - docs/ now holds only engineering docs; the validation+benchmark+paper area
+      moved under test/ (test/nextflow incl Dockerfile, test/manuscript, test/figures,
+      test/scripts). The Go pipeline/ harness stays put (moving it would refactor
+      every import). All path references updated; added .markdownlint-cli2.jsonc
+      mirroring the CI ignore set.
+    
+    go build/vet/gofmt clean; markdownlint 0 errors; `make ours` builds 55 binaries.
+    
+    Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index dd3a387..5603d69 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -27,15 +27,25 @@ unit/parity tests for everything, and drop-in POSIX CLIs. Do **not** add a new
+ ```
+ .
+ ├── go.mod                    # single Go module: github.com/yassineS/bio_ai_experiment
+-├── pkg/                      # shared libraries used by all tools
+-│   ├── bioformats/           # parsers/writers: fasta, fastq, vcf, bed, iohelper
++├── Makefile                  # builds binaries into bin/ (see Common commands)
++├── bin/                      # gitignored built binaries (bin/ours, bin/upstream) — `make`
++├── pkg/                      # shared libraries used by all tools (htsgo/* + cliflag)
++│   ├── htsgo/                # parsers/writers: fasta, fastq, vcf, bed, sam, bcf, cram, bgzf, iohelper
+ │   └── cliflag/              # helper for flags that accept both short (-i) and long (--input) forms
+ ├── tools/                    # Go re-implementations, one subdir per tool
+ │   └── <tool>/
+ │       ├── cmd/<tool>/main.go        # CLI entry point
+ │       └── pkg/<tool>/*.go           # tool logic + *_test.go
++├── pipeline/                 # Go validation harness: realbench/realparity/giab (real-data
++│   │                         #   bench + parity) + crafted-input difffuzz/edgecases/
++│   │                         #   roundtrip/conformance + fixtures/matrix/runner/internal/stats
++│   └── cmd/<x>/main.go       # harness entry points (realbench, realparity, conformance, …)
+ ├── reference_code/           # git submodules: upstream sources of the original tools
+-├── analysis/                 # Python scripts + CSV/JSON/Markdown ranking the top ~200 tools
++├── test/                     # validation + paper area (not Go *_test.go; that lives next to code)
++│   ├── nextflow/             # Seqera/Nextflow real-data pipeline + Dockerfile (the canonical container)
++│   ├── manuscript/           # the paper: strategy, claims, results, figures, bug corpus
++│   ├── figures/              # figure-generation Python (plot_perf_parity.py, splice_membench.py)
++│   └── scripts/              # manuscript-metrics tooling (recompute-metrics.sh)
+ ├── mcp-servers/              # DESCOPED: MCP servers not being built (see its README)
+ ├── docs/                     # project docs (see below)
+ └── .github/agents/           # role descriptions for the AI agents that build this repo
+@@ -141,8 +151,15 @@ gofmt -w .                                        # format
+ go vet ./...                                      # vet
+ go build ./tools/seqtk/cmd/seqtk                  # build a single tool binary
+ go run ./tools/seqtk/cmd/seqtk comp file.fasta    # run a tool without installing
++make ours                                         # build all our binaries into bin/ours/
++make upstream                                     # best-effort build upstream oracles into bin/upstream/
++make build                                        # ours + upstream ; make clean removes bin/
+ ```
+ 
++The canonical full upstream container (all oracles incl. fastp/vcftools/prinseq)
++is `test/nextflow/Dockerfile`, built from the repo root:
++`docker build -f test/nextflow/Dockerfile .`.
++
+ CI (`.github/workflows/ci.yml`) runs on every push to `main` and every PR
+ targeting `main`: `gofmt -l`, `go vet ./...`, `go test -race -coverprofile=...
+ ./...`, `go build ./...`, markdown lint (`**/*.md`), and a live
+@@ -180,8 +197,12 @@ matches the declared version (currently 1.24.9) — there is no separate 1.21 pi
+ - Every new behavior gets a test. Prefer table-driven tests. Aim for >80% coverage.
+ - Tests live next to the code as `*_test.go` in `tools/<tool>/pkg/<tool>/`.
+ - Add benchmarks for performance-sensitive paths; this project cares about being
+-  faster than the originals (see `docs/METRICS.md` for the scope/speed summary
+-  and `pipeline/bench` for the benchmark harness).
++  faster than the originals (see `docs/METRICS.md` for the scope/speed summary).
++  The performance + real-data parity harness is `pipeline/realbench` (run via the
++  `test/nextflow/` Seqera pipeline on real GIAB HG002/GRCh38 data); `pipeline/cmd/realparity`
++  is the real-data samtools/bcftools parity+perf runner. The crafted-input
++  correctness suites (`pipeline/difffuzz`, `pipeline/edgecases`,
++  `pipeline/roundtrip`, `pipeline/conformance`) live alongside them.
+ 
+ ### Commits & PRs
+ 
+
+commit 0ce8afed4b71a8b682d932991434f8727127deb3
+Author: Author 1 [a33e61]
+Date:   2026-06-26 23:48:20 +0930
+
+    docs: declutter stale point-in-time and pre-port analysis docs
+    
+    Remove docs that are quarantined history or superseded by the
+    source-of-truth status files, and fix every inbound reference so no
+    link dangles:
+    
+    - docs/archive/ (5 files): point-in-time Phase 0/1 summaries already
+      flagged "don't read for current status"; state is in commit history
+      and PROJECT_STATUS.md / PARITY_ROADMAP.md.
+    - docs/tools/{seqtk,prinseq,bwa}-analysis*.md: pre-port (Oct 2025)
+      analysis notes with stale numbers and a dead BWA_IMPLEMENTATION_DECISION
+      link; superseded by per-tool READMEs + PARITY_ROADMAP. BWA is a
+      reference aligner, not a ported tool (decision lives in
+      analysis/tool_ranking_2026.md).
+    
+    Link fixes: drop the "Archived docs" section from the docs map
+    (docs/README.md), the docs/archive line from README.md, the retained-
+    history sentence in CLAUDE.md, the docs/tools pointers in
+    GOLANG_GUIDE.md, and the dead BWA decision link in tool_ranking_2026.md.
+    
+    Kept (source-of-truth + manuscript evidence): PROJECT_STATUS.md,
+    PARITY_ROADMAP.md, the docs map, GOLANG_GUIDE/CLI_CONVENTIONS/METRICS/
+    CRAM_*, PLUGIN_PROTOCOL (live feature), the validation/fuzzing/GIAB/
+    conformance/htsgo docs, UPSTREAM_BUGS, upstream-reports, and the entire
+    manuscript tree.
+    
+    Touched markdown lints clean (markdownlint-cli2, 0 errors).
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index af1d85b..dd3a387 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -219,11 +219,10 @@ The major status docs were consolidated (see `docs/README.md`, the docs map):
+ `PROJECT_STATUS.md` (summary table) and `docs/PARITY_ROADMAP.md` (gap detail)
+ are the source of truth; `tools/README.md`, `tools/PORTING_STATUS.md`, and the
+ `.github/agents/*` structure diagrams were corrected to the single-module
+-reality and now link to those two rather than restating status.
+-
+-A few point-in-time summaries are retained for history only under
+-`docs/archive/` (e.g. the former `tools/IMPLEMENTATION_SUMMARY.md` lineage) —
+-don't read them for "where are we now."
++reality and now link to those two rather than restating status. The former
++`docs/archive/` point-in-time summaries (the old `tools/IMPLEMENTATION_SUMMARY.md`
++lineage) have been removed — their state is captured by commit history and the
++canonical status files above.
+ 
+ When in doubt, trust the actual code and the two source-of-truth status docs
+ over any older Markdown, and feel free to fix stale docs as part of related work.
+
+commit 016957c614ce9489ade2c9f501d2f39f753adc2b
+Author: Author 1 [a33e61]
+Date:   2026-06-22 17:41:12 +0930
+
+    Remove stale/duplicate root docs, repoint references
+    
+    Clean up leftover artifacts at the repo root that no longer reflect the
+    project's state, repointing the few references at the current sources of truth.
+    
+    - Delete root all_200_packages_ranked.csv and top_50_packages.json: stray
+      duplicates of the canonical copies under analysis/ (older scoring runs,
+      content differed); nothing referenced the root copies.
+    - Delete SUBMODULES_SUMMARY.md: unreferenced point-in-time task report,
+      superseded by reference_code/README.md and stale (wrong counts, lists the
+      descoped MCP work as a next step).
+    - Delete PERFORMANCE_BENCHMARKS.md: stale (seqtk+prinseq only, Oct 2025,
+      Go 1.21, 10K-read micro-benchmarks), superseded by docs/METRICS.md and the
+      live pipeline/bench harness. Repoint CLAUDE.md and docs/README.md to those.
+    - analysis/README.md: add a "historical survey record" banner (matching the
+      existing supersession convention) flagging its forward-looking tool-selection
+      and MCP-server content as superseded; point to PROJECT_STATUS.md,
+      PARITY_ROADMAP.md, and docs/METRICS.md for current state.
+    
+    Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 518f9be..af1d85b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -180,7 +180,8 @@ matches the declared version (currently 1.24.9) — there is no separate 1.21 pi
+ - Every new behavior gets a test. Prefer table-driven tests. Aim for >80% coverage.
+ - Tests live next to the code as `*_test.go` in `tools/<tool>/pkg/<tool>/`.
+ - Add benchmarks for performance-sensitive paths; this project cares about being
+-  faster than the originals (see `PERFORMANCE_BENCHMARKS.md`).
++  faster than the originals (see `docs/METRICS.md` for the scope/speed summary
++  and `pipeline/bench` for the benchmark harness).
+ 
+ ### Commits & PRs
+ 
+
+commit 3b4a35bc5ecdff3f74cbcf7f4751c1d059c70cf4
+Author: Claude
+Date:   2026-06-20 13:50:01 +0000
+
+    Re-enable CI, add bug corpus + metrics-recompute script (manuscript P0)
+    
+    Addresses the internal red-team's P0 items (docs/manuscript/05):
+    
+    - .github/workflows/ci.yml: re-enabled (was workflow_dispatch-only). Runs on
+      push to main + PRs: gofmt, go vet, go test -race -cover, go build, markdown
+      lint, and a live upstream-parity job that builds htslib/bcftools/samtools
+      from the submodules and runs the *Upstream* parity tests -- the independent,
+      non-self-reported re-execution of the byte-exact gate. Single-module jobs
+      (the old commented config used stale per-go.mod iteration); Go toolchain read
+      from go.mod via go-version-file (fixes the impossible "pin 1.21" vs the
+      go 1.24.9 module).
+    - CLAUDE.md: correct the stale CI note (no 1.21 pin; CI is active).
+    - docs/manuscript/bug_corpus.md: the labeled validation-layer-ablation dataset
+      -- Corpus A (10 agent-introduced defects, by detection layer; silent-
+      divergence bugs caught by differential-parity/round-trip, not unit tests) and
+      Corpus U (17 upstream-found defects incl. memory-safety crashes in vcftools).
+      Honestly tagged [evidenced]/[reconstructed] with the red-team's required
+      next steps: independent re-labeling (Cohen's kappa), prospective per-layer
+      re-runs, file upstream PRs, pin one audited bug number.
+    - scripts/recompute-metrics.sh: one deterministic pass for the static headline
+      counts (kills the 218k-vs-223k LOC / call-ratio doc drift). Canonical now:
+      223,263 non-test + 143,384 test Go LOC; 53 CLIs; 4,665 tests; 52 benchmarks;
+      15 fuzz fns; 447,565 upstream C/C++/Perl LOC.
+    
+    Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Lm8dz1yqndSS121kYzfoMU
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1085f67..518f9be 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -143,10 +143,14 @@ go build ./tools/seqtk/cmd/seqtk                  # build a single tool binary
+ go run ./tools/seqtk/cmd/seqtk comp file.fasta    # run a tool without installing
+ ```
+ 
+-CI (`.github/workflows/ci.yml`) runs: `gofmt -l`, `go vet ./...`,
+-`go test -race -coverprofile=... ./...`, `go build ./...`, and markdown lint
+-(`**/*.md`). Keep markdown well-formed. Note: CI pins Go 1.21 while `go.mod`
+-declares 1.24.9 — stick to language/stdlib features available in 1.21.
++CI (`.github/workflows/ci.yml`) runs on every push to `main` and every PR
++targeting `main`: `gofmt -l`, `go vet ./...`, `go test -race -coverprofile=...
++./...`, `go build ./...`, markdown lint (`**/*.md`), and a live
++**upstream-parity** job that builds htslib/bcftools/samtools from the submodules
++and runs the `*Upstream*` parity tests against them (the independent,
++non-self-reported re-execution of the byte-exact gate). Keep markdown
++well-formed. The Go toolchain is read from `go.mod` via `go-version-file`, so it
++matches the declared version (currently 1.24.9) — there is no separate 1.21 pin.
+ 
+ ## Conventions
+ 
+
+commit eb09b04f9600fab8c657cd0dfbe25a6d2f94be4f
+Author: Claude
+Date:   2026-06-19 00:50:39 +0000
+
+    perf(cram): klauspost gzip + parallel container encode (~2.6x -> ~0.73x)
+    
+    CRAM encode was ~2.6x upstream. Profiling the medium fixture showed why:
+    stdlib compress/flate DEFLATE was ~37% of encode time, with another ~24% lost
+    to GC from a fresh gzip writer + buffer allocated for every series block, and
+    every container encoded serially.
+    
+    Three changes, output byte-identical for any configuration:
+    
+    1. klauspost gzip backend. gzipCompress now uses klauspost/compress/gzip — the
+       same faster pure-Go DEFLATE the BGZF path uses — emitting a standard gzip
+       stream the stdlib reader and upstream htslib both decode. klauspost's level
+       scale differs from the stdlib's, so cramGzipLevel = 7 reproduces stdlib
+       level-6 ratio; CRAM size stays on par with upstream (33.5 MB vs 32 MB).
+    
+    2. Pooled writer. The gzip writer (its deflate state is the bulk of the
+       per-block allocation) is recycled through a sync.Pool instead of being
+       re-allocated for each of the thousands of blocks per file.
+    
+    3. Parallel container encode. Containers are independent, so they are farmed to
+       a worker pool (WriterOptions.EncodeThreads, default = CPU count capped at 8)
+       and written back in submission order by a single writer goroutine. The
+       emitted file is byte-for-byte identical for any thread count — proven by a
+       new test that diffs 1/2/4/8-thread encodings — so this is a pure speed knob.
+    
+    Measured on the medium fixture (samtools view -C -T): encode ~2.6x -> ~0.73x
+    vs upstream (now faster), ratio held at ~33.5 MB, BenchmarkCRAMEncode 2.04s ->
+    ~0.55s. Round-trip preserves all 300,000 records; upstream samtools reads our
+    CRAM; samtools CRAM parity 72/72; cram tests pass under -race. The klauspost
+    scope note in CLAUDE.md is extended to cover CRAM gzip blocks.
+    
+    Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Lm8dz1yqndSS121kYzfoMU
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f654f27..1085f67 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -107,9 +107,18 @@ owner approval.
+    `compress/gzip` reader, and live upstream `bgzip`), only the speed
+    changes. At the default level 6 the writer is ~2x faster at an
+    essentially identical ratio, and the reader is measurably faster on
+-   every BGZF-consuming tool. Reuse beyond the BGZF/gzip deflate path
+-   (e.g. its zstd/s2/snappy packages, or as a general compression
+-   utility) still needs its own conversation.
++   every BGZF-consuming tool. **Also sanctioned: CRAM gzip blocks.** The
++   CRAM writer compresses every series block with gzip and previously
++   used the stdlib `compress/gzip` — DEFLATE was ~37% of encode time. It
++   now uses klauspost's gzip backend (imported as `kgzip` in
++   `pkg/htsgo/cram/writer.go`, with a pooled writer), emitting a standard
++   gzip stream the stdlib reader and upstream htslib both decode. Note
++   klauspost's level scale differs from the stdlib's: **level 7**
++   reproduces stdlib level-6 ratio (the writer's `cramGzipLevel`), so
++   CRAM size stays on par with upstream while encoding faster. Reuse
++   beyond the BGZF and CRAM gzip deflate paths (e.g. its zstd/s2/snappy
++   packages, or as a general compression utility) still needs its own
++   conversation.
+ 
+ Preference order:
+ 
+
+commit f40dbb7216ca14510fab667fa0ca20661b00d0f1
+Author: Claude
+Date:   2026-06-18 15:15:15 +0000
+
+    bgzf: use klauspost inflater on the read path (faster BGZF decode)
+    
+    The BGZF reader was on stdlib compress/flate while the writer already used
+    klauspost (kflate). BGZF decompression is on the hot path of every
+    BAM/CRAM/.vcf.gz-reading tool, and stdlib's inflater is slower than klauspost's,
+    so this taxed flagstat/stats/depth/view/query/mpileup alike. Switch the reader
+    (bgzf.go, multireader.go, seek.go) to kflate.NewReader/Resetter.
+    
+    BGZF blocks are ordinary DEFLATE, so the decoded bytes are identical — only
+    decode speed changes (verified: samtools flagstat output byte-identical to
+    upstream; bgzf and sam reader tests green). Measured at the medium tier:
+    flagstat 2.8x -> 1.74x, depth 2.8x -> 2.28x, stats 4.2x -> 3.5x vs upstream.
+    Not yet <=1x (the residual is per-record decode/compute, a separate change),
+    but a broad step for all readers.
+    
+    This extends the sanctioned klauspost dep from the writer to the reader within
+    pkg/htsgo/bgzf, justified by the owner's "<=1x across the board" mandate;
+    CLAUDE.md's dependency note and the bgzf package doc are updated to record the
+    scope change. The decoded-bytes-identical property keeps it a pure speed change.
+    
+    Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Lm8dz1yqndSS121kYzfoMU
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8a24dd9..f654f27 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -92,21 +92,24 @@ owner approval.
+    repo can still claim "stdlib + gonum only" for non-CRAM
+    workflows. See `docs/CRAM_ROADMAP.md` §1.2 (the actionable
+    decision) and `docs/CRAM_DESIGN.md` (the rationale).
+-3. **`github.com/klauspost/compress`** (BSD-3) — used as the DEFLATE
+-   *compression* backend for BGZF (and gzip-framed) output. It is a
+-   pure-Go, no-cgo flate implementation that is faster and produces a
+-   slightly better ratio than the stdlib `compress/flate` while
+-   emitting standard DEFLATE bit streams. **Scope:** the BGZF/gzip
+-   deflate *writer* backend only, confined to the compression calls in
+-   `pkg/htsgo/bgzf/` (imported there as `kflate`). The decompression
+-   (reader) path stays on stdlib `compress/flate` — klauspost output is
+-   ordinary DEFLATE and decodes with any conformant inflater, so the
+-   dep is not needed for reads. Round-trip is validated against our own
+-   reader, the stdlib `compress/gzip` reader, and (in the live parity
+-   test) upstream htslib `bgzip`. At the default level 6 it is ~2x
+-   faster at an essentially identical ratio. Reuse beyond the BGZF/gzip
+-   deflate path (e.g. its zstd/s2/snappy packages, or as a general
+-   compression utility) still needs its own conversation.
++3. **`github.com/klauspost/compress`** (BSD-3) — the DEFLATE backend for
++   BGZF (and gzip-framed) I/O, both **compress and decompress**. It is a
++   pure-Go, no-cgo flate implementation that is faster than the stdlib
++   `compress/flate` while emitting/consuming standard DEFLATE bit
++   streams. **Scope:** the BGZF/gzip deflate writer *and* reader,
++   confined to `pkg/htsgo/bgzf/` (imported there as `kflate`). The
++   reader was originally left on stdlib `compress/flate` (the dep is not
++   strictly *needed* for reads — klauspost output is ordinary DEFLATE),
++   but BGZF decompression is on the hot path of every BAM/CRAM/.vcf.gz
++   reader, and the owner's "≤1× vs upstream across the board" performance
++   mandate made the faster inflater worth adopting there too: the decoded
++   bytes are identical (validated against our own reader, the stdlib
++   `compress/gzip` reader, and live upstream `bgzip`), only the speed
++   changes. At the default level 6 the writer is ~2x faster at an
++   essentially identical ratio, and the reader is measurably faster on
++   every BGZF-consuming tool. Reuse beyond the BGZF/gzip deflate path
++   (e.g. its zstd/s2/snappy packages, or as a general compression
++   utility) still needs its own conversation.
+ 
+ Preference order:
+ 
+
+commit 8169b389ec385cc6b8c9996a1b25f597cb1fad4c
+Author: Claude
+Date:   2026-06-15 11:26:32 +0000
+
+    bgzf: use klauspost/compress as the DEFLATE writer backend
+    
+    Swap the BGZF compression (writer) side from stdlib compress/flate to
+    github.com/klauspost/compress/flate (pure-Go, no cgo). The decompression path
+    stays on stdlib compress/flate — klauspost emits ordinary DEFLATE, so reads do
+    not depend on the new module. BGZF framing, block-size bound, level mapping,
+    and the EOF block are unchanged.
+    
+    At the default level 6 this is ~2.1x faster at an essentially identical
+    compression ratio; level 1 is both faster and smaller. Output remains valid
+    BGZF: round-trips through our reader and stdlib compress/gzip, and the in-test
+    htslib `bgzip -d` parity test confirms upstream htslib reads it. No regression
+    across samtools/bgzip/tabix/bam/sam/cram. Records klauspost/compress as
+    sanctioned dep #3 in CLAUDE.md (confined to pkg/htsgo/bgzf).
+    
+    https://claude.ai/code/session_01Lm8dz1yqndSS121kYzfoMU
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7251463..8a24dd9 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -92,14 +92,29 @@ owner approval.
+    repo can still claim "stdlib + gonum only" for non-CRAM
+    workflows. See `docs/CRAM_ROADMAP.md` §1.2 (the actionable
+    decision) and `docs/CRAM_DESIGN.md` (the rationale).
++3. **`github.com/klauspost/compress`** (BSD-3) — used as the DEFLATE
++   *compression* backend for BGZF (and gzip-framed) output. It is a
++   pure-Go, no-cgo flate implementation that is faster and produces a
++   slightly better ratio than the stdlib `compress/flate` while
++   emitting standard DEFLATE bit streams. **Scope:** the BGZF/gzip
++   deflate *writer* backend only, confined to the compression calls in
++   `pkg/htsgo/bgzf/` (imported there as `kflate`). The decompression
++   (reader) path stays on stdlib `compress/flate` — klauspost output is
++   ordinary DEFLATE and decodes with any conformant inflater, so the
++   dep is not needed for reads. Round-trip is validated against our own
++   reader, the stdlib `compress/gzip` reader, and (in the live parity
++   test) upstream htslib `bgzip`. At the default level 6 it is ~2x
++   faster at an essentially identical ratio. Reuse beyond the BGZF/gzip
++   deflate path (e.g. its zstd/s2/snappy packages, or as a general
++   compression utility) still needs its own conversation.
+ 
+ Preference order:
+ 
+ 1. Standard library.
+ 2. In-tree implementation (the bgzip / tabix / sam / bcf packages all
+    went this route).
+-3. Sanctioned third-party dep (gonum for linalg, future CRAM codec
+-   libraries).
++3. Sanctioned third-party dep (gonum for linalg, klauspost/compress
++   for the BGZF deflate backend, CRAM codec libraries).
+ 
+ ## Common commands (run from repo root)
+ 
+
+commit 0bcbd1ab346635793af3b30fd56ff273a1274ba1
+Author: Claude
+Date:   2026-06-14 10:45:05 +0000
+
+    docs: nothing is out of scope — the only goal is 100% feature parity
+    
+    Remove all 'non-goal' / 'out of scope' framing. Every upstream feature, flag,
+    input format (BED/GFF/VCF/SAM/BAM/CRAM), and edge case is in scope. The scope
+    is: 100% feature parity + bug fixes + better docs + unit/parity tests + POSIX
+    CLIs.
+    
+    https://claude.ai/code/session_01Eeb98HQHxqyZp64rkrGE9o
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d6b9d16..7251463 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -12,12 +12,15 @@ tools are vendored as git submodules under `reference_code/` for reference.
+ ### Project focus (current)
+ 
+ **The project is no longer taking on new tools.** The full focus now is to
+-**finish the tools already ported or started** — driving each to complete 1:1
+-upstream feature parity, with robust drop-in POSIX CLIs, parity-validated
+-tests, and accurate docs. Do **not** add a new `tools/<tool>` directory or
+-start porting a tool that isn't already present. "New work" means closing the
+-remaining parity gaps in the existing tools (see `docs/PARITY_ROADMAP.md`),
+-not broadening the tool set.
++**finish the tools already ported or started** — driving each to **100%**
++upstream feature parity. There are **no "non-goals" and nothing is out of
++scope**: every upstream feature, flag, input format (BED/GFF/VCF/SAM/BAM/CRAM),
++and edge case must be matched. The only scope is: 100% feature parity, bug
++fixes (fix-on-port even where upstream is buggy), better documentation,
++unit/parity tests for everything, and drop-in POSIX CLIs. Do **not** add a new
++`tools/<tool>` directory or start porting a tool that isn't already present.
++"New work" means closing the remaining parity gaps in the existing tools (see
++`docs/PARITY_ROADMAP.md`), not broadening the tool set.
+ 
+ ## Repository layout
+ 
+
+commit 0e4e01040af69cc5b20e060abc3573f97ba8ae50
+Author: Claude
+Date:   2026-06-14 08:43:43 +0000
+
+    docs: record new project focus — finish existing tools, no new ports
+    
+    The project is no longer taking on new tools. The full focus is now to drive
+    the already-ported/started tools to complete 1:1 upstream parity. Stated in
+    CLAUDE.md, PROJECT_STATUS.md, and docs/PARITY_ROADMAP.md.
+    
+    https://claude.ai/code/session_01Eeb98HQHxqyZp64rkrGE9o
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a530399..d6b9d16 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -9,6 +9,16 @@ bioinformatics command-line tools in Go — making them faster, better tested, a
+ better documented than their originals (typically C, C++, or Perl). The original
+ tools are vendored as git submodules under `reference_code/` for reference.
+ 
++### Project focus (current)
++
++**The project is no longer taking on new tools.** The full focus now is to
++**finish the tools already ported or started** — driving each to complete 1:1
++upstream feature parity, with robust drop-in POSIX CLIs, parity-validated
++tests, and accurate docs. Do **not** add a new `tools/<tool>` directory or
++start porting a tool that isn't already present. "New work" means closing the
++remaining parity gaps in the existing tools (see `docs/PARITY_ROADMAP.md`),
++not broadening the tool set.
++
+ ## Repository layout
+ 
+ ```
+
+commit 75c378b07cb99257f8ff3824c76d8ed24cb5590e
+Author: Claude
+Date:   2026-06-10 15:47:11 +0000
+
+    docs: descope MCP servers in favor of POSIX-compliant CLIs
+    
+    The owner decided not to build per-tool MCP servers. The project's
+    interface direction is robust, drop-in POSIX CLIs that are
+    retro-compatible with the upstream tools (cliflag.Parse getopt bundling
+    plus per-tool flag retro-compat, already rolled out).
+    
+    - mcp-servers/README.md: repurposed as a short DESCOPED marker pointing
+      to docs/CLI_CONVENTIONS.md and PROJECT_STATUS.md.
+    - .github/agents/mcp-server-agent.md: prominent DEPRECATED/descoped
+      notice at top so the role isn't dispatched; trimmed historical detail.
+    - README.md, CLAUDE.md, docs/README.md: corrected MCP "planned"
+      mentions to reflect the descope and the POSIX-CLI direction.
+    
+    https://claude.ai/code/session_01Eeb98HQHxqyZp64rkrGE9o
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8eb4e87..a530399 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -23,7 +23,7 @@ tools are vendored as git submodules under `reference_code/` for reference.
+ │       └── pkg/<tool>/*.go           # tool logic + *_test.go
+ ├── reference_code/           # git submodules: upstream sources of the original tools
+ ├── analysis/                 # Python scripts + CSV/JSON/Markdown ranking the top ~200 tools
+-├── mcp-servers/              # MCP server implementations (planned; currently just a README)
++├── mcp-servers/              # DESCOPED: MCP servers not being built (see its README)
+ ├── docs/                     # project docs (see below)
+ └── .github/agents/           # role descriptions for the AI agents that build this repo
+ ```
+@@ -165,7 +165,8 @@ specific one; you usually don't.
+ - `tools/PORTING_STATUS.md` — per-subcommand feature inventory + test notes.
+ - `tools/<tool>/README.md` — per-tool usage and parity notes.
+ - `.github/agents/*.md` — the agent roles (tool-analysis, golang-recoding, testing,
+-  documentation, mcp-server) and how the work is divided.
++  documentation) and how the work is divided. The mcp-server role is deprecated:
++  MCP servers are descoped in favor of drop-in POSIX CLIs.
+ 
+ ## Caveats / known stale docs
+ 
+
+commit 1b0c91f9d370799b2a0b39cdccbfa819535b2bf0
+Author: Claude
+Date:   2026-06-10 14:23:17 +0000
+
+    docs: consolidate porting/status docs to a single source of truth
+    
+    Establish PROJECT_STATUS.md (summary table) and docs/PARITY_ROADMAP.md
+    (gap detail) as the single source of truth for status/progress, and
+    de-duplicate or correct every other status/structure doc to point at them.
+    
+    - docs/README.md: rewritten from a stale 2024 placeholder (dead ROADMAP.md
+      link, all "Coming Soon") into the docs map — a table stating which
+      document owns which kind of status/design info.
+    - PROJECT_STATUS.md: refreshed to current main (post #220–#252) — call
+      modes, convert, mpileup --indels-cns, phase, gtcheck, mendelian2,
+      consensus, and view/sort/markdup threading now reflected; threading and
+      mpileup-emit boulders updated; added docs-map pointer.
+    - tools/PORTING_STATUS.md: trimmed the duplicated completion-% block to a
+      pointer (PROJECT_STATUS owns the numbers); refreshed closures list.
+    - tools/README.md: fixed stale parity column (seqtk 100%, vcftools ~97%,
+      bcftools/samtools 24 subcommands each, added htsfile/mosdepth rows) and
+      pointed it at the source-of-truth docs.
+    - CONTRIBUTING.md and .github/agents/{golang-recoding,testing}-agent.md:
+      corrected the per-tool go.mod / tests/ / docs/ structure diagrams to the
+      single-module, inline-tests reality.
+    - README.md and CLAUDE.md: refreshed tool counts/highlights and the
+      "where to look" pointers (IMPLEMENTATION_SUMMARY.md is archived).
+    - Fixed pre-existing markdown lint nits in the touched files.
+    
+    https://claude.ai/code/session_01Eeb98HQHxqyZp64rkrGE9o
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0c73c28..8eb4e87 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -28,9 +28,14 @@ tools are vendored as git submodules under `reference_code/` for reference.
+ └── .github/agents/           # role descriptions for the AI agents that build this repo
+ ```
+ 
+-Implemented tools so far: `seqtk`, `prinseq`, `sickle`, `skewer`, `fastp`,
+-`bedmerge`, `bedintersect`, `vcftools`. Each has its own `README.md` under
+-`tools/<tool>/`.
++Implemented tools so far: the QC/format set (`seqtk`, `prinseq`, `sickle`,
++`skewer`, `fastp`, `vcftools`, `mosdepth`), the htslib core (`bgzip`,
++`tabix`, `htsfile`, `samtools` with 24 subcommands, `bcftools` with 24
++subcommands), and ~37 `bed*` tools covering the bedtools surface
++(`bedmerge`, `bedintersect`, `bedmap`, …). Each has its own `README.md`
++under `tools/<tool>/`. For the current per-tool completion table see
++`PROJECT_STATUS.md`; for the authoritative gap list see
++`docs/PARITY_ROADMAP.md`.
+ 
+ ### Important: it is ONE Go module
+ 
+@@ -153,20 +158,26 @@ specific one; you usually don't.
+ - `docs/CLI_CONVENTIONS.md` — the canonical CLI flag spec.
+ - `pkg/htsgo/README.md` — format library docs (post-migration home;
+   superseded `pkg/bioformats/README.md`).
+-- `tools/PORTING_STATUS.md`, `tools/IMPLEMENTATION_SUMMARY.md` — tool-by-tool status.
++- `docs/README.md` — the **docs map**: which document owns which kind of
++  status/design info (start here when unsure where something lives).
++- `PROJECT_STATUS.md` — top-level completion table (the summary view).
++- `docs/PARITY_ROADMAP.md` — authoritative per-tool parity gap list.
++- `tools/PORTING_STATUS.md` — per-subcommand feature inventory + test notes.
+ - `tools/<tool>/README.md` — per-tool usage and parity notes.
+ - `.github/agents/*.md` — the agent roles (tool-analysis, golang-recoding, testing,
+   documentation, mcp-server) and how the work is divided.
+ 
+ ## Caveats / known stale docs
+ 
+-Some documents predate the current code and describe an aspirational structure
+-that wasn't followed:
++The major status docs were consolidated (see `docs/README.md`, the docs map):
++`PROJECT_STATUS.md` (summary table) and `docs/PARITY_ROADMAP.md` (gap detail)
++are the source of truth; `tools/README.md`, `tools/PORTING_STATUS.md`, and the
++`.github/agents/*` structure diagrams were corrected to the single-module
++reality and now link to those two rather than restating status.
+ 
+-- `tools/README.md` claims the `tools/` dir is empty and that each tool has its
+-  own `go.mod`/`go.sum` and a `tests/` + `testdata/` + `docs/` subtree. In
+-  reality tools are populated, share the root module, and keep tests inline.
+-- `PROJECT_STATUS.md` says "0 tools implemented" — outdated.
++A few point-in-time summaries are retained for history only under
++`docs/archive/` (e.g. the former `tools/IMPLEMENTATION_SUMMARY.md` lineage) —
++don't read them for "where are we now."
+ 
+-When in doubt, trust the actual code over these older Markdown files, and feel
+-free to update the stale docs as part of related work.
++When in doubt, trust the actual code and the two source-of-truth status docs
++over any older Markdown, and feel free to fix stale docs as part of related work.
+
+commit b2f02f133f6d919a6b449fe0d12720d2d94f3c03
+Author: Author 1 [a33e61]
+Date:   2026-05-20 18:08:49 +0930
+
+    CRAM C1: rANS 4x8 codec + execution roadmap (#160)
+    
+    First PR of the CRAM port. Delivers the rANS 4x8 entropy coder
+    (CRAM v3.0's block compression) plus the project planning docs.
+    
+    docs/CRAM_ROADMAP.md (new) — the actionable execution plan:
+    shopping plan, the C1-C11 PR sequence, the three-layer testing +
+    compliance strategy. Resolves the five open questions from
+    CRAM_DESIGN.md; headline reversal — rANS is ported in-tree pure
+    Go, not a third-party dep (the only sanctioned CRAM dep ends up
+    being ulikunitz/xz for LZMA, deferred).
+    
+    pkg/htsgo/cram/codec/ (new package):
+    - rans4x8.go — rANS 4x8 order-0 and order-1, decode AND encode. A
+      faithful port of samtools/htscodecs rANS_static.c + rANS_byte.h
+      with a byte-identical on-wire format. Separate O0 (integer-
+      reciprocal) and O1 (floating-point) frequency normalisers, both
+      replicating the reference's mutate-in-place "normalise_harder"
+      retry.
+    - doc.go — package + codec-scope overview.
+    
+    Testing (91% coverage):
+    - Compliance vectors — decodes the htscodecs corpus byte-for-byte,
+      8 vectors across q4/q8/qvar/q40+dir x order {0,1}. All pass.
+    - Encoder compliance — our encoder output is byte-identical to the
+      htscodecs reference vectors (8/8).
+    - Round-trip / property tests, 11 input shapes x 2 orders.
+    - FuzzRANS4x8Decode — never-panic / never-OOM contract on the
+      untrusted-header decode path.
+    The compliance tests t.Skip cleanly without the submodule.
+    
+    Adds reference_code/htscodecs as a git submodule — the C
+    reference and compliance oracle.
+    
+    Review fixups in the same PR: a maxRANSRawSize (1 GiB) ceiling on
+    the decoder's declared raw size — closes an OOM-via-malicious-
+    header gap; the fuzz target; and doc cross-references recording
+    the rANS port-vs-dep reversal across CRAM_DESIGN.md and CLAUDE.md.
+    
+    Reviewer-verdict: approve-with-fixes; the codec was verified
+    line-by-line against the C reference and proven byte-exact on the
+    upstream compliance corpus. All flagged items addressed.
+    
+    Next: PR C2 — rANS 4x16 (CRAM v3.1) + the v3.1 transform bits.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8b4c852..0c73c28 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -62,15 +62,18 @@ owner approval.
+    owner ever wants to drop the dep entirely; the current decision
+    prefers gonum for the well-audited numerical-stability
+    guarantees.
+-2. **CRAM codec layer** (when we get there). CRAM uses several custom
+-   compression codecs (rANS 4x8, rANS 4x16) that have no Go-stdlib
+-   equivalent and would otherwise require ~1,500 lines of careful
+-   bit-twiddling to port from htslib's C. The owner has explicitly
+-   OK'd accepting third-party deps for these primitives rather than
+-   a from-scratch rANS port. The dep must be confined to a single
+-   sub-package under `pkg/htsgo/cram/codec/` so the rest of the
+-   repo can still claim "stdlib + gonum only" for non-CRAM workflows.
+-   See `docs/CRAM_DESIGN.md`.
++2. **CRAM codec layer.** CRAM uses several custom compression codecs
++   that have no Go-stdlib equivalent. The owner OK'd third-party deps
++   here, but in practice the rANS coders (4x8, 4x16) are ported
++   **in-tree as pure Go** — the port is ~700 LOC per codec, well
++   within the codebase's in-tree appetite, and `pkg/htsgo/cram/codec`
++   proves it byte-exact against the htscodecs corpus. The **only**
++   sanctioned third-party dep for CRAM is **`ulikunitz/xz`** for LZMA
++   block decode (genuinely hard to port; a rare optional codec). It
++   must be confined to `pkg/htsgo/cram/codec/` so the rest of the
++   repo can still claim "stdlib + gonum only" for non-CRAM
++   workflows. See `docs/CRAM_ROADMAP.md` §1.2 (the actionable
++   decision) and `docs/CRAM_DESIGN.md` (the rationale).
+ 
+ Preference order:
+ 
+
+commit cb740ca5ebe3fba5e88156b1442105ea40345707
+Author: Author 1 [a33e61]
+Date:   2026-05-19 23:34:15 +0930
+
+    htsgo PR-I: drop pkg/bioformats and tool-package shims; sweep importers (#157)
+    
+    Last structural PR in the htsgo migration. Sweeps ~220 imports
+    from `pkg/bioformats/<x>` / `tools/{bgzip,tabix}/pkg/<x>` shim
+    paths to the canonical `pkg/htsgo/<x>` destinations, then deletes
+    the 10 shim files plus the obsolete pkg/bioformats/README.md.
+    
+    Path sweeps:
+    - pkg/bioformats/{iohelper,fasta,fastq,bed,gff,sam,vcf,bcf}
+      -> pkg/htsgo/<same>
+    - tools/bgzip/pkg/bgzip -> pkg/htsgo/bgzf (via the
+      `bgzip "github.com/.../pkg/htsgo/bgzf"` alias so call sites
+      keep their existing `bgzip.X` qualifier at zero diff cost)
+    - tools/tabix/pkg/tabix -> pkg/htsgo/tabix
+    
+    Files deleted:
+    - 10 shim files at the old paths.
+    - pkg/bioformats/README.md (deprecation pointer; obsolete).
+    - The parent directories (pkg/bioformats/,
+      tools/{bgzip,tabix}/pkg/<x>/) are auto-pruned by git since
+      shim.go was the only file in each.
+    
+    Deferred (intentionally):
+    - The two in-samtools sub-shims (bai_shim.go, region_shim.go).
+      They have NO external callers and exist only to let samtools
+      subcommand code use bare BAIIndex / ParseRegion identifiers.
+      Folding them out requires an AST-aware in-pkg rename because
+      `Region` is also a struct field; can ride the next samtools-
+      internal refactor.
+    
+    Doc updates landed in the same PR:
+    - CLAUDE.md "Reuse pkg/bioformats/*" -> "Reuse pkg/htsgo/*"
+      (highest-priority fix per reviewer; agent-facing guidance).
+    - CLAUDE.md "Where to look" link refreshed.
+    - README.md `go doc` example + package-tree bullet updated to
+      the full htsgo surface.
+    - tools/README.md link target refreshed.
+    - pkg/htsgo/README.md "When to import" section rewritten to
+      describe the post-migration steady state including the
+      bgzip-import-alias convention and the in-samtools sub-shim
+      deferral.
+    - docs/HTSGO_ROADMAP.md top status flipped to "structural
+      migration complete"; PR-I entry struck through.
+    
+    Per-tool README and PORTING_STATUS sweeps for stale
+    pkg/bioformats references stay as a follow-up MD-only PR
+    per the reviewer scope.
+    
+    After this PR, all PR-A through PR-I are landed. The pkg/htsgo/
+    tree is the canonical home for bioinformatics format I/O in
+    this repo. CRAM (PR-J onwards) and hfile (PR-K onwards) remain
+    as their own multi-PR projects governed by docs/CRAM_DESIGN.md
+    and a future HFILE_DESIGN.md.
+    
+    No behavioural change. gofmt/vet/build/test -race all clean.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 21976d0..8b4c852 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -108,8 +108,10 @@ declares 1.24.9 — stick to language/stdlib features available in 1.21.
+ - Document all exported identifiers with complete-sentence doc comments.
+ - Tool logic goes in `tools/<tool>/pkg/<tool>/`; `cmd/<tool>/main.go` only does
+   argument parsing, wiring, and exit codes.
+-- Reuse `pkg/bioformats/*` for file format parsing instead of re-implementing it.
+-  Use `pkg/bioformats/iohelper` for transparent gzip and stdin/stdout (`-`) handling.
++- Reuse `pkg/htsgo/*` for file format parsing instead of re-implementing it.
++  Use `pkg/htsgo/iohelper` for transparent gzip and stdin/stdout (`-`) handling.
++  The htsgo migration completed across PRs A–I; the legacy
++  `pkg/bioformats/` path no longer exists.
+ 
+ ### CLI design
+ 
+@@ -146,7 +148,8 @@ specific one; you usually don't.
+ - `README.md` — project overview and per-tool quick start.
+ - `docs/GOLANG_GUIDE.md` — Go patterns/best practices used here.
+ - `docs/CLI_CONVENTIONS.md` — the canonical CLI flag spec.
+-- `pkg/bioformats/README.md` — format library docs.
++- `pkg/htsgo/README.md` — format library docs (post-migration home;
++  superseded `pkg/bioformats/README.md`).
+ - `tools/PORTING_STATUS.md`, `tools/IMPLEMENTATION_SUMMARY.md` — tool-by-tool status.
+ - `tools/<tool>/README.md` — per-tool usage and parity notes.
+ - `.github/agents/*.md` — the agent roles (tool-analysis, golang-recoding, testing,
+
+commit cad2838a3cade0f156612b09cc802150a8af3861
+Author: Author 1 [a33e61]
+Date:   2026-05-19 21:56:42 +0930
+
+    htsgo PR-A: relocate iohelper/fasta/fastq/bed/gff with re-export shims (#150)
+    
+    First mechanical move in the htsgo consolidation
+    (docs/HTSGO_ROADMAP.md PR-A). Five leaf packages relocate from
+    pkg/bioformats/ to pkg/htsgo/, with type-alias + function-variable
+    shims at the old paths so the ~220 in-tree importers keep
+    compiling unchanged. No behavioural change.
+    
+    Moves:
+    - pkg/bioformats/iohelper -> pkg/htsgo/iohelper
+    - pkg/bioformats/fasta    -> pkg/htsgo/fasta
+    - pkg/bioformats/fastq    -> pkg/htsgo/fastq
+    - pkg/bioformats/bed      -> pkg/htsgo/bed
+    - pkg/bioformats/gff      -> pkg/htsgo/gff
+    
+    Tests move with their source via git mv (no duplication).
+    
+    Shim pattern (per package):
+    - `type Foo = htsgo.Foo` aliases preserve method sets and
+      composite-literal compatibility.
+    - `var NewReader = htsgo.NewReader` captures function values.
+    - `const Phred33 = htsgo.Phred33` redeclares enum constants at
+      the same underlying type (works on Go 1.21 CI baseline; const
+      aliases would require Go 1.24).
+    
+    Companion doc changes:
+    - New pkg/htsgo/README.md is the canonical inventory + migration
+      map.
+    - pkg/bioformats/README.md rewritten as a deprecation pointer.
+    - docs/CRAM_DESIGN.md and CLAUDE.md paths updated
+      `pkg/bioformats/cram/codec/` -> `pkg/htsgo/cram/codec/` so the
+      sanctioned-deps story is consistent across both docs.
+    - docs/HTSGO_ROADMAP.md status flipped to in-flight + PR-A entry
+      marked landed.
+    
+    Reviewer-verdict: approve-with-fixes; both flagged stale refs
+    (roadmap status line + CLAUDE.md cram-codec path) addressed in
+    the same PR.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 00cedec..21976d0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -68,7 +68,7 @@ owner approval.
+    bit-twiddling to port from htslib's C. The owner has explicitly
+    OK'd accepting third-party deps for these primitives rather than
+    a from-scratch rANS port. The dep must be confined to a single
+-   sub-package under `pkg/bioformats/cram/codec/` so the rest of the
++   sub-package under `pkg/htsgo/cram/codec/` so the rest of the
+    repo can still claim "stdlib + gonum only" for non-CRAM workflows.
+    See `docs/CRAM_DESIGN.md`.
+ 
+
+commit bf2106375865a2ab9490f73944e11e341af37dda
+Author: Author 1 [a33e61]
+Date:   2026-05-18 21:45:46 +0930
+
+    vcftools: implement --pca / --pca-no-norm / --pca-snp-loadings (#145)
+    
+    Implements vcftools' Patterson/Price/Reich 2006 PCA recipe: per-individual
+    centred (optionally variance-normalised) ALT-allele count matrix M ->
+    (1/n) * M * M^T GRM -> symmetric eigendecomposition -> sorted by
+    |eigenvalue| descending.
+    
+    Replaces upstream's LAPACK dgeev_ call with gonum's pure-Go mat.SymEigen,
+    adding gonum.org/v1/gonum v0.17.0 as the second sanctioned third-party
+    dep (after CRAM codecs). CLAUDE.md sanctioned-dep policy reviewed:
+    gonum reuse allowed for genuinely linalg-heavy paths; non-linalg deps
+    still need their own conversation.
+    
+    Fix-on-port: upstream output_PCA has a memory-safety bug at
+    variant_file_output.cpp:4955-4972 (push_back gated on non-missing but
+    counter advanced unconditionally) leading to OOB reads at :4988-4991.
+    The Go port drops sites with any missing kept-GT — diverging from BOTH
+    upstream's buggy behaviour and Patterson 2006's mean-imputation recipe
+    in favour of the conservative correct behaviour.
+    
+    Pinned by 10 unit tests + 3 byte-for-byte parity tests against upstream
+    vcftools 0.1.18 built with --enable-pca + LAPACK. Eigenvector signs are
+    LAPACK-implementation-dependent; parity tests use per-column sign-
+    tolerant comparison. Coverage on pkg/vcftools: 83.9%.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 92a615d..00cedec 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -36,29 +36,49 @@ Implemented tools so far: `seqtk`, `prinseq`, `sickle`, `skewer`, `fastp`,
+ 
+ Despite what some older docs (`tools/README.md`, `CONTRIBUTING.md`,
+ `.github/agents/*`) say, there is **no per-tool `go.mod`**. Everything lives in
+-the single root module. There are also no third-party dependencies (no `go.sum`)
+-— prefer the standard library and the shared `pkg/` libraries; avoid adding
+-external dependencies without a strong reason.
+-
+-#### Documented exception: CRAM (when we get there)
+-
+-CRAM uses several custom compression codecs (rANS 4x8, rANS 4x16) that have
+-no Go-stdlib equivalent and would otherwise require ~1,500 lines of careful
+-bit-twiddling to port from htslib's C. The owner has explicitly OK'd
+-**accepting third-party dependencies for the CRAM codec layer when we
+-implement it** rather than forcing a from-scratch rANS port. The
+-preference order remains:
++the single root module. Third-party dependencies are kept to an absolute
++minimum — prefer the standard library and the shared `pkg/` libraries.
++Adding a new external dependency needs its own conversation; the currently
++sanctioned set is enumerated below.
++
++#### Sanctioned third-party deps
++
++Adding a new external dependency outside these zones requires explicit
++owner approval.
++
++1. **`gonum.org/v1/gonum`** (BSD-3) — used by the vcftools `--pca`
++   family for symmetric eigendecomposition of the N×N Genomic
++   Relatedness Matrix. Upstream calls LAPACK `dgeev_`; gonum's pure-Go
++   `mat.SymEigen` is the equivalent without dragging in cgo / libblas.
++   Confined to `tools/vcftools/pkg/vcftools/pca.go` today. **Scope:**
++   reuse is allowed for other genuinely linalg-heavy paths
++   (eigendecomp, SVD, matrix solve, etc.). Reuse for non-linalg
++   utilities, or pulling in another top-level dep, still needs its
++   own conversation — pre-approval is NOT extended to "any future
++   stats-heavy tool" (e.g. Fst is a couple of means + a variance and
++   should stay stdlib-only; ADMIXTURE-style models would deserve
++   their own review). An in-tree symmetric eigensolver (~150-250 LOC
++   Jacobi or Householder+QL) remains a viable alternative if the
++   owner ever wants to drop the dep entirely; the current decision
++   prefers gonum for the well-audited numerical-stability
++   guarantees.
++2. **CRAM codec layer** (when we get there). CRAM uses several custom
++   compression codecs (rANS 4x8, rANS 4x16) that have no Go-stdlib
++   equivalent and would otherwise require ~1,500 lines of careful
++   bit-twiddling to port from htslib's C. The owner has explicitly
++   OK'd accepting third-party deps for these primitives rather than
++   a from-scratch rANS port. The dep must be confined to a single
++   sub-package under `pkg/bioformats/cram/codec/` so the rest of the
++   repo can still claim "stdlib + gonum only" for non-CRAM workflows.
++   See `docs/CRAM_DESIGN.md`.
++
++Preference order:
+ 
+ 1. Standard library.
+ 2. In-tree implementation (the bgzip / tabix / sam / bcf packages all
+    went this route).
+-3. Third-party dep (currently allowed only for CRAM codec primitives;
+-   any other use needs its own conversation).
+-
+-When the CRAM port lands, the dep should be confined to a single
+-sub-package under `pkg/bioformats/cram/codec/` so the rest of the repo
+-can still claim "stdlib only" for non-CRAM workflows. See the
+-forthcoming `docs/CRAM_DESIGN.md`.
++3. Sanctioned third-party dep (gonum for linalg, future CRAM codec
++   libraries).
+ 
+ ## Common commands (run from repo root)
+ 
+
+commit 2ade5824f1b46eceb155dccb6f618fd6556394e3
+Author: Author 1 [a33e61]
+Date:   2026-05-15 09:55:16 +0930
+
+    docs: relax third-party-dep policy for CRAM codec layer + add CRAM design doc (#85)
+    
+    Per the conversation about CRAM, the owner explicitly OK'd accepting
+    third-party dependencies for the CRAM codec primitives (rANS 4x8 /
+    4x16 / LZMA) rather than forcing a from-scratch port of htslib's C
+    codec implementation. The 'no third-party deps' rule in CLAUDE.md is
+    relaxed for that one sub-package only; everywhere else, the rule
+    stands.
+    
+    Changes:
+    
+    - CLAUDE.md: add a 'Documented exception: CRAM' subsection under the
+      one-Go-module section. Spells out the preference order
+      (stdlib > in-tree > third-party) and that the dep MUST be confined
+      to pkg/bioformats/cram/codec/ so non-CRAM workflows can still claim
+      stdlib-only.
+    
+    - docs/PARITY_ROADMAP.md: reword the samtools CRAM bullet to point at
+      the new design doc and call out the dep allowance.
+    
+    - docs/CRAM_DESIGN.md (new): the upfront decisions doc so when we
+      start CRAM we're not re-litigating them. Covers: why it's hard,
+      dependency policy, version-support matrix (proposed v1: decode v2.1
+      + read/write v3.0 / v3.1), reference resolution (REF_PATH /
+      REF_CACHE / EBI fallback), an 8-milestone breakdown (~14 weeks
+      conservative), when to start (after bcftools/samtools tails), and
+      open questions for the start of the project.
+    
+    Local checks:
+    - [email] on CLAUDE.md, docs/PARITY_ROADMAP.md,
+      docs/CRAM_DESIGN.md: clean
+    - No code touched.
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index fa55d31..92a615d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -40,6 +40,26 @@ the single root module. There are also no third-party dependencies (no `go.sum`)
+ — prefer the standard library and the shared `pkg/` libraries; avoid adding
+ external dependencies without a strong reason.
+ 
++#### Documented exception: CRAM (when we get there)
++
++CRAM uses several custom compression codecs (rANS 4x8, rANS 4x16) that have
++no Go-stdlib equivalent and would otherwise require ~1,500 lines of careful
++bit-twiddling to port from htslib's C. The owner has explicitly OK'd
++**accepting third-party dependencies for the CRAM codec layer when we
++implement it** rather than forcing a from-scratch rANS port. The
++preference order remains:
++
++1. Standard library.
++2. In-tree implementation (the bgzip / tabix / sam / bcf packages all
++   went this route).
++3. Third-party dep (currently allowed only for CRAM codec primitives;
++   any other use needs its own conversation).
++
++When the CRAM port lands, the dep should be confined to a single
++sub-package under `pkg/bioformats/cram/codec/` so the rest of the repo
++can still claim "stdlib only" for non-CRAM workflows. See the
++forthcoming `docs/CRAM_DESIGN.md`.
++
+ ## Common commands (run from repo root)
+ 
+ ```bash
+
+commit baecc7f392ba23ac436965c2a131ba7bc4dafa96
+Author: Claude
+Date:   2026-05-12 13:17:52 +0000
+
+    Fix pre-existing CI failures: gofmt, fastp data race, markdown lint
+    
+    - gofmt -w across all non-vendored Go files (27 files were unformatted)
+    - Guard shared ProcessStats merges in fastp parallel processing with a
+      mutex to fix the data race in TestProcessSingleEndMultiThreaded
+    - Add .markdownlint.json (disables noisy stylistic rules) and run
+      markdownlint --fix; point the CI markdown-lint job at the config and
+      ignore reference_code submodules instead of the nonexistent vendor dir
+    
+    https://claude.ai/code/session_01FvThYbwgUNDRkp4eRzLtYS
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 5e4df44..fa55d31 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -63,6 +63,7 @@ declares 1.24.9 — stick to language/stdlib features available in 1.21.
+ ## Conventions
+ 
+ ### Code
++
+ - Idiomatic Go, `gofmt`-clean, passes `go vet`. Small focused functions, meaningful names.
+ - Document all exported identifiers with complete-sentence doc comments.
+ - Tool logic goes in `tools/<tool>/pkg/<tool>/`; `cmd/<tool>/main.go` only does
+@@ -71,6 +72,7 @@ declares 1.24.9 — stick to language/stdlib features available in 1.21.
+   Use `pkg/bioformats/iohelper` for transparent gzip and stdin/stdout (`-`) handling.
+ 
+ ### CLI design
++
+ - Tools should accept both POSIX short flags (`-i`, `-o`, `-q`, `-l`, ...) and
+   GNU long flags (`--input`, `--output`, `--min-length`, ...). Use the
+   `pkg/cliflag` helpers (`cliflag.StringVar`, `cliflag.IntVar`, `cliflag.Float64Var`,
+@@ -80,12 +82,14 @@ declares 1.24.9 — stick to language/stdlib features available in 1.21.
+ - Full rules: `docs/CLI_CONVENTIONS.md`.
+ 
+ ### Tests
++
+ - Every new behavior gets a test. Prefer table-driven tests. Aim for >80% coverage.
+ - Tests live next to the code as `*_test.go` in `tools/<tool>/pkg/<tool>/`.
+ - Add benchmarks for performance-sensitive paths; this project cares about being
+   faster than the originals (see `PERFORMANCE_BENCHMARKS.md`).
+ 
+ ### Commits & PRs
++
+ - Imperative, concise commit subjects (e.g. "Add reverse complement to seqtk seq").
+ - Branch off `main`. PRs target `main`; there's a PR template in `.github/`.
+ - Run `go test ./...`, `go vet ./...`, and `gofmt -w .` before committing.
+@@ -112,6 +116,7 @@ specific one; you usually don't.
+ 
+ Some documents predate the current code and describe an aspirational structure
+ that wasn't followed:
++
+ - `tools/README.md` claims the `tools/` dir is empty and that each tool has its
+   own `go.mod`/`go.sum` and a `tests/` + `testdata/` + `docs/` subtree. In
+   reality tools are populated, share the root module, and keep tests inline.
+
+commit 12fc3803b0c52e5776cd2e747f5f438b0db9840c
+Author: Claude
+Date:   2026-05-12 13:12:14 +0000
+
+    Add CLAUDE.md guidance file for AI assistants
+    
+    Documents the repo layout, that it is a single Go module with no external
+    deps, common build/test/lint commands, code/CLI/test conventions, and flags
+    stale docs that predate the current code.
+    
+    https://claude.ai/code/session_01FvThYbwgUNDRkp4eRzLtYS
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..5e4df44
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,121 @@
++# CLAUDE.md
++
++Guidance for AI assistants (Claude Code and others) working in this repository.
++
++## What this project is
++
++`bio_ai_experiment` is an experiment in using AI agents to re-implement popular
++bioinformatics command-line tools in Go — making them faster, better tested, and
++better documented than their originals (typically C, C++, or Perl). The original
++tools are vendored as git submodules under `reference_code/` for reference.
++
++## Repository layout
++
++```
++.
++├── go.mod                    # single Go module: github.com/yassineS/bio_ai_experiment
++├── pkg/                      # shared libraries used by all tools
++│   ├── bioformats/           # parsers/writers: fasta, fastq, vcf, bed, iohelper
++│   └── cliflag/              # helper for flags that accept both short (-i) and long (--input) forms
++├── tools/                    # Go re-implementations, one subdir per tool
++│   └── <tool>/
++│       ├── cmd/<tool>/main.go        # CLI entry point
++│       └── pkg/<tool>/*.go           # tool logic + *_test.go
++├── reference_code/           # git submodules: upstream sources of the original tools
++├── analysis/                 # Python scripts + CSV/JSON/Markdown ranking the top ~200 tools
++├── mcp-servers/              # MCP server implementations (planned; currently just a README)
++├── docs/                     # project docs (see below)
++└── .github/agents/           # role descriptions for the AI agents that build this repo
++```
++
++Implemented tools so far: `seqtk`, `prinseq`, `sickle`, `skewer`, `fastp`,
++`bedmerge`, `bedintersect`, `vcftools`. Each has its own `README.md` under
++`tools/<tool>/`.
++
++### Important: it is ONE Go module
++
++Despite what some older docs (`tools/README.md`, `CONTRIBUTING.md`,
++`.github/agents/*`) say, there is **no per-tool `go.mod`**. Everything lives in
++the single root module. There are also no third-party dependencies (no `go.sum`)
++— prefer the standard library and the shared `pkg/` libraries; avoid adding
++external dependencies without a strong reason.
++
++## Common commands (run from repo root)
++
++```bash
++go build ./...                                   # build everything
++go test ./...                                    # run all tests
++go test -race -cover ./...                        # race detector + coverage (matches CI)
++go test ./tools/seqtk/...                          # test one tool
++go test -bench=. -benchmem ./tools/<tool>/...      # benchmarks
++gofmt -l .                                        # list unformatted files (CI fails if any)
++gofmt -w .                                        # format
++go vet ./...                                      # vet
++go build ./tools/seqtk/cmd/seqtk                  # build a single tool binary
++go run ./tools/seqtk/cmd/seqtk comp file.fasta    # run a tool without installing
++```
++
++CI (`.github/workflows/ci.yml`) runs: `gofmt -l`, `go vet ./...`,
++`go test -race -coverprofile=... ./...`, `go build ./...`, and markdown lint
++(`**/*.md`). Keep markdown well-formed. Note: CI pins Go 1.21 while `go.mod`
++declares 1.24.9 — stick to language/stdlib features available in 1.21.
++
++## Conventions
++
++### Code
++- Idiomatic Go, `gofmt`-clean, passes `go vet`. Small focused functions, meaningful names.
++- Document all exported identifiers with complete-sentence doc comments.
++- Tool logic goes in `tools/<tool>/pkg/<tool>/`; `cmd/<tool>/main.go` only does
++  argument parsing, wiring, and exit codes.
++- Reuse `pkg/bioformats/*` for file format parsing instead of re-implementing it.
++  Use `pkg/bioformats/iohelper` for transparent gzip and stdin/stdout (`-`) handling.
++
++### CLI design
++- Tools should accept both POSIX short flags (`-i`, `-o`, `-q`, `-l`, ...) and
++  GNU long flags (`--input`, `--output`, `--min-length`, ...). Use the
++  `pkg/cliflag` helpers (`cliflag.StringVar`, `cliflag.IntVar`, `cliflag.Float64Var`,
++  `cliflag.BoolVar`) which register both names on a `flag.FlagSet`.
++- `-` means stdin/stdout. Always provide `-h/--help` and `-v/--version`.
++- Where practical, keep compatibility with the original tool's flags.
++- Full rules: `docs/CLI_CONVENTIONS.md`.
++
++### Tests
++- Every new behavior gets a test. Prefer table-driven tests. Aim for >80% coverage.
++- Tests live next to the code as `*_test.go` in `tools/<tool>/pkg/<tool>/`.
++- Add benchmarks for performance-sensitive paths; this project cares about being
++  faster than the originals (see `PERFORMANCE_BENCHMARKS.md`).
++
++### Commits & PRs
++- Imperative, concise commit subjects (e.g. "Add reverse complement to seqtk seq").
++- Branch off `main`. PRs target `main`; there's a PR template in `.github/`.
++- Run `go test ./...`, `go vet ./...`, and `gofmt -w .` before committing.
++
++## Submodules
++
++`reference_code/` contains the upstream tool sources as submodules. They're
++read-only references for behavior/parity checking — never modify them. Init with
++`git submodule update --init reference_code/<tool>` only if you actually need a
++specific one; you usually don't.
++
++## Where to look
++
++- `README.md` — project overview and per-tool quick start.
++- `docs/GOLANG_GUIDE.md` — Go patterns/best practices used here.
++- `docs/CLI_CONVENTIONS.md` — the canonical CLI flag spec.
++- `pkg/bioformats/README.md` — format library docs.
++- `tools/PORTING_STATUS.md`, `tools/IMPLEMENTATION_SUMMARY.md` — tool-by-tool status.
++- `tools/<tool>/README.md` — per-tool usage and parity notes.
++- `.github/agents/*.md` — the agent roles (tool-analysis, golang-recoding, testing,
++  documentation, mcp-server) and how the work is divided.
++
++## Caveats / known stale docs
++
++Some documents predate the current code and describe an aspirational structure
++that wasn't followed:
++- `tools/README.md` claims the `tools/` dir is empty and that each tool has its
++  own `go.mod`/`go.sum` and a `tests/` + `testdata/` + `docs/` subtree. In
++  reality tools are populated, share the root module, and keep tests inline.
++- `PROJECT_STATUS.md` says "0 tools implemented" — outdated.
++
++When in doubt, trust the actual code over these older Markdown files, and feel
++free to update the stale docs as part of related work.

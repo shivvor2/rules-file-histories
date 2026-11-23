@@ -1,0 +1,3276 @@
+commit b0cb57fbdc5e5b34e5ad55f04be00ac7140dd6fd
+Author: Author 1 [ff72b4]
+Date:   2026-10-03 03:32:02 +0900
+
+    版上げの PR でも CI を飛ばす (#149)
+    
+    Actions が作った版上げの PR にも pull_request の CI が承認待ちで作られ、承認すると
+    changes が push 以外を「回す」と判定していたため test が走っていた。PR では向き先の
+    コミットと比べ、版だけの変更なら同じく飛ばす。
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index efb0011..6099955 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -56,7 +56,7 @@ npx vitest run -t "テスト名の一部"
+ - リリースは Actions の **Bump version**（手動実行）が版上げの PR を作り、マージで `tag-release.yml` が
+   タグを打って `release.yml` を起動する（手元からの `v*` タグの push でも動く）。GITHUB_TOKEN の push は
+   他のワークフローを起動しないため、Release は `gh workflow run` で明示的に起動している。版上げは版しか変えないので
+-  CI を回さない（PR では起動せず、マージ後の main では `ci.yml` の `changes` が `scripts/version-bump.mjs` で見分けて飛ばす）。
++  CI を回さない（PR でもマージ後の main でも、`ci.yml` の `changes` が `scripts/version-bump.mjs` で見分けて飛ばす）。
+   node_modules のキャッシュのキーも、版を除いた lockfile から作る。
+   whisper-cli と node_modules のキャッシュは **main の CI が作り、Release は読むだけ**（タグの実行が
+   保存したキャッシュは次のタグから見えない）。キーは `ci.yml` と `release.yml` で揃える。Secrets に
+
+commit c26fdc58b7fac754a87eb59977b27bf8c49935bc
+Author: Author 1 [ff72b4]
+Date:   2026-10-03 03:21:33 +0900
+
+    Release を Draft で作る・版上げだけの変更では CI を回さない (#147)
+    
+    * Release を Draft で作り、公開してから Homebrew の cask を更新する
+    
+    成果物を手で確かめてから公開できるよう、release.yml は Release を Draft で作る。
+    cask の更新は release.yml から外し、公開（release: published）で動く
+    publish-release.yml に移した。Draft の dmg は公開の URL から落とせないため、
+    Draft の間に cask を進めると brew upgrade が失敗する。プレリリースでは更新しない。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 版上げだけの変更では CI を回さない
+    
+    版上げは package.json と package-lock.json の版しか変えず、中身は main と同じなので、
+    macOS と Windows のランナーで確かめ直しても同じ結果にしかならない。
+    
+    - bump-version.yml: 版上げの PR で CI を起動しない（main に必須のチェックは無い）
+    - ci.yml: changes のジョブで、main への push が版だけの変更なら test と test-windows を飛ばす
+    - node_modules のキャッシュのキーを、版を除いた lockfile の中身から作る。
+      lockfile 全体のハッシュだと版上げのたびに変わり、Release が毎回キャッシュを外していた
+    
+    判定は scripts/version-bump.mjs（テスト付き）。迷ったら CI を回す側に倒す。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c760022..efb0011 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -55,13 +55,17 @@ npx vitest run -t "テスト名の一部"
+   確かめるときは `npm run build:whisper` のビルドを設定でパス指定する（ADR-007 / ADR-026）。
+ - リリースは Actions の **Bump version**（手動実行）が版上げの PR を作り、マージで `tag-release.yml` が
+   タグを打って `release.yml` を起動する（手元からの `v*` タグの push でも動く）。GITHUB_TOKEN の push は
+-  他のワークフローを起動しないため、CI と Release は `gh workflow run` で明示的に起動している。
++  他のワークフローを起動しないため、Release は `gh workflow run` で明示的に起動している。版上げは版しか変えないので
++  CI を回さない（PR では起動せず、マージ後の main では `ci.yml` の `changes` が `scripts/version-bump.mjs` で見分けて飛ばす）。
++  node_modules のキャッシュのキーも、版を除いた lockfile から作る。
+   whisper-cli と node_modules のキャッシュは **main の CI が作り、Release は読むだけ**（タグの実行が
+   保存したキャッシュは次のタグから見えない）。キーは `ci.yml` と `release.yml` で揃える。Secrets に
+   `MAC_CERT_P12_BASE64` / `MAC_CERT_PASSWORD`（署名）と `APPLE_ID` /
+   `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID`（公証）が揃えば正式に署名・公証し、
+   無ければ ad-hoc 署名になる。Windows の NSIS のインストーラは `release.yml` の `build-windows` が作る（署名なし）。
+-  Release は `prepare` が先に作り、`SHA256SUMS.txt` は `checksums` が両方の OS の成果物からまとめて作る。
++  Release は `prepare` が先に **Draft** で作り、`SHA256SUMS.txt` は `checksums` が両方の OS の成果物からまとめて作る。
++  成果物を手で確かめてから GitHub の画面で公開すると、`publish-release.yml` が Homebrew の cask を更新する
++  （Draft の dmg は公開の URL から落とせないので、cask は公開まで進めない。プレリリースでは更新しない）。
+   手元で作るときは `npm run package:win`。
+ - `npm run lint` は **oxlint**（`.oxlintrc.json`）。TypeScript 7 が従来の JS コンパイラ
+   API を公開しなくなり typescript-eslint が動かないため、ESLint ではなく oxlint を使う。
+
+commit e30dff516fae9ef0d27134f2199b2246f5b35aee
+Author: Author 1 [ff72b4]
+Date:   2026-10-02 22:00:16 +0900
+
+    Windows: インストーラを作り、Release に載せる (#146)
+    
+    * Release で Windows のインストーラも作って載せる
+    
+    windows-latest のジョブ（build-windows）で whisper-cli（main の CI のキャッシュ）と補助プログラムを
+    そろえ、NSIS のインストーラを作って Release に添付する。同梱物の欠け、CUDA 版の混入、app.asar の
+    膨らみ（files の指定が崩れてリポジトリが丸ごと入る）を確かめてから添付する。
+    
+    macOS と Windows のジョブが並ぶので、Release は prepare のジョブが先に 1 度だけ作る（両方が
+    「無ければ作る」をすると競合する）。SHA256SUMS.txt は checksums のジョブが両方の成果物から
+    まとめて作る（各ジョブが --clobber で上げると、後から終わった方が先の分を消す）。Release の本文に
+    Windows の SmartScreen の手順を足す。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * whisper-cli のパスの説明を OS ごとに分ける
+    
+    「Homebrew で入れた場合は whisper-cli のままで動きます」は Windows に当てはまらない。Windows では、
+    whisper-cli のままなら同梱版を使い、別にビルドしたものを使うときだけパスを指定すると案内する。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Windows の配布と SmartScreen の手順を README・ADR-048・CLAUDE.md に書く
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Windows のアンインストールでアプリのデータも消す
+    
+    アンインストールしても %APPDATA% にモデル（約 6GB）・作業用の WAV・意味検索の索引・設定が残っていた。
+    ADR-023 が自動のクリーンアップを見送ったのは macOS に消すきっかけが無いからで、Windows には
+    アンインストーラがあるので、deleteAppDataOnUninstall で消す。新しい版での上書きでは electron-builder が
+    消さない。会議の録音は利用者が選んだ保存先にあり、消さない。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 89977b0..c760022 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -60,7 +60,9 @@ npx vitest run -t "テスト名の一部"
+   保存したキャッシュは次のタグから見えない）。キーは `ci.yml` と `release.yml` で揃える。Secrets に
+   `MAC_CERT_P12_BASE64` / `MAC_CERT_PASSWORD`（署名）と `APPLE_ID` /
+   `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID`（公証）が揃えば正式に署名・公証し、
+-  無ければ ad-hoc 署名になる。
++  無ければ ad-hoc 署名になる。Windows の NSIS のインストーラは `release.yml` の `build-windows` が作る（署名なし）。
++  Release は `prepare` が先に作り、`SHA256SUMS.txt` は `checksums` が両方の OS の成果物からまとめて作る。
++  手元で作るときは `npm run package:win`。
+ - `npm run lint` は **oxlint**（`.oxlintrc.json`）。TypeScript 7 が従来の JS コンパイラ
+   API を公開しなくなり typescript-eslint が動かないため、ESLint ではなく oxlint を使う。
+   `react/set-state-in-effect` と一部の `jsx-a11y` は既知の未対応として警告に留めてある
+
+commit d112d7db9df212ab275d7f1673c1e35cbcd8f822
+Author: Author 1 [ff72b4]
+Date:   2026-10-02 21:35:29 +0900
+
+    Windows: 画面・メニュー・トレイ・通知を実機で確かめ、見つかった問題を直す (#145)
+    
+    * Windows のメニューを UI の言語にそろえる
+    
+    Windows では役割のメニュー（ファイル・編集・ウィンドウ・ヘルプ）が Electron の既定の英語のまま出て、
+    「File・録音・Edit・表示」と日英が混ざっていた。macOS は OS が訳すが Windows は訳さないので、
+    Windows では役割の項目にも文言の表の名前とアクセスキー（(&F) など）を付ける。macOS は今まで通り
+    OS の訳に任せる。組み立ては純粋な関数（applicationMenuTemplate）に移してテストする。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Windows のトレイのアイコンをタスクバーの明暗に合わせ、左クリックでウィンドウを出す
+    
+    待機中のアイコンは黒のテンプレート画像で、macOS では OS が明暗に合わせて塗るが、Windows では
+    setTemplateImage が効かず、ダークのタスクバーでほとんど見えなかった。タスクバーがダークなら白く塗る
+    （形はそのまま、色を透明度に合わせる）。テーマが変わったら作り直す。Windows の慣例に合わせて、
+    左クリックでウィンドウを出し、右クリックでメニューを出す。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * テスト録音のボタンが狭い幅で 2 行に折れないようにする
+    
+    英語の UI で最小幅（900px）にすると、横の説明が長いぶんボタンが押し縮められて「Test / Recording」と
+    折れていた。折り返すのは説明だけにする。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Windows の画面・メニュー・トレイ・通知の実機での確認を ADR-048 と CLAUDE.md に書く
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Windows のウィンドウとタスクバーに Exolobe のアイコンを出す
+    
+    BrowserWindow に icon を渡しておらず、開発中は Electron の既定のアイコンがウィンドウの左上と
+    タスクバーに出ていた。build/icon.png を electron-vite の ?asset で読み込み、macOS 以外のウィンドウに渡す。
+    macOS のウィンドウにはアイコンが出ず、Dock はアプリのアイコンを使うので渡さない。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f4dad49..89977b0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -365,7 +365,12 @@ agent-browser connect 9222
+ - `HOME` の付け替えは要らない（Windows の userData は `--user-data-dir` だけで決まる）。
+ - `electron out/main/index.js` で起動すると、「このアプリについて」の版は Electron の版になる
+   （package.json の無い `out/main` がアプリのパスになるため）。`npm run dev` なら正しい。
+-- ウィンドウ枠ごと撮る `screencapture` に当たるものは無い。ページの描画は `agent-browser screenshot` で撮る。
++- ウィンドウ枠ごと撮る `screencapture` に当たるものは無い。ページの描画は `agent-browser screenshot` で撮る。枠やメニューバーまで
++  見るときは、PowerShell で `GetWindowRect` と `Graphics.CopyFromScreen` を使い、**アプリのウィンドウの範囲だけ**を撮る
++  （画面全体を撮ると、利用者が開いている別の内容が写り込む）。
++- 通知は画面を撮らずに、`ToastNotificationManager.History.GetHistory('io.github.eddybean.exolobe')` で中身（本文・ボタン）を読む。
++- このセッションから送ったキー入力（`keybd_event` / SendKeys）では、グローバルショートカットが反応しなかった。登録できているかは、
++  同じ組み合わせを `RegisterHotKey` で取りに行き、失敗する（Exolobe が握っている）ことで確かめ、押したときの動きは手で確かめる。
+ - **agent-browser の出力をパイプに通さない**（`| head` など）。最初の呼び出しで起動する常駐プロセスがパイプを
+   握ったままになり、コマンドが返らない。見たいときはファイルへリダイレクトしてから読む。
+ - `npm install -g agent-browser` を mise の Node で入れたら `mise reshim` する。しないと PATH に出てこない。
+
+commit b40ed73f9365ad7b1ff17c8d6a8770ff7440569f
+Author: Author 1 [ff72b4]
+Date:   2026-10-02 20:10:21 +0900
+
+    Windows: 要約・話者識別・検索の推論を実機で動かし、メモリの見積もりを合わせる (#144)
+    
+    * node-llama-cpp の CUDA 版を読み込ませず、配布物からも外す
+    
+    CUDA 版（win-x64-cuda / -cuda-ext、約 530MB）は同梱しない（ADR-048）。getLlama に CUDA を除いて
+    自動で選ぶよう渡し、開発中（node_modules に CUDA 版がある）と配布版で選ぶ GPU を揃える。
+    electron-builder の files で CUDA 版と Arm 版を配布物から外す。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 空きメモリは macOS でだけ vm_stat を読み、それ以外は os.freemem() を使う
+    
+    Windows で毎回 /usr/bin/vm_stat の起動に失敗してから os.freemem() に落ちていた。Windows の os.freemem() は
+    「利用可能」（タスク マネージャーと同じ）を返し、OS 自身の見立てに合わせるという考え方に合うので、
+    最初からそれを使う。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Windows での推論とメモリの見積もりの実測を ADR-048 と CLAUDE.md に書く
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7787f75..f4dad49 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -344,6 +344,9 @@ npm run dev
+ - 補助プログラム（Rust）は C ランタイムを静的に組み込む（`native/*/.cargo/config.toml`）。whisper-cli は DLL に
+   分かれているので、Visual C++ ランタイムの DLL を `resources/bin` に一緒に置く。どちらも、ランタイムが入っていない
+   機体で起動しないのを避けるため。依存は `dumpbin /dependents` で確かめる。
++- node-llama-cpp は CUDA を除いて GPU を選ぶ（`llamaOptionsFor`）。CUDA 版のパッケージは開発中の node_modules にはあるが、
++  配布物からは外している（electron-builder.yml の files）。GPU 無しで確かめるときは `NODE_LLAMA_CPP_GPU=false` で起動する
++  （whisper-cli の Vulkan は別に動くので、VRAM の増減だけで要約が CPU だったと判断しない）。
+ - 保存先が exFAT など所有者を記録しないドライブだと、git が `dubious ownership` で止まる（`gh` も巻き込まれる）。
+   `git config --global --add safe.directory <パス>` を足すか、`gh` は `-R eddybean/exolobe` を付けて呼ぶ。
+ 
+
+commit 18545d525f069abbacb8e6a7a7803ad84081d110
+Author: Author 1 [ff72b4]
+Date:   2026-10-02 00:20:39 +0900
+
+    Windows: マイク使用の見張り（micwatch）を作る (#143)
+    
+    * Windows のマイク使用の見張り micwatch を Rust で作る
+    
+    有効な録音デバイスごとに WASAPI の音声セッションを列挙し、Active なものがあれば使用中として、
+    macOS 版と同じく状態が変わったときだけ 1 / 0 を 1 行出す。親（Electron の main）とその子孫の
+    セッションは除き、自分のマイク使用を数えない。TypeScript 側は stdin を渡さないので、親のプロセスを
+    自分で調べ、親が終わったら終わる。
+    
+    Swift 版と同じ native/micwatch に置き、npm run build:micwatch の入口を Node にして OS ごとに振り分ける。
+    setup と CI の Windows のジョブで作り、CI では自分の木の除外などの Rust のテストも走らせる。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Windows では実物の micwatch.exe で MicUsageProbe を確かめる
+    
+    Windows では #!/bin/sh の偽バイナリを spawn できないので、resources/bin の micwatch.exe があるときに、
+    起動直後の 1 行が届くことと、止めたら「使われていない」に戻ることを見る。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Windows の micwatch の作りと調べ方の比較を ADR-048 と CLAUDE.md に書く
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f9cc94b..7787f75 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -23,7 +23,7 @@ npm run build        # typecheck + electron-vite build
+ npm run package      # build + whisper-cli / micwatch / calendarevents / applelm のビルド + electron-builder
+ npm run setup        # macOS: whisper-cli を Homebrew で導入し、補助プログラムをビルド / Windows: 道具の有無を確かめる
+ npm run build:whisper  # whisper.cpp をビルド（macOS: Metal と Core ML / Windows: Vulkan と CPU、Vulkan SDK が要る）。配布版はこちら
+-npm run build:micwatch # micwatch（Swift）をビルド
++npm run build:micwatch # micwatch をビルド（macOS: Swift の main.swift / Windows: Rust、同じ native/micwatch に同居）
+ npm run build:calendarevents # calendarevents（Swift、カレンダー連携）をビルド
+ npm run build:applelm # applelm（Swift、Apple Intelligence での要約）をビルド
+ npm run build:syscapture # syscapture（Rust、Windows のシステム音声の取り込み）をビルド。Windows 専用
+@@ -116,7 +116,7 @@ electron API を持たないため、パスは `OMR_USER_DATA` / `OMR_RESOURCES`
+ | utilityProcess（`pipeline-worker`） | 文字起こし・話者識別・要約。ネイティブのクラッシュを隔離し、ジョブは 1 件ずつ直列 |
+ | utilityProcess（`search-worker`） | 意味検索（bge-m3 の埋め込み・索引の同期）。依頼は並行に受け、3 分使われなければ終了 |
+ | utilityProcess（`chat-worker`） | ライブラリ全体へのチャット（要約と同じ Gemma を使う）。生成は 1 件ずつ、2 分使われなければ終了（ADR-033） |
+-| 子プロセス（`micwatch`） | 他アプリのマイク使用を見張り、録音の開始忘れを知らせる（録音中は動かさない、ADR-027） |
++| 子プロセス（`micwatch`） | 他アプリのマイク使用を見張り、録音の開始忘れを知らせる（録音中は動かさない、ADR-027）。Windows 版は WASAPI の録音セッションを数え、親（main）以下のプロセスの木を除く |
+ | 子プロセス（`syscapture`） | Windows でシステム音声を WASAPI のプロセス loopback で取り込み、PCM を stdout に流す。このアプリの音は除き、stdin が閉じたら止まる（ADR-048） |
+ | 子プロセス（`calendarevents`） | 録音開始時に EventKit で重なる予定を引く。呼ぶたびに起動して終わる（ADR-040） |
+ | 子プロセス（`applelm`） | 要約のモデルに Apple Intelligence を選んだとき、パイプラインのワーカーが 1 回の応答ごとに起動する。設定画面の可否の表示は main が `status` で聞く（ADR-046） |
+@@ -333,7 +333,8 @@ npm run dev
+ - システム音声の取り込み（`syscapture.exe`）と録音の保存・音声の取り込み（`audioconv.exe`）は `npm run setup` か
+   `npm run build:syscapture` / `npm run build:audioconv` で作る（cargo が要る）。
+   実機での取り込みは `npm run test:manual` で確かめる（CI のランナーには音声デバイスが無い）。
+-- マイク使用の見張りの補助プログラムはまだ無いので、使えないのが正しい。
++- マイク使用の見張り（`micwatch.exe`）も `npm run setup` か `npm run build:micwatch` で作る。試すときは、マイクを使う側を
++  アプリの木の外で起動する（PowerShell の `Start-Process` など）。Node や Exolobe の子として起動すると、自分の使用として除かれる。
+ - whisper-cli は `npm run build:whisper` で `resources/bin` に作る（Vulkan SDK が要る。`npm run setup` も SDK があれば呼ぶ）。
+   開発中の Windows は、macOS と違って `resources/bin` の whisper-cli を使う（Homebrew に当たる入れ方が無いため）。
+   バックエンドは DLL に分かれている（`ggml-vulkan.dll` / `ggml-cpu-*.dll`）。CPU だけで確かめるときは、
+
+commit a79db4024b79de884e9fe3152829a7ed331e2468
+Author: Author 1 [ff72b4]
+Date:   2026-10-01 23:46:42 +0900
+
+    Windows: whisper-cli を Vulkan と CPU でビルドして同梱する (#142)
+    
+    * 補助プログラム（Rust）に C ランタイムを静的に組み込む
+    
+    syscapture と audioconv が vcruntime140.dll に依存していて、Visual C++ ランタイムの入っていない機体では
+    起動しなかった。単体の exe なので +crt-static で組み込む。.cargo/config.toml は作業ディレクトリから
+    探されるので、build-rust-helper.mjs は crate のディレクトリで cargo を呼ぶ。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Windows の whisper-cli を Vulkan と CPU でビルドして同梱する
+    
+    公式のリリース資産には x64 の Vulkan 版が無いので自前でビルドする。バックエンドを DLL に分けて実行時に
+    読み込み（GGML_BACKEND_DL）、GPU ドライバの無い機体でも CPU で動くようにする。CPU は命令セットごとの
+    DLL を作り、実行する機体で選ばせる。Visual C++ ランタイムの DLL は横に置く。
+    
+    npm run build:whisper の入口を Node にし、macOS は従来どおり build-whisper.sh を呼ぶ。setup は Vulkan SDK が
+    あれば whisper-cli も作り、開発中の Windows はリポジトリの resources/bin の whisper-cli を使う。
+    CI の Windows のジョブは main への push で whisper-cli のキャッシュを作る。あわせて、#141 で macOS のジョブに
+    入ってしまっていた補助プログラムのビルドを Windows のジョブへ移した。npm run package:win を足した。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 文字起こしの評価を Windows でも手元の録音で回せるようにする
+    
+    合成音声は macOS の say で作るので、macOS 以外では手元の録音（OMR_EVAL_EXTRA_DIR）だけで測り、基準は
+    取り直さない。手元の録音はキャッシュに写してから文字起こしする。WAV の隣に同じ名前で書かれる whisper の
+    出力が、正解の <名前>.json を上書きして消していたため。ケースごとにかかった時間も出す。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Windows の whisper-cli の作りと計測を ADR-048 と CLAUDE.md に書く
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7b2a95e..f9cc94b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -22,7 +22,7 @@ npm run test:watch
+ npm run build        # typecheck + electron-vite build
+ npm run package      # build + whisper-cli / micwatch / calendarevents / applelm のビルド + electron-builder
+ npm run setup        # macOS: whisper-cli を Homebrew で導入し、補助プログラムをビルド / Windows: 道具の有無を確かめる
+-npm run build:whisper  # whisper.cpp を Core ML 有効でビルド（配布版はこちら）
++npm run build:whisper  # whisper.cpp をビルド（macOS: Metal と Core ML / Windows: Vulkan と CPU、Vulkan SDK が要る）。配布版はこちら
+ npm run build:micwatch # micwatch（Swift）をビルド
+ npm run build:calendarevents # calendarevents（Swift、カレンダー連携）をビルド
+ npm run build:applelm # applelm（Swift、Apple Intelligence での要約）をビルド
+@@ -334,7 +334,15 @@ npm run dev
+   `npm run build:syscapture` / `npm run build:audioconv` で作る（cargo が要る）。
+   実機での取り込みは `npm run test:manual` で確かめる（CI のランナーには音声デバイスが無い）。
+ - マイク使用の見張りの補助プログラムはまだ無いので、使えないのが正しい。
+-  whisper-cli は `npm run setup` の案内どおり whisper.cpp のリリースを展開し、設定画面でパスを指定すれば試せる。
++- whisper-cli は `npm run build:whisper` で `resources/bin` に作る（Vulkan SDK が要る。`npm run setup` も SDK があれば呼ぶ）。
++  開発中の Windows は、macOS と違って `resources/bin` の whisper-cli を使う（Homebrew に当たる入れ方が無いため）。
++  バックエンドは DLL に分かれている（`ggml-vulkan.dll` / `ggml-cpu-*.dll`）。CPU だけで確かめるときは、
++  `ggml-vulkan.dll` を除いた複製のフォルダの whisper-cli を `OMR_EVAL_WHISPER_CLI` や設定のパスで指す。
++- 文字起こしの評価は、Windows では手元の録音だけで回る（`OMR_EVAL_EXTRA_DIR`、合成音声は macOS の `say` で作るため）。
++  基準（`baseline.json`）は macOS の合成音声の結果なので、Windows では取り直さない。
++- 補助プログラム（Rust）は C ランタイムを静的に組み込む（`native/*/.cargo/config.toml`）。whisper-cli は DLL に
++  分かれているので、Visual C++ ランタイムの DLL を `resources/bin` に一緒に置く。どちらも、ランタイムが入っていない
++  機体で起動しないのを避けるため。依存は `dumpbin /dependents` で確かめる。
+ - 保存先が exFAT など所有者を記録しないドライブだと、git が `dubious ownership` で止まる（`gh` も巻き込まれる）。
+   `git config --global --add safe.directory <パス>` を足すか、`gh` は `-R eddybean/exolobe` を付けて呼ぶ。
+ 
+
+commit 20cfc8ce18438c4fd2aefffab5a46a97210ff001
+Author: Author 1 [ff72b4]
+Date:   2026-10-01 22:55:36 +0900
+
+    Windows: 録音の保存と音声の取り込みを Media Foundation で行う補助プログラム (#141)
+    
+    * 録音の保存と音声の取り込みを Media Foundation で行う補助プログラム audioconv を Rust で作る
+    
+    encode は WAV を AAC-LC の m4a にする。Windows の AAC エンコーダはレートごとに使えるビットレートが
+    決まっていて、同じ組み合わせで HE-AAC の候補も混ざるので、エンコーダに出せる形式を問い合わせて
+    AAC-LC の中から指定に一番近いものを選ぶ。decode は Media Foundation が読める音声を 16bit モノラルの
+    WAV にし、チャンネルは Source Reader に混ぜさせる。どちらも一時ファイルに書いてから置き換える。
+    
+    ビルドスクリプトは名前を受け取る build-rust-helper.mjs にまとめ、setup と CI の test-windows から
+    syscapture と一緒に呼ぶ。CI ではテストより先に作り、実物の audioconv を通すテストも走らせる。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 取り込める拡張子を変換器ごとに持ち、結線から渡す
+    
+    afconvert と Media Foundation では読める形式が違う（Windows は webm や wma を読み、ogg や aiff を読まない）。
+    domain は OS を知らないので、変換器ごとの一覧を持ち、どれを使うかは結線が決めて ImportAudioFile と
+    ファイル選択のフィルタに渡す。取り込めないときに案内する形式は、どちらでも読める mp3・m4a・wav・flac に絞った。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Windows では録音の保存と音声の取り込みを audioconv で行う
+    
+    MediaFoundationEncoder / MediaFoundationDecoder が audioconv.exe を呼ぶ。HE-AAC を求められても保存を
+    止めずに AAC-LC で保存する。失敗は audioconv の stderr を添えた encodeFailed / decodeFailed で返し、
+    デコードの失敗では出力を残さない。エンコーダ・デコーダ・取り込める一覧は audioConvertersFor が
+    OS に応じて組で選び、main とパイプラインのワーカーの両方から使う。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * audioconv の作りと実機での確認結果を ADR-048 と CLAUDE.md に書く
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ed55c45..7b2a95e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -27,6 +27,7 @@ npm run build:micwatch # micwatch（Swift）をビルド
+ npm run build:calendarevents # calendarevents（Swift、カレンダー連携）をビルド
+ npm run build:applelm # applelm（Swift、Apple Intelligence での要約）をビルド
+ npm run build:syscapture # syscapture（Rust、Windows のシステム音声の取り込み）をビルド。Windows 専用
++npm run build:audioconv  # audioconv（Rust、Windows の録音の保存と音声の取り込み、Media Foundation）をビルド。Windows 専用
+ npm run eval:transcription  # 文字起こしの評価（合成音声、数分。CI では走らない）
+ ```
+ 
+@@ -164,8 +165,8 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   チャンクの位置と 8 ビット量子化したベクトルだけ。削除済み録音の分は同期時に消える）
+ - 設定 → `userData/settings.json`、録音中の中間 WAV と `tracks.json` → `userData/work/`
+   （パイプライン完了時に消える）
+-- 同梱バイナリ → `resources/bin/`（`whisper-cli` / `micwatch` / `calendarevents` / `applelm` / `ggml-metal.metal`、Windows は `syscapture.exe`）。
+-  ソースは `native/micwatch/` と `native/calendarevents/` と `native/applelm/`（Swift）、`native/syscapture/`（Rust）。配置は `scripts/build-*` が行う。パスの解決は
++- 同梱バイナリ → `resources/bin/`（`whisper-cli` / `micwatch` / `calendarevents` / `applelm` / `ggml-metal.metal`、Windows は `syscapture.exe` / `audioconv.exe`）。
++  ソースは `native/micwatch/` と `native/calendarevents/` と `native/applelm/`（Swift）、`native/syscapture/` と `native/audioconv/`（Rust）。配置は `scripts/build-*` が行う。パスの解決は
+   `resolve*Binary.ts` が開発時とパッケージ時で切り替える（ADR-016）
+ 
+ ディレクトリ名は `slugForRecording()` が `YYYY-MM-DD_HHmm-<id先頭8桁>` で作る。
+@@ -239,9 +240,12 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   判定しない（`settings.json` は全体を保存するので、既定の文面を直すと触っていない人まで「書き換えた」ことになる）。
+   既定の本文は画面で編集させず、既定の文面は `DEFAULT_SUMMARY_PROMPT(_EN)` を書き換えれば全員に届く。
+   `isDefaultSummaryPrompt` は `promptMode` を持たない前の設定の読み替えにだけ使う。
++- 取り込める拡張子は**変換器ごとに** `src/domain/AudioImport.ts` に持ち（afconvert / Media Foundation）、デコーダと組で
++  `src/main/audioConverters.ts` が OS に応じて選ぶ。一覧を変えたら、実機でその形式を変換して確かめる（ADR-048）。
+ - 取り込んだ音声は**全体を相手側（remote）として扱う**。自分の声を推定して `self` に割り当てると、
+   外したときに「自分が言っていない発言」が残る（ADR-030）。変換は取り込み時に `afconvert` で
+-  16kHz モノラルにし、`--mix` を外さない（片チャンネルを捨てると話者が丸ごと消える）。
++  16kHz モノラルにし、`--mix` を外さない（片チャンネルを捨てると話者が丸ごと消える）。Windows の audioconv も
++  チャンネルを混ぜて 1ch にする（Source Reader に 1ch を求める。片チャンネルだけを取り出す形に変えない）。
+ 
+ ### 調査はサブエージェントに投げる
+ 
+@@ -326,9 +330,10 @@ npm run setup        # whisper-cli・cargo などの有無を確かめて知ら
+ npm run dev
+ ```
+ 
+-- システム音声の取り込み（`syscapture.exe`）は `npm run setup` か `npm run build:syscapture` で作る（cargo が要る）。
++- システム音声の取り込み（`syscapture.exe`）と録音の保存・音声の取り込み（`audioconv.exe`）は `npm run setup` か
++  `npm run build:syscapture` / `npm run build:audioconv` で作る（cargo が要る）。
+   実機での取り込みは `npm run test:manual` で確かめる（CI のランナーには音声デバイスが無い）。
+-- 音声の変換・マイク使用の見張りの補助プログラムはまだ無いので、使えないのが正しい。
++- マイク使用の見張りの補助プログラムはまだ無いので、使えないのが正しい。
+   whisper-cli は `npm run setup` の案内どおり whisper.cpp のリリースを展開し、設定画面でパスを指定すれば試せる。
+ - 保存先が exFAT など所有者を記録しないドライブだと、git が `dubious ownership` で止まる（`gh` も巻き込まれる）。
+   `git config --global --add safe.directory <パス>` を足すか、`gh` は `-R eddybean/exolobe` を付けて呼ぶ。
+
+commit 368edf72af2a3f7831d4833f28e2b55e9442f940
+Author: Author 1 [ff72b4]
+Date:   2026-10-01 22:28:47 +0900
+
+    Windows: システム音声（相手の声）を WASAPI loopback で取り込む補助プログラム (#140)
+    
+    * agent-browser を Windows で使うときの注意を CLAUDE.md に足す
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Windows のシステム音声を取り込む補助プログラム syscapture を Rust で作る
+    
+    WASAPI のプロセス loopback（Windows 10 2004 以降）の除外モードで、指定した PID 以下の木の音を除いて
+    既定の出力を取り込み、指定のサンプルレート・16bit・モノラルの PCM を stdout に流す。変換は
+    AUTOCONVERTPCM に任せる。stdin が閉じたら止まるので、親が落ちてもパイプが閉じて取り残されない。
+    パケットが来ない間は経過時間まで無音で埋め、マイクのトラックと時刻をそろえる。
+    
+    npm run build:syscapture で resources/bin に置き、npm run setup（cargo があるとき）と
+    CI の test-windows からも呼ぶ。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Windows ではシステム音声を syscapture で取り込む
+    
+    SysCaptureSource が syscapture.exe を起動し、最初の PCM が届いたら開始とみなす。PCM を出す前に
+    終わったときと録音の途中で終わったときは、stderr を添えた systemAudioCapture の理由で知らせる。
+    録音はこのアプリ（main の PID 以下）の音を除くが、テスト録音は自分の確認音が入るかで判定するので除かない。
+    
+    手動テスト（npm run test:manual）に、他のプロセスの音が入ることと、除いた木の音が入らないことを足した。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * syscapture の作りと実機での確認結果を ADR-048 と CLAUDE.md に書く
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 直った folders:list のエラーの注記を CLAUDE.md から消す
+    
+    #139 で保存先が未設定のときは空の一覧を返すようになり、端末にエラーが出なくなった。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b7989dd..ed55c45 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -26,6 +26,7 @@ npm run build:whisper  # whisper.cpp を Core ML 有効でビルド（配布版
+ npm run build:micwatch # micwatch（Swift）をビルド
+ npm run build:calendarevents # calendarevents（Swift、カレンダー連携）をビルド
+ npm run build:applelm # applelm（Swift、Apple Intelligence での要約）をビルド
++npm run build:syscapture # syscapture（Rust、Windows のシステム音声の取り込み）をビルド。Windows 専用
+ npm run eval:transcription  # 文字起こしの評価（合成音声、数分。CI では走らない）
+ ```
+ 
+@@ -115,6 +116,7 @@ electron API を持たないため、パスは `OMR_USER_DATA` / `OMR_RESOURCES`
+ | utilityProcess（`search-worker`） | 意味検索（bge-m3 の埋め込み・索引の同期）。依頼は並行に受け、3 分使われなければ終了 |
+ | utilityProcess（`chat-worker`） | ライブラリ全体へのチャット（要約と同じ Gemma を使う）。生成は 1 件ずつ、2 分使われなければ終了（ADR-033） |
+ | 子プロセス（`micwatch`） | 他アプリのマイク使用を見張り、録音の開始忘れを知らせる（録音中は動かさない、ADR-027） |
++| 子プロセス（`syscapture`） | Windows でシステム音声を WASAPI のプロセス loopback で取り込み、PCM を stdout に流す。このアプリの音は除き、stdin が閉じたら止まる（ADR-048） |
+ | 子プロセス（`calendarevents`） | 録音開始時に EventKit で重なる予定を引く。呼ぶたびに起動して終わる（ADR-040） |
+ | 子プロセス（`applelm`） | 要約のモデルに Apple Intelligence を選んだとき、パイプラインのワーカーが 1 回の応答ごとに起動する。設定画面の可否の表示は main が `status` で聞く（ADR-046） |
+ 
+@@ -162,8 +164,8 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   チャンクの位置と 8 ビット量子化したベクトルだけ。削除済み録音の分は同期時に消える）
+ - 設定 → `userData/settings.json`、録音中の中間 WAV と `tracks.json` → `userData/work/`
+   （パイプライン完了時に消える）
+-- 同梱バイナリ → `resources/bin/`（`whisper-cli` / `micwatch` / `calendarevents` / `applelm` / `ggml-metal.metal`）。
+-  ソースは `native/micwatch/` と `native/calendarevents/` と `native/applelm/`、配置は `scripts/build-*.sh` が行う。パスの解決は
++- 同梱バイナリ → `resources/bin/`（`whisper-cli` / `micwatch` / `calendarevents` / `applelm` / `ggml-metal.metal`、Windows は `syscapture.exe`）。
++  ソースは `native/micwatch/` と `native/calendarevents/` と `native/applelm/`（Swift）、`native/syscapture/`（Rust）。配置は `scripts/build-*` が行う。パスの解決は
+   `resolve*Binary.ts` が開発時とパッケージ時で切り替える（ADR-016）
+ 
+ ディレクトリ名は `slugForRecording()` が `YYYY-MM-DD_HHmm-<id先頭8桁>` で作る。
+@@ -324,9 +326,10 @@ npm run setup        # whisper-cli・cargo などの有無を確かめて知ら
+ npm run dev
+ ```
+ 
+-- **補助プログラムがまだ無い**ので、システム音声の録音・音声の変換・マイク使用の見張りは使えないのが正しい。
++- システム音声の取り込み（`syscapture.exe`）は `npm run setup` か `npm run build:syscapture` で作る（cargo が要る）。
++  実機での取り込みは `npm run test:manual` で確かめる（CI のランナーには音声デバイスが無い）。
++- 音声の変換・マイク使用の見張りの補助プログラムはまだ無いので、使えないのが正しい。
+   whisper-cli は `npm run setup` の案内どおり whisper.cpp のリリースを展開し、設定画面でパスを指定すれば試せる。
+-- 初回起動（保存先が未設定）で端末に出る `folders:list` の「保存先が設定されていません」は macOS でも出る既知の挙動。
+ - 保存先が exFAT など所有者を記録しないドライブだと、git が `dubious ownership` で止まる（`gh` も巻き込まれる）。
+   `git config --global --add safe.directory <パス>` を足すか、`gh` は `-R eddybean/exolobe` を付けて呼ぶ。
+ 
+@@ -346,6 +349,9 @@ agent-browser connect 9222
+ - `electron out/main/index.js` で起動すると、「このアプリについて」の版は Electron の版になる
+   （package.json の無い `out/main` がアプリのパスになるため）。`npm run dev` なら正しい。
+ - ウィンドウ枠ごと撮る `screencapture` に当たるものは無い。ページの描画は `agent-browser screenshot` で撮る。
++- **agent-browser の出力をパイプに通さない**（`| head` など）。最初の呼び出しで起動する常駐プロセスがパイプを
++  握ったままになり、コマンドが返らない。見たいときはファイルへリダイレクトしてから読む。
++- `npm install -g agent-browser` を mise の Node で入れたら `mise reshim` する。しないと PATH に出てこない。
+ 
+ Windows でしか走らないテスト（WASAPI・Media Foundation・`.exe` の補助プログラムを実際に使うもの）は
+ `tests/platform.ts` の `notWindows` で `describe.skipIf(notWindows)` と囲む。macOS 専用の `notMacOS` と対にする。
+
+commit 66dd1054172c17f8e0ebee9f745a94a2b7431d13
+Author: Author 1 [ff72b4]
+Date:   2026-10-01 21:40:09 +0900
+
+    Merge pull request #138 from eddybean/feat/windows-dev-env
+    
+    Windows: 実機で開発・起動できる環境を整える
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3551bf9..b7989dd 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -21,7 +21,7 @@ npm test             # vitest run
+ npm run test:watch
+ npm run build        # typecheck + electron-vite build
+ npm run package      # build + whisper-cli / micwatch / calendarevents / applelm のビルド + electron-builder
+-npm run setup        # 開発用に whisper-cli を Homebrew で導入し、micwatch / calendarevents / applelm をビルド
++npm run setup        # macOS: whisper-cli を Homebrew で導入し、補助プログラムをビルド / Windows: 道具の有無を確かめる
+ npm run build:whisper  # whisper.cpp を Core ML 有効でビルド（配布版はこちら）
+ npm run build:micwatch # micwatch（Swift）をビルド
+ npm run build:calendarevents # calendarevents（Swift、カレンダー連携）をビルド
+@@ -312,3 +312,40 @@ agent-browser screenshot /tmp/ui.png   # 画像を実際に見て確かめる
+     && w[kCGWindowLayer as String] as? Int == 0 { print(w[kCGWindowNumber as String]!) }' | head -1)
+   screencapture -x -o -l "$WID" /tmp/window.png
+   ```
++
++### Windows での開発
++
++フェーズ 2 の作業（eddybean/exolobe#137）はネイティブの Windows で行う。WSL からは WASAPI も
++Electron の GUI も扱えない。
++
++```powershell
++npm ci
++npm run setup        # whisper-cli・cargo などの有無を確かめて知らせるだけ（何も入れない）
++npm run dev
++```
++
++- **補助プログラムがまだ無い**ので、システム音声の録音・音声の変換・マイク使用の見張りは使えないのが正しい。
++  whisper-cli は `npm run setup` の案内どおり whisper.cpp のリリースを展開し、設定画面でパスを指定すれば試せる。
++- 初回起動（保存先が未設定）で端末に出る `folders:list` の「保存先が設定されていません」は macOS でも出る既知の挙動。
++- 保存先が exFAT など所有者を記録しないドライブだと、git が `dubious ownership` で止まる（`gh` も巻き込まれる）。
++  `git config --global --add safe.directory <パス>` を足すか、`gh` は `-R eddybean/exolobe` を付けて呼ぶ。
++
++UI の確かめ方は上の節と同じく `--user-data-dir` で隔離する。架空データは Windows では**音声無し**で書き出される
++（`audio.m4a` は afconvert で作るため）。再生バーは出るが鳴らない。一覧・文字起こし・要約・設定は確かめられる。
++
++```bash
++# Git Bash で。PowerShell なら `Remove-Item Env:ELECTRON_RUN_AS_NODE -ErrorAction Ignore` で外してから起動する。
++npm run build
++FX=$(mktemp -d)
++node scripts/screenshot-fixtures.mjs "$FX"
++env -u ELECTRON_RUN_AS_NODE ./node_modules/.bin/electron out/main/index.js   --remote-debugging-port=9222 --user-data-dir="$FX/userData" &
++agent-browser connect 9222
++```
++
++- `HOME` の付け替えは要らない（Windows の userData は `--user-data-dir` だけで決まる）。
++- `electron out/main/index.js` で起動すると、「このアプリについて」の版は Electron の版になる
++  （package.json の無い `out/main` がアプリのパスになるため）。`npm run dev` なら正しい。
++- ウィンドウ枠ごと撮る `screencapture` に当たるものは無い。ページの描画は `agent-browser screenshot` で撮る。
++
++Windows でしか走らないテスト（WASAPI・Media Foundation・`.exe` の補助プログラムを実際に使うもの）は
++`tests/platform.ts` の `notWindows` で `describe.skipIf(notWindows)` と囲む。macOS 専用の `notMacOS` と対にする。
+
+commit d72aa05ee3c50b6e7d397e2c5dc79963262a20e9
+Author: Author 1 [ff72b4]
+Date:   2026-10-01 11:05:08 +0900
+
+    CI に Windows のジョブを足す
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e2de185..3551bf9 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -38,11 +38,14 @@ npx vitest run -t "テスト名の一部"
+ 
+ 注意点:
+ 
+-- **macOS 必須**。テストは実際の `/usr/bin/afconvert` を通し、`postinstall` は
++- **開発は macOS が前提**。テストは実際の `/usr/bin/afconvert` を通し、`postinstall` は
+   PlistBuddy と codesign を使う。CI は `xcode-27` ランナー（macOS 27 SDK が要るため、ADR-045）。
++- Windows 対応を進めている（ADR-048）。CI の `test-windows` が Windows でも typecheck / lint / fmt:check /
++  test / build を回す。macOS のコマンドや `#!/bin/sh` の偽バイナリを実際に使うテストは
++  `describe.skipIf(notMacOS)`（`tests/platform.ts`）で囲み、パスの期待値は `/` で書かず `join` で組む。
+ - 同梱バイナリ（`scripts/build-*.sh`）の最低対応 OS は `electron-builder.yml` の `LSMinimumSystemVersion` から
+   `scripts/min-macos.sh` が読む。指定しないとビルドした機械の OS になり、古い macOS で起動しない（ADR-045）。
+-- `postinstall`（`scripts/patch-dev-electron.sh`）は開発用 Electron.app に
++- `postinstall`（`scripts/postinstall.mjs` が macOS でだけ `scripts/patch-dev-electron.sh` を呼ぶ）は開発用 Electron.app に
+   `NSAudioCaptureUsageDescription` / `NSMicrophoneUsageDescription` を注入して ad-hoc 再署名する。
+   これが無いと開発中に音声キャプチャの権限を取れない。`npm ci` し直したら再実行される。
+ - whisper-cli は「設定のパス（既定値 `whisper-cli` 以外）→ 同梱バイナリ → PATH」の順に解決する。
+
+commit 1b4fc54f13a7bc3c6b56cebc63e60384da3f0b4e
+Author: Author 1 [ff72b4]
+Date:   2026-10-01 11:02:34 +0900
+
+    Windows 対応の方針を ADR-048 に書く
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6fb73eb..e2de185 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ **Exolobe** — macOS 向けの Web 会議録音アプリ（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜046）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜048）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+
+commit 34167acc662e06d492f20427a2bb5a85ebb73048
+Author: Author 1 [ff72b4]
+Date:   2026-10-01 10:41:12 +0900
+
+    oxfmt を導入する
+    
+    整形ツールが無かったので oxfmt を入れ、CI で整形漏れを検査する。
+    Vite+ も検討したが、vite を Vite 8 系に差し替える前提が electron-vite 5 の
+    peerDependencies と合わないため見送った。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 47c96e3..6fb73eb 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -16,6 +16,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ npm run dev          # electron-vite dev（開発起動）
+ npm run typecheck    # tsc --noEmit（strict + noUncheckedIndexedAccess + exactOptionalPropertyTypes）
+ npm run lint         # oxlint
++npm run fmt          # oxfmt で整形（CI は npm run fmt:check）
+ npm test             # vitest run
+ npm run test:watch
+ npm run build        # typecheck + electron-vite build
+@@ -58,7 +59,11 @@ npx vitest run -t "テスト名の一部"
+ - `npm run lint` は **oxlint**（`.oxlintrc.json`）。TypeScript 7 が従来の JS コンパイラ
+   API を公開しなくなり typescript-eslint が動かないため、ESLint ではなく oxlint を使う。
+   `react/set-state-in-effect` と一部の `jsx-a11y` は既知の未対応として警告に留めてある
+-  （エラーではないので lint は通る）。CI は typecheck / lint / test / build を回す。
++  （エラーではないので lint は通る）。CI は typecheck / lint / fmt:check / test / build を回す。
++- 整形は **oxfmt**（`.oxfmtrc.json`）。Vite+（`vp fmt` の中身も oxfmt）は `vite` を Vite 8 系の
++  `@voidzero-dev/vite-plus-core` に差し替える前提で、electron-vite 5 の peerDependencies
++  （`vite ^5 || ^6 || ^7`）と合わないため入れていない。electron-vite が Vite 8 に対応したら見直す。
++  一括整形のコミットは `.git-blame-ignore-revs` に載せてある（`git config blame.ignoreRevsFile .git-blame-ignore-revs`）。
+ - `dev` / `typecheck` / `test` の前に `scripts/check-node-modules.mjs` が走り、
+   `node_modules` が `package-lock.json` と食い違っていれば止める。worktree を別ブランチに
+   使い回すと lockfile だけが進み、古い依存（例: Electron 33 のまま）が型エラーなど
+
+commit a84ce04b09d0f3f1da1eeae5c94df1ab6f8cc7c4
+Author: Author 1 [ff72b4]
+Date:   2026-09-28 23:08:27 +0900
+
+    要約プロンプトを「アプリの既定」と「カスタム」から選ぶ形にする (#117)
+    
+    既定かどうかを本文の全文一致で見分けていたため、settings.json に全文が
+    残っている利用者には、既定の文面を直した版を出すと「書き換えた」扱いになり、
+    新しい既定も会議の言語での切り替えも届かなくなっていた。
+    summarization.promptMode で持ち、既定は画面で編集させない（ADR-047）。
+    promptMode の無い設定は、読み込み時にこれまでの判定で読み替える。
+    
+    あわせて、設定の保存を断られたときに入力欄を保存済みの値へ戻す。
+    defaultValue の欄に保存されなかった文面が残り、保存できたように見えていた。
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0e8d41a..47c96e3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -225,6 +225,10 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   `LlamaCppSummarizer` を共用し、`applelm` は 1 回の応答だけを受け持つ（コンテキストが 8192 トークンしかないので、
+   呼ぶたびに新しいセッションにする）。**macOS 27 未満では使えないことにする** — 評価したのは 27 のモデル。
+   チャットは Gemma のまま（ライブラリ全体を文脈に入れるには狭い）。
++- 要約プロンプトは**既定かカスタムかを `summarization.promptMode` で持つ**（ADR-047）。既定は全文を見て
++  判定しない（`settings.json` は全体を保存するので、既定の文面を直すと触っていない人まで「書き換えた」ことになる）。
++  既定の本文は画面で編集させず、既定の文面は `DEFAULT_SUMMARY_PROMPT(_EN)` を書き換えれば全員に届く。
++  `isDefaultSummaryPrompt` は `promptMode` を持たない前の設定の読み替えにだけ使う。
+ - 取り込んだ音声は**全体を相手側（remote）として扱う**。自分の声を推定して `self` に割り当てると、
+   外したときに「自分が言っていない発言」が残る（ADR-030）。変換は取り込み時に `afconvert` で
+   16kHz モノラルにし、`--mix` を外さない（片チャンネルを捨てると話者が丸ごと消える）。
+
+commit 519013c43500567032791451369ab3b78af293bd
+Author: Author 1 [ff72b4]
+Date:   2026-09-28 21:47:50 +0900
+
+    要約のモデルに Apple Intelligence を選べるようにする (#115)
+    
+    * Apple Intelligence で応答する applelm を追加する
+    
+    FoundationModels は Swift からしか呼べないため、micwatch と同じく同梱の CLI にする。
+    status で使えるかとコンテキスト長を返し、respond で 1 回だけ応答する。macOS 27 未満では
+    unsupported-os を返す（評価は 27 のモデルで行った）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 要約のモデルとして Apple Intelligence を設定で選べるようにする
+    
+    summarization.provider に apple-intelligence を足す。知らない値は llama-cpp として読む（ADR-035）。
+    Apple Intelligence のモデルは OS のプロセスで動くので、要約前のメモリ見積もりと
+    初回セットアップでの Gemma の要求をしない。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * applelm を呼ぶ要約セッションと可否の問い合わせを足す
+    
+    分割・統合は LlamaCppSummarizer のまま、セッションだけを applelm に差し替える。
+    使えない理由・安全フィルタの拒否・非対応の言語は、それぞれ理由として投げる（ADR-043）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * ワーカーで設定の要約モデルに応じて結線し、可否を画面へ出す IPC を足す
+    
+    Apple Intelligence を選んでいれば applelm のセッションで要約する。コンテキスト長は
+    ジョブの開始時に applelm status から取る。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 設定画面で要約のモデルを選べるようにし、applelm を配布物に入れる
+    
+    Apple Intelligence は使える Mac でだけ選べ、使えない理由を下に出す。選んでいる間は
+    Gemma より精度が劣ることを見せ続ける。Gemma 専用のモデルのパスとコンテキスト長は隠す。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 部分要約が統合の段に収まらなければ、もう一段まとめ直す
+    
+    Apple Intelligence（8192 トークン）では、2 時間を超える会議で部分要約の合計が
+    統合の段に収まらず失敗する。縮まなくなったら打ち切り、段数も 3 までにする。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Apple Intelligence の説明を評価に合わせ、ADR-046 を書く
+    
+    長い会議では Apple Intelligence の方が遅く、要約として崩れるため、設定画面の
+    「数倍速い」を短い会議に限る書き方にし、崩れ方を注意に書く。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a3583d8..0e8d41a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ **Exolobe** — macOS 向けの Web 会議録音アプリ（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜045）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜046）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+@@ -19,11 +19,12 @@ npm run lint         # oxlint
+ npm test             # vitest run
+ npm run test:watch
+ npm run build        # typecheck + electron-vite build
+-npm run package      # build + whisper-cli / micwatch / calendarevents のビルド + electron-builder
+-npm run setup        # 開発用に whisper-cli を Homebrew で導入し、micwatch / calendarevents をビルド
++npm run package      # build + whisper-cli / micwatch / calendarevents / applelm のビルド + electron-builder
++npm run setup        # 開発用に whisper-cli を Homebrew で導入し、micwatch / calendarevents / applelm をビルド
+ npm run build:whisper  # whisper.cpp を Core ML 有効でビルド（配布版はこちら）
+ npm run build:micwatch # micwatch（Swift）をビルド
+ npm run build:calendarevents # calendarevents（Swift、カレンダー連携）をビルド
++npm run build:applelm # applelm（Swift、Apple Intelligence での要約）をビルド
+ npm run eval:transcription  # 文字起こしの評価（合成音声、数分。CI では走らない）
+ ```
+ 
+@@ -107,6 +108,7 @@ electron API を持たないため、パスは `OMR_USER_DATA` / `OMR_RESOURCES`
+ | utilityProcess（`chat-worker`） | ライブラリ全体へのチャット（要約と同じ Gemma を使う）。生成は 1 件ずつ、2 分使われなければ終了（ADR-033） |
+ | 子プロセス（`micwatch`） | 他アプリのマイク使用を見張り、録音の開始忘れを知らせる（録音中は動かさない、ADR-027） |
+ | 子プロセス（`calendarevents`） | 録音開始時に EventKit で重なる予定を引く。呼ぶたびに起動して終わる（ADR-040） |
++| 子プロセス（`applelm`） | 要約のモデルに Apple Intelligence を選んだとき、パイプラインのワーカーが 1 回の応答ごとに起動する。設定画面の可否の表示は main が `status` で聞く（ADR-046） |
+ 
+ パイプラインのワーカーは `PipelineClient` が必要時に fork し、ジョブが片付いたら終了させて次の依頼で
+ 作り直す。要約も話者識別も数 GB を使うネイティブコードで、プロセスごと終わらせるのが
+@@ -152,8 +154,8 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   チャンクの位置と 8 ビット量子化したベクトルだけ。削除済み録音の分は同期時に消える）
+ - 設定 → `userData/settings.json`、録音中の中間 WAV と `tracks.json` → `userData/work/`
+   （パイプライン完了時に消える）
+-- 同梱バイナリ → `resources/bin/`（`whisper-cli` / `micwatch` / `calendarevents` / `ggml-metal.metal`）。
+-  ソースは `native/micwatch/` と `native/calendarevents/`、配置は `scripts/build-*.sh` が行う。パスの解決は
++- 同梱バイナリ → `resources/bin/`（`whisper-cli` / `micwatch` / `calendarevents` / `applelm` / `ggml-metal.metal`）。
++  ソースは `native/micwatch/` と `native/calendarevents/` と `native/applelm/`、配置は `scripts/build-*.sh` が行う。パスの解決は
+   `resolve*Binary.ts` が開発時とパッケージ時で切り替える（ADR-016）
+ 
+ ディレクトリ名は `slugForRecording()` が `YYYY-MM-DD_HHmm-<id先頭8桁>` で作る。
+@@ -218,6 +220,11 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+ - 新しい版の通知（ADR-044）は**知らせるだけ**で、アプリは自分を入れ替えない（ad-hoc 署名では electron-updater が使えない）。
+   GitHub Releases の 404（非公開の間）や通信の失敗は**「更新なし」として扱い、画面に出さない**。配布ページの URL は
+   main だけが持ち、renderer から URL を受け取って開かない。
++- 要約のモデルに Apple Intelligence を選べる（ADR-046）が、**既定は Gemma のまま**にする。評価で決定事項と ToDo の
++  混同・期限の取り違えが多く、1 時間を超える会議では要約として崩れた。選んでいる間は設定画面に精度の注意を出し続ける。分割・統合・防御の前置きは
++  `LlamaCppSummarizer` を共用し、`applelm` は 1 回の応答だけを受け持つ（コンテキストが 8192 トークンしかないので、
++  呼ぶたびに新しいセッションにする）。**macOS 27 未満では使えないことにする** — 評価したのは 27 のモデル。
++  チャットは Gemma のまま（ライブラリ全体を文脈に入れるには狭い）。
+ - 取り込んだ音声は**全体を相手側（remote）として扱う**。自分の声を推定して `self` に割り当てると、
+   外したときに「自分が言っていない発言」が残る（ADR-030）。変換は取り込み時に `afconvert` で
+   16kHz モノラルにし、`--mix` を外さない（片チャンネルを捨てると話者が丸ごと消える）。
+
+commit bda342e911bf0562e99d5be40df8abf78c18e964
+Author: Author 1 [ff72b4]
+Date:   2026-09-28 20:39:18 +0900
+
+    同梱バイナリの最低対応 OS を固定し、CI を xcode-27 に上げる
+    
+    Apple のモデルでの要約（FoundationModels）の Swift ツールをビルドするには macOS 27 SDK が要る。
+    ランナーを上げる前に調べると、build-*.sh は対象 OS を指定しておらず、同梱バイナリの
+    最低対応 OS がビルドした機械の OS になっていた（手元は minos 26.0、macOS 27 で作ると 27.0）。
+    アプリの宣言（LSMinimumSystemVersion 14.2）から値を読んで渡し、配布前に検査する（ADR-045）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b5b21a7..a3583d8 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ **Exolobe** — macOS 向けの Web 会議録音アプリ（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜042）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜045）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+@@ -37,7 +37,9 @@ npx vitest run -t "テスト名の一部"
+ 注意点:
+ 
+ - **macOS 必須**。テストは実際の `/usr/bin/afconvert` を通し、`postinstall` は
+-  PlistBuddy と codesign を使う。CI も `macos-15` ランナー。
++  PlistBuddy と codesign を使う。CI は `xcode-27` ランナー（macOS 27 SDK が要るため、ADR-045）。
++- 同梱バイナリ（`scripts/build-*.sh`）の最低対応 OS は `electron-builder.yml` の `LSMinimumSystemVersion` から
++  `scripts/min-macos.sh` が読む。指定しないとビルドした機械の OS になり、古い macOS で起動しない（ADR-045）。
+ - `postinstall`（`scripts/patch-dev-electron.sh`）は開発用 Electron.app に
+   `NSAudioCaptureUsageDescription` / `NSMicrophoneUsageDescription` を注入して ad-hoc 再署名する。
+   これが無いと開発中に音声キャプチャの権限を取れない。`npm ci` し直したら再実行される。
+
+commit 83b90b4b6baf5c132339e25ba4643f4763e6d805
+Author: Author 1 [ff72b4]
+Date:   2026-09-28 18:09:38 +0900
+
+    CI / Release のキャッシュを見直し、版上げを手動実行のワークフローにする
+    
+    - node_modules を lockfile のハッシュでキャッシュし、当たれば npm ci を飛ばす
+    - whisper-cli のキャッシュは main の CI で作り、Release は読むだけにする
+      （タグの実行が保存したキャッシュは次のタグから見えず、毎回ビルドし直していた）
+    - Release が micwatch / calendarevents をビルドしておらず、配布版から欠けていた。
+      ビルドを足し、同梱物が揃っているかを署名の確認で検査する
+    - Bump version（workflow_dispatch）が版上げの PR を作り、マージで Tag release が
+      タグを打って Release を起動する
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6cd51eb..b5b21a7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -44,7 +44,11 @@ npx vitest run -t "テスト名の一部"
+ - whisper-cli は「設定のパス（既定値 `whisper-cli` 以外）→ 同梱バイナリ → PATH」の順に解決する。
+   `npm run setup` が入れる Homebrew 版は Core ML 無しなので、Core ML の高速化を開発中に
+   確かめるときは `npm run build:whisper` のビルドを設定でパス指定する（ADR-007 / ADR-026）。
+-- リリースは `v*` タグの push で `.github/workflows/release.yml` が .dmg を作る。Secrets に
++- リリースは Actions の **Bump version**（手動実行）が版上げの PR を作り、マージで `tag-release.yml` が
++  タグを打って `release.yml` を起動する（手元からの `v*` タグの push でも動く）。GITHUB_TOKEN の push は
++  他のワークフローを起動しないため、CI と Release は `gh workflow run` で明示的に起動している。
++  whisper-cli と node_modules のキャッシュは **main の CI が作り、Release は読むだけ**（タグの実行が
++  保存したキャッシュは次のタグから見えない）。キーは `ci.yml` と `release.yml` で揃える。Secrets に
+   `MAC_CERT_P12_BASE64` / `MAC_CERT_PASSWORD`（署名）と `APPLE_ID` /
+   `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID`（公証）が揃えば正式に署名・公証し、
+   無ければ ad-hoc 署名になる。
+
+commit 06e25fa75841597b9c5f193cbeea2858accee25c
+Author: Author 1 [ff72b4]
+Date:   2026-09-28 17:32:00 +0900
+
+    新しい版の通知（GitHub Releases を確認し、入れ方に応じて更新方法を案内する） (#108)
+    
+    * 版の比較と更新を確かめる間隔の設定を足す
+    
+    新しい版の通知（#98）の土台。版の比較・確認の時期の判定を domain の純粋関数にし、
+    設定に updateCheck（既定は週 1 回、確認しないも選べる）を足す。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 新しい版を確かめるユースケースを足す
+    
+    GitHub Releases を設定の間隔ごとに 1 度だけ見て、今の版より新しければ入れ方つきで知らせる。
+    見られないとき（非公開の間の 404）は更新なしとして覚え、通信の失敗は次の機会に確かめ直す。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * GitHub Releases への問い合わせと入れ方の判定を足す
+    
+    404（非公開の間・Release が無い）は更新なし、通信の失敗や上限超過は届かなかったとして返し、
+    どちらも例外にしない。入れ方は Caskroom の有無で見分ける。前回の確認は userData のキャッシュに覚える。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 新しい版の確認を裏で回す仕組みを main に足す
+    
+    起動の少し後と 1 時間ごとに確認の時期かを見る。確認は直列にし、失敗は前回の結果を保つ。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 新しい版の確認を IPC でつなぐ
+    
+    配布ページの URL は renderer に渡さず、開くのは main が確かめたものだけにする。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 新しい版の知らせと更新の案内を画面に出す
+    
+    新しい版があればナビの右端に札を出し、押すと設定の「このアプリについて」へ行く。
+    そこで確認の間隔（毎日・毎週・毎月・確認しない）を選べ、今すぐ確認でき、
+    Homebrew なら brew のコマンドを、DMG なら配布ページを案内する。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 画面を開いたらすぐ覚えている版を出し、確認しない設定では最新と言わない
+    
+    起動直後の待ちの間に画面が尋ねると、覚えている新しい版を 15 秒出せなかった。
+    確認しない設定では覚えていた版を伏せるので、「最新の版です」と出さない。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 新しい版の通知の ADR-044 と README の通信の説明を書く
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 868e290..6cd51eb 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -209,6 +209,9 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   要約プロンプト・話者の既定名・メモの見出しは会議の言語（文字起こしの言語設定、`auto` なら UI の言語）、
+   チャットの指示文は問いの言語で決める。英語の指示文も ADR-032 の出力の契約を日本語版と同じに持つ。
+   テストは `tests/setup.ts` が日本語 UI にしている。英語を確かめるテストは中で `setLocale('en')` して戻す。
++- 新しい版の通知（ADR-044）は**知らせるだけ**で、アプリは自分を入れ替えない（ad-hoc 署名では electron-updater が使えない）。
++  GitHub Releases の 404（非公開の間）や通信の失敗は**「更新なし」として扱い、画面に出さない**。配布ページの URL は
++  main だけが持ち、renderer から URL を受け取って開かない。
+ - 取り込んだ音声は**全体を相手側（remote）として扱う**。自分の声を推定して `self` に割り当てると、
+   外したときに「自分が言っていない発言」が残る（ADR-030）。変換は取り込み時に `afconvert` で
+   16kHz モノラルにし、`--mix` を外さない（片チャンネルを捨てると話者が丸ごと消える）。
+
+commit aff7a3ab38152960b2860288243a9faa8694448e
+Author: Author 1 [ff72b4]
+Date:   2026-09-28 15:44:15 +0900
+
+    多言語対応の方針を ADR-043 に残す
+    
+    UI の言語と会議の言語を分ける理由、文言の置き場所、理由コードで失敗を保存する
+    理由、見送った案を記録する。CLAUDE.md に今後の変更で守る約束を足した。
+    
+    Refs #102
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b724432..868e290 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -200,6 +200,15 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+ - 録音中のメモの時刻は **note.md の本文に `[hh:mm:ss]` で埋める**（ADR-042）。別ファイルに行と対応づけて持たない
+   （録音後の編集で対応が崩れる）。印は `bookmarks.json`。要約には `{{notes}}` で渡すが必須にはしない
+   （足す前に保存したプロンプトがあるため、無ければ末尾に付ける）。
++- **UI の文言をコードに直接書かない**（ADR-043）。main は `src/main/i18n.ts`、renderer は `src/renderer/i18n/`、
++  両方で使うもの（失敗の理由・モデル名・ステップ名）は `src/shared/i18n/` の表に `ja` と `en` を並べ、
++  `const en: typeof ja` でキーの取りこぼしを型検査に拾わせる。語順や単複が変わる文は関数にする。
++  **domain・application・infrastructure は文言を持たない** — 失敗は `ErrorReason` を持つ `AppError` で投げ、
++  文言は表示する側（main のハンドラ・renderer）が UI の言語で引く。ステップの失敗も文言ではなく理由を保存する。
++- **UI の言語と会議の言語を混ぜない**（ADR-043）。UI の言語は起動時に macOS の優先言語で決まる。
++  要約プロンプト・話者の既定名・メモの見出しは会議の言語（文字起こしの言語設定、`auto` なら UI の言語）、
++  チャットの指示文は問いの言語で決める。英語の指示文も ADR-032 の出力の契約を日本語版と同じに持つ。
++  テストは `tests/setup.ts` が日本語 UI にしている。英語を確かめるテストは中で `setLocale('en')` して戻す。
+ - 取り込んだ音声は**全体を相手側（remote）として扱う**。自分の声を推定して `self` に割り当てると、
+   外したときに「自分が言っていない発言」が残る（ADR-030）。変換は取り込み時に `afconvert` で
+   16kHz モノラルにし、`--mix` を外さない（片チャンネルを捨てると話者が丸ごと消える）。
+@@ -259,6 +268,8 @@ agent-browser screenshot /tmp/ui.png   # 画像を実際に見て確かめる
+ - **ネイティブダイアログ（`dialog.showMessageBox`）は操作できない。** 削除の確認などは
+   ここまでで、押した先は手動で確かめる。
+ - **マイク・システム音声の許可は自動化できない。** 録音を伴う確認は手動。
++- **英語の画面は `OMR_LOCALE=en` を付けて起動して確かめる**（OS の言語設定は変えない）。英語は日本語より
++  文言が長く、`white-space: nowrap` や固定幅の要素がはみ出しやすい。文言を足したら両方の言語で見る。
+ - **`agent-browser set viewport` で幅をエミュレートしない。** 撮れる画は実際のウィンドウ
+   （既定 1180×820、最小幅 900）と違う幅になり、利用者が見る姿と食い違う。
+   幅ごとの崩れを見たいときだけ使い、見た目の確認は実ウィンドウのまま撮る。
+
+commit 877e21ac3b6a1e15834fb544e46d541230d0bb37
+Author: Author 1 [ff72b4]
+Date:   2026-09-27 23:04:01 +0900
+
+    印の札を話者名の段に収め、ADR-042 と設定のヒントを足す
+    
+    Refs #37
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 38c33f1..b724432 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ **Exolobe** — macOS 向けの Web 会議録音アプリ（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜039）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜042）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+@@ -134,7 +134,7 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+ 
+ - 録音の成果物 → 設定の保存先ルート配下、1 録音 = 1 ディレクトリ
+   （`meta.json` / `audio.m4a` / `transcript.json` / `transcript.md` / `summary.md` / `note.md` /
+-  `voices.json` = 話者ごとの声紋）。
++  `voices.json` = 話者ごとの声紋 / `bookmarks.json` = 録音中の印）。
+   一覧キャッシュは `index.json`、フォルダ定義は `folders.json`、声紋帳は `voiceprints.json`。
+   `index.json` は各 `meta.json` から再構築できるキャッシュに過ぎない（ADR-015）。
+   `voiceprints.json` は**再生成できない**ので、キャッシュとして扱わない（ADR-031）。
+@@ -197,6 +197,9 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+ - 録音の自動開始（ADR-041）は**会議 URL 付きの予定があるときだけ**。予定の無いマイク使用で自動開始させない
+   （ADR-027 が避けた誤録音が戻る）。自動で始めた・止めた・破棄した会議は `meetingLookup` が扱い終えとして覚え、
+   同じ会議で始め直さない。破棄は `DiscardRecording` を通し、停止 → 削除の 2 手にしない（間にパイプラインが走る）。
++- 録音中のメモの時刻は **note.md の本文に `[hh:mm:ss]` で埋める**（ADR-042）。別ファイルに行と対応づけて持たない
++  （録音後の編集で対応が崩れる）。印は `bookmarks.json`。要約には `{{notes}}` で渡すが必須にはしない
++  （足す前に保存したプロンプトがあるため、無ければ末尾に付ける）。
+ - 取り込んだ音声は**全体を相手側（remote）として扱う**。自分の声を推定して `self` に割り当てると、
+   外したときに「自分が言っていない発言」が残る（ADR-030）。変換は取り込み時に `afconvert` で
+   16kHz モノラルにし、`--mix` を外さない（片チャンネルを捨てると話者が丸ごと消える）。
+
+commit 1a380a78a6ae8af8a4954139d3c41e8375c80339
+Author: Author 1 [ff72b4]
+Date:   2026-09-27 20:51:42 +0900
+
+    README のスクリーンショットを Exolobe の画面で撮り直し、架空データの生成スクリプトを置く
+    
+    アプリ名の変更で画面の見出しが変わったので撮り直した。あわせて README から
+    旧名からの移行手順を外した（未公開のアプリで、読者に旧名の利用者はいない）。
+    
+    これまで撮影用の架空データはその場で書いたスクリプトで作っていて、リポジトリに
+    残っていなかった。次に撮り直す人が同じ画面を再現できるよう
+    scripts/screenshot-fixtures.mjs として置く。乱数は種を固定して、何度作っても
+    発言の帯が同じ並びになるようにした。データの形が変わって一覧が空になるのを
+    撮る段になって気付かないよう、アプリと同じ読み込み口で読めることをテストで確かめる。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 26f222f..38c33f1 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -251,6 +251,8 @@ agent-browser screenshot /tmp/ui.png   # 画像を実際に見て確かめる
+   録音の保存先は、一時ディレクトリに `meta.json` / `transcript.json` を書いた
+   合成データを使い、利用者の実データは開かない。
+ - `ELECTRON_RUN_AS_NODE` が環境にあると起動に失敗する（`env -u` で外す）。
++- README のスクリーンショット（`docs/images/app-library.png`）は `node scripts/screenshot-fixtures.mjs <出力先>`
++  の架空データで撮る。`<出力先>/userData` を `--user-data-dir` に渡せば保存先もそこを指す。
+ - **ネイティブダイアログ（`dialog.showMessageBox`）は操作できない。** 削除の確認などは
+   ここまでで、押した先は手動で確かめる。
+ - **マイク・システム音声の許可は自動化できない。** 録音を伴う確認は手動。
+
+commit 37a95d90e1f9019837306d745cc3dc2d2da4d520
+Author: Author 1 [ff72b4]
+Date:   2026-09-27 20:43:18 +0900
+
+    アプリ名を Exolobe に変更し、旧名の userData を移すスクリプトを置く
+    
+    Duoscribe は 2 トラック録音という仕組みを表す名前だったが、アプリの役割である
+    「ミーティングにおける脳の外部記憶装置」を表す名前に改める。exo-（外の）と
+    lobe（脳葉）を合わせた造語で、由来は README に書いた。Exogram / Mnemora も
+    検討したが、前者は同じ「外部記憶」を掲げる AI 製品（Exogram.ai）と重なり、
+    後者は近い分野のアプリが多いため外した。Exolobe は日米とも同名の商標が見つからなかった。
+    
+    アプリ名が変わると Electron の userData も ~/Library/Application Support/Exolobe に
+    変わり、再生成できない声紋帳が旧ディレクトリに取り残される。未公開のアプリなので
+    アプリ側に移行処理は持たず、手で一度だけ流す scripts/migrate-from-duoscribe.sh を置いた。
+    移行先が既にあれば、どちらかを黙って捨てないよう何もせずに止める。
+    
+    GitHub のリポジトリ URL（バッジ・LICENSE・メニューのリンク先）は、リポジトリ名を
+    変えるまでリンクが切れるため据え置いた。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3cff205..26f222f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ 
+ ## このリポジトリについて
+ 
+-**Duoscribe** — macOS 向けの Web 会議録音アプリ（Electron + React + TypeScript）。録音・文字起こし・
++**Exolobe** — macOS 向けの Web 会議録音アプリ（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+ `decisions.html` = ADR-001〜039）にある。**設計の「なぜ」を変える変更をする前に
+@@ -164,7 +164,7 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+ - **renderer を変えたら、可能な範囲で実際にアプリを起動して確かめる**（下記）。
+ - コード中のコメントは日本語で、「何を」ではなく「なぜ」を書く既存のスタイルに合わせる。
+ - `electron-builder.yml` の `productName` は **ASCII のまま**にする。日本語にすると
+-  生成アプリが起動直後に SIGTRAP で落ちる（ADR-013）。`Duoscribe` は ASCII なので
++  生成アプリが起動直後に SIGTRAP で落ちる（ADR-013）。`Exolobe` は ASCII なので
+   `CFBundleDisplayName` による別名は持たせていない。
+ - 話者識別は **`sherpa-onnx-node`（ネイティブアドオン）** を使う。npm の `sherpa-onnx` は
+   WASM ビルドで、線形メモリの上限 2GB を拡張できず 40 分を超える録音が必ず失敗する
+
+commit 79195789b8fdc96bbb91c06671c1727c70854714
+Author: Author 1 [ff72b4]
+Date:   2026-09-27 18:31:20 +0900
+
+    会議の予定の時間帯は早めに録音を促し、選んだときだけ自動で録音を始める（#82）
+    
+    カレンダー連携（ADR-040）で読めるようになった「会議 URL 付きの予定」を、
+    開始忘れの見張り（ADR-027）の根拠に加える。
+    
+    - カレンダー連携が切なら従来どおり。入なら、会議の予定の時間帯は 30 秒で
+      予定名とともに促す。さらに「自動で始める」を選んでいれば録音を始める（既定は切）
+    - 自動開始は会議の予定があるときだけ。予定の無いマイク使用では始めない
+    - 自動で始めたら OS 通知とバーで知らせ、「停止して破棄」で何も残さずに消せる。
+      破棄はパイプラインにかけない DiscardRecording を通す
+    - 自動で始めた・止めた・破棄した会議は覚え、同じ会議では始め直さない
+    - 会議の予定が現れたら、会議前のマイク使用で黙っていても判定し直す
+    - 確認バーの時間の表示を丸めない（既定の 1 分半が「2 分」と出ていた）
+    - 判断は ADR-041 に記録
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b10260d..3cff205 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -194,6 +194,9 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   意味が変わるときだけ object のファイルの `schemaVersion` を上げる（配列の `voiceprints.json` /
+   `folders.json` はファイル名を変える）。**読めないもの・知らないキーを、理解できた部分だけで
+   上書きしない** — 書き込みは `jsonFile.ts` の `replaceStoredJson` / `replaceVersionedJson` を通す。
++- 録音の自動開始（ADR-041）は**会議 URL 付きの予定があるときだけ**。予定の無いマイク使用で自動開始させない
++  （ADR-027 が避けた誤録音が戻る）。自動で始めた・止めた・破棄した会議は `meetingLookup` が扱い終えとして覚え、
++  同じ会議で始め直さない。破棄は `DiscardRecording` を通し、停止 → 削除の 2 手にしない（間にパイプラインが走る）。
+ - 取り込んだ音声は**全体を相手側（remote）として扱う**。自分の声を推定して `self` に割り当てると、
+   外したときに「自分が言っていない発言」が残る（ADR-030）。変換は取り込み時に `afconvert` で
+   16kHz モノラルにし、`--mix` を外さない（片チャンネルを捨てると話者が丸ごと消える）。
+
+commit 8a4e8d8c4484941dfa8fc3293f28d36d39739312
+Author: Author 1 [ff72b4]
+Date:   2026-09-27 18:08:03 +0900
+
+    カレンダーの予定から録音タイトルと話者名の候補を埋める（#42）
+    
+    録音開始時刻に重なる予定を EventKit で引き、タイトルの初期値にし、
+    参加者名を meta.json に残して話者リネームの候補（datalist）に出す。
+    
+    - EventKit は同梱の Swift ヘルパー（native/calendarevents）で読む。
+      置き方と「無ければ機能だけ無効」は micwatch と同じ
+    - 設定「予定からタイトルと参加者を埋める」は既定で切。入れたときに許可を求める
+    - 予定の問い合わせはキャプチャと並べて走らせ、録り始めを遅らせない。
+      3 秒で打ち切り、失敗は従来の既定タイトルに戻る
+    - 予定の選び方（終日・辞退を除き、開始が最も近いもの）と参加者名の
+      取り出し（自分・会議室・辞退者を除く）は domain の純粋関数に置いた
+    - 自動録音開始には使わない（別途 #82）。判断は ADR-040 に記録
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2f5f823..b10260d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -19,10 +19,11 @@ npm run lint         # oxlint
+ npm test             # vitest run
+ npm run test:watch
+ npm run build        # typecheck + electron-vite build
+-npm run package      # build + whisper-cli / micwatch のビルド + electron-builder
+-npm run setup        # 開発用に whisper-cli を Homebrew で導入し、micwatch をビルド
++npm run package      # build + whisper-cli / micwatch / calendarevents のビルド + electron-builder
++npm run setup        # 開発用に whisper-cli を Homebrew で導入し、micwatch / calendarevents をビルド
+ npm run build:whisper  # whisper.cpp を Core ML 有効でビルド（配布版はこちら）
+ npm run build:micwatch # micwatch（Swift）をビルド
++npm run build:calendarevents # calendarevents（Swift、カレンダー連携）をビルド
+ npm run eval:transcription  # 文字起こしの評価（合成音声、数分。CI では走らない）
+ ```
+ 
+@@ -99,6 +100,7 @@ electron API を持たないため、パスは `OMR_USER_DATA` / `OMR_RESOURCES`
+ | utilityProcess（`search-worker`） | 意味検索（bge-m3 の埋め込み・索引の同期）。依頼は並行に受け、3 分使われなければ終了 |
+ | utilityProcess（`chat-worker`） | ライブラリ全体へのチャット（要約と同じ Gemma を使う）。生成は 1 件ずつ、2 分使われなければ終了（ADR-033） |
+ | 子プロセス（`micwatch`） | 他アプリのマイク使用を見張り、録音の開始忘れを知らせる（録音中は動かさない、ADR-027） |
++| 子プロセス（`calendarevents`） | 録音開始時に EventKit で重なる予定を引く。呼ぶたびに起動して終わる（ADR-040） |
+ 
+ パイプラインのワーカーは `PipelineClient` が必要時に fork し、ジョブが片付いたら終了させて次の依頼で
+ 作り直す。要約も話者識別も数 GB を使うネイティブコードで、プロセスごと終わらせるのが
+@@ -144,8 +146,8 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   チャンクの位置と 8 ビット量子化したベクトルだけ。削除済み録音の分は同期時に消える）
+ - 設定 → `userData/settings.json`、録音中の中間 WAV と `tracks.json` → `userData/work/`
+   （パイプライン完了時に消える）
+-- 同梱バイナリ → `resources/bin/`（`whisper-cli` / `micwatch` / `ggml-metal.metal`）。
+-  ソースは `native/micwatch/`、配置は `scripts/build-*.sh` が行う。パスの解決は
++- 同梱バイナリ → `resources/bin/`（`whisper-cli` / `micwatch` / `calendarevents` / `ggml-metal.metal`）。
++  ソースは `native/micwatch/` と `native/calendarevents/`、配置は `scripts/build-*.sh` が行う。パスの解決は
+   `resolve*Binary.ts` が開発時とパッケージ時で切り替える（ADR-016）
+ 
+ ディレクトリ名は `slugForRecording()` が `YYYY-MM-DD_HHmm-<id先頭8桁>` で作る。
+
+commit 0e64bc0f298d5709cfe0a4af34cbf02b76b307fb
+Author: Author 1 [ff72b4]
+Date:   2026-09-27 16:39:19 +0900
+
+    手元のモデルがカタログと違えば一覧に「更新あり」を出して取り替えられるようにする
+    
+    「取得済み」はファイルの有無だけで決めていたため、アプリの更新でカタログの
+    モデルを差し替えても、古いファイルが黙って使われ続けていた。
+    取得時に配布物の sha256 を models/installed.json に記録し、一覧ではそれを
+    カタログと比べる。比べる相手を上流にしないのは、評価を経ていないモデルで
+    文字起こしや要約の質が変わるのを避けるため（ADR-039）。
+    
+    - 記録の無い既存のファイルは初回だけ中身をハッシュして記録する
+    - 更新は録音中・処理中は断り、別名で受け取ってから差し替える
+    - 保存名が変わった版に取り替えたら、前の版のファイルを消す
+    - チャットの可否の判定では更新を確かめず、初回のハッシュ計算を待たせない
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c55af28..2f5f823 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ **Duoscribe** — macOS 向けの Web 会議録音アプリ（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜038）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜039）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+@@ -136,7 +136,10 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   一覧キャッシュは `index.json`、フォルダ定義は `folders.json`、声紋帳は `voiceprints.json`。
+   `index.json` は各 `meta.json` から再構築できるキャッシュに過ぎない（ADR-015）。
+   `voiceprints.json` は**再生成できない**ので、キャッシュとして扱わない（ADR-031）。
+-- モデル → `~/Library/Application Support/<app>/models/`（保存先ではない。再取得可能なため）
++- モデル → `~/Library/Application Support/<app>/models/`（保存先ではない。再取得可能なため）。
++  どの配布物を置いたかは同じ場所の `installed.json`（sha256 の記録。ファイルから求め直せるキャッシュ）。
++  カタログ（`ModelCatalog.ts`）のモデルを差し替えるときは、Hugging Face の URL をコミットで固定し
++  `sha256` と一緒に書き換える。既存の利用者には一覧に「更新あり」が出る（ADR-039）
+ - 意味検索の索引 → `userData/search/<録音ID>.json`（再生成できるキャッシュ。本文は持たず、
+   チャンクの位置と 8 ビット量子化したベクトルだけ。削除済み録音の分は同期時に消える）
+ - 設定 → `userData/settings.json`、録音中の中間 WAV と `tracks.json` → `userData/work/`
+
+commit a7eded3f67b6fd5819d587e61e23ae511170bc75
+Author: Author 1 [ff72b4]
+Date:   2026-09-27 15:56:00 +0900
+
+    文字起こしの施策を前後で比べる評価を足す
+    
+    say で読み上げた会議風の音声（雑音・相づち・声の重なり・大きな雑音・BGM）を
+    アプリと同じ WhisperCppTranscriber で起こし、CER・無音区間の文字数・
+    取りこぼし・同じ文の連続を基準（baseline.json）と並べて出す。
+    モデルと whisper-cli が要り数値が macOS の版で揺れるので、npm test と CI からは
+    外し、npm run eval:transcription でだけ走らせる。指標と音声の組み立ては
+    純粋関数にしてユニットテストで確かめている。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2e83bcd..c55af28 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -23,6 +23,7 @@ npm run package      # build + whisper-cli / micwatch のビルド + electron-bu
+ npm run setup        # 開発用に whisper-cli を Homebrew で導入し、micwatch をビルド
+ npm run build:whisper  # whisper.cpp を Core ML 有効でビルド（配布版はこちら）
+ npm run build:micwatch # micwatch（Swift）をビルド
++npm run eval:transcription  # 文字起こしの評価（合成音声、数分。CI では走らない）
+ ```
+ 
+ 単一テストの実行:
+@@ -54,6 +55,12 @@ npx vitest run -t "テスト名の一部"
+   `node_modules` が `package-lock.json` と食い違っていれば止める。worktree を別ブランチに
+   使い回すと lockfile だけが進み、古い依存（例: Electron 33 のまま）が型エラーなど
+   コードの不具合に見える形で出るため。止まったら `npm ci` する。
++- 文字起こしに関わる変更（whisper の引数、`parseWhisperJson` の関門）は、
++  `npm run eval:transcription` で前後を比べる。表の差は「今回 − 基準」で、どの列もマイナスが改善。
++  施策を採ったら `OMR_EVAL_UPDATE_BASELINE=1` で `baseline.json` を取り直してコミットする。
++  **worktree には `resources/bin` が無い**ので、そのままだと PATH の Homebrew 版（版が違う）で
++  測ってしまう。`OMR_EVAL_WHISPER_CLI` で配布版のパスを渡す（表の上に版が出るので確かめる）。
++  合成音声の VAD 有り（既定）ではハルシネーションがほぼ出ず、改善より「悪くしていないか」を見る物差しに近い。
+ - vitest は `TZ=Asia/Tokyo` を固定している。保存ディレクトリ名がローカル時刻由来のため。
+ - シェルに `ELECTRON_RUN_AS_NODE=1` があると `npm run dev` が起動に失敗する。
+ - `OMR_LOG_DROPPED_SEGMENTS=1` を付けて起動すると、文字起こしで落としたセグメントを
+
+commit 868996231561f351d045671d63fa5ee1819858c8
+Author: Author 1 [ff72b4]
+Date:   2026-09-27 15:39:27 +0900
+
+    文字起こしから繰り返しのループを取り除く
+    
+    whisper のループは確信度が高いまま続き、確信度による除外では落とせない。
+    セグメント内で 8 回以上続く語句は 1 回に縮め、間を空けずに 4 回以上続く
+    同じ文は最初の 1 つだけ残す。合成音声のループ（84 行、60 行あまり）は
+    数行に縮み、VAD 有りの出力には手を加えなかった（ADR-038）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 20c965d..2e83bcd 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ **Duoscribe** — macOS 向けの Web 会議録音アプリ（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜037）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜038）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+@@ -57,7 +57,7 @@ npx vitest run -t "テスト名の一部"
+ - vitest は `TZ=Asia/Tokyo` を固定している。保存ディレクトリ名がローカル時刻由来のため。
+ - シェルに `ELECTRON_RUN_AS_NODE=1` があると `npm run dev` が起動に失敗する。
+ - `OMR_LOG_DROPPED_SEGMENTS=1` を付けて起動すると、文字起こしで落としたセグメントを
+-  理由（`non-speech` / `boilerplate` / `low-confidence`）と平均対数確率つきで端末へ出す。
++  理由（`non-speech` / `boilerplate` / `low-confidence` / `repetition`）と平均対数確率つきで端末へ出す。
+   確信度の閾値を実録音で見直すための計測用。**既定では何も出さない** — 落としたセグメントには
+   会議の本文がそのまま載るため、通常の利用でログに残してはいけない。
+ 
+
+commit 7cf8aaa2a3365495e18749da07d2139f13a0587f
+Author: Author 1 [ff72b4]
+Date:   2026-09-27 15:35:07 +0900
+
+    VAD を使わないときは直前の出力を次のウィンドウへ引き継がせない
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 5c15a31..20c965d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ **Duoscribe** — macOS 向けの Web 会議録音アプリ（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜035）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜037）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+
+commit 640bafd219f94999684279e22367dd2e4a3a95b2
+Author: Author 1 [ff72b4]
+Date:   2026-09-25 18:47:56 +0900
+
+    README を今の画面に合わせ、利用者向けの内容に絞る (#73)
+    
+    詳細画面に話者ごとの発言の帯と独自の再生操作が入り（#71 / #72）、
+    スクリーンショットが実際の画面と食い違っていたので撮り直した。
+    架空のダミーデータで起動し、ウィンドウを枠ごと撮っている。
+    
+    配布版の入手先が README から辿れなかったので「インストール方法」を
+    動作要件の直後に置き、Releases へのリンクと隔離属性を外す手順を載せた。
+    
+    アーキテクチャ・whisper-cli の同梱・モジュール形式・署名の Secrets は
+    開発者向けの内容で、CLAUDE.md と docs/ にほぼ同じ記述がある。README からは
+    外し、どこにも無かった postinstall の役割、whisper-cli の解決順、
+    署名・公証の Secrets は CLAUDE.md に移した。
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b0c76b7..5c15a31 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -36,6 +36,16 @@ npx vitest run -t "テスト名の一部"
+ 
+ - **macOS 必須**。テストは実際の `/usr/bin/afconvert` を通し、`postinstall` は
+   PlistBuddy と codesign を使う。CI も `macos-15` ランナー。
++- `postinstall`（`scripts/patch-dev-electron.sh`）は開発用 Electron.app に
++  `NSAudioCaptureUsageDescription` / `NSMicrophoneUsageDescription` を注入して ad-hoc 再署名する。
++  これが無いと開発中に音声キャプチャの権限を取れない。`npm ci` し直したら再実行される。
++- whisper-cli は「設定のパス（既定値 `whisper-cli` 以外）→ 同梱バイナリ → PATH」の順に解決する。
++  `npm run setup` が入れる Homebrew 版は Core ML 無しなので、Core ML の高速化を開発中に
++  確かめるときは `npm run build:whisper` のビルドを設定でパス指定する（ADR-007 / ADR-026）。
++- リリースは `v*` タグの push で `.github/workflows/release.yml` が .dmg を作る。Secrets に
++  `MAC_CERT_P12_BASE64` / `MAC_CERT_PASSWORD`（署名）と `APPLE_ID` /
++  `APPLE_APP_SPECIFIC_PASSWORD` / `APPLE_TEAM_ID`（公証）が揃えば正式に署名・公証し、
++  無ければ ad-hoc 署名になる。
+ - `npm run lint` は **oxlint**（`.oxlintrc.json`）。TypeScript 7 が従来の JS コンパイラ
+   API を公開しなくなり typescript-eslint が動かないため、ESLint ではなく oxlint を使う。
+   `react/set-state-in-effect` と一部の `jsx-a11y` は既知の未対応として警告に留めてある
+
+commit e52dedb50e7964410fca2e7ee0a7321000d4c1b7
+Author: Author 1 [ff72b4]
+Date:   2026-09-25 14:53:59 +0900
+
+    UI の実機確認で幅をエミュレートせず、ウィンドウをそのまま撮る手順を書き留める
+    
+    agent-browser の viewport で 1400px に広げて撮った画を確認に使い、実際の
+    ウィンドウ（1180px）での見え方と食い違った。画面収録の許可があれば
+    screencapture でウィンドウ枠ごと撮れる。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b6dddbc..b0c76b7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -229,3 +229,17 @@ agent-browser screenshot /tmp/ui.png   # 画像を実際に見て確かめる
+ - **ネイティブダイアログ（`dialog.showMessageBox`）は操作できない。** 削除の確認などは
+   ここまでで、押した先は手動で確かめる。
+ - **マイク・システム音声の許可は自動化できない。** 録音を伴う確認は手動。
++- **`agent-browser set viewport` で幅をエミュレートしない。** 撮れる画は実際のウィンドウ
++  （既定 1180×820、最小幅 900）と違う幅になり、利用者が見る姿と食い違う。
++  幅ごとの崩れを見たいときだけ使い、見た目の確認は実ウィンドウのまま撮る。
++- `agent-browser screenshot` はページの描画だけでウィンドウ枠を含まない。アプリの見た目を
++  そのまま撮るなら `screencapture` でウィンドウを指定する（ホストに画面収録の許可が要る）:
++
++  ```bash
++  # Electron のウィンドウ番号を引いて、そのウィンドウだけを撮る（-o で影を落とす）
++  WID=$(swift -e 'import CoreGraphics
++  let l = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as! [[String: Any]]
++  for w in l where w[kCGWindowOwnerName as String] as? String == "Electron"
++    && w[kCGWindowLayer as String] as? Int == 0 { print(w[kCGWindowNumber as String]!) }' | head -1)
++  screencapture -x -o -l "$WID" /tmp/window.png
++  ```
+
+commit 8a8b21736d80dcdf9cc50a37a54fc337f192cf0d
+Author: Author 1 [ff72b4]
+Date:   2026-09-24 13:18:04 +0900
+
+    保存データの形式の変更に備え、理解できないデータを上書きで消さない (ADR-035) (#56)
+    
+    * 保存データの形式の変更に備える方針を ADR-035 として残す
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * voiceprints.json を読めないときは退避し、知らない要素を書き戻しで消さない
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * folders.json を読めないときは退避し、知らないキーと要素を書き戻しで消さない
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * settings.json を読めないときは保存前に退避し、知らないキーを消さない
+    
+    中身が null などの object でない JSON を読むと mergeSettings が落ちていたので、
+    それも読めないファイルとして既定値で起動する。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * settings.json に形式の番号を書き、新しい版の設定は上書きしない
+    
+    配列のファイルは番号を持たせず、変えるときはファイル名を変える方針を ADR-035 に足す。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 録音ごとの JSON に形式の番号を書き、新しい版のファイルは上書きしない
+    
+    meta.json は保存し直しで知らないキーを残す。transcript.json と voices.json は
+    丸ごと作り直すファイルなので番号の確認だけ行う。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 27329ff..b6dddbc 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ **Duoscribe** — macOS 向けの Web 会議録音アプリ（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜034）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜035）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+@@ -168,6 +168,10 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+ - チャットのプロンプト（`src/domain/ChatPrompt.ts`）は**設定で編集可能にしない**。
+   「文脈だけを根拠にする」「`[1]` で引用する」という出力の契約を含み、画面の引用表示が
+   それに依存する（ADR-032）。
++- 保存データの形を変えるときは ADR-035 に従う。項目の追加は番号を上げずに既定値で補い、
++  意味が変わるときだけ object のファイルの `schemaVersion` を上げる（配列の `voiceprints.json` /
++  `folders.json` はファイル名を変える）。**読めないもの・知らないキーを、理解できた部分だけで
++  上書きしない** — 書き込みは `jsonFile.ts` の `replaceStoredJson` / `replaceVersionedJson` を通す。
+ - 取り込んだ音声は**全体を相手側（remote）として扱う**。自分の声を推定して `self` に割り当てると、
+   外したときに「自分が言っていない発言」が残る（ADR-030）。変換は取り込み時に `afconvert` で
+   16kHz モノラルにし、`--mix` を外さない（片チャンネルを捨てると話者が丸ごと消える）。
+
+commit 5e648a3795ae8cdaf3e3ae9ccb7006abcf8c4235
+Author: Author 1 [ff72b4]
+Date:   2026-09-24 12:57:22 +0900
+
+    node_modules が lockfile と食い違っていたら npm run の前に止める (#55)
+    
+    worktree を別のブランチに使い回すと、package-lock.json だけが新しくなり
+    node_modules は古いまま残る。実際に Electron 33 のまま残った worktree で、
+    44 の API を使う src/main/index.ts が typecheck で落ち、コードの不具合に見えた。
+    
+    npm が install のたびに書く node_modules/.package-lock.json と lockfile を比べ、
+    optional 以外が欠けている・版が違うものがあれば、例を挙げて npm ci を促す。
+    predev / pretypecheck / pretest / pretest:watch に繋ぐ（build は typecheck 経由）。
+    CI は npm ci の直後に走るので影響しない。
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 5a6854d..27329ff 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -40,6 +40,10 @@ npx vitest run -t "テスト名の一部"
+   API を公開しなくなり typescript-eslint が動かないため、ESLint ではなく oxlint を使う。
+   `react/set-state-in-effect` と一部の `jsx-a11y` は既知の未対応として警告に留めてある
+   （エラーではないので lint は通る）。CI は typecheck / lint / test / build を回す。
++- `dev` / `typecheck` / `test` の前に `scripts/check-node-modules.mjs` が走り、
++  `node_modules` が `package-lock.json` と食い違っていれば止める。worktree を別ブランチに
++  使い回すと lockfile だけが進み、古い依存（例: Electron 33 のまま）が型エラーなど
++  コードの不具合に見える形で出るため。止まったら `npm ci` する。
+ - vitest は `TZ=Asia/Tokyo` を固定している。保存ディレクトリ名がローカル時刻由来のため。
+ - シェルに `ELECTRON_RUN_AS_NODE=1` があると `npm run dev` が起動に失敗する。
+ - `OMR_LOG_DROPPED_SEGMENTS=1` を付けて起動すると、文字起こしで落としたセグメントを
+
+commit 53a7a038477d0acc04cda8389803a6203849d5b1
+Author: Author 1 [ff72b4]
+Date:   2026-09-21 04:44:06 +0900
+
+    アプリ名を Duoscribe にし、アイコンを用意する (#50)
+    
+    * アプリ名を Duoscribe に統一する
+    
+    仮称だった「会議レコーダー / online-meeting-recorder」を正式名 Duoscribe に
+    変更する。duo（マイク＝自分／システム音声＝相手の 2 トラック）と scribe を
+    合わせた造語で、USPTO に同名の登録は無く、duoscribe.app も空いている。
+    
+    和名の表示名は廃止した。ADR-013 で productName を ASCII に縛っているのは
+    日本語名だと SIGTRAP で落ちるためで、Duoscribe は ASCII なので
+    CFBundleDisplayName による別名を持つ理由がなくなった。ADR-013 の本文は
+    当時の不具合の記録なので日本語 productName の例はそのまま残し、
+    現状の記述だけを直している。
+    
+    GitHub のリポジトリ URL（バッジ・LICENSE・メニューのリンク先）は、
+    リポジトリ名を変えるまでリンクが切れるため据え置いた。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    * アプリとメニューバーのアイコンを「二本の軌跡」にする
+    
+    中心線の上下に波形を分けて置き、上＝相手（システム音声）、下＝自分（マイク）を
+    表す。2 トラックのまま録るという設計の核をそのまま意匠にしている。
+    これまでアプリアイコンは指定が無く、Electron の既定のままだった。
+    
+    画像処理の依存を増やさないため、角丸矩形の符号付き距離から被覆率を出して
+    scripts/build-icon.mjs で自前でラスタライズしている。アプリアイコンと
+    メニューバーのアイコンを同じ寸法定義から出すので、意匠がずれない。
+    16px・32px では棒が潰れるため、小さいサイズだけ本数を 6 本から 4 本に落とす。
+    
+    メニューバー側はテンプレート画像なので色を持てない。上下の非対称な形だけが
+    2 トラックを運ぶため、その形をテストで固定した（中心の溝が 2 行あること、
+    溝のすぐ上が棒 6 本に分かれること）。単なる波形に崩れれば落ちる。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b51a82a..5a6854d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ 
+ ## このリポジトリについて
+ 
+-macOS 向けの Web 会議レコーダー（Electron + React + TypeScript）。録音・文字起こし・
++**Duoscribe** — macOS 向けの Web 会議録音アプリ（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+ `decisions.html` = ADR-001〜034）にある。**設計の「なぜ」を変える変更をする前に
+@@ -138,7 +138,8 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+ - **renderer を変えたら、可能な範囲で実際にアプリを起動して確かめる**（下記）。
+ - コード中のコメントは日本語で、「何を」ではなく「なぜ」を書く既存のスタイルに合わせる。
+ - `electron-builder.yml` の `productName` は **ASCII のまま**にする。日本語にすると
+-  生成アプリが起動直後に SIGTRAP で落ちる（表示名は `CFBundleDisplayName` 側、ADR-013）。
++  生成アプリが起動直後に SIGTRAP で落ちる（ADR-013）。`Duoscribe` は ASCII なので
++  `CFBundleDisplayName` による別名は持たせていない。
+ - 話者識別は **`sherpa-onnx-node`（ネイティブアドオン）** を使う。npm の `sherpa-onnx` は
+   WASM ビルドで、線形メモリの上限 2GB を拡張できず 40 分を超える録音が必ず失敗する
+   （ADR-028）。戻してはいけない。
+
+commit 1bf167f3eadb0496024831e33d7ebb3e31fa3dcc
+Author: Author 1 [ff72b4]
+Date:   2026-09-16 01:53:24 +0900
+
+    要約に届く前にハルシネーションを二段で落とす (#48)
+    
+    * 要約に届く前にハルシネーションを二段で落とす
+    
+    whisper は雑音や声の重なった区間で、決まり文句の一覧では捕まえられない文を
+    作り出す。要約はその後の工程なので、嘘がそのまま議事録に載る。
+    
+    - 文字起こし: --output-json-full でトークンの確率を取り、平均対数確率が
+      -1.0（whisper-cli の --logprob-thold の既定値）を下回るセグメントを落とす。
+      判断材料が無いときは落とさない（フル出力に対応しない環境で全滅させない）。
+    - 要約: 反復・字幕の定型句・脈絡のない一文を無視させる指示を、利用者が編集できる
+      プロンプトとは別に、常に前置きとして付ける。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    * 落としたセグメントを計測できるようにする
+    
+    確信度の閾値（-1.0）が実録音で妥当かは、落ちた中身を見ないと分からない。
+    
+    OMR_LOG_DROPPED_SEGMENTS=1 のときだけ、落としたセグメントを理由と平均対数確率
+    つきで 1 行ずつ書き出す。理由を 3 つに分けたのは、どの関門で落ちたかが分からないと
+    閾値の見直しに使えないため。
+    
+    設定画面ではなく環境変数にしたのは、落としたセグメントに会議の本文がそのまま
+    載るから。通常の利用で残してよいものではなく、閾値を見直すあいだだけの計測にする。
+    
+    パイプラインはワーカー（utilityProcess）で動くが、fork 時に process.env を丸ごと
+    渡していて stdio も inherit なので、起動時に付けるだけで端末へ届く。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8d8c855..b51a82a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -42,6 +42,10 @@ npx vitest run -t "テスト名の一部"
+   （エラーではないので lint は通る）。CI は typecheck / lint / test / build を回す。
+ - vitest は `TZ=Asia/Tokyo` を固定している。保存ディレクトリ名がローカル時刻由来のため。
+ - シェルに `ELECTRON_RUN_AS_NODE=1` があると `npm run dev` が起動に失敗する。
++- `OMR_LOG_DROPPED_SEGMENTS=1` を付けて起動すると、文字起こしで落としたセグメントを
++  理由（`non-speech` / `boilerplate` / `low-confidence`）と平均対数確率つきで端末へ出す。
++  確信度の閾値を実録音で見直すための計測用。**既定では何も出さない** — 落としたセグメントには
++  会議の本文がそのまま載るため、通常の利用でログに残してはいけない。
+ 
+ ## アーキテクチャ
+ 
+
+commit 4c68954855040c82243a9a5235d6a20e214f36d6
+Author: Author 1 [ff72b4]
+Date:   2026-09-15 01:00:55 +0900
+
+    過去の録音からも声紋を取り直し、Electron で声紋抽出が必ず失敗していたのを直す (#31)
+    
+    * アプリのファイル名からスペースを外す
+    
+    productName を MeetingRecorder にする。ターミナルでパスを扱うときに
+    引用符が要らなくなる。ASCII のままなので ADR-013 の制約は保たれ、
+    利用者に見える名前は CFBundleDisplayName の「会議レコーダー」で変わらない。
+    app.getName() は CFBundleDisplayName を優先するため、userData の場所も
+    従来のままで、既存の設定・モデル・声紋帳は引き継がれる。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * 文字起こしから声紋用のターンを組む純粋関数を足す
+    
+    過去の録音から声紋を取り直すとき、入力になるのは audio.m4a（自分と相手のミックス）
+    しかない。話者識別が使う system.wav は完了時に捨てているため、自分が喋っていた区間を
+    引いて相手の声だけを残す。誰がいつ喋ったかは文字起こしで確定しているので推定は要らない。
+    
+    クラスタの付いていない裸の remote は対象にしない。複数人を混ぜた 1 本を誰かの声として
+    覚えると、次の録音で取り違える。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * 完了済みの録音から声紋を取り直すユースケースを足す
+    
+    話者識別が済んだ後に名前を付けるのが普通の使い方なのに、声紋（voices.json）は
+    diarize ステップでしか書かれず、中間 WAV は完了時に消えるので後から作る手段が
+    無かった。機能が入る前の録音では名前を付けても黙って捨てられる。
+    
+    入力は保存先の audio.m4a。話者識別はやり直さない —— クラスタの割り当ては
+    transcript.json に残っており、やり直せば番号が振り直されて既に付けた名前との
+    対応が崩れる。できた voices.json がそのままキャッシュになるので、同じ録音で
+    2 人目に名前を付けるときは変換も抽出も走らない。
+    
+    一時 WAV は 1 時間で 115MB になるため、貸し出しと片付けを withVoicesWav に閉じる。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * 名前を付けたら裏で声紋を取り直し、覚えられなければ理由を返す
+    
+    RenameSpeaker から声紋帳への登録を RememberSpeakerVoice に切り出し、声紋が無い
+    録音ではパイプラインのワーカーに取り直しを投げる。取り直しは数十秒かかることが
+    あるので、名前の反映（transcript.json）とは切り離して裏で流す。
+    
+    裏の列は 1 件ずつ直列にする。voiceprints.json の更新が読んで書き戻す形なので
+    並行させると片方の登録が消え、また 1 件目が voices.json を書けば 2 人目以降は
+    それを読むだけになるため、続けて名前を付けても重い処理は 1 回で済む。
+    
+    覚えられなかったことは黙って捨てない。利用者から見れば「設定の『覚えた声』に
+    何も増えない」という形でしか現れず、原因にたどり着けない。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * 声を覚えられなかったことを詳細画面に出す
+    
+    黙って捨てると、利用者から見える手がかりは「設定の『覚えた声』に何も増えない」
+    だけになる。名前は付いているので画面上は成功したように見え、次の録音で
+    「参加者A」に戻って初めて気付く。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * 声紋の抽出に外部バッファを使わせない（Electron で必ず失敗していた）
+    
+    sherpa の compute() は既定で外部バッファ（napi_create_external_arraybuffer）に
+    声紋を載せて返すが、Electron の V8 はサンドボックスが有効で外部バッファを
+    禁じており、「External buffers are not allowed」で必ず落ちていた。
+    
+    素の Node では通るため、Fake を使う単体テストも手元の node での試行も緑のまま、
+    アプリでだけ声紋が取れない。実機で確かめて初めて分かった。第 2 引数に false を
+    渡してネイティブ側にコピーさせる。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * ADR-034 として決定を記録し、CLAUDE.md を追従させる
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index bd36595..8d8c855 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ macOS 向けの Web 会議レコーダー（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜033）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜034）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+@@ -142,7 +142,13 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   （短いタイトルがクエリの「〜したミーティング」と一致して本文より上に来る、ADR-029）。
+ - 音声コーデックの既定を AAC-LC から HE-AAC に変えない（`afconvert` がビットレート
+   指定を無視して品質が落ちる、ADR-005）。
+-- 話者名の自動適用（ADR-031）で、**声紋帳が育つのは `RenameSpeaker` からだけ**にする。
++- 過去の録音の声紋は `audio.m4a` から取り直す（ADR-034）。**話者識別はやり直さない** —
++  クラスタ番号が振り直され、既に付けた名前との対応が崩れる。入力はミックス済みなので
++  `transcript.json` の `self` と重なる区間を引く。`compute()` には
++  `enableExternalBuffer = false` を渡す（既定の true は Electron の V8 が外部バッファを
++  禁じていて必ず失敗する。素の Node では通るのでテストでは気付けない）。
++- 話者名の自動適用（ADR-031）で、**声紋帳が育つのは話者のリネームからだけ**にする
++  （実体は `RememberSpeakerVoice`、呼ぶのはリネームの IPC ハンドラ 1 か所）。
+   自動で当てた名前を学習に戻すと、一度の取り違えが声紋に混ざって次の取り違えを呼ぶ。
+   引き当てた名前は、その録音で既に付いている名前より優先しない（利用者の訂正を推定で押し戻さない）。
+ - チャットで**どの録音を見るかを LLM の tool calling に決めさせない**（ADR-032）。日付・話者・
+
+commit e5f4140639f698415862766fcd9d4e3252dfd2e7
+Author: Author 1 [ff72b4]
+Date:   2026-09-14 18:12:13 +0900
+
+    ローカル LLM で録音をまたいで問いかけるチャットを追加する (#29)
+    
+    * チャットの絞り込みと文脈組み立てを純粋関数で用意する
+    
+    問い文から「どの録音の、誰の発言を見るか」を決める計算を domain に置く。
+    この判断を LLM の tool calling に任せない — 4B クラスのモデルは日付の計算を
+    しばしば外し、外したことが出力から見えない（それらしい期間の議事録が返るだけ）。
+    純粋関数で決めれば、何を見たかを利用者に提示でき、間違いに気づける。
+    
+    - DateExpression: 日付の言い回しを期間へ。週は月曜始まり、ローカル時刻のみ
+    - ChatQuery: 期間・話者スコープ・話題語・文字起こしの要否を判定
+    - ChatContext: 予算を録音間で公平に割り、落とした件数を数える
+    - ChatPrompt: 文脈だけを根拠にし [1] で引用させる指示文
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * ライブラリ全体に問いかけるユースケースを足す
+    
+    期間・話者・話題で録音を絞り、要約（話者を絞るときは文字起こし）を文脈にして
+    モデルに尋ねる。文脈が空でも尋ねる — 「記録が無い」と答えるのも回答のうちで、
+    例外にすると会話が途切れて言い直しにくい。
+    
+    ChatCompletionPort は SummarizationPort と統合しない。あちらは分割と統合の
+    業務ルールを抱えた「文字起こし 1 本 → 議事録 1 本」で、要求が重ならない。
+    既存に onChunk を足すと、使わない ProcessRecording まで引数を運ぶことになる。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * チャット用のワーカーと IPC の契約を足す
+    
+    会話のセッションはプロセスが生きている間だけ使い回す。5GB のモデルの読み込みは
+    十数秒かかり、ターンごとに作り直しては会話にならない。代わりにアイドル 2 分で
+    プロセスごと終わらせてメモリを返す（SearchClient より短いのは抱える量が違うため）。
+    
+    履歴は毎ターン丸ごと入れ替える。呼び出し側が問いのたびに文脈を作り直すので、
+    前ターンの文脈が KV に残るとコンテキストが二乗で膨らんで 32K がすぐ埋まる。
+    
+    埋め込みモデルはチャットのワーカーに載せない。5GB の LLM と 1.4GB の埋め込みを
+    同居させると 16GB の機体で破綻するため、話題語の絞り込みは main へ委ねる。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * チャットを main に配線し、3 つのモデルの調停を決める
+    
+    優先順位はパイプライン ＞ チャット ＞ 索引の同期。利用者が画面で待っている
+    チャットを索引より優先し、録音とその後処理には譲る。パイプライン稼働中の問いは
+    ワーカーを起こさずに断る — 文字起こしと要約に加えて 5GB を載せると、
+    会議アプリの音声まで途切れかねない。
+    
+    問いを受けたら埋め込みモデルを先に解放させる。話題語での絞り込みが要るときは、
+    チャットのワーカーが main 越しに改めて検索を頼む（同じプロセスに両方は載せない）。
+    
+    モデルや設定が変わったらチャットのワーカーを終わらせる。セッションは起動時の
+    設定でモデルを読んだまま生き続けるので、差し替えはプロセスを作り直すしかない。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * チャット画面を足し、回答を逐次表示する
+    
+    断片は ref に溜めて 60ms ごとにまとめて反映する。トークンごとに setState すると
+    毎秒数十回の再描画になり、会話が伸びるほどリスト全体の描き直しが重くなる。
+    生成の終わりでは最終テキストで丸ごと置き換え、取りこぼしや中断時のズレを一掃する。
+    
+    会話履歴は画面が持つ。ワーカーはアイドルでプロセスごと終わるので、そこに置くと
+    メモリを返した瞬間に会話が消える。画面が持てば「新しい会話」も「再起動で消える」も
+    state そのもので表せ、永続化しないことが既定になる。
+    
+    録音の詳細の隣ではなく独立した画面にする。相手は選択中の 1 件ではなく
+    ライブラリ全体で、詳細ペインの横に並べると対象が何なのか画面が嘘をつく。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * 実機で見つかった 2 つの不具合を直す
+    
+    1. 意味検索が無効なのに話題語で絞り込み、候補を全て落としていた。
+       検索が使えないときの「該当なし」は検索結果ではなく確かめられなかっただけで、
+       それで候補を落とすと期間で答えられる問いまで「記録がありません」になる。
+       実機で「先週のTODOをまとめて」が 0 件と答えて発覚した。
+    
+    2. 画面を切り替えると会話が消えていた。引用から録音へ飛ぶとチャット画面は
+       必ず外れるので、戻ったときに会話が無くなる。状態を App に持ち上げた。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * チャットの設計判断を ADR-032 / ADR-033 に残す
+    
+    ADR-032: どの録音を見るかは純粋関数で決め、tool calling を使わない。
+    外したことが出力から見えないことが採らない理由で、表現の柔軟さと引き換えにできない。
+    
+    ADR-033: 3 つのモデル（whisper / Gemma / bge-m3）の調停。
+    パイプライン ＞ チャット ＞ 索引の同期の順で譲る。
+    
+    CLAUDE.md のプロセス構成表と結線箇所も実態に合わせた。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * チャットの回答を「会議の一覧」ではなく問いへの答えにする
+    
+    実機で「回答が [1] タイトル 日時 の羅列だけになる」との報告。4B 級のモデルが
+    文脈の会議ごとの構造をそのまま写していた。3 つ直す。
+    
+    - 出力の契約を明示: 会議ごとに見出しを立てて並べない。形は質問に合わせてモデルが
+      選ぶ（やること→チェックボックス、列挙→箇条書き、流れ→段落、比較→表）
+    - 問いが節を名指ししていれば（ToDo・決定事項など）、要約からその節だけを文脈に載せる。
+      全体を渡すほどモデルは見出しを写しやすい
+    - 本文の [1] を「（会議名 9月10日）」に置き換えて描く。モデルに会議名を書き写させると
+      長いタイトルで崩れたり取り違えたりするので、番号だけ書かせて名前はこちらで当てる。
+      出典の一覧はこれまでどおり答えの下に残す
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * 本文が空のまま終わった回答を、空だと分かるようにする
+    
+    本文が無いと回答欄には何も描かれず、下の出典一覧だけが残る。これは
+    「[1] タイトル 日時・要約 の羅列が答えとして出る」ように見え、モデルが
+    答えなかったのか出力形式が悪いのか区別できない。
+    
+    あわせて、最終テキストが空なら流れてきた本文を残すようにする。
+    prompt() の戻り値が空でも断片は届いていることがあり、丸ごと置き換えると
+    読めていた答えが消える。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * 文脈の予算がコンテキストを溢れさせないようにする
+    
+    32K に対して約 31,900 文字を文脈に許していた。日本語は 1 文字で 1 トークン以上
+    かかるので、これだけでコンテキストをほぼ使い切る。さらにシステム指示・会話履歴・
+    回答の枠が引かれておらず、録音が数件あると静かに溢れて本文が空で返っていた。
+    
+    - 1 トークンあたりの文字数は少なめに見る（0.8）。大きく見積もるほど多くの文字を
+      通してしまうので、1 を超える値は必ず溢れる
+    - 割合で雑に引くのをやめ、回答・指示文・会話履歴を順に引いてから残りを文字数に直す
+    - 予算が尽きたら見出しだけを並べない。中身の無い見出しは「その会議には何も
+      無かった」と読まれる
+    
+    結果: 32K で 31,948 → 24,985 文字（履歴 3,000 字なら 21,985 文字）。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * 思考トークンで生成枠を使い切って本文が空になるのを直す
+    
+    別の Mac で「モデルから答えが返りませんでした」となる件。計測したところ
+    プロンプトは 1,158 文字しかなく、コンテキストの溢れではなかった。
+    
+        chunks=3(0chars) returned=0chars in 40426ms
+    
+    40 秒生成して本文 0 文字。node-llama-cpp の budgets.thoughtTokens は既定で
+    コンテキストの 75%（32K なら 24,576）まで思考に使えるが、こちらは maxTokens で
+    生成**全体**を 1,024 に絞っていた。結果、思考だけで枠を使い切り、本文を 1 文字も
+    書かないまま打ち切られる。onTextChunk は思考を配らないので画面には何も出ない。
+    
+    - thoughtTokens: 0 にして思考を使わせない。渡された記録から該当項目を拾う仕事に
+      推論の積み重ねは要らず、待ち時間も縮む
+    - maxTokens を 2,048 に上げる（8 件ぶんの ToDo は 1,024 では途中で切れる）。
+      予算計算の ANSWER_TOKENS も揃える
+    - 出典が 3 つ以上並んだら「（会議名 日付 ほか7件）」にまとめる。毎回の定例に
+      出てくる項目は出典が会議の数だけ並び、1 行が読めなくなる
+    - モデルは [1][2] とも [1, 2] とも書くので、どちらの書き方も置き換える
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * 思考を隠したまま本文を書ききれるようにし、打ち切りを伝える
+    
+    thoughtTokens を 0 にすると、モデルは考えるのをやめるのではなく
+    **思考を本文として書き出す**。前置きが maxTokens を食い、今度は答えが尻切れになった。
+    使わせたうえで上限で抑え、本文のぶんを必ず残すのが正しい。
+    
+    - thoughtTokens 1,024（思考は隠れたまま、枠を食い尽くさない）
+    - maxTokens 4,096（8 件ぶんの ToDo を書ききれる）。ANSWER_TOKENS も揃える
+    - promptWithMeta に切り替えて stopReason を取る。上限に達したら truncated として
+      画面まで運び「答えが長すぎたため打ち切られました」と断る。
+      黙って尻切れにすると、利用者はそれが全部だと思う
+    
+    実測（先週 8 件）: 411 文字・truncated=false で完結。前置きも消えた。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    * チャットを画面幅いっぱいにし、スクロールバーを右端に出す
+    
+    中央に 760px で寄せていたため、スクロールバーが画面の途中に浮いて出ていた。
+    
+    - 左右の余白は中の要素（見出し・入力欄）で取り、スクロールする箱だけは
+      画面の端まで伸ばす。器の側に余白を持たせると、バーがその内側に出る
+    - 回答は寄せない。読むのは回答なので幅を余さず使う。質問だけ右に寄せて
+      自分の言葉だと分かるようにする
+    - 出典を [1], [2] とカンマで区切って並べる書き方も 1 つの並びとして畳む。
+      番号の後ろの読点は、次が番号でなければ本文として残す
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_013nrfmE5MJ8wi7yPheHkTgr
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index fb3b395..bd36595 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ macOS 向けの Web 会議レコーダー（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜031）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜033）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+@@ -57,10 +57,11 @@ npx vitest run -t "テスト名の一部"
+   node-llama-cpp / afconvert / ファイル I/O）。
+ - `src/main/` `src/preload/` `src/renderer/` — Electron。
+ 
+-**結線は 3 か所だけ**: `src/main/container.ts`（main プロセス用）、
++**結線は 4 か所だけ**: `src/main/container.ts`（main プロセス用）、
+ `src/main/worker/pipeline-container.ts`（パイプラインのワーカー用）、
+-`src/main/worker/search-container.ts`（意味検索のワーカー用）。実装を差し替えるならここを変える。
+-ワーカー用の 2 つは **`electron` を import してはいけない** — utilityProcess は
++`src/main/worker/search-container.ts`（意味検索のワーカー用）、
++`src/main/worker/chat-container.ts`（チャットのワーカー用）。実装を差し替えるならここを変える。
++ワーカー用の 3 つは **`electron` を import してはいけない** — utilityProcess は
+ electron API を持たないため、パスは `OMR_USER_DATA` / `OMR_RESOURCES` 環境変数で渡す。
+ 
+ ### プロセス構成
+@@ -71,6 +72,7 @@ electron API を持たないため、パスは `OMR_USER_DATA` / `OMR_RESOURCES`
+ | main | 録音制御・システム音声キャプチャ（audiotee）・ライブラリ操作・IPC |
+ | utilityProcess（`pipeline-worker`） | 文字起こし・話者識別・要約。ネイティブのクラッシュを隔離し、ジョブは 1 件ずつ直列 |
+ | utilityProcess（`search-worker`） | 意味検索（bge-m3 の埋め込み・索引の同期）。依頼は並行に受け、3 分使われなければ終了 |
++| utilityProcess（`chat-worker`） | ライブラリ全体へのチャット（要約と同じ Gemma を使う）。生成は 1 件ずつ、2 分使われなければ終了（ADR-033） |
+ | 子プロセス（`micwatch`） | 他アプリのマイク使用を見張り、録音の開始忘れを知らせる（録音中は動かさない、ADR-027） |
+ 
+ パイプラインのワーカーは `PipelineClient` が必要時に fork し、ジョブが片付いたら終了させて次の依頼で
+@@ -143,6 +145,14 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+ - 話者名の自動適用（ADR-031）で、**声紋帳が育つのは `RenameSpeaker` からだけ**にする。
+   自動で当てた名前を学習に戻すと、一度の取り違えが声紋に混ざって次の取り違えを呼ぶ。
+   引き当てた名前は、その録音で既に付いている名前より優先しない（利用者の訂正を推定で押し戻さない）。
++- チャットで**どの録音を見るかを LLM の tool calling に決めさせない**（ADR-032）。日付・話者・
++  話題の解釈は `src/domain/DateExpression.ts` と `src/domain/ChatQuery.ts` の純粋関数が行う。
++  4B のモデルは日付の計算をしばしば外し、外したことが出力から見えない。
++  **意味検索が無効なときは話題語での絞り込みをしない** — 「該当なし」が検索結果なのか
++  確かめられなかっただけなのか区別できず、期間で答えられる問いまで「記録がありません」になる。
++- チャットのプロンプト（`src/domain/ChatPrompt.ts`）は**設定で編集可能にしない**。
++  「文脈だけを根拠にする」「`[1]` で引用する」という出力の契約を含み、画面の引用表示が
++  それに依存する（ADR-032）。
+ - 取り込んだ音声は**全体を相手側（remote）として扱う**。自分の声を推定して `self` に割り当てると、
+   外したときに「自分が言っていない発言」が残る（ADR-030）。変換は取り込み時に `afconvert` で
+   16kHz モノラルにし、`--mix` を外さない（片チャンネルを捨てると話者が丸ごと消える）。
+
+commit e78a0560b6faa306341324976e0397660534620f
+Author: Author 1 [ff72b4]
+Date:   2026-09-13 21:27:23 +0900
+
+    話者識別で一度付けた名前を、声紋で次回以降も自動で当てる (#27)
+    
+    * 声紋で過去に付けた話者名を次回以降も自動で当てる
+    
+    話者識別が出すクラスタは録音ごとに番号が振り直されるため、一度「田中さん」と
+    名付けても次の録音では「参加者A」に戻っていた。sherpa-onnx の
+    SpeakerEmbeddingExtractor で話者ごとの声紋を取り、保存先ルートの
+    voiceprints.json と照合して名前を引き当てる。
+    
+    声紋帳が育つのは利用者が明示的にリネームしたときだけにした。自動で当てた名前を
+    学習し直すと、一度の取り違えが声紋に混ざって次の取り違えを呼ぶ。閾値 0.6 に
+    加えて 2 位との差 0.05 を要求し、似た声が競っている状況では当てにいかない。
+    
+    PIPELINE_STEPS は変えていない（ADR-030）。声紋の抽出が失敗しても話者識別
+    そのものは通す。normalize / dot は意味検索と共用するため domain/vector.ts へ
+    移した。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01FoewNQ23YVWKUpnhzLqzdT
+    
+    * 覚えた声を設定画面から一覧・削除できるようにする
+    
+    自動で名前が入る以上、「なぜこの名前が出たのか」を確かめて取り消せる必要がある。
+    覚え違いをその場で消せなければ、間違った名前が毎回入り続ける。
+    
+    設定の「話者識別」に一致の閾値と「覚えた声」の一覧を足した。削除は他の
+    取り消せない操作と同じく OS のダイアログで確認する。3 か所に散らばっていた
+    確認ダイアログの組み立てを confirm ヘルパーにまとめた。
+    
+    保存先が未設定のあいだは声紋帳を読みにいかない（実機で確認したところ
+    「確認中…」のまま止まっていた）。ADR-031 として決定を記録。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01FoewNQ23YVWKUpnhzLqzdT
+    
+    * 声紋を長さ 1 に正規化し、壊れたベクトルを読み込み口で弾く
+    
+    sherpa の SpeakerEmbeddingExtractor.compute() は正規化しない。実測でノルムは
+    8.8〜9.7 あり、内積が「ノルム × コサイン」になっていた。閾値 0.6 も 2 位との差
+    0.05 も桁ごと押し上げられて機能せず、別人でも必ず登録済みの名前が付く状態
+    だった。mergeVoiceprint の加重平均も、新しい 1 本が既存を押しのけていた。
+    
+    SpeakerEmbeddingPort の契約として「長さ 1 で返す」を明記し、実装側で正規化する。
+    
+    併せて 2 件:
+    - ベクトルに NaN が混じると内積が NaN になり、閾値も差も「比較が常に偽」で
+      素通りする。壊れたファイルが最も確信度の高い候補として振る舞うため、
+      voiceprints.json / voices.json の読み込み口で弾く。
+    - 抽出に失敗したとき古い voices.json が残っていた。クラスタ番号は実行のたびに
+      振り直されるので、次に名前を付けると別人のベクトルをその名前で覚えてしまう。
+      抽出より先に前回ぶんを捨てる。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01FoewNQ23YVWKUpnhzLqzdT
+    
+    * 声紋に出所を持たせ、付け直したら古い名前から取り消す
+    
+    「田中さん」を「佐藤さん」に直すと、声紋帳に同一のベクトルが 2 件残っていた。
+    次の録音では 1 位と 2 位が同点になり「差が無いなら当てにいかない」規則で
+    両方とも弾かれる —— つまり一度でも付け直した人は二度と自動判定されない。
+    ADR-031 が挙げた筋書きそのもので壊れていた。
+    
+    平均した結果だけでは 1 件ぶんを引き算で戻せないので、出所（<録音ID>:<話者ID>）
+    と元のベクトルを持たせ、平均は都度取り直す。同じ話者に何度付け直しても出所は
+    1 件のままなので、学習の数も水増しされない。
+    
+    併せて、既に付いている名前が既定の採番（「参加者A」など）と同じ場合は引き当てに
+    譲るようにした。利用者が付けたものではないため。声紋帳が育った後に過去の録音の
+    話者識別をやり直せば名前が入る。
+    
+    レビュー指摘のクリーンアップも同梱:
+    - matchVoiceprints の重複排除がソート順と二重の前提になっていたのを Set に
+    - sherpa の読み込み失敗の変換とスレッド数を sherpaModule に集約
+    - 使われていない引数（minTurnMs / minVoiceMs / margin）と dim を削除
+    - ステレオ WAV では声紋を作らない（添字が 2 倍ずれて静かに間違う）
+    - RemoveVoiceprint の戻り値を ClearVoiceprints と揃える
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01FoewNQ23YVWKUpnhzLqzdT
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4d8fbba..fb3b395 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ macOS 向けの Web 会議レコーダー（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜030）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜031）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+@@ -104,9 +104,11 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+ ### データの置き場所
+ 
+ - 録音の成果物 → 設定の保存先ルート配下、1 録音 = 1 ディレクトリ
+-  （`meta.json` / `audio.m4a` / `transcript.json` / `transcript.md` / `summary.md` / `note.md`）。
+-  一覧キャッシュは `index.json`、フォルダ定義は `folders.json`。`index.json` は
+-  各 `meta.json` から再構築できるキャッシュに過ぎない（ADR-015）。
++  （`meta.json` / `audio.m4a` / `transcript.json` / `transcript.md` / `summary.md` / `note.md` /
++  `voices.json` = 話者ごとの声紋）。
++  一覧キャッシュは `index.json`、フォルダ定義は `folders.json`、声紋帳は `voiceprints.json`。
++  `index.json` は各 `meta.json` から再構築できるキャッシュに過ぎない（ADR-015）。
++  `voiceprints.json` は**再生成できない**ので、キャッシュとして扱わない（ADR-031）。
+ - モデル → `~/Library/Application Support/<app>/models/`（保存先ではない。再取得可能なため）
+ - 意味検索の索引 → `userData/search/<録音ID>.json`（再生成できるキャッシュ。本文は持たず、
+   チャンクの位置と 8 ビット量子化したベクトルだけ。削除済み録音の分は同期時に消える）
+@@ -138,6 +140,9 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   （短いタイトルがクエリの「〜したミーティング」と一致して本文より上に来る、ADR-029）。
+ - 音声コーデックの既定を AAC-LC から HE-AAC に変えない（`afconvert` がビットレート
+   指定を無視して品質が落ちる、ADR-005）。
++- 話者名の自動適用（ADR-031）で、**声紋帳が育つのは `RenameSpeaker` からだけ**にする。
++  自動で当てた名前を学習に戻すと、一度の取り違えが声紋に混ざって次の取り違えを呼ぶ。
++  引き当てた名前は、その録音で既に付いている名前より優先しない（利用者の訂正を推定で押し戻さない）。
+ - 取り込んだ音声は**全体を相手側（remote）として扱う**。自分の声を推定して `self` に割り当てると、
+   外したときに「自分が言っていない発言」が残る（ADR-030）。変換は取り込み時に `afconvert` で
+   16kHz モノラルにし、`--mix` を外さない（片チャンネルを捨てると話者が丸ごと消える）。
+
+commit 90e268d752a1eaf188891738a98034f6cc8006cc
+Author: Author 1 [ff72b4]
+Date:   2026-09-13 16:29:32 +0900
+
+    CLAUDE.md を実態に合わせ、README に CI / Release バッジを足す (#26)
+    
+    CLAUDE.md の記述をコードベースと突き合わせ、食い違っていた箇所を直す。
+    
+    - ADR の範囲を 001〜029 から 001〜030 へ。本文で ADR-030 を参照していて
+      矛盾していた。
+    - micwatch（ADR-027）が抜けていた。コマンド一覧に build:whisper /
+      build:micwatch を足し、package と setup の説明を実際の挙動に合わせ、
+      プロセス構成の表と同梱バイナリの置き場所（resources/bin、native/micwatch）
+      を書く。
+    - userData/work には中間 WAV だけでなく tracks.json も置かれる。
+    
+    README にはワークフローの状態を示すバッジを追加する。private の間は
+    閲覧権限のあるアカウントでのみ表示される。Release は tag push で走るため、
+    branch ではなく event=push で絞る。
+    
+    
+    Claude-Session: https://claude.ai/code/session_01FoewNQ23YVWKUpnhzLqzdT
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6557fda..4d8fbba 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ macOS 向けの Web 会議レコーダー（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜029）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜030）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+@@ -19,8 +19,10 @@ npm run lint         # oxlint
+ npm test             # vitest run
+ npm run test:watch
+ npm run build        # typecheck + electron-vite build
+-npm run package      # build + whisper-cli ビルド + electron-builder
+-npm run setup        # 開発用に whisper-cli を Homebrew で導入
++npm run package      # build + whisper-cli / micwatch のビルド + electron-builder
++npm run setup        # 開発用に whisper-cli を Homebrew で導入し、micwatch をビルド
++npm run build:whisper  # whisper.cpp を Core ML 有効でビルド（配布版はこちら）
++npm run build:micwatch # micwatch（Swift）をビルド
+ ```
+ 
+ 単一テストの実行:
+@@ -69,6 +71,7 @@ electron API を持たないため、パスは `OMR_USER_DATA` / `OMR_RESOURCES`
+ | main | 録音制御・システム音声キャプチャ（audiotee）・ライブラリ操作・IPC |
+ | utilityProcess（`pipeline-worker`） | 文字起こし・話者識別・要約。ネイティブのクラッシュを隔離し、ジョブは 1 件ずつ直列 |
+ | utilityProcess（`search-worker`） | 意味検索（bge-m3 の埋め込み・索引の同期）。依頼は並行に受け、3 分使われなければ終了 |
++| 子プロセス（`micwatch`） | 他アプリのマイク使用を見張り、録音の開始忘れを知らせる（録音中は動かさない、ADR-027） |
+ 
+ パイプラインのワーカーは `PipelineClient` が必要時に fork し、ジョブが片付いたら終了させて次の依頼で
+ 作り直す。要約も話者識別も数 GB を使うネイティブコードで、プロセスごと終わらせるのが
+@@ -107,7 +110,11 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+ - モデル → `~/Library/Application Support/<app>/models/`（保存先ではない。再取得可能なため）
+ - 意味検索の索引 → `userData/search/<録音ID>.json`（再生成できるキャッシュ。本文は持たず、
+   チャンクの位置と 8 ビット量子化したベクトルだけ。削除済み録音の分は同期時に消える）
+-- 設定 → `userData/settings.json`、録音中の中間 WAV → `userData/work/`
++- 設定 → `userData/settings.json`、録音中の中間 WAV と `tracks.json` → `userData/work/`
++  （パイプライン完了時に消える）
++- 同梱バイナリ → `resources/bin/`（`whisper-cli` / `micwatch` / `ggml-metal.metal`）。
++  ソースは `native/micwatch/`、配置は `scripts/build-*.sh` が行う。パスの解決は
++  `resolve*Binary.ts` が開発時とパッケージ時で切り替える（ADR-016）
+ 
+ ディレクトリ名は `slugForRecording()` が `YYYY-MM-DD_HHmm-<id先頭8桁>` で作る。
+ タイトルは後からリネームできるのでディレクトリ名には含めない。
+
+commit 6b62c2d3758c7d81fb499c7b74110ada593032ff
+Author: Author 1 [ff72b4]
+Date:   2026-09-13 16:18:06 +0900
+
+    音声ファイルを取り込んでパイプラインを回せるようにする (#23)
+    
+    * 録音の音の素材を判別共用体にする
+    
+    パイプラインが読む入力を RecordingSource（dual / single）として domain に置き、
+    どの WAV をどの話者として起こすかを純粋関数に切り出す。取り込んだ音声ファイルを
+    後段に流せるようにするための土台で、2 トラック録音の振る舞いは変えていない。
+    
+    マイクのパスを任意にする形は採らなかった。マイクが取れなかった録音でも mic.wav は
+    空のファイルとして残るため（ADR-017）、パスの有無では「マイクが取れなかった録音」と
+    「単一ソースの取り込み」を区別できない。kind で名乗らせれば分岐が意図の検査になり、
+    素材の種類が増えたときにコンパイルエラーで気付ける。
+    
+    kind を持たない既存の tracks.json は当時必ず 2 トラックだったので補って読む。
+    アプリを更新しただけで処理中だった録音のリトライが壊れないようにするため。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 取り込める音声形式を拡張子で判定する
+    
+    afconvert が読める拡張子を domain に持ち、取り込めない理由を利用者向けの文面で返す。
+    
+    拡張子だけを見る安いチェックにしているのは、ファイル選択のフィルタとドロップの
+    受け入れが変換より前に答えを出す必要があり、レンダラーはディスクにも子プロセスにも
+    触れないため。DRM 付きの m4a や音声トラックの無い mp4 はここでは見抜けないので、
+    実際の変換を最終の権威にする 2 段構えにする。
+    
+    webm や mov のような「音声として使われるが afconvert では開けない形式」は名指しして
+    変換を促す。ffmpeg を求める文面にはしない。同梱は配布物・ライセンス・署名の話で、
+    取り込みの設計とは独立した決定のため。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * afconvert で音声を 16kHz モノラルの WAV に変換する
+    
+    取り込んだ音声を文字起こしが読める形にする AudioDecoderPort と、macOS 標準の
+    afconvert による実装を足す。AfconvertEncoder（WAV → m4a）の逆向き。
+    
+    --mix を付けるのが要点。-c 1 だけではチャンネルを順序を考えずに増減するため、
+    片側のマイクに寄って録れた会議では話者が丸ごと消える。
+    
+    長さは wavDurationMs で変換後の WAV から求める。readWav は全サンプルを展開するので、
+    2 時間のファイルでは Buffer と配列で 400MB 超を一度に確保してしまう。長さだけなら
+    チャンクの大きさで足りる。fmt も走査で読むようにして、LIST などが前に挟まる WAV でも
+    読めるようにした。
+    
+    変換に失敗したら途中まで書いた WAV を消す。残すと中身の無い録音が次の取り込みで
+    作られるため、出力を書いた側で後始末する。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 音声ファイルからミーティングを作る
+    
+    ImportAudioFile を足し、取り込んだ音声を単一ソースの録音として保存する。
+    パイプラインはそのまま 5 ステップを通るので、結線は main 側だけで済む。
+    
+    保存を最後に置いているのは StartRecording と同じ理由で、変換に失敗したときに
+    空の録音を一覧へ残さないため。作業ディレクトリの場所は録音 ID だけで決まるので、
+    永続化する前に変換先のパスを決められる。
+    
+    1 分未満は録音を作る前に断る。録音では停止した時点で録音が既に存在するため全ステップを
+    失敗として記録するしかないが、取り込みは利用者がファイルを選んだ直後なのでその場で
+    理由を返せる。作ってから畳むと、手で消すしかない行が一覧に残る。
+    
+    開始日時にファイルの更新日時を使うのは、一覧が開始日時順に並び保存ディレクトリ名も
+    そこから作るため。取り込んだ時刻にすると 3 年前の会議が今日の録音の隣に来る。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 取り込みから保存までを実ファイルで通す
+    
+    44.1kHz ステレオの WAV を実際の afconvert で 16kHz モノラルに変換し、ミックスから
+    エンコードまでを通す統合テストを足す。文字起こしと要約だけモデルが要るので差し替える。
+    
+    確かめているのは結線そのもの: ファイル名がタイトルになること、相手側として 1 回だけ
+    文字起こしされ「自分」が現れないこと、中間 WAV が片付くこと。1 分未満は保存先に
+    ディレクトリすら作らないこと、未対応の拡張子は afconvert を呼ばずに断ることも含む。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 取り込みを IPC で公開する
+    
+    ファイル選択とパス指定の 2 経路を足し、1 件ずつ順に取り込む。変換が済んだ録音は
+    その都度一覧へ出し、残りの変換を待たせない。1 件の失敗で他のファイルを諦めず、
+    ファイル名と理由を集めて返す。
+    
+    ドロップされた File の実パスは preload の webUtils.getPathForFile で引く。
+    File.path は Electron 32 で無くなっており、レンダラーは Node に触れないため、
+    この変換は preload にしか置けない。
+    
+    パイプラインの起動を直列キューに通すようにした。PipelineClient は抱えている依頼が
+    残っている間ワーカーを終了させないので、run を続けて呼ぶと 1 プロセスで複数ジョブを
+    捌く。ネイティブが確保したメモリが次のジョブへ持ち越され、ADR-008 が 1 プロセス
+    1 ジョブにした理由そのものに戻ってしまう。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * ライブラリから音声を取り込めるようにする
+    
+    ライブラリの見出しに取り込みボタンを置き、ウィンドウ全体でファイルのドロップを受ける。
+    ドロップだけでは気付かれないので、空状態の文章にも導線を混ぜた。
+    
+    ツリー内の録音・フォルダの移動は独自 MIME で始まるので、それが載っていれば
+    外部ファイルとして扱わない。Chromium は独自 MIME のドラッグにも Files を併記する
+    ことがあり、単純に Files だけを見るとフォルダへの移動が効かなくなる。
+    
+    dragover の既定動作は画面全体で止める。止めないと落としたファイルへ遷移してしまい、
+    戻る手段が無い。dragenter / dragleave は子要素をまたぐたびに飛ぶため、深さを数えて
+    0 に戻ったときだけオーバーレイを閉じる。
+    
+    実機で確認して 1 件直した。取り込みの最後に送っていた進捗イベントが invoke の解決より
+    後に届き、消したはずの「取り込み中」表示が蘇ってボタンが無効のままになっていた。
+    終わりの合図は invoke の解決に任せ、取り込んでいない間に届いた進捗は捨てる。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 音声ファイルの取り込みの設計（ADR-030）と仕様を書く
+    
+    ADR-030 に残した「なぜ」:
+    
+    - 変換を取り込み時に済ませる理由。PIPELINE_STEPS に足すと、既存の完了済み録音は
+      新しいステップが pending で補われ、overallStatus が永久に「処理中」を返す。
+    - 取り込んだ音声を全体を相手側として扱う理由。1 本のファイルには誰の声かという情報が
+      原理的に無く、自分の声を推定して外すと「自分が言っていない発言」が残る。相手側に
+      寄せれば誤りは参加者どうしの境目に留まり、話者名の付け直しで直せる。
+    - ffmpeg を今回入れない理由と ADR-005 との関係。「afconvert で足りる」は出力については
+      今も正しいが入力では足りない。同梱は配布物・ライセンス・arm64 の署名要件という
+      独立した検討を要するので分ける。
+    - 1 分未満を録音を作る前に断る理由、開始日時に更新日時を使う理由、単一トラックでも
+      ミックスを通す理由、拡張子の判定と実際の変換を 2 段構えにする理由。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 798da80..6557fda 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -81,6 +81,10 @@ electron API を持たないため、パスは `OMR_USER_DATA` / `OMR_RESOURCES`
+ 2 トラック（システム音声＝相手 / マイク＝自分）を分けたまま WAV に書き、
+ 推論なしで 2 話者を確定させるのが設計の核（`DualTrackRecorder`）。
+ 停止後のパイプラインは `PIPELINE_STEPS = ['mix','transcribe','diarize','summarize','encode']`。
++パイプラインの入力は `src/domain/RecordingSource.ts` の判別共用体（`dual` = 2 トラック録音 /
++`single` = 取り込んだ音声）で、どの WAV をどの話者として起こすかは同ファイルの純粋関数が決める。
++**`PIPELINE_STEPS` に要素を足してはいけない** — 既存の完了済み録音は新しいステップが `pending` で
++補われ、`overallStatus` が永久に `processing` を返す（ADR-030）。
+ 
+ - ステップ同士はファイル（成果物）を介してのみつながるので、`only` 指定の
+   個別リトライが成立する。
+@@ -127,6 +131,9 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   （短いタイトルがクエリの「〜したミーティング」と一致して本文より上に来る、ADR-029）。
+ - 音声コーデックの既定を AAC-LC から HE-AAC に変えない（`afconvert` がビットレート
+   指定を無視して品質が落ちる、ADR-005）。
++- 取り込んだ音声は**全体を相手側（remote）として扱う**。自分の声を推定して `self` に割り当てると、
++  外したときに「自分が言っていない発言」が残る（ADR-030）。変換は取り込み時に `afconvert` で
++  16kHz モノラルにし、`--mix` を外さない（片チャンネルを捨てると話者が丸ごと消える）。
+ 
+ ### 調査はサブエージェントに投げる
+ 
+
+commit 204da1a9c108b940875be5af4231d861dfd965cf
+Author: Author 1 [ff72b4]
+Date:   2026-09-13 16:15:43 +0900
+
+    自然文で録音を探す意味検索を追加する (#22)
+    
+    * 意味検索の設定グループを追加する
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索のために録音をチャンクへ分割する
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索の順位付けと索引の鮮度判定を追加する
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索の抜粋と設定変更時の索引の扱いを決める
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 埋め込みモデルの所要メモリの見積もりを追加する
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索モデル（bge-m3）をダウンロード対象に加える
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索の索引同期と検索のユースケースを追加する
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索の索引を userData にファイルで保存する
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * bge-m3 で文字列をベクトルにする埋め込み器を追加する
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * パイプラインがジョブを抱えている間を知らせる
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索の索引同期をまとめて順番に走らせるスケジューラを追加する
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 検索ワーカーを使われている間だけ生かしておくクライアントを追加する
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索のワーカーと IPC を結線する
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索の結果と索引の状態を表示用に整える
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索の UI を加え、対象からタイトルを外して文字起こしを細かく重ねて切る
+    
+    検索欄に「キーワード／意味」の切り替えと結果一覧を、設定画面に有効化・
+    インデックスの状態・削除を加える。
+    
+    実モデルで確かめたところ、短いタイトルがクエリの「〜したミーティング」に
+    引っ張られて本文より上に来ていた。雑談のような短い話題も、500 字の
+    チャンクでは他の話題に薄まって当たりにくかった。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索のベクトルを 8 ビットに量子化して保存する
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 文字起こしのチャンクを抜粋に近い 160 字にする
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索のクエリから依頼の言い回しを除いて話題だけを埋め込む
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索の設計（ADR-029）と仕様をドキュメントに加える
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索でもモデルを読む前にメモリを確認する
+    
+    索引作成には確認があったが、検索から読み込む経路には無かった。会議中に
+    検索されることがあり、そこで 1.9GB を黙って載せると OS ごと重くなる。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * 意味検索の結果を出す間はライブラリのツリーを描画しない
+    
+    hidden 属性は .tree__list の display 指定に負けて効かず、結果の下に
+    ツリーが残っていた。実際にアプリを起動して見つけた。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    * UI を変えたら agent-browser で実機確認する約束を加える
+    
+    意味検索の結果の下にツリーが残る不具合は、テストが全て通ったまま
+    残っていた。描画結果は実際に起動しないと分からない。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index df1fc2d..798da80 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ macOS 向けの Web 会議レコーダー（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜023）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜029）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+@@ -55,9 +55,10 @@ npx vitest run -t "テスト名の一部"
+   node-llama-cpp / afconvert / ファイル I/O）。
+ - `src/main/` `src/preload/` `src/renderer/` — Electron。
+ 
+-**結線は 2 か所だけ**: `src/main/container.ts`（main プロセス用）と
+-`src/main/worker/pipeline-container.ts`（ワーカー用）。実装を差し替えるならここを変える。
+-`pipeline-container.ts` は **`electron` を import してはいけない** — utilityProcess は
++**結線は 3 か所だけ**: `src/main/container.ts`（main プロセス用）、
++`src/main/worker/pipeline-container.ts`（パイプラインのワーカー用）、
++`src/main/worker/search-container.ts`（意味検索のワーカー用）。実装を差し替えるならここを変える。
++ワーカー用の 2 つは **`electron` を import してはいけない** — utilityProcess は
+ electron API を持たないため、パスは `OMR_USER_DATA` / `OMR_RESOURCES` 環境変数で渡す。
+ 
+ ### プロセス構成
+@@ -67,11 +68,13 @@ electron API を持たないため、パスは `OMR_USER_DATA` / `OMR_RESOURCES`
+ | renderer | UI と **マイク取得**（AudioWorklet → `IPC.pushMicPcm` で main へ PCM を送る） |
+ | main | 録音制御・システム音声キャプチャ（audiotee）・ライブラリ操作・IPC |
+ | utilityProcess（`pipeline-worker`） | 文字起こし・話者識別・要約。ネイティブのクラッシュを隔離し、ジョブは 1 件ずつ直列 |
++| utilityProcess（`search-worker`） | 意味検索（bge-m3 の埋め込み・索引の同期）。依頼は並行に受け、3 分使われなければ終了 |
+ 
+-ワーカーは `PipelineClient` が必要時に fork し、ジョブが片付いたら終了させて次の依頼で
++パイプラインのワーカーは `PipelineClient` が必要時に fork し、ジョブが片付いたら終了させて次の依頼で
+ 作り直す。要約も話者識別も数 GB を使うネイティブコードで、プロセスごと終わらせるのが
+-確実にメモリを返す方法だから（ADR-008）。`pipeline-worker` は `electron.vite.config.ts` で main の独立エントリ
+-として定義されている。
++確実にメモリを返す方法だから（ADR-008）。意味検索のワーカーは `SearchClient` が管理し、
++連続する検索のためにモデルを温めておく代わりに、パイプラインが動き出したら同期を止めて終了させる
++（ADR-029）。どちらも `electron.vite.config.ts` で main の独立エントリとして定義されている。
+ 
+ ### 録音とパイプライン
+ 
+@@ -98,6 +101,8 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   一覧キャッシュは `index.json`、フォルダ定義は `folders.json`。`index.json` は
+   各 `meta.json` から再構築できるキャッシュに過ぎない（ADR-015）。
+ - モデル → `~/Library/Application Support/<app>/models/`（保存先ではない。再取得可能なため）
++- 意味検索の索引 → `userData/search/<録音ID>.json`（再生成できるキャッシュ。本文は持たず、
++  チャンクの位置と 8 ビット量子化したベクトルだけ。削除済み録音の分は同期時に消える）
+ - 設定 → `userData/settings.json`、録音中の中間 WAV → `userData/work/`
+ 
+ ディレクトリ名は `slugForRecording()` が `YYYY-MM-DD_HHmm-<id先頭8桁>` で作る。
+@@ -111,12 +116,15 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+ - 統合テスト（`tests/integration/pipeline.test.ts`）は実際のファイル I/O と
+   `afconvert` を通す。
+ - **コードベースの調査はサブエージェント（`model: sonnet`）に投げる**（下記）。
++- **renderer を変えたら、可能な範囲で実際にアプリを起動して確かめる**（下記）。
+ - コード中のコメントは日本語で、「何を」ではなく「なぜ」を書く既存のスタイルに合わせる。
+ - `electron-builder.yml` の `productName` は **ASCII のまま**にする。日本語にすると
+   生成アプリが起動直後に SIGTRAP で落ちる（表示名は `CFBundleDisplayName` 側、ADR-013）。
+ - 話者識別は **`sherpa-onnx-node`（ネイティブアドオン）** を使う。npm の `sherpa-onnx` は
+   WASM ビルドで、線形メモリの上限 2GB を拡張できず 40 分を超える録音が必ず失敗する
+   （ADR-028）。戻してはいけない。
++- 意味検索の索引に**本文を複製しない**（録音の完全削除が崩れる）。タイトルも対象にしない
++  （短いタイトルがクエリの「〜したミーティング」と一致して本文より上に来る、ADR-029）。
+ - 音声コーデックの既定を AAC-LC から HE-AAC に変えない（`afconvert` がビットレート
+   指定を無視して品質が落ちる、ADR-005）。
+ 
+@@ -142,3 +150,34 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+ 左右する事実はコマンドやファイルで裏を取る。実例として、調査エージェントが「`afconvert` は
+ FLAC / Ogg / Opus 非対応」と報告したが、`afconvert -hf` を実行すると対応していた。
+ 鵜呑みにしていれば、不要な ffmpeg の同梱を設計に入れていた。
++
++### UI の変更を実機で確かめる
++
++renderer のテストは純粋関数までで、描画の結果は見ていない。`hidden` 属性が
++`.tree__list` の `display` 指定に負けて要素が消えない、といった不具合は
++テストを全て通したまま残る。UI を変えたときは `agent-browser` スキルで
++アプリを起動して確かめる（Electron を CDP 経由で操作できる）。
++
++```bash
++npm run build
++# 実データに触れないよう、userData を一時ディレクトリに向ける。
++UD=$(mktemp -d)/userData
++HOME=$(dirname "$UD") ./node_modules/.bin/electron out/main/index.js \
++  --remote-debugging-port=9222 --user-data-dir="$UD" &
++agent-browser connect 9222
++agent-browser snapshot -i -c        # 要素を見る（@eN は操作のたびに取り直す）
++agent-browser click @e10
++agent-browser fill @e8 "天気の話をした会議"
++agent-browser press Enter
++agent-browser screenshot /tmp/ui.png   # 画像を実際に見て確かめる
++```
++
++注意点:
++
++- **隔離は `--user-data-dir` で行う**。`HOME` だけでは効かず、既定の userData を見に行く。
++  録音の保存先は、一時ディレクトリに `meta.json` / `transcript.json` を書いた
++  合成データを使い、利用者の実データは開かない。
++- `ELECTRON_RUN_AS_NODE` が環境にあると起動に失敗する（`env -u` で外す）。
++- **ネイティブダイアログ（`dialog.showMessageBox`）は操作できない。** 削除の確認などは
++  ここまでで、押した先は手動で確かめる。
++- **マイク・システム音声の許可は自動化できない。** 録音を伴う確認は手動。
+
+commit 0634432a695e980388b11911164edde1b1527309
+Author: Author 1 [ff72b4]
+Date:   2026-09-12 21:08:03 +0900
+
+    コードベースの調査はサブエージェントに投げる約束を加える (#24)
+    
+    調査系の読み込みを手元の文脈でやると、設計判断に使える余地をファイルの通読で
+    埋めてしまう。判断に迷わないよう「3 ファイル以上」「500 行超」のような観測できる
+    条件で切り、編集するファイルと矛盾の検証だけを手元に残す。
+    
+    「エージェントを待つ間の時間つぶしにファイルを読まない」を明記したのは、実際に
+    それをやったため。ある機能の実装では調査を sonnet に投げた後、完了を待つ間に
+    40 近いファイルを手元で読み、その多くは実装に関係しなかった。
+    
+    既定のモデルは ~/.claude/settings.json の env.CLAUDE_CODE_SUBAGENT_MODEL で
+    sonnet にしてある。ただし設計やレビューを任せるときは opus を明示する約束も
+    併せて書いた。一律に下げると、安くすべきでない判断まで落ちるため。
+    
+    「広さはエージェント、深さと検証は自分」も書いた。調査エージェントの afconvert の
+    対応形式の報告が実際と違っており、鵜呑みにしていれば不要な ffmpeg 同梱を設計に
+    入れていた。
+    
+    
+    Claude-Session: https://claude.ai/code/session_01YB1MZTA8YraGnCYAeejaUj
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 11d5421..df1fc2d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -110,6 +110,7 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   この構造を壊す変更（ユースケースに具体実装を持ち込むなど）はしない。
+ - 統合テスト（`tests/integration/pipeline.test.ts`）は実際のファイル I/O と
+   `afconvert` を通す。
++- **コードベースの調査はサブエージェント（`model: sonnet`）に投げる**（下記）。
+ - コード中のコメントは日本語で、「何を」ではなく「なぜ」を書く既存のスタイルに合わせる。
+ - `electron-builder.yml` の `productName` は **ASCII のまま**にする。日本語にすると
+   生成アプリが起動直後に SIGTRAP で落ちる（表示名は `CFBundleDisplayName` 側、ADR-013）。
+@@ -118,3 +119,26 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+   （ADR-028）。戻してはいけない。
+ - 音声コーデックの既定を AAC-LC から HE-AAC に変えない（`afconvert` がビットレート
+   指定を無視して品質が落ちる、ADR-005）。
++
++### 調査はサブエージェントに投げる
++
++コードベースを読んで把握する作業（どこに何があるか、既存の実装がどうなっているか、
++似た機能の探索）は、`Agent` ツールでサブエージェントにやらせる。手元の文脈は
++**設計の判断と、実際に編集するファイル**のために空けておく。
++
++判断に迷わないよう、条件で切る:
++
++- **投げる** — 3 ファイル以上を「理解するため」に読むとき／500 行を超えるファイルの通読／
++  「〜がどう実装されているか調べて」の類。並列で投げてよいが 3 本まで。
++- **自分で読む** — これから編集するファイル／報告に矛盾や不足が出た箇所／100 行未満のファイル。
++- **やってはいけない** — 起動中のエージェントを待つ間の時間つぶしに関係ファイルを読むこと。
++  待つなら何もせずターンを終える（完了は通知で届く）。
++
++モデルは既定で Sonnet（`~/.claude/settings.json` の `env.CLAUDE_CODE_SUBAGENT_MODEL`）。
++単純な列挙や grep で済むものは `model: haiku` を明示する。逆に**設計・アーキテクチャの検討や
++コードレビューを任せるときは `model: opus` を明示する** — そこは安く済ませる場所ではない。
++
++ただし**広さはエージェント、深さと検証は自分**で切り分ける。報告は要約なので、設計を
++左右する事実はコマンドやファイルで裏を取る。実例として、調査エージェントが「`afconvert` は
++FLAC / Ogg / Opus 非対応」と報告したが、`afconvert -hf` を実行すると対応していた。
++鵜呑みにしていれば、不要な ffmpeg の同梱を設計に入れていた。
+
+commit e5a06629278230867a55a0dcd016540ee67e1eb0
+Author: Author 1 [ff72b4]
+Date:   2026-09-10 15:28:05 +0900
+
+    話者識別をネイティブ版 sherpa-onnx に移す
+    
+    40 分を超える録音の話者識別が、何度再試行しても必ずメモリ不足で失敗していた。
+    npm の sherpa-onnx は WASM ビルドで、線形メモリの上限 2GB を拡張できないため。
+    録音が長くなるほど中間データが積み上がり、上限に達する。
+    
+    公式プリビルドのネイティブアドオン sherpa-onnx-node へ差し替える。同じ
+    v1.13.7・同じ結果で上限が無くなり、4〜6 倍速い（53 秒: 10.6 秒 → 2.7 秒、
+    46 分相当: 683 秒 → 102 秒）。差し替えは DiarizationSessionFactory の seam の
+    中だけで済み、asarUnpack と entitlement は既存の設定がそのまま使える。
+    
+    - WASM 固有だったヒープの事前確認は不要になったので削除
+    - スレッド数は論理コアの半分（上限 4）
+    - CJS の相互運用に注意。Node の import() は名前付き export を推測できず
+      default にしか入らないため、両方を見る（変換系では名前付きも生える）
+    
+    パッケージ済みアプリ（ad-hoc 署名・hardened runtime）でアドオンが読めること、
+    codesign --verify --deep --strict が通ることを確認済み。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b56b91b..11d5421 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -51,7 +51,7 @@ npx vitest run -t "テスト名の一部"
+ - `src/domain/` — 純粋な業務ルール。Electron も Node の I/O も知らない。
+ - `src/application/usecases/` — ユースケース。`src/application/ports/index.ts` の
+   インターフェースしか知らない。
+-- `src/infrastructure/` — ports の実装（audiotee / whisper.cpp / sherpa-onnx /
++- `src/infrastructure/` — ports の実装（audiotee / whisper.cpp / sherpa-onnx-node /
+   node-llama-cpp / afconvert / ファイル I/O）。
+ - `src/main/` `src/preload/` `src/renderer/` — Electron。
+ 
+@@ -69,8 +69,8 @@ electron API を持たないため、パスは `OMR_USER_DATA` / `OMR_RESOURCES`
+ | utilityProcess（`pipeline-worker`） | 文字起こし・話者識別・要約。ネイティブのクラッシュを隔離し、ジョブは 1 件ずつ直列 |
+ 
+ ワーカーは `PipelineClient` が必要時に fork し、ジョブが片付いたら終了させて次の依頼で
+-作り直す。sherpa-onnx（WASM）のヒープは縮まず上限 2GB のため、使い回すと話者識別だけが
+-メモリ不足で落ちるようになる（ADR-008）。`pipeline-worker` は `electron.vite.config.ts` で main の独立エントリ
++作り直す。要約も話者識別も数 GB を使うネイティブコードで、プロセスごと終わらせるのが
++確実にメモリを返す方法だから（ADR-008）。`pipeline-worker` は `electron.vite.config.ts` で main の独立エントリ
+ として定義されている。
+ 
+ ### 録音とパイプライン
+@@ -113,5 +113,8 @@ IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts
+ - コード中のコメントは日本語で、「何を」ではなく「なぜ」を書く既存のスタイルに合わせる。
+ - `electron-builder.yml` の `productName` は **ASCII のまま**にする。日本語にすると
+   生成アプリが起動直後に SIGTRAP で落ちる（表示名は `CFBundleDisplayName` 側、ADR-013）。
++- 話者識別は **`sherpa-onnx-node`（ネイティブアドオン）** を使う。npm の `sherpa-onnx` は
++  WASM ビルドで、線形メモリの上限 2GB を拡張できず 40 分を超える録音が必ず失敗する
++  （ADR-028）。戻してはいけない。
+ - 音声コーデックの既定を AAC-LC から HE-AAC に変えない（`afconvert` がビットレート
+   指定を無視して品質が落ちる、ADR-005）。
+
+commit b0769992f870ad9b1c3280feb4f04ef1d533c510
+Author: Author 1 [ff72b4]
+Date:   2026-09-10 01:01:20 +0900
+
+    話者識別のメモリ不足による不可解なエラーを防ぐ (#21)
+    
+    「話者識別に失敗しました: 260476136」「memory access out of bounds」の原因は
+    どちらも sherpa-onnx（WASM）のヒープ不足だった。ラッパの process() は
+    _malloc の戻り値を検査せず、確保に失敗しても 0 番地へ音声を書き込んで
+    推論に入るため、wasm のトラップか、C++ 例外がポインタ値のまま飛んでくる
+    数値だけのエラーになる。
+    
+    - 推論前に音声ぶんのヒープを確保できるか確かめ、足りなければ sherpa に渡さず
+      理由の分かるメッセージで止める。0 番地への書き込み（ヒープ破壊）も起きなくなる。
+    - ワーカーはジョブが片付いたら終了させ、次の依頼で作り直す。wasm ヒープは
+      一度伸びると縮まず上限も 2GB しかなく、同じプロセスに要約の LLM が数 GB を
+      確保するため、使い回すと確保できるメモリが目減りしていく。
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 62c67c2..b56b91b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -68,8 +68,9 @@ electron API を持たないため、パスは `OMR_USER_DATA` / `OMR_RESOURCES`
+ | main | 録音制御・システム音声キャプチャ（audiotee）・ライブラリ操作・IPC |
+ | utilityProcess（`pipeline-worker`） | 文字起こし・話者識別・要約。ネイティブのクラッシュを隔離し、ジョブは 1 件ずつ直列 |
+ 
+-ワーカーは `PipelineClient` が必要時に fork し、落ちたら次の依頼で作り直す
+-（ADR-008）。`pipeline-worker` は `electron.vite.config.ts` で main の独立エントリ
++ワーカーは `PipelineClient` が必要時に fork し、ジョブが片付いたら終了させて次の依頼で
++作り直す。sherpa-onnx（WASM）のヒープは縮まず上限 2GB のため、使い回すと話者識別だけが
++メモリ不足で落ちるようになる（ADR-008）。`pipeline-worker` は `electron.vite.config.ts` で main の独立エントリ
+ として定義されている。
+ 
+ ### 録音とパイプライン
+
+commit 127f814b7d9f1deecd074260552696a8bab1a84b
+Author: Author 1 [ff72b4]
+Date:   2026-09-08 12:59:05 +0900
+
+    依存ライブラリを最新化し、lint と配布時の案内を整える (#14)
+    
+    * 依存ライブラリを更新し npm audit の指摘を解消する
+    
+    Electron 33→44 / electron-builder 25→26 / electron-vite 2→5 / vite 5→7 /
+    vitest 2→4 / @vitejs/plugin-react 4→5 / TypeScript 5.7→7 に更新した。
+    `npm audit` の 20 件（critical 2 / high 14 / moderate 4）がすべて解消し、
+    `npm audit signatures` も 474 パッケージすべて検証済みになった。
+    
+    vite は 8 系ではなく 7 系に留めている。electron-vite@5 の peerDependencies が
+    `vite ^5 || ^6 || ^7` までのため。同じ理由で @vitejs/plugin-react も
+    vite 7/8 の両対応である 5.2.0 を選んだ。
+    
+    Node は Active LTS の 24 系に揃えた（mise.toml と CI）。25 系は非 LTS で
+    vitest 5 系の engines 制約から外れる。
+    
+    追随が必要だった変更:
+    
+    - Electron 44 は npm の postinstall でバイナリを取得しなくなったため、
+      package.json の postinstall で `install-electron` を先に実行する。
+    - TypeScript 7 は `baseUrl` を廃止したので paths を相対パスに書き換えた。
+    - TypeScript 7 は副作用インポートにも型宣言を要求するため、CSS を宣言している
+      vite/client を renderer の global.d.ts から参照する。
+    
+    ランタイム依存（audiotee / node-llama-cpp / sherpa-onnx）はいずれも既に最新。
+    Node-API のプリビルドを使うため Electron のメジャー更新でも再ビルド不要で、
+    npm 11 の install-script ゲーティング下でもロードできることを確認した。
+    
+    検証: typecheck / 438 件のテスト / build / npm run dev の起動 /
+    npm run package による dmg 生成（Electron 44.2.0、ad-hoc 署名）。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    * ドキュメントだけの変更では CI を回さない
+    
+    Markdown や docs/ の更新はビルドにも実行にも影響しないため、
+    push / pull_request の paths-ignore で除外する。
+    
+    .github/workflows/** は意図的に除外していない。ワークフロー自体の変更は
+    必ず検証したいため。GitHub Actions は YAML のアンカー／エイリアスを
+    解釈しないので、push と pull_request で同じ一覧を二重に書いている。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    * npm run lint を oxlint で動くようにする
+    
+    lint スクリプトは以前から package.json にあったが、eslint も設定ファイルも
+    入っておらず実行できない状態だった。
+    
+    ESLint ではなく oxlint を選んだ理由: typescript-eslint は最新の 8.70.0
+    （canary 含む）でも peerDependencies が `typescript >=4.8.4 <6.1.0` で、
+    TypeScript 7 に対応していない。typescript@7 は従来の JS コンパイラ API
+    （ts.createProgram 等）を公開しなくなったため、当面は対応の見込みも薄い。
+    oxlint は TypeScript コンパイラに依存しないので TypeScript 7 と共存できる。
+    型に関する検査は tsc の strict 設定が担っているため、型情報を使うルールが
+    使えないことによる穴は小さい。
+    
+    誤検知とテストのスタイル差は .oxlintrc.json で無効化し、理由をコメントに残した。
+    `tray` は GC 対策で参照を保持することが目的の変数なので、その場で除外している。
+    
+    react/set-state-in-effect（11 件）と一部の jsx-a11y（6 件）は実際の指摘だが、
+    修正すると renderer の広い範囲に手が入るため、今回は警告に留めて可視化だけした。
+    
+    CI に lint ステップを追加した。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    * 隔離属性の解除手順を修正し .dmg に同梱する
+    
+    案内していたパス `/Applications/会議レコーダー.app` は実在しない。
+    「会議レコーダー」は CFBundleDisplayName による Finder 上の表示名で、
+    バンドルのファイル名は productName 由来の `Meeting Recorder.app`
+    （ASCII 固定、ADR-013）。生成した .dmg をマウントして確認した。
+    そのままではコマンドが No such file で失敗するため、README・ADR-014・
+    release ワークフローの 3 か所を実在するパスに直し、表示名とファイル名が
+    違う理由も添えた。
+    
+    あわせて手順を書いたテキストを .dmg に同梱する。Release の説明文にも
+    同じ案内はあるが、.dmg だけを受け取った人には届かないため。
+    既定の背景画像は 540x380 固定でウィンドウを広げると破綻するので、
+    サイズは変えず矢印の下の空き領域に配置している。
+    
+    なお .dmg 自体にインストール時のフック（xattr の自動実行など）は存在しない。
+    pkg なら root の postinstall で自動化できるが、未署名 pkg は spctl で
+    `rejected / source=no usable signature` となり Gatekeeper の関門が
+    アプリからインストーラへ移るだけなので採用していない（ADR-014 の判断どおり
+    根本解決は Developer ID 署名＋公証）。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d1285b6..62c67c2 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -15,6 +15,7 @@ macOS 向けの Web 会議レコーダー（Electron + React + TypeScript）。
+ ```bash
+ npm run dev          # electron-vite dev（開発起動）
+ npm run typecheck    # tsc --noEmit（strict + noUncheckedIndexedAccess + exactOptionalPropertyTypes）
++npm run lint         # oxlint
+ npm test             # vitest run
+ npm run test:watch
+ npm run build        # typecheck + electron-vite build
+@@ -33,8 +34,10 @@ npx vitest run -t "テスト名の一部"
+ 
+ - **macOS 必須**。テストは実際の `/usr/bin/afconvert` を通し、`postinstall` は
+   PlistBuddy と codesign を使う。CI も `macos-15` ランナー。
+-- `npm run lint` は `package.json` にあるが **eslint も設定ファイルも入っていない**。
+-  CI（`.github/workflows/ci.yml`）が回すのは typecheck / test / build のみ。
++- `npm run lint` は **oxlint**（`.oxlintrc.json`）。TypeScript 7 が従来の JS コンパイラ
++  API を公開しなくなり typescript-eslint が動かないため、ESLint ではなく oxlint を使う。
++  `react/set-state-in-effect` と一部の `jsx-a11y` は既知の未対応として警告に留めてある
++  （エラーではないので lint は通る）。CI は typecheck / lint / test / build を回す。
+ - vitest は `TZ=Asia/Tokyo` を固定している。保存ディレクトリ名がローカル時刻由来のため。
+ - シェルに `ELECTRON_RUN_AS_NODE=1` があると `npm run dev` が起動に失敗する。
+ 
+
+commit b4ce211ff556f2573f72f1f85967aefeb0c23a13
+Author: Author 1 [ff72b4]
+Date:   2026-09-07 15:47:16 +0900
+
+    設定画面からダウンロード済みモデルを削除できるようにする (#7)
+    
+    アプリがモデルの入手を引き受ける（ADR-011）ようになった結果、models
+    ディレクトリには合計 6GB 近くが溜まるのに、減らす導線がなかった。
+    
+    消すのはアプリが models 配下に置いたファイルだけにする。設定が利用者の
+    選んだ外部パスを指している場合、そのファイルは他の用途と共有されている
+    かもしれないため触らず、参照だけを外す。
+    
+    読み込み中のモデルを消すとジョブが原因の分かりにくい失敗をするので、
+    録音中と処理中は断る。リトライ待ちで pending が残るだけの録音は
+    動いていないため妨げない。
+    
+    アンインストール時の自動クリーンアップは macOS に削除フックが無く実現
+    できない。検討した代替案とあわせて ADR-023 に記録した。
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0d75de3..d1285b6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ macOS 向けの Web 会議レコーダー（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜021）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜023）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+
+commit 59d76afc3acd636876f50b0633be61da36dbdce0
+Author: Author 1 [ff72b4]
+Date:   2026-09-07 11:35:43 +0900
+
+    要約バックエンドの MLX 化を検討し、見送りを ADR-021 として記録 (#2)
+    
+    macOS 専用アプリなので MLX にすれば要約が速くなるのではないか、という
+    問いを検討した結果を残す。Gemma 4 E4B の MLX 版は存在し、llama.cpp では
+    読めないことも確認した上で、見送りの判断根拠を書いている。
+    
+    決め手は、このアプリの要約が 32K トークンの prefill 支配であること。
+    MLX が速いとされるのは短いプロンプトの decode で、30K を超える文脈では
+    むしろ llama.cpp より遅いという計測がある。Node バインディングの成熟度と
+    モデルの二重管理のコストも見合わない。
+    
+    併せて CLAUDE.md の ADR 範囲の記述が 015 までのまま古くなっていたので直す。
+    
+    
+    Claude-Session: https://claude.ai/code/session_015snMtuMvUoRdoq1j9nhpQD
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8f52f0e..0d75de3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ macOS 向けの Web 会議レコーダー（Electron + React + TypeScript）。録音・文字起こし・
+ 話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
+ 詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
+-`decisions.html` = ADR-001〜015）にある。**設計の「なぜ」を変える変更をする前に
++`decisions.html` = ADR-001〜021）にある。**設計の「なぜ」を変える変更をする前に
+ `docs/decisions.html` の該当 ADR を読むこと。**
+ 
+ ## コマンド
+
+commit dba228fb078618ad4b6114401f4b3d7e4ec6b8a7
+Author: Author 1 [ff72b4]
+Date:   2026-09-07 11:22:08 +0900
+
+    無音区間の文字起こしで起きるハルシネーションを修正 (#1)
+    
+    * 無音区間の文字起こしで起きるハルシネーションを修正
+    
+    会議中ずっと録り続けたトラックをそのまま whisper に渡していたため、
+    喋っていない大半の時間に対して学習データ（動画字幕）由来の定型句が
+    生成され、「ご視聴ありがとうございました」が議事録に混ざっていた。
+    マイクとシステム音声の両トラックで起きる。
+    
+    whisper.cpp の VAD（Silero）で発話区間だけを渡すようにする。
+    --vad は v1.7.6 以降のため、同梱ビルドを v1.7.4 から v1.9.3 へ更新した。
+    
+    10 秒のノイズ + 発話 + 20 秒のノイズを繋いだ音声で確認した結果:
+    
+      変更前  [     0-12280ms] 来週の予定を確認します
+              [ 30000-32360ms] ご視聴ありがとうございました
+      変更後  [  9990-12250ms] 来週の予定を確認します。
+    
+    ハルシネーションが消えるだけでなく、発話区間の時刻も正確になる。
+    タイムスタンプは whisper.cpp が元の時間軸へ戻すため変換は不要。
+    
+    二段構えとして --suppress-nst で非発話トークンを抑制し、既知の定型句は
+    セグメント全体が完全一致したときだけ落とす。部分一致で消すと
+    「資料の共有ありがとうございました」のような本物の発言まで失われるため。
+    「終わり」のような短く汎用的な語は、会議で実際に発せられたものと
+    区別がつかないのでブロックリストに載せない。
+    
+    VAD モデルは 0.9MB と極小なのでモデルカタログに必須として加えるが、
+    未取得・削除済み・設定で無効のいずれでも --vad を渡さずに従来どおり
+    文字起こしする。設定ゲートは変えていないので、オンボーディングも
+    録音も妨げない。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_015snMtuMvUoRdoq1j9nhpQD
+    
+    * CLAUDE.md を追加
+    
+    Claude Code 向けに、コマンドと複数ファイルを読まないと掴めない構成
+    （層とパスエイリアスの対応、結線が container.ts と pipeline-container.ts
+    の 2 か所だけであること、3 プロセス構成、IPC 境界が DTO のみ）をまとめる。
+    
+    あわせて調査で分かった落とし穴も記載した。npm run lint はスクリプトが
+    あるだけで eslint も設定ファイルも入っておらず動かない。
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_015snMtuMvUoRdoq1j9nhpQD
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..8f52f0e
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,113 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## このリポジトリについて
++
++macOS 向けの Web 会議レコーダー（Electron + React + TypeScript）。録音・文字起こし・
++話者識別・要約をすべてローカルで実行し、音声もテキストも外部に送信しない。
++詳細な背景は `README.md` と `docs/`（`architecture.html` / `specification.html` /
++`decisions.html` = ADR-001〜015）にある。**設計の「なぜ」を変える変更をする前に
++`docs/decisions.html` の該当 ADR を読むこと。**
++
++## コマンド
++
++```bash
++npm run dev          # electron-vite dev（開発起動）
++npm run typecheck    # tsc --noEmit（strict + noUncheckedIndexedAccess + exactOptionalPropertyTypes）
++npm test             # vitest run
++npm run test:watch
++npm run build        # typecheck + electron-vite build
++npm run package      # build + whisper-cli ビルド + electron-builder
++npm run setup        # 開発用に whisper-cli を Homebrew で導入
++```
++
++単一テストの実行:
++
++```bash
++npx vitest run tests/application/process-recording.test.ts
++npx vitest run -t "テスト名の一部"
++```
++
++注意点:
++
++- **macOS 必須**。テストは実際の `/usr/bin/afconvert` を通し、`postinstall` は
++  PlistBuddy と codesign を使う。CI も `macos-15` ランナー。
++- `npm run lint` は `package.json` にあるが **eslint も設定ファイルも入っていない**。
++  CI（`.github/workflows/ci.yml`）が回すのは typecheck / test / build のみ。
++- vitest は `TZ=Asia/Tokyo` を固定している。保存ディレクトリ名がローカル時刻由来のため。
++- シェルに `ELECTRON_RUN_AS_NODE=1` があると `npm run dev` が起動に失敗する。
++
++## アーキテクチャ
++
++### 層と依存の向き
++
++クリーンアーキテクチャ。依存は内向きのみ。パスエイリアス（`@domain` `@application`
++`@infrastructure` `@shared` `@renderer`）が層を表す。
++
++- `src/domain/` — 純粋な業務ルール。Electron も Node の I/O も知らない。
++- `src/application/usecases/` — ユースケース。`src/application/ports/index.ts` の
++  インターフェースしか知らない。
++- `src/infrastructure/` — ports の実装（audiotee / whisper.cpp / sherpa-onnx /
++  node-llama-cpp / afconvert / ファイル I/O）。
++- `src/main/` `src/preload/` `src/renderer/` — Electron。
++
++**結線は 2 か所だけ**: `src/main/container.ts`（main プロセス用）と
++`src/main/worker/pipeline-container.ts`（ワーカー用）。実装を差し替えるならここを変える。
++`pipeline-container.ts` は **`electron` を import してはいけない** — utilityProcess は
++electron API を持たないため、パスは `OMR_USER_DATA` / `OMR_RESOURCES` 環境変数で渡す。
++
++### プロセス構成
++
++| プロセス | 役割 |
++| --- | --- |
++| renderer | UI と **マイク取得**（AudioWorklet → `IPC.pushMicPcm` で main へ PCM を送る） |
++| main | 録音制御・システム音声キャプチャ（audiotee）・ライブラリ操作・IPC |
++| utilityProcess（`pipeline-worker`） | 文字起こし・話者識別・要約。ネイティブのクラッシュを隔離し、ジョブは 1 件ずつ直列 |
++
++ワーカーは `PipelineClient` が必要時に fork し、落ちたら次の依頼で作り直す
++（ADR-008）。`pipeline-worker` は `electron.vite.config.ts` で main の独立エントリ
++として定義されている。
++
++### 録音とパイプライン
++
++2 トラック（システム音声＝相手 / マイク＝自分）を分けたまま WAV に書き、
++推論なしで 2 話者を確定させるのが設計の核（`DualTrackRecorder`）。
++停止後のパイプラインは `PIPELINE_STEPS = ['mix','transcribe','diarize','summarize','encode']`。
++
++- ステップ同士はファイル（成果物）を介してのみつながるので、`only` 指定の
++  個別リトライが成立する。
++- 依存関係は `ProcessRecording.ts` の `STEP_DEPENDENCIES`。失敗は依存ステップだけを
++  止め、独立したステップは走らせる（要約が失敗しても音声は残る、ADR-010）。
++
++### main / renderer の境界
++
++`src/shared/ipc.ts` が契約。境界を越えるのは **DTO（プリミティブと素の object）だけ**
++— `Date` や class インスタンスは渡さない（`startedAt` は ISO 文字列）。
++IPC ハンドラは `src/main/ipc/handlers.ts`、公開は `src/preload/index.ts`
++（`contextIsolation: true`）。main ↔ ワーカーの契約は `src/main/worker/protocol.ts`。
++
++### データの置き場所
++
++- 録音の成果物 → 設定の保存先ルート配下、1 録音 = 1 ディレクトリ
++  （`meta.json` / `audio.m4a` / `transcript.json` / `transcript.md` / `summary.md` / `note.md`）。
++  一覧キャッシュは `index.json`、フォルダ定義は `folders.json`。`index.json` は
++  各 `meta.json` から再構築できるキャッシュに過ぎない（ADR-015）。
++- モデル → `~/Library/Application Support/<app>/models/`（保存先ではない。再取得可能なため）
++- 設定 → `userData/settings.json`、録音中の中間 WAV → `userData/work/`
++
++ディレクトリ名は `slugForRecording()` が `YYYY-MM-DD_HHmm-<id先頭8桁>` で作る。
++タイトルは後からリネームできるのでディレクトリ名には含めない。
++
++## 開発上の約束
++
++- TDD（`~/.claude/rules/tdd.md`）に従い、テストを先に書く。ユースケースは
++  `tests/application/fakes.ts` の Fake だけでサーバーも DB も無しに検証できる。
++  この構造を壊す変更（ユースケースに具体実装を持ち込むなど）はしない。
++- 統合テスト（`tests/integration/pipeline.test.ts`）は実際のファイル I/O と
++  `afconvert` を通す。
++- コード中のコメントは日本語で、「何を」ではなく「なぜ」を書く既存のスタイルに合わせる。
++- `electron-builder.yml` の `productName` は **ASCII のまま**にする。日本語にすると
++  生成アプリが起動直後に SIGTRAP で落ちる（表示名は `CFBundleDisplayName` 側、ADR-013）。
++- 音声コーデックの既定を AAC-LC から HE-AAC に変えない（`afconvert` がビットレート
++  指定を無視して品質が落ちる、ADR-005）。

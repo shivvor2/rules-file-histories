@@ -1,0 +1,1332 @@
+commit bcc916e79f7abc6c1ac0ea6cbdfb0510757aa547
+Author: Author 1 [f17f6a]
+Date:   2026-02-27 07:04:27 +0100
+
+    fix(stj-vec): add order_outputs=False to .map() for full GPU parallelism
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/legal-workbench/CLAUDE.md b/legal-workbench/CLAUDE.md
+index a9e6c52..c8d619e 100644
+--- a/legal-workbench/CLAUDE.md
++++ b/legal-workbench/CLAUDE.md
+@@ -4,14 +4,15 @@ Regras para desenvolvimento no Legal Workbench.
+ 
+ ---
+ 
+-## Arquitetura Atual (2026-01-17)
++## Arquitetura Atual (2026-02-27)
+ 
+-**Stack: React SPA (Vite) + FastAPI Services + Traefik**
++**Stack: React SPA (Vite) + FastAPI Services + Traefik + ccui-backend (Rust)**
+ 
+ ```
+ Browser ──> Traefik (:80) ──> React SPA (/)
+                 │
+-                └──> FastAPI Services (/api/*)
++                ├──> FastAPI Services (/api/*)
++                └──> ccui-backend (:8005) ──> tmux ──> Claude Code sessions
+ ```
+ 
+ ### Servicos Docker
+@@ -24,9 +25,36 @@ Browser ──> Traefik (:80) ──> React SPA (/)
+ | api-doc-assembler | `/api/doc` | 8002 | FastAPI |
+ | api-ledes-converter | `/api/ledes` | 8003 | FastAPI |
+ | api-trello | `/api/trello` | 8004 | Bun |
++| ccui-backend | `/api/ccui` | 8005 | Rust (axum + tokio + tmux) |
+ | redis | - | 6379 | Redis 7 Alpine |
+ | prometheus | - | 9090 | Prometheus v2.47.0 |
+ 
++### ccui-backend (Wrapper Web para Claude Code)
++
++Backend Rust que gerencia sessoes Claude Code via tmux headless para uso por advogados.
++
++**Endpoints:**
++- `GET /health` -- healthcheck
++- `GET /api/sessions` -- lista sessoes ativas
++- `GET /api/cases` -- lista casos disponiveis com metadados (ready, doc_count)
++- `GET /api/sessions/{id}/channels` -- canais ativos de uma sessao (reconexao)
++- `GET /ws` -- WebSocket (create_session, input, resize, output, agent_joined/left)
++
++**Funcionalidades Phase 2:**
++- Selecao de caso (case_id -> working_dir)
++- Auto-start do Claude Code na sessao
++- Auto-registro de canal "main" e canais de teammates
++- Persistencia de metadados de sessao em disco
++- 103 testes, clippy pedantic limpo
++
++**Desenvolvimento:**
++```bash
++cd legal-workbench/ccui-backend
++cargo test -- --test-threads=1
++cargo clippy -- -W clippy::pedantic
++cargo run  # porta 8005
++```
++
+ ---
+ 
+ ## RULE 0: UMA UNICA ARQUITETURA
+@@ -61,6 +89,9 @@ legal-workbench/
+ │   ├── services/            # Backends (doc-assembler, stj-api, etc)
+ │   ├── scripts/             # deploy.sh, health-check.sh
+ │   └── docker-compose.yml
++├── ccui-backend/            # Rust backend (axum+tokio+tmux)
++│   ├── src/                 # config, routes, session, tmux, pane_proxy, ws, team_watcher
++│   └── tests/               # 103 testes (unit + integration)
+ ├── ferramentas/             # Python tools standalone
+ │   ├── stj-dados-abertos/   # STJ data pipeline
+ │   └── legal-text-extractor/# OCR + AI extraction
+
+commit ca88cbd7e133e80e6ecd73dac872d2b8effdf9fd
+Author: Author 1 [f17f6a]
+Date:   2026-02-24 05:35:10 +0100
+
+    chore: cleanup misc files (linter/formatting)
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/legal-workbench/CLAUDE.md b/legal-workbench/CLAUDE.md
+index 6db6e90..a9e6c52 100644
+--- a/legal-workbench/CLAUDE.md
++++ b/legal-workbench/CLAUDE.md
+@@ -27,11 +27,6 @@ Browser ──> Traefik (:80) ──> React SPA (/)
+ | redis | - | 6379 | Redis 7 Alpine |
+ | prometheus | - | 9090 | Prometheus v2.47.0 |
+ 
+-### Producao
+-- **Servidor:** Oracle Cloud (64.181.162.38)
+-- **Deploy:** rsync + docker compose build + up -d
+-- **SSH:** `[email]` com chave `~/.ssh/oci_lw`
+-
+ ---
+ 
+ ## RULE 0: UMA UNICA ARQUITETURA
+
+commit 6610827141ea03e2b00d06a566e87d9750acd432
+Author: Author 1 [f17f6a]
+Date:   2026-01-17 10:58:14 -0300
+
+    refactor: Convert cicd-operator subagent to prescriptive skills (#143)
+    
+    * feat(lw-doc-assembler): Add color property to FieldAnnotation
+    
+    Add automatic color assignment for field annotations to support
+    visual differentiation in the UI. Colors cycle through an 8-color
+    palette (blue, emerald, amber, red, violet, pink, cyan, lime).
+    
+    - Add `color: string` property to FieldAnnotation type
+    - Create FieldAnnotationInput type for annotation creation (excludes color)
+    - Add FIELD_COLORS palette and nextColorIndex state to documentStore
+    - Auto-assign colors in addAnnotation, reset on clearDocument
+    - Fix lint: remove unused imports and unnecessary escape characters
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * fix(lw-doc-assembler): Add getNextColor method and fix template loading
+    
+    - Add getNextColor() method to documentStore for reusable color assignment
+    - Refactor addAnnotation to use getNextColor() instead of inline logic
+    - Fix loadTemplate() to set nextColorIndex to annotations.length
+    - Fix typo in PatternItem.tsx: '_ ' -> '_' in field name generation
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * feat(ccui): Add FieldEditorPanel component for field creation
+    
+    Create sidebar panel component that replaces the floating TextSelectionPopup.
+    The panel shows empty state when no text is selected, and provides form
+    for creating field annotations with name validation.
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * feat(lw-doc-assembler): Add FieldList component for sidebar field display
+    
+    Compact field list component showing annotations with:
+    - Color indicator (circle) using annotation.color
+    - Monospace field name with truncation
+    - Delete button visible on hover
+    - Empty state message when no fields exist
+    
+    Uses project's Tailwind tokens (bg-panel-1, border-default, etc.)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * refactor(frontend): Remove TextSelectionPopup and add dynamic color to FieldAnnotation
+    
+    - Remove TextSelectionPopup from DocumentViewer (field creation moved to sidebar panel)
+    - Update FieldAnnotation to use annotation.color for background and border
+    - Remove unused imports and variables (useMemo, selectedText)
+    
+    Part of field editor panel migration (Task 4/6).
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * refactor(lw-doc-assembler): Reorganize DocAssemblerModule layout
+    
+    New layout structure:
+    - Left sidebar: Upload + FieldList + Templates (scrollable)
+    - Center: DocumentViewer
+    - Right sidebar: FieldEditorPanel + SaveTemplate button
+    
+    Replaces AnnotationList with new FieldList and FieldEditorPanel components.
+    Moves save template functionality to dedicated modal in page.
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * chore(lw-doc-assembler): Remove dead code components
+    
+    - Delete TextSelection.tsx (TextSelectionPopup replaced by FloatingToolbar)
+    - Delete AnnotationList.tsx (replaced by FieldList + SaveModal)
+    - Update ARCHITECTURE.md to reflect new component hierarchy
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * fix(lw-doc-assembler): Scope mousedown listener to document container
+    
+    Fix bug where clicking on FieldEditorPanel would clear the text selection.
+    The mousedown listener was registered on document, causing any click
+    anywhere to clear the selection.
+    
+    Now only clears when clicking INSIDE the document container.
+    
+    Also added TEXT_SELECTION_ANALYSIS.md documenting the root cause and
+    future migration path to TipTap.
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * docs(lw-doc-assembler): Add TipTap implementation plan
+    
+    Detailed plan for migrating from native window.getSelection() to TipTap
+    editor framework. Includes:
+    
+    - Custom FieldAnnotationMark extension spec
+    - TipTapDocumentViewer component architecture
+    - 5-phase migration plan
+    - Risk analysis and estimates (~10-13 hours)
+    - Alternative incremental approach with feature flag
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * feat(lw-doc-assembler): Implement TipTap editor integration (Phase 1-3)
+    
+    - Add TipTap packages (@tiptap/react, @tiptap/core, extensions)
+    - Create FieldAnnotationMark custom extension for field highlights
+    - Create TipTapDocumentViewer component with selection handling
+    - Adapt FieldEditorPanel to work with TipTap selection
+    - Implement annotation sync to TipTap marks
+    
+    Phase 1-3 of the TipTap migration plan complete.
+    Old DocumentViewer still exists for comparison/rollback.
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * fix(lw-doc-assembler): Fix selection persistence and document deploy process
+    
+    - Fix TipTap selection not clearing on blur (allows clicking "Create Field")
+    - Document critical error: local build does not update Docker in OCI
+    - Must always use docker compose build with CACHEBUST for LW deploys
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * fix(lw-doc-assembler): Enable smooth text selection in TipTap
+    
+    Change editable:false to editable:true with keyboard/paste/drop
+    handlers to block actual input while allowing smooth text selection.
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * style(lw-doc-assembler): Bold highlight style for field annotations
+    
+    - Change from subtle border-bottom to bold colored background
+    - Add white text, padding, border-radius for visibility
+    - Add bright yellow selection highlight for TipTap
+    - Add hover brightness effect
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * feat(lw-doc-assembler): Add AssemblePanel component for document generation
+    
+    - Add AssembleRequest, AssembleResponse, TemplateField types
+    - Create AssemblePanel with field inputs and generate button
+    - Support download URL after document generation
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * feat(lw-doc-assembler): Add assembleDocument API method
+    
+    - Add method to call /api/v1/assemble endpoint
+    - Support template_path, data, output_filename, auto_normalize params
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * feat(lw-doc-assembler): Integrate AssemblePanel with template list
+    
+    - Add "Usar" button to TemplateCard alongside "Carregar"
+    - Add state management for assembly mode in TemplateList
+    - Fetch template details to extract field names when using
+    - Show AssemblePanel when template selected for assembly
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * fix(lw-doc-assembler): Fix saveTemplate API field mapping
+    
+    Map frontend camelCase (name, documentId) to backend snake_case
+    (template_name, document_id) to fix template saving.
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * fix(lw-doc-assembler): Fix upload response field mapping
+    
+    Map backend snake_case (document_id, text_content) to frontend
+    camelCase (documentId, textContent) to fix template saving.
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * fix(lw-doc-assembler): Fix annotation field mapping in saveTemplate
+    
+    Map annotation fields from frontend camelCase to backend snake_case:
+    - fieldName -> field_name
+    - text -> original_text
+    - paragraphIndex -> paragraph_index
+    
+    Also fix getTemplates response mapping:
+    - created_at -> createdAt
+    - field_count -> fieldCount
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * fix(lw-doc-assembler): Convert paragraph-relative to global positions for save
+    
+    The backend validates annotation positions against the full text_content,
+    which joins paragraphs with "\n\n". Frontend was sending paragraph-local
+    positions (start/end within each paragraph), causing validation to fail.
+    
+    Changes:
+    - Add paragraphs to SaveTemplateRequest type
+    - Add toGlobalPosition() function in api.saveTemplate()
+    - Pass paragraphs from store to API for position calculation
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * wip(lw-doc-assembler): Add debug logging and position conversion attempts
+    
+    - Add extensive debug logging to backend validation
+    - Add E2E test spec for doc-assembler
+    - Update frontend position calculation (still has issues)
+    - Add implementation plan documentation
+    
+    Bug still present: positions being sent as 0 instead of actual offset
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * fix(lw-doc-assembler): Fix global position calculation for annotations
+    
+    Replace indexOf-based position lookup with exact structural calculation:
+    - Calculate globalStart = sum(paragraph lengths + separators) + localOffset
+    - Add validation to verify position matches selected text
+    - Add detailed debug logging when validation fails
+    
+    This fixes the bug where start=0 was being sent when text appeared
+    multiple times in the document.
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * feat(lw-doc-assembler): Redesign sidebar layout for better usability
+    
+    - Add compact variant to DropZone (horizontal, single-line)
+    - Create CollapsibleSection component for expandable panels
+    - Reorganize left sidebar: Upload (compact) -> Templates (main) -> Campos
+    - All sections are now collapsible with click-to-toggle headers
+    
+    The layout now prioritizes templates list (most used feature) while
+    keeping upload accessible but minimal.
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * chore(lw): Upgrade Sentry SDK to v2.0.0 across all services
+    
+    - Update sentry-sdk from >=1.40.0 to >=2.0.0 in all FastAPI backends
+    - Update @sentry/react to v10.34.0 in frontend
+    
+    Sentry integration was already complete, this just upgrades to latest v8/v10.
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * docs: Update project documentation to reflect current state
+    
+    - ARCHITECTURE.md: Add LW services architecture, update stack table with
+      TipTap, Sentry v2, FastAPI versions, document Oracle Cloud deployment
+    - legal-workbench/CLAUDE.md: Update services table with all 8 services,
+      add production deployment info, update project structure
+    - legal-workbench/frontend/CLAUDE.md: Update stack (TipTap, Tailwind,
+      React Router), add modules table, document TipTap position calculation,
+      add deploy instructions
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    * refactor: Convert cicd-operator subagent to prescriptive skills
+    
+    Replace autonomous subagent with controlled skills:
+    - Add deploy skill: prescriptive step-by-step build/deploy guide
+    - Add oci-gha skill: GitHub Actions and OCI CLI reference
+    - Remove cicd-operator subagent with "autonomia total"
+    
+    Skills execute in main conversation context, preventing
+    the agent from "doing whatever it wants".
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/legal-workbench/CLAUDE.md b/legal-workbench/CLAUDE.md
+index ba3e255..6db6e90 100644
+--- a/legal-workbench/CLAUDE.md
++++ b/legal-workbench/CLAUDE.md
+@@ -4,25 +4,33 @@ Regras para desenvolvimento no Legal Workbench.
+ 
+ ---
+ 
+-## Arquitetura Atual (2025-12-18)
++## Arquitetura Atual (2026-01-17)
+ 
+-**Stack: All-React SPA + FastAPI Services**
++**Stack: React SPA (Vite) + FastAPI Services + Traefik**
+ 
+ ```
+-Browser ──> React SPA (/) ──> FastAPI Services (/api/*)
++Browser ──> Traefik (:80) ──> React SPA (/)
+                 │
+-                └── Traefik reverse proxy (:80)
++                └──> FastAPI Services (/api/*)
+ ```
+ 
+ ### Servicos Docker
+-| Servico | Rota | Porta |
+-|---------|------|-------|
+-| frontend-react | `/` | 3000 |
+-| api-stj | `/api/stj` | 8000 |
+-| api-text-extractor | `/api/text` | 8001 |
+-| api-doc-assembler | `/api/doc` | 8002 |
+-| api-trello | `/api/trello` | 8004 |
+-| redis | - | 6379 |
++| Servico | Rota | Porta | Stack |
++|---------|------|-------|-------|
++| reverse-proxy | - | 80, 8080 | Traefik v3.6.5 |
++| frontend-react | `/` | 3000 | Vite + React 18 + nginx |
++| api-stj | `/api/stj` | 8000 | FastAPI |
++| api-text-extractor | `/api/text` | 8001 | FastAPI + Celery |
++| api-doc-assembler | `/api/doc` | 8002 | FastAPI |
++| api-ledes-converter | `/api/ledes` | 8003 | FastAPI |
++| api-trello | `/api/trello` | 8004 | Bun |
++| redis | - | 6379 | Redis 7 Alpine |
++| prometheus | - | 9090 | Prometheus v2.47.0 |
++
++### Producao
++- **Servidor:** Oracle Cloud (64.181.162.38)
++- **Deploy:** rsync + docker compose build + up -d
++- **SSH:** `[email]` com chave `~/.ssh/oci_lw`
+ 
+ ---
+ 
+@@ -42,16 +50,27 @@ Browser ──> React SPA (/) ──> FastAPI Services (/api/*)
+ 
+ ```
+ legal-workbench/
+-├── frontend/           # React SPA (Vite + TypeScript)
++├── frontend/                # React SPA (Vite + TypeScript)
+ │   └── src/
+-│       ├── pages/      # HubHome, TrelloModule, DocAssembler, STJ
+-│       ├── components/ # Componentes React
+-│       ├── store/      # Zustand stores
+-│       └── routes.tsx  # React Router config
+-├── docker/             # Dockerfiles dos servicos
+-├── ferramentas/        # Backends Python (legado, usar docker/)
+-├── docs/               # Documentacao
+-└── _archived/          # POCs e arquiteturas antigas
++│       ├── pages/           # HubHome, TrelloModule, DocAssembler, STJ
++│       ├── components/      # Componentes React
++│       │   ├── document/    # TipTapDocumentViewer, FieldList, FieldEditorPanel
++│       │   ├── templates/   # TemplateList
++│       │   ├── upload/      # DropZone
++│       │   └── ui/          # Button, Modal, Input, CollapsibleSection
++│       ├── extensions/      # TipTap extensions (FieldAnnotationMark)
++│       ├── store/           # Zustand stores (documentStore)
++│       ├── services/        # API clients
++│       └── types/           # TypeScript types
++├── docker/                  # Configuracao Docker
++│   ├── services/            # Backends (doc-assembler, stj-api, etc)
++│   ├── scripts/             # deploy.sh, health-check.sh
++│   └── docker-compose.yml
++├── ferramentas/             # Python tools standalone
++│   ├── stj-dados-abertos/   # STJ data pipeline
++│   └── legal-text-extractor/# OCR + AI extraction
++├── docs/                    # Documentacao
++└── _archived/               # POCs e arquiteturas antigas
+ ```
+ 
+ ---
+@@ -136,4 +155,4 @@ http://localhost/stj
+ 
+ ---
+ 
+-*Ultima atualizacao: 2025-12-18*
++*Ultima atualizacao: 2026-01-17*
+
+commit f92ebebeb1120d548c5375473f2c53d14a0242a4
+Author: Author 1 [f17f6a]
+Date:   2026-01-09 00:40:20 -0300
+
+    feat(governance): Phase 1 - Hookify rules and hierarchical CLAUDE.md
+    
+    ## Hookify Rule
+    - .claude/hookify.block-backup-files.local.md
+      - Blocks creation of .old, .bak, .backup, .orig, .tmp files
+      - Enforces Git branching instead of manual backups
+    
+    ## CLAUDE.md Updates
+    - legal-workbench/CLAUDE.md: Added VEDACOES CRITICAS section
+      - No backup files
+      - Strict front-back separation
+      - One module per task
+      - No regression to old code
+    
+    ## Hierarchical CLAUDE.md
+    - legal-workbench/frontend/CLAUDE.md: Frontend-specific rules
+    - legal-workbench/ferramentas/CLAUDE.md: General backend rules
+    - legal-workbench/ferramentas/legal-text-extractor/CLAUDE.md: LTE-specific
+    - legal-workbench/ferramentas/stj-dados-abertos/CLAUDE.md: STJ-specific
+    
+    ## Implementation Plan
+    - docs/plans/2026-01-09-lw-separation-governance.md
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/legal-workbench/CLAUDE.md b/legal-workbench/CLAUDE.md
+index c8a9ae9..ba3e255 100644
+--- a/legal-workbench/CLAUDE.md
++++ b/legal-workbench/CLAUDE.md
+@@ -56,6 +56,36 @@ legal-workbench/
+ 
+ ---
+ 
++## VEDACOES CRITICAS (NUNCA)
++
++### Arquivos de Backup
++**NUNCA criar arquivos de backup no repositorio:**
++- `.old`, `.bak`, `.backup`, `.orig`, `.tmp`
++- `*_antigo`, `*_backup`, `*_old`
++- Copias de arquivos para "preservar"
++
++> Use branches Git para preservar codigo. Hook PreToolUse bloqueia automaticamente.
++
++### Separacao Front-Back
++**NUNCA modificar frontend ao trabalhar em backend:**
++- Tarefas de backend = APENAS arquivos em `ferramentas/` ou `docker/`
++- Tarefas de frontend = APENAS arquivos em `frontend/`
++- Excecao: alteracoes coordenadas explicitas no prompt
++
++### Granularidade de Tarefas
++**NUNCA trabalhar em multiplos modulos simultaneamente:**
++- UM modulo por tarefa
++- UM commit por mudanca logica
++- Se prompt pede multiplos modulos: dividir em tarefas sequenciais
++
++### Regressoes
++**NUNCA usar codigo de versoes anteriores:**
++- Se precisar de referencia, consulte Git history
++- NAO copiar codigo de `_archived/`
++- NAO "restaurar" versoes antigas de componentes
++
++---
++
+ ## Comandos
+ 
+ ```bash
+
+commit f981dd50563e9ea674ce484c91340bf631ad83c8
+Author: Author 1 [f17f6a]
+Date:   2025-12-18 08:41:30 -0300
+
+    refactor(legal-workbench): complete All-React migration, archive legacy
+    
+    BREAKING: Frontend now serves at / instead of /app
+    
+    Changes:
+    - Remove frontend-hub (FastHTML) from docker-compose
+    - Update frontend-react to serve at / (priority=1)
+    - Update vite.config.ts base from /app/ to /
+    - Update routes.tsx to remove /app basename
+    - Archive legacy files: hub/, app.py, modules/, config.yaml
+    - Update CLAUDE.md to reflect All-React architecture
+    
+    Archived to _archived/:
+    - hub/ (FastHTML frontend)
+    - app.py (Streamlit entry)
+    - modules/ (Streamlit wrappers)
+    - config.yaml (Streamlit config)
+    - Legacy docs (README, ROADMAP, KNOWN_ISSUES)
+    
+    This completes the migration started in commit 67364c3.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/legal-workbench/CLAUDE.md b/legal-workbench/CLAUDE.md
+index 41a03bb..c8a9ae9 100644
+--- a/legal-workbench/CLAUDE.md
++++ b/legal-workbench/CLAUDE.md
+@@ -1,125 +1,40 @@
+ # CLAUDE.md - Legal Workbench
+ 
+-Regras específicas para desenvolvimento no Legal Workbench.
++Regras para desenvolvimento no Legal Workbench.
+ 
+ ---
+ 
+-## Definition of Done (DoD)
++## Arquitetura Atual (2025-12-18)
+ 
+-**Uma tarefa SÓ está CONCLUÍDA quando:**
+-
+-1. ✅ Backend testado e funcional (testes unitários passando)
+-2. ✅ Integração com UI/Streamlit verificada
+-3. ✅ Funcionalidade testável via `lw` (alias Streamlit)
+-4. ✅ Alterações não quebraram outros módulos
+-
+-> **"Se não funciona na UI, não está pronto."**
+-
+----
+-
+-## Regras Obrigatórias
+-
+-### 0. UMA ÚNICA ARQUITETURA (CRÍTICO)
+-
+-**NUNCA manter duas arquiteturas ou stacks concomitantemente.**
+-
+-Esta regra existe porque:
+-- Múltiplos `docker-compose.yml` causam confusão sobre qual está ativo
+-- Portas conflitantes levam a comportamento inesperado
+-- Documentação fica desatualizada quando há duplicação
+-- Debugging se torna exponencialmente mais difícil
+-
+-**Ao migrar de arquitetura:**
+-1. **DEPRECAR** explicitamente a arquitetura antiga (renomear para `*.deprecated`)
+-2. **MIGRAR** completamente antes de commitar
+-3. **REMOVER** arquivos obsoletos após validação
+-4. **ATUALIZAR** toda documentação relevante
+-
+-**Se encontrar múltiplas stacks:**
+-1. PARAR imediatamente
+-2. Identificar qual é a arquitetura OFICIAL (North Star)
+-3. Consolidar antes de prosseguir com qualquer trabalho
+-
+-> **"Uma arquitetura. Um docker-compose. Uma fonte de verdade."**
+-
+----
+-
+-### 1. Docker Health Check PRIMEIRO
+-
+-**ANTES de qualquer trabalho no Legal Workbench**, verificar status dos containers:
+-
+-```bash
+-cd ~/claude-work/repos/Claude-Code-Projetos/legal-workbench/docker
+-docker compose ps
+-```
+-
+-**Todos os 6 serviços devem estar "healthy":**
+-- `lw-hub` (Streamlit) - porta 8501
+-- `lw-text-extractor` - porta 8001
+-- `lw-doc-assembler` - porta 8002
+-- `lw-stj-api` - porta 8003
+-- `lw-trello-mcp` - porta 8004
+-- `lw-redis` - porta 6379
+-
+-**Se algum container não estiver healthy:**
+-1. Verificar logs: `docker logs <container_name>`
+-2. Reiniciar: `docker compose up -d`
+-3. Investigar causa raiz antes de prosseguir
+-
+-> **Regra:** Não iniciar trabalho com infraestrutura quebrada.
+-
+-### 2. UI-First Validation
+-
+-Toda alteração em `ferramentas/` DEVE ser validada em `modules/`:
++**Stack: All-React SPA + FastAPI Services**
+ 
+ ```
+-ferramentas/legal-text-extractor/  →  modules/text_extractor.py
+-ferramentas/legal-doc-assembler/   →  modules/doc_assembler.py
+-ferramentas/stj-dados-abertos/     →  modules/stj.py
+-ferramentas/trello-mcp/            →  modules/trello.py
++Browser ──> React SPA (/) ──> FastAPI Services (/api/*)
++                │
++                └── Traefik reverse proxy (:80)
+ ```
+ 
+-**Checklist pós-alteração de backend:**
+-- [ ] Wrapper em `modules/` importa corretamente?
+-- [ ] `render()` executa sem exceção?
+-- [ ] Resultado aparece na UI?
++### Servicos Docker
++| Servico | Rota | Porta |
++|---------|------|-------|
++| frontend-react | `/` | 3000 |
++| api-stj | `/api/stj` | 8000 |
++| api-text-extractor | `/api/text` | 8001 |
++| api-doc-assembler | `/api/doc` | 8002 |
++| api-trello | `/api/trello` | 8004 |
++| redis | - | 6379 |
+ 
+-### 3. Teste End-to-End Obrigatório
+-
+-Antes de commitar alterações que afetam módulos:
+-
+-```bash
+-# 1. Rodar Streamlit
+-cd ~/claude-work/repos/Claude-Code-Projetos/legal-workbench
+-source .venv/bin/activate
+-streamlit run app.py
+-
+-# 2. Testar CADA módulo alterado na UI
+-# 3. Verificar que módulos NÃO alterados continuam funcionando
+-```
+-
+-### 4. Teste Empírico via Streamlit
+-
+-**Regra:** Testes empíricos (com dados reais) SEMPRE via Streamlit.
+-
+-- Testes unitários = verificam lógica isolada
+-- Testes empíricos = verificam fluxo completo do usuário
+-- **Ambos são necessários, mas empírico via UI é obrigatório**
+-
+-### 5. Isolamento de Erros
++---
+ 
+-Se um módulo quebrar:
+-1. **NÃO** commitar até corrigir
+-2. Verificar se a quebra afetou outros módulos
+-3. Rollback se necessário
++## RULE 0: UMA UNICA ARQUITETURA
+ 
+-### 6. Fixes Definitivos vs Hot-Fixes
++**NUNCA manter duas arquiteturas concomitantemente.**
+ 
+-**SEMPRE** priorizar correções e fixes definitivos. "Patches" ou "hot-fixes" devem ser usados **apenas** para:
+-- Situações emergenciais de produção
+-- Quando explicitamente solicitado pelo usuário
++- Um `docker-compose.yml`
++- Um frontend (React)
++- Uma fonte de verdade
+ 
+-> **Princípio:** Resolver a causa raiz, não o sintoma.
++> Arquiteturas antigas estao em `_archived/`
+ 
+ ---
+ 
+@@ -127,100 +42,68 @@ Se um módulo quebrar:
+ 
+ ```
+ legal-workbench/
+-├── app.py              # Entry point Streamlit
+-├── config.yaml         # Configuração de módulos
+-├── modules/            # Wrappers UI (Streamlit)
+-│   ├── text_extractor.py
+-│   ├── doc_assembler.py
+-│   ├── stj.py
+-│   └── trello.py
+-└── ferramentas/        # Backends independentes
+-    ├── legal-text-extractor/
+-    ├── legal-doc-assembler/
+-    ├── stj-dados-abertos/
+-    └── trello-mcp/
++├── frontend/           # React SPA (Vite + TypeScript)
++│   └── src/
++│       ├── pages/      # HubHome, TrelloModule, DocAssembler, STJ
++│       ├── components/ # Componentes React
++│       ├── store/      # Zustand stores
++│       └── routes.tsx  # React Router config
++├── docker/             # Dockerfiles dos servicos
++├── ferramentas/        # Backends Python (legado, usar docker/)
++├── docs/               # Documentacao
++└── _archived/          # POCs e arquiteturas antigas
+ ```
+ 
+ ---
+ 
+-## Comandos Úteis
++## Comandos
+ 
+ ```bash
+-# Iniciar Legal Workbench
+-lw  # alias definido em ~/.bashrc
++# Subir ambiente completo
++cd legal-workbench
++docker compose up -d
+ 
+-# Ou manualmente:
+-cd ~/claude-work/repos/Claude-Code-Projetos/legal-workbench
+-source .venv/bin/activate
+-streamlit run app.py
+-```
++# Ver logs
++docker compose logs -f frontend-react
+ 
+----
++# Rebuild apos mudancas
++docker compose build frontend-react && docker compose up -d
+ 
+-## Workflow de Desenvolvimento
+-
+-```
+-1. Alterar backend em ferramentas/
+-       ↓
+-2. Rodar testes unitários do backend
+-       ↓
+-3. Atualizar wrapper em modules/ (se necessário)
+-       ↓
+-4. Testar via `lw` (Streamlit)
+-       ↓
+-5. Verificar outros módulos não quebraram
+-       ↓
+-6. Commitar
++# Acessar
++http://localhost/           # Hub Home
++http://localhost/trello     # Trello Command Center
++http://localhost/doc-assembler
++http://localhost/stj
+ ```
+ 
+ ---
+ 
+-## Regras de Frontend (OBRIGATÓRIO)
+-
+-### 7. Sempre Usar Subagente Especializado
+-
+-**QUALQUER tarefa de frontend DEVE usar um subagente especializado:**
+-
+-| Tarefa | Subagente | Quando Usar |
+-|--------|-----------|-------------|
+-| FastHTML/HTMX | `fasthtml-bff-developer` | **SEMPRE** para FastHTML |
+-| React/TypeScript | `frontend-developer` | Componentes React |
+-| UI/Design | `ui-designer` | Layout, estética, cores |
+-| Review | `code-reviewer-superpowers` | Após implementação |
+-
+-> **"Não importa quão simples pareça a tarefa - SEMPRE usar especialista."**
++## Definition of Done
+ 
+-### 8. Clareza de Output ANTES de Implementar
++1. Backend funcionando (teste via curl ou E2E)
++2. Frontend renderiza corretamente
++3. Testes E2E com `qa_commander` passam
++4. Build Docker funciona
+ 
+-**ANTES de escrever qualquer código frontend:**
+-
+-1. ✅ Confirmar expectativa de UI com usuário (mockup/referência)
+-2. ✅ Definir interações HTMX (o que dispara o quê?)
+-3. ✅ Identificar endpoints backend necessários
+-4. ✅ Definir estados de erro e loading
+-5. ✅ Confirmar paleta de cores e estética
+-
+-> **"Se não está 100% claro o que o usuário espera, PERGUNTE."**
++---
+ 
+-### 9. FastHTML BFF Pattern (Novo Stack)
++## Regras de Frontend
+ 
+-**Arquitetura aprovada para substituir Streamlit:**
++### Sempre Usar Subagente Especializado
+ 
+-```
+-Browser (HTMX) ←→ FastHTML BFF ←→ FastAPI Services (Docker)
+-                       ↑
+-               Tokens ficam AQUI
+-               Browser NUNCA vê
+-```
++| Tarefa | Subagente |
++|--------|-----------|
++| React/TypeScript | `frontend-developer` |
++| UI/Design | `ui-designer` |
++| E2E Testing | `qa_commander` |
++| Review | `code-reviewer-superpowers` |
+ 
+-**Regras do BFF Pattern:**
+-- Tokens/secrets NUNCA no browser
+-- Componentes NUNCA chamam API diretamente
+-- Usar `services/*.py` para proxy de backend
+-- SSE para streaming de logs
++### Antes de Implementar
+ 
+-**PoC de referência:** `poc-fasthtml-stj/`
++1. Confirmar expectativa de UI
++2. Identificar endpoints necessarios
++3. Definir estados de erro/loading
+ 
+ ---
+ 
+-*Última atualização: 2025-12-16*
++*Ultima atualizacao: 2025-12-18*
+
+commit d21961b269990fe52bbb4bca547cc0467faf4eda
+Author: Author 1 [f17f6a]
+Date:   2025-12-16 20:17:28 -0300
+
+    docs(legal-workbench): add critical rule against concurrent architectures
+    
+    Add Rule #0: UMA ÚNICA ARQUITETURA (CRÍTICO)
+    - NEVER maintain multiple docker-compose.yml or parallel stacks
+    - Clear migration protocol when changing architectures
+    - Stop-and-consolidate procedure when finding duplicates
+    
+    This rule was created after discovering two conflicting stacks:
+    - docker/docker-compose.yml (active, with Streamlit)
+    - docker-compose.yml (new, with Traefik - not in use)
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/legal-workbench/CLAUDE.md b/legal-workbench/CLAUDE.md
+index c075815..41a03bb 100644
+--- a/legal-workbench/CLAUDE.md
++++ b/legal-workbench/CLAUDE.md
+@@ -19,7 +19,32 @@ Regras específicas para desenvolvimento no Legal Workbench.
+ 
+ ## Regras Obrigatórias
+ 
+-### 0. Docker Health Check PRIMEIRO
++### 0. UMA ÚNICA ARQUITETURA (CRÍTICO)
++
++**NUNCA manter duas arquiteturas ou stacks concomitantemente.**
++
++Esta regra existe porque:
++- Múltiplos `docker-compose.yml` causam confusão sobre qual está ativo
++- Portas conflitantes levam a comportamento inesperado
++- Documentação fica desatualizada quando há duplicação
++- Debugging se torna exponencialmente mais difícil
++
++**Ao migrar de arquitetura:**
++1. **DEPRECAR** explicitamente a arquitetura antiga (renomear para `*.deprecated`)
++2. **MIGRAR** completamente antes de commitar
++3. **REMOVER** arquivos obsoletos após validação
++4. **ATUALIZAR** toda documentação relevante
++
++**Se encontrar múltiplas stacks:**
++1. PARAR imediatamente
++2. Identificar qual é a arquitetura OFICIAL (North Star)
++3. Consolidar antes de prosseguir com qualquer trabalho
++
++> **"Uma arquitetura. Um docker-compose. Uma fonte de verdade."**
++
++---
++
++### 1. Docker Health Check PRIMEIRO
+ 
+ **ANTES de qualquer trabalho no Legal Workbench**, verificar status dos containers:
+ 
+@@ -43,7 +68,7 @@ docker compose ps
+ 
+ > **Regra:** Não iniciar trabalho com infraestrutura quebrada.
+ 
+-### 1. UI-First Validation
++### 2. UI-First Validation
+ 
+ Toda alteração em `ferramentas/` DEVE ser validada em `modules/`:
+ 
+@@ -59,7 +84,7 @@ ferramentas/trello-mcp/            →  modules/trello.py
+ - [ ] `render()` executa sem exceção?
+ - [ ] Resultado aparece na UI?
+ 
+-### 2. Teste End-to-End Obrigatório
++### 3. Teste End-to-End Obrigatório
+ 
+ Antes de commitar alterações que afetam módulos:
+ 
+@@ -73,7 +98,7 @@ streamlit run app.py
+ # 3. Verificar que módulos NÃO alterados continuam funcionando
+ ```
+ 
+-### 3. Teste Empírico via Streamlit
++### 4. Teste Empírico via Streamlit
+ 
+ **Regra:** Testes empíricos (com dados reais) SEMPRE via Streamlit.
+ 
+@@ -81,14 +106,14 @@ streamlit run app.py
+ - Testes empíricos = verificam fluxo completo do usuário
+ - **Ambos são necessários, mas empírico via UI é obrigatório**
+ 
+-### 4. Isolamento de Erros
++### 5. Isolamento de Erros
+ 
+ Se um módulo quebrar:
+ 1. **NÃO** commitar até corrigir
+ 2. Verificar se a quebra afetou outros módulos
+ 3. Rollback se necessário
+ 
+-### 5. Fixes Definitivos vs Hot-Fixes
++### 6. Fixes Definitivos vs Hot-Fixes
+ 
+ **SEMPRE** priorizar correções e fixes definitivos. "Patches" ou "hot-fixes" devem ser usados **apenas** para:
+ - Situações emergenciais de produção
+@@ -152,7 +177,7 @@ streamlit run app.py
+ 
+ ## Regras de Frontend (OBRIGATÓRIO)
+ 
+-### 6. Sempre Usar Subagente Especializado
++### 7. Sempre Usar Subagente Especializado
+ 
+ **QUALQUER tarefa de frontend DEVE usar um subagente especializado:**
+ 
+@@ -165,7 +190,7 @@ streamlit run app.py
+ 
+ > **"Não importa quão simples pareça a tarefa - SEMPRE usar especialista."**
+ 
+-### 7. Clareza de Output ANTES de Implementar
++### 8. Clareza de Output ANTES de Implementar
+ 
+ **ANTES de escrever qualquer código frontend:**
+ 
+@@ -177,7 +202,7 @@ streamlit run app.py
+ 
+ > **"Se não está 100% claro o que o usuário espera, PERGUNTE."**
+ 
+-### 8. FastHTML BFF Pattern (Novo Stack)
++### 9. FastHTML BFF Pattern (Novo Stack)
+ 
+ **Arquitetura aprovada para substituir Streamlit:**
+ 
+@@ -198,4 +223,4 @@ Browser (HTMX) ←→ FastHTML BFF ←→ FastAPI Services (Docker)
+ 
+ ---
+ 
+-*Última atualização: 2025-12-13*
++*Última atualização: 2025-12-16*
+
+commit 52aba3a33b21681d70a414345ad5584fdf61bc84
+Author: Author 1 [f17f6a]
+Date:   2025-12-13 19:12:37 -0300
+
+    feat(poc-fasthtml-stj): implement BFF architecture with SSE streaming
+    
+    - Add BFF proxy layer (services/stj_client.py) to isolate STJ API
+    - Implement SSE streaming for real-time search results
+    - Add terminal aesthetic with ASCII art components
+    - Update results display with HTMX progressive enhancement
+    - Add FastHTML BFF developer agent for future work
+    - Update CLAUDE.md with frontend development rules
+    
+    Technical stack:
+    - FastHTML + HTMX for server-side rendering
+    - httpx with tenacity for resilient API calls
+    - SSE for real-time streaming
+    - Terminal aesthetic (green-on-black theme)
+    
+    BFF Pattern:
+    - app.py: thin UI layer with routes
+    - stj_client.py: handles all STJ API communication
+    - Tokens/credentials stay server-side (never reach browser)
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/legal-workbench/CLAUDE.md b/legal-workbench/CLAUDE.md
+index f0abc1c..c075815 100644
+--- a/legal-workbench/CLAUDE.md
++++ b/legal-workbench/CLAUDE.md
+@@ -150,4 +150,52 @@ streamlit run app.py
+ 
+ ---
+ 
+-*Última atualização: 2025-12-10*
++## Regras de Frontend (OBRIGATÓRIO)
++
++### 6. Sempre Usar Subagente Especializado
++
++**QUALQUER tarefa de frontend DEVE usar um subagente especializado:**
++
++| Tarefa | Subagente | Quando Usar |
++|--------|-----------|-------------|
++| FastHTML/HTMX | `fasthtml-bff-developer` | **SEMPRE** para FastHTML |
++| React/TypeScript | `frontend-developer` | Componentes React |
++| UI/Design | `ui-designer` | Layout, estética, cores |
++| Review | `code-reviewer-superpowers` | Após implementação |
++
++> **"Não importa quão simples pareça a tarefa - SEMPRE usar especialista."**
++
++### 7. Clareza de Output ANTES de Implementar
++
++**ANTES de escrever qualquer código frontend:**
++
++1. ✅ Confirmar expectativa de UI com usuário (mockup/referência)
++2. ✅ Definir interações HTMX (o que dispara o quê?)
++3. ✅ Identificar endpoints backend necessários
++4. ✅ Definir estados de erro e loading
++5. ✅ Confirmar paleta de cores e estética
++
++> **"Se não está 100% claro o que o usuário espera, PERGUNTE."**
++
++### 8. FastHTML BFF Pattern (Novo Stack)
++
++**Arquitetura aprovada para substituir Streamlit:**
++
++```
++Browser (HTMX) ←→ FastHTML BFF ←→ FastAPI Services (Docker)
++                       ↑
++               Tokens ficam AQUI
++               Browser NUNCA vê
++```
++
++**Regras do BFF Pattern:**
++- Tokens/secrets NUNCA no browser
++- Componentes NUNCA chamam API diretamente
++- Usar `services/*.py` para proxy de backend
++- SSE para streaming de logs
++
++**PoC de referência:** `poc-fasthtml-stj/`
++
++---
++
++*Última atualização: 2025-12-13*
+
+commit 25f6ddf9c0f4bc454d8d0fa9991a2708e14edda9
+Author: Author 1 [f17f6a]
+Date:   2025-12-12 16:54:07 -0300
+
+    docs(legal-workbench): add Docker health check as Rule 0
+    
+    Added mandatory Docker health check before any Legal Workbench work.
+    All 6 services must be healthy before proceeding with any task.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/legal-workbench/CLAUDE.md b/legal-workbench/CLAUDE.md
+index 4512142..f0abc1c 100644
+--- a/legal-workbench/CLAUDE.md
++++ b/legal-workbench/CLAUDE.md
+@@ -19,6 +19,30 @@ Regras específicas para desenvolvimento no Legal Workbench.
+ 
+ ## Regras Obrigatórias
+ 
++### 0. Docker Health Check PRIMEIRO
++
++**ANTES de qualquer trabalho no Legal Workbench**, verificar status dos containers:
++
++```bash
++cd ~/claude-work/repos/Claude-Code-Projetos/legal-workbench/docker
++docker compose ps
++```
++
++**Todos os 6 serviços devem estar "healthy":**
++- `lw-hub` (Streamlit) - porta 8501
++- `lw-text-extractor` - porta 8001
++- `lw-doc-assembler` - porta 8002
++- `lw-stj-api` - porta 8003
++- `lw-trello-mcp` - porta 8004
++- `lw-redis` - porta 6379
++
++**Se algum container não estiver healthy:**
++1. Verificar logs: `docker logs <container_name>`
++2. Reiniciar: `docker compose up -d`
++3. Investigar causa raiz antes de prosseguir
++
++> **Regra:** Não iniciar trabalho com infraestrutura quebrada.
++
+ ### 1. UI-First Validation
+ 
+ Toda alteração em `ferramentas/` DEVE ser validada em `modules/`:
+
+commit 24a8d33915660a0109985a79a19c5d7c6fdb905a
+Author: Author 1 [f17f6a]
+Date:   2025-12-11 19:29:07 -0300
+
+    feat(docker): complete Legal Workbench dockerization with 6 healthy services
+    
+    Docker Infrastructure:
+    - All 6 services running and healthy (streamlit-hub, text-extractor, doc-assembler, stj-api, trello-mcp, redis)
+    - Fixed healthchecks: replaced curl with python (urllib/httpx/requests) for slim images
+    - Fixed streamlit-hub permissions: deps now installed in /home/streamlit/.local/
+    - Fixed port mapping: stj-api 8003:8000
+    - Fixed import issues: doc-assembler uses importlib, trello-mcp renamed models.py to schemas.py
+    
+    Documentation:
+    - CLAUDE.md: Added rule for definitive fixes over hotfixes
+    - ROADMAP.md: Added critical drift alert for module functionality review
+    
+    Known Issue (documented in ROADMAP.md):
+    - Frontend modules may expose incorrect functionality
+    - Backend verification pending for Trello, STJ, and Doc Assembler
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/legal-workbench/CLAUDE.md b/legal-workbench/CLAUDE.md
+index 41192a1..4512142 100644
+--- a/legal-workbench/CLAUDE.md
++++ b/legal-workbench/CLAUDE.md
+@@ -64,6 +64,14 @@ Se um módulo quebrar:
+ 2. Verificar se a quebra afetou outros módulos
+ 3. Rollback se necessário
+ 
++### 5. Fixes Definitivos vs Hot-Fixes
++
++**SEMPRE** priorizar correções e fixes definitivos. "Patches" ou "hot-fixes" devem ser usados **apenas** para:
++- Situações emergenciais de produção
++- Quando explicitamente solicitado pelo usuário
++
++> **Princípio:** Resolver a causa raiz, não o sintoma.
++
+ ---
+ 
+ ## Estrutura do Projeto
+
+commit 12cf1d36638ceac3a6810a35bf6c44884470f28c
+Author: Author 1 [f17f6a]
+Date:   2025-12-10 22:47:01 -0300
+
+    feat(legal-text-extractor): add low-memory mode and Streamlit UI integration
+    
+    - Add low_memory_mode flag to bypass RAM check for systems with swap
+    - Integrate Step 04 (Gemini Bibliotecário) classification into Streamlit UI
+    - Add configuration expander with extraction and classification options
+    - Create streamlit-ui-integrator agent for UI/backend integration tasks
+    - Add Legal Workbench CLAUDE.md with DoD and development guidelines
+    - Add Streamlit tech reference documentation
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/legal-workbench/CLAUDE.md b/legal-workbench/CLAUDE.md
+new file mode 100644
+index 0000000..41192a1
+--- /dev/null
++++ b/legal-workbench/CLAUDE.md
+@@ -0,0 +1,121 @@
++# CLAUDE.md - Legal Workbench
++
++Regras específicas para desenvolvimento no Legal Workbench.
++
++---
++
++## Definition of Done (DoD)
++
++**Uma tarefa SÓ está CONCLUÍDA quando:**
++
++1. ✅ Backend testado e funcional (testes unitários passando)
++2. ✅ Integração com UI/Streamlit verificada
++3. ✅ Funcionalidade testável via `lw` (alias Streamlit)
++4. ✅ Alterações não quebraram outros módulos
++
++> **"Se não funciona na UI, não está pronto."**
++
++---
++
++## Regras Obrigatórias
++
++### 1. UI-First Validation
++
++Toda alteração em `ferramentas/` DEVE ser validada em `modules/`:
++
++```
++ferramentas/legal-text-extractor/  →  modules/text_extractor.py
++ferramentas/legal-doc-assembler/   →  modules/doc_assembler.py
++ferramentas/stj-dados-abertos/     →  modules/stj.py
++ferramentas/trello-mcp/            →  modules/trello.py
++```
++
++**Checklist pós-alteração de backend:**
++- [ ] Wrapper em `modules/` importa corretamente?
++- [ ] `render()` executa sem exceção?
++- [ ] Resultado aparece na UI?
++
++### 2. Teste End-to-End Obrigatório
++
++Antes de commitar alterações que afetam módulos:
++
++```bash
++# 1. Rodar Streamlit
++cd ~/claude-work/repos/Claude-Code-Projetos/legal-workbench
++source .venv/bin/activate
++streamlit run app.py
++
++# 2. Testar CADA módulo alterado na UI
++# 3. Verificar que módulos NÃO alterados continuam funcionando
++```
++
++### 3. Teste Empírico via Streamlit
++
++**Regra:** Testes empíricos (com dados reais) SEMPRE via Streamlit.
++
++- Testes unitários = verificam lógica isolada
++- Testes empíricos = verificam fluxo completo do usuário
++- **Ambos são necessários, mas empírico via UI é obrigatório**
++
++### 4. Isolamento de Erros
++
++Se um módulo quebrar:
++1. **NÃO** commitar até corrigir
++2. Verificar se a quebra afetou outros módulos
++3. Rollback se necessário
++
++---
++
++## Estrutura do Projeto
++
++```
++legal-workbench/
++├── app.py              # Entry point Streamlit
++├── config.yaml         # Configuração de módulos
++├── modules/            # Wrappers UI (Streamlit)
++│   ├── text_extractor.py
++│   ├── doc_assembler.py
++│   ├── stj.py
++│   └── trello.py
++└── ferramentas/        # Backends independentes
++    ├── legal-text-extractor/
++    ├── legal-doc-assembler/
++    ├── stj-dados-abertos/
++    └── trello-mcp/
++```
++
++---
++
++## Comandos Úteis
++
++```bash
++# Iniciar Legal Workbench
++lw  # alias definido em ~/.bashrc
++
++# Ou manualmente:
++cd ~/claude-work/repos/Claude-Code-Projetos/legal-workbench
++source .venv/bin/activate
++streamlit run app.py
++```
++
++---
++
++## Workflow de Desenvolvimento
++
++```
++1. Alterar backend em ferramentas/
++       ↓
++2. Rodar testes unitários do backend
++       ↓
++3. Atualizar wrapper em modules/ (se necessário)
++       ↓
++4. Testar via `lw` (Streamlit)
++       ↓
++5. Verificar outros módulos não quebraram
++       ↓
++6. Commitar
++```
++
++---
++
++*Última atualização: 2025-12-10*

@@ -1,0 +1,1274 @@
+commit 58be0b73d784cf02f541fd20c1ab8b7d55b89bdf
+Author: Author 1 [510f2a]
+Date:   2026-10-11 11:54:21 -0700
+
+    Add Factory Droid harness with managed and Fireworks BYOK routes (#62)
+    
+    * feat(factory): add Droid capture, analysis, CLI and Harbor support
+    
+    Integrate the pinned official SDK with an EBO-owned recording child.
+    Retain native frames before SDK validation, bind completion to the owned
+    session and turn, and keep partial attempts inspectable.
+    
+    Add retained qualification and normalization, private reasoning export
+    sanitization, frozen queue execution, Harbor dispatch and runtime building.
+    Document configuration, isolation, evidence coverage and live validation.
+    
+    Validation: build, typecheck and 16 deterministic Factory checks pass.
+    Live provider smoke is opt-in and was not run without credentials.
+    
+    * test(factory): exercise Droid capture in Harbor conformance CI
+    
+    Include the real-SDK fixture checks with the native worker regressions so
+    PR checks cover recording, retained analysis, export and Factory dispatch.
+    The live provider smoke remains opt-in.
+    
+    Validation: all 16 deterministic Factory tests pass locally.
+    
+    * fix(factory): drain cancellation and normalize cache token usage
+    
+    Wait for the SDK stream's native terminal after interrupt acknowledgement,
+    using one drain deadline before OS-level fallback. Close stdin and allow
+    native graceful exit before signaling the owned process.
+    
+    Map Factory cache token dimensions to the uniform attributes consumed by
+    Atlas and structural observations, retaining the native names at source.
+    
+    Validation: Factory, Atlas bundle and structural observation suites pass,
+    including delayed cancellation and end-to-end cache accounting regressions.
+    
+    * fix(factory): preserve permission policy stops as interruptions
+    
+    Classify native permission_rejected terminals as interrupted and preserve
+    the native reason in the lifecycle record. Add a run-bundle/readback
+    regression for a declined permission.
+    
+    Keep Factory rows contiguous with the supported-harness Markdown tables
+    and document the permission-stop classification.
+    
+    Validation: Factory and lifecycle suites: 122 passed, 0 failed,
+    1 opt-in live provider test skipped. Whitespace check passed.
+    
+    * fix(factory): finalize evidence after native capture stops
+    
+    Wait for the capture producer before registering native artifacts and
+    snapshotting the workspace, including after coordinator shutdown expires.
+    Coalesce concurrent flushes so a late lifecycle flush cannot hash an active
+    stream. Preserve the coordinator's original timeout evidence.
+    
+    Expose Factory prompts to Atlas and retain the native citation shape in
+    human review packets. Document these analysis consumers and drain behavior.
+    
+    Validation: reproduced the late-producer artifact digest mismatch before
+    the fix. Build and 139 related tests passed: 138 passed, 1 live skipped.
+    
+    * fix(factory): snapshot workspace after native close completes
+    
+    Apply the capture-producer barrier inside workspace capture so lifecycle
+    cleanup cannot cache an early snapshot after interruption settles but
+    before the process finishes closing. Preserve late native workspace writes.
+    
+    Extend the actual SDK fixture with delayed process close and a late write.
+    The regression fails before the fix and passes afterward. Factory,
+    lifecycle and workspace suites: 146 passed, 1 opt-in live test skipped.
+    
+    * test(factory): assert drain evidence independently of timer scheduling
+    
+    Keep delayed shutdown regressions focused on final native evidence and
+    workspace writes. Coordinator confirmation depends on event-loop timing
+    under the full suite's concurrent load, so avoid asserting which deadline
+    wins. Give the fixture capture enough time to close under that load.
+    
+    Factory, lifecycle and workspace suites: 146 passed, 1 live test skipped.
+    
+    * feat(factory): add BYOK routes and prepare release acceptance
+    
+    Generate isolated custom-model settings for frozen Chat Completions
+    routes, forward only the selected provider credential, and corroborate
+    upstream/native model selection during retained readback. Share routing
+    through packet CLI and Harbor execution.
+    
+    Prepare the 1.3.0 candidate with current fixture digests while preserving
+    published release records. Accept reference-only Bearer header templates
+    in source scanning and keep literal credentials detectable.
+    
+    Add managed/BYOK regressions, a native mock-provider tool check, a live
+    Smol qualification entry point, and operator documentation.
+    
+    Validation: build and typecheck passed. Targeted checks passed, including
+    the real Droid binary against a mock provider (26 passed, 2 live skipped).
+    Full tests and clean-tree release acceptance follow this commit.
+    
+    * fix(release): retain literals inside header lookup expressions
+    
+    Require source-reference receivers for property and element lookups.
+    Literal objects or arrays inside a Bearer template stay visible to the
+    credential scanner. Add adversarial cases and refresh candidate digests.
+    
+    Validation: both literal probes are rejected; environment header
+    references remain accepted. Full acceptance will run on this commit.
+    
+    * fix(release): keep provider environment names unambiguous in scans
+    
+    Select credential environment fields with explicit branches so the
+    source scanner does not classify a ternary's environment names as a
+    secret assignment. Preserve source-reference lookup keys in the scanner
+    while rejecting literal receivers. Cover Atlas, Factory and decision
+    provider sources and run scanner regressions in Harbor CI.
+    
+    Validation: build and scanner tests passed; package dry-run scans of all
+    351 files passed. The native Factory fixture suite passed (26 passed,
+    1 live skipped). Complete acceptance follows on this clean head.
+    
+    * fix(factory): enforce frozen BYOK routes over project settings
+    
+    Pass the attempt-owned custom model file through Droid's --settings
+    option. Project settings otherwise replace the upstream model while
+    preserving the native selector, breaking the frozen model condition.
+    Require settings override provenance during retained BYOK readback.
+    
+    Validate the real pinned Droid against conflicting project settings and
+    reject a rehashed telemetry record with missing override provenance.
+    Refresh the release fixture hashes and document the routing guarantee.
+    
+    Validation: build passed; native Factory and scanner checks passed
+    (26 passed, one live provider test skipped).
+    
+    * test(factory): qualify live Fireworks BYOK without Factory auth
+    
+    Record the correct provider in live BYOK evidence and scan the portable
+    export with the supplied credential. Document the shared native path,
+    its verified Fireworks condition and separate benchmark study scope.
+    Refresh the candidate fixture hashes for these changes.
+    
+    Validation: build, typecheck, native Factory and scanner checks passed
+    (26 passed, one opt-in skipped). Live Fireworks smoke passed with
+    FACTORY_API_KEY unset; retained and exported files contain no API key.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 149a1f9..5f7003a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -30,6 +30,10 @@ or implement beyond the assigned issue.
+ - Integrate Pi and Cursor through their pinned public TypeScript
+   SDKs with attempt-owned native persistence, passive observation, and explicit
+   local execution policies. SDK execution is not an OS sandbox.
++- Integrate Factory Droid through its pinned official TypeScript SDK with an
++  EBO-owned native JSON-RPC child and recording before SDK validation. Bind
++  terminal session/turn identities; keep cumulative usage and child contributions
++  separate from the owned turn total.
+ - Keep source control protocols separate from EBO's small uniform event
+   projection. Each adapter retains its own methods, identities, lifecycle, and
+   completion semantics.
+
+commit 05ffa81d2bdb40b5c785d0f2d0539cdcd4184b9d
+Author: Author 1 [510f2a]
+Date:   2026-09-15 12:09:52 -0500
+
+    docs(release): clarify Harbor workflow and prepare v1.0.1
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ad11be7..149a1f9 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -108,6 +108,15 @@ dry-run targets before syncing and do not restore generated blocks or title-only
+ pages under `docs/`. Author public guidance from current code and verified
+ behavior, preserving the separate capture and evaluation boundaries.
+ 
++## Release ordering
++
++Reconcile release work with develop, merge into main, and push both branches
++before creating the version tag on main and staging npm. Verify that the tag
++and packaged source match the intended main commit. Never tag a feature branch
++as a completed release. Preserve published tags and artifacts; use a patch
++release for subsequent corrections. Skip repeated test gates when explicitly
++instructed by the user.
++
+ ## Code Review Rules
+ 
+ Review evidence loss, invented normalization, unsafe export, overwritten partial
+
+commit 89bb70b2c3da8a65e33d5028167dff0155ca8a83
+Author: Author 1 [510f2a]
+Date:   2026-09-15 11:54:44 -0500
+
+    feat: release v1.0.0 Harbor migration and model-first evaluation
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 94fac5b..ad11be7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -49,7 +49,8 @@ or implement beyond the assigned issue.
+   study execution, and partner delivery are operations that consume EBO. Do not
+   hard-code them into the product.
+ - Structural extractors report exact facts only. Semantic claims require cited
+-  evidence, an alternative explanation, abstention, and human calibration.
++  evidence, an alternative explanation, and the ability to abstain. LLM-as-judge
++  is the primary evaluation path; human calibration is optional and recorded separately.
+ - Export fails closed on unknown sharing classification and excludes secrets,
+   environment values, local identifiers, and hidden reasoning.
+ - Do not build a custom telemetry backend, graph database, distributed runner,
+
+commit b25634b9b9a3e3f9db0df737079b5bd3f0911c06
+Author: Author 1 [510f2a]
+Date:   2026-09-10 00:42:22 -0500
+
+    docs: redesign documentation and prepare public npm release v0.2.1
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6bb2008..94fac5b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -90,10 +90,22 @@ or implement beyond the assigned issue.
+ 5. Run the documented checks after the final edit and include the fresh output
+    in the PR description.
+ 
+-The Node release is pinned in `.nvmrc` and `package.json`. The bootstrap checks
+-are `npm ci`, `npm run build`, `npm run typecheck`, `npm test`, and
+-`node dist/src/cli.js --help`. Keep this list and `README.md` current as the
+-project gains only issue-backed commands.
++The Node release is pinned in `.nvmrc` and `package.json`. Follow the
++[contributor guide](docs/development/README.md) for setup and checks, and the
++[CLI reference](docs/reference/cli.md) for operator syntax. `npm link` exposes
++the built checkout as `ebo`; `npm run ebo -- --help` needs no global link.
++
++## Documentation ownership
++
++Use [the documentation index](docs/README.md) before adding a page. Keep the
++README focused on motivation, installation, quickstart, and navigation. Put
++runtime pins in harness guides and release history in `release/`.
++
++OpenSymphony generated topic notes are private provenance, not public guides.
++Memory sync targets the ignored `.opensymphony/memory/sync-notes/` tree. Inspect
++dry-run targets before syncing and do not restore generated blocks or title-only
++pages under `docs/`. Author public guidance from current code and verified
++behavior, preserving the separate capture and evaluation boundaries.
+ 
+ ## Code Review Rules
+ 
+
+commit c68f7e7d9827239bf2441ee13c31db874b7b98dd
+Author: Author 1 [510f2a]
+Date:   2026-09-09 23:18:22 -0500
+
+    docs: capture M7 completion and prepare v0.2.0
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f67bc49..6bb2008 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -27,6 +27,9 @@ or implement beyond the assigned issue.
+   native thread/turn terminal identities, retain history separately from
+   streamed items, and never attach to a desktop daemon or infer completion from
+   process exit.
++- Integrate Pi and Cursor through their pinned public TypeScript
++  SDKs with attempt-owned native persistence, passive observation, and explicit
++  local execution policies. SDK execution is not an OS sandbox.
+ - Keep source control protocols separate from EBO's small uniform event
+   projection. Each adapter retains its own methods, identities, lifecycle, and
+   completion semantics.
+
+commit 103d35231a1688a1d8d0558b3648e03b2cb4d5e7
+Author: Author 1 [510f2a]
+Date:   2026-09-07 02:17:40 -0500
+
+    Add Codex app-server observational capture harness (#34)
+    
+    * feat(codex): add app-server capture harness
+    
+    Summary:
+    - add a pinned Codex app-server adapter and one-entry CLI runner
+    - retain protocol, workspace, usage, OTLP, normalization, and export evidence
+    - pin the used generated 0.150.1 contracts and document the operator path
+    
+    Rationale:
+    - add optional Codex observational capture without sharing a desktop daemon
+    - preserve source-native evidence and reuse existing EBO lifecycle contracts
+    
+    Tests:
+    - npm ci
+    - npm run build
+    - npm run typecheck
+    - npm test (477 tests; 474 passed, 3 skipped)
+    - node dist/src/cli.js --help
+    - git diff --check
+    
+    * fix(codex): preserve bounded capture evidence
+    
+    Summary:
+    - register lifecycle teardown for interrupted app-server attempts
+    - bound the in-memory normalization projection and OTLP diagnostics
+    - map only interaction requests as permissions
+    - retain split UTF-8 stderr and reject malformed telemetry receipts
+    
+    Rationale:
+    - prevent evidence loss, invented permission counts, and unbounded reloads
+    - keep malformed or partial native evidence explicit
+    
+    Tests:
+    - npm run typecheck
+    - npm test (483 tests; 480 passed, 3 skipped)
+    - node dist/src/cli.js --help
+    - git diff --check
+    
+    * fix(codex): bind normalized outcome to owned turn
+    
+    Summary:
+    - require thread and turn identity match before mapping a terminal outcome
+    - retain foreign completion notifications only as unmapped native evidence
+    - add a regression with foreign and owned completions
+    
+    Rationale:
+    - prevent foreign native activity from becoming an invented run outcome
+    
+    Tests:
+    - npm run typecheck
+    - npm test (484 tests; 481 passed, 3 skipped)
+    - node dist/src/cli.js --help
+    - git diff --check
+    
+    * fix(codex): filter all projected records by owner
+    
+    Summary:
+    - gate item, permission, context, runtime, and usage projection by owned IDs
+    - allow session-scoped hook evidence only for the owned thread
+    - add mixed foreign-record regression coverage
+    
+    Rationale:
+    - prevent foreign native records from corrupting attempt events or usage totals
+    
+    Tests:
+    - npm run typecheck
+    - npm test (485 tests; 482 passed, 3 skipped)
+    - node dist/src/cli.js --help
+    - git diff --check
+    
+    * fix(codex): bound concurrent evidence intake
+    
+    Summary:
+    - apply stderr stream backpressure around durable recorder callbacks
+    - reserve OTLP record and byte capacity before consuming concurrent uploads
+    - add concurrent receiver regression coverage
+    
+    Rationale:
+    - keep advertised evidence bounds effective under noisy concurrent producers
+    
+    Tests:
+    - npm run typecheck
+    - npm test (486 tests; 483 passed, 3 skipped)
+    - node dist/src/cli.js --help
+    - git diff --check
+    
+    * fix(codex): verify applied policy and OTLP failures
+    
+    Summary:
+    - compare server-applied provider, approval, and sandbox policy to configuration
+    - retain bounded diagnostics for reset OTLP request bodies
+    - align the documented permission projection and add regressions
+    
+    Rationale:
+    - keep comparisons bound to actual runtime policy and preserve failed delivery evidence
+    
+    Tests:
+    - npm run typecheck
+    - npm test (488 tests; 485 passed, 3 skipped)
+    - node dist/src/cli.js --help
+    - git diff --check
+    
+    * fix(codex): retain finalization and exact sandbox gaps
+    
+    Summary:
+    - report process finalization errors even after a successful native turn
+    - require exact workspace-write roots, network, and temp exclusion semantics
+    - add regressions for both mismatch paths
+    
+    Rationale:
+    - prevent incomplete evidence or broadened sandbox policy from qualifying silently
+    
+    Tests:
+    - npm run typecheck
+    - npm test (490 tests; 487 passed, 3 skipped)
+    - node dist/src/cli.js --help
+    - git diff --check
+    
+    * fix(codex): contain stdin and repeated gap failures
+    
+    Summary:
+    - route child stdin stream errors into recoverable protocol evidence
+    - bound and deduplicate capture gaps while native JSONL remains complete
+    - add stdin-close and foreign-completion flood regressions
+    
+    Rationale:
+    - prevent child pipe failures or noisy foreign terminals from crashing the coordinator
+    
+    Tests:
+    - npm run typecheck
+    - npm test (492 tests; 489 passed, 3 skipped)
+    - node dist/src/cli.js --help
+    - git diff --check
+    
+    * fix(codex): bound history aborts and timestamps
+    
+    Summary:
+    - interrupt outstanding history readback on caller abort after native completion
+    - treat invalid JavaScript date ranges as unknown native time
+    - add regressions for both partial-evidence paths
+    
+    Rationale:
+    - prevent post-terminal hangs and untrusted timestamp normalization failures
+    
+    Tests:
+    - npm run typecheck
+    - npm test (494 tests; 491 passed, 3 skipped)
+    - node dist/src/cli.js --help
+    - git diff --check
+    
+    * fix(codex): latch terminal aborts and timestamp gaps
+    
+    Summary:
+    - latch aborts before post-terminal history readback can start
+    - distinguish absent timestamps from invalid or out-of-range native values
+    - add deterministic race and reason regressions
+    
+    Rationale:
+    - close the exact-commit review cancellation race and preserve evidence meaning
+    
+    Tests:
+    - npm run typecheck
+    - npm test (495 tests; 492 passed, 3 skipped)
+    - node dist/src/cli.js --help
+    - git diff --check
+    
+    * fix(codex): preserve bounded history after abort
+    
+    Summary:
+    - attempt post-terminal history readback under the same bounded shutdown grace
+    - interrupt only when bounded readback fails after cancellation
+    - assert normal interrupted turns retain available persisted history
+    
+    Rationale:
+    - close the local-review race without dropping available native history
+    
+    Tests:
+    - npm run typecheck
+    - npm test (495 tests; 492 passed, 3 skipped)
+    - node dist/src/cli.js --help
+    - git diff --check
+    
+    * fix(codex): bound abort finalization grace
+    
+    * fix(codex): latch cancellation before setup
+    
+    * fix(codex): cap deferred abort wait
+    
+    * test(codex): age deferred abort deadline
+    
+    * test(codex): remove abort wall-clock bound
+    
+    * test(codex): observe deferred abort wait
+    
+    * fix(codex): preserve cancellation and export boundaries
+    
+    * test(codex): use production history grace
+    
+    * docs(codex): document bounded interruption export
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8620c83..f67bc49 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -23,6 +23,10 @@ or implement beyond the assigned issue.
+ - Integrate OpenHands through a pinned Agent Server REST/WebSocket boundary.
+   Claim only the evidence verified through that API; do not assume complete
+   in-process `EventLog` delivery.
++- Integrate Codex through a pinned, owned `app-server` child over stdio. Match
++  native thread/turn terminal identities, retain history separately from
++  streamed items, and never attach to a desktop daemon or infer completion from
++  process exit.
+ - Keep source control protocols separate from EBO's small uniform event
+   projection. Each adapter retains its own methods, identities, lifecycle, and
+   completion semantics.
+
+commit e0c635e5e6f1f5722e018ceca85cbf5ddf7c518a
+Author: Author 1 [510f2a]
+Date:   2026-09-02 00:13:37 -0500
+
+    docs(review): stop after clean automated scan
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8917add..8620c83 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -99,9 +99,10 @@ priorities.
+ - P0/P1 findings are blocking. A P2 blocks only when it demonstrates an
+   acceptance-criteria failure, evidence loss or corruption, secret leakage, or
+   a violation of the trust boundary above.
+-- Require exactly eight completed full-PR scans when automated review is active:
+-  one automatic scan and seven explicit re-triggers. Batch remediation between
+-  scans; after scan 8, use exact-commit local review instead of scan 9.
++- Require one clean full-PR scan for the current head and allow at most eight
++  scans total when automated review is active. Stop on a clean no-issues or 👍
++  result; re-trigger only after remediation changes the head. After scan 8, use
++  exact-commit local review instead of scan 9.
+ - Do not request speculative hardening for hostile same-user races, trusted
+   callback mutation, new archive dialects, or capabilities outside the issue.
+ 
+
+commit 03d1cd50951803f7fcbdb91bbd026deeada4c1a8
+Author: Author 1 [510f2a]
+Date:   2026-09-01 09:09:16 -0500
+
+    COE-592: support observational Agent SDK runs (#23)
+    
+    * COE-592: support observational Agent SDK runs
+    
+    * fix: preserve legacy v1 assessment semantics
+
+diff --git a/AGENTS.md b/AGENTS.md
+index eb76856..8917add 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -27,9 +27,10 @@ or implement beyond the assigned issue.
+   projection. Each adapter retains its own methods, identities, lifecycle, and
+   completion semantics.
+ - Native sessions, streams, events, and hooks are semantic evidence; native
+-  OpenTelemetry is timing and resource evidence; workspace state plus verifiers
+-  are outcome evidence. Preserve native evidence and normalize only after
+-  capture qualification.
++  OpenTelemetry is timing and resource evidence; workspace state is artifact
++  and outcome evidence. Verifiers are optional assertions for explicitly
++  verified tasks, never a prerequisite for observational capture. Preserve
++  native evidence and normalize only after capture qualification.
+ - Represent missing or unsupported evidence explicitly. Never synthesize events
+   or turn missing evidence into `false` or zero.
+ - Preserve failed and interrupted attempts as valid partial bundles. A retry is
+@@ -53,8 +54,8 @@ or implement beyond the assigned issue.
+ 
+ - Treat task archives before validation, candidate workspaces, SDK messages,
+   subprocess output, and external responses as untrusted input.
+-- Treat EBO configuration, admitted digest-pinned verifier code, and in-process
+-  adapter callbacks as trusted implementation inputs.
++- Treat EBO configuration, any admitted digest-pinned verifier code, and
++  in-process adapter callbacks as trusted implementation inputs.
+ - EBO does not defend its private files from a hostile same-user process.
+   Untrusted verifier containment requires an OS or container sandbox; do not
+   approximate either boundary with additional JavaScript filesystem races.
+
+commit 87aa8eaddebb7d80aef44bb747b2dbd2d8affe92
+Author: Author 1 [510f2a]
+Date:   2026-08-31 12:20:36 -0500
+
+    docs(review): raise bounded review scans to eight
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f79e383..eb76856 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -98,9 +98,9 @@ priorities.
+ - P0/P1 findings are blocking. A P2 blocks only when it demonstrates an
+   acceptance-criteria failure, evidence loss or corruption, secret leakage, or
+   a violation of the trust boundary above.
+-- Require exactly three completed full-PR scans when automated review is active:
+-  one automatic scan and two explicit re-triggers. Batch remediation between
+-  scans; after scan 3, use exact-commit local review instead of scan 4.
++- Require exactly eight completed full-PR scans when automated review is active:
++  one automatic scan and seven explicit re-triggers. Batch remediation between
++  scans; after scan 8, use exact-commit local review instead of scan 9.
+ - Do not request speculative hardening for hostile same-user races, trusted
+   callback mutation, new archive dialects, or capabilities outside the issue.
+ 
+
+commit a6867a8905e9d3a22e2213ed85149f3226d181e0
+Author: Author 1 [510f2a]
+Date:   2026-08-31 00:22:13 -0500
+
+    docs(review): bound automation to three full scans (#16)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 82650ac..f79e383 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -98,6 +98,9 @@ priorities.
+ - P0/P1 findings are blocking. A P2 blocks only when it demonstrates an
+   acceptance-criteria failure, evidence loss or corruption, secret leakage, or
+   a violation of the trust boundary above.
++- Require exactly three completed full-PR scans when automated review is active:
++  one automatic scan and two explicit re-triggers. Batch remediation between
++  scans; after scan 3, use exact-commit local review instead of scan 4.
+ - Do not request speculative hardening for hostile same-user races, trusted
+   callback mutation, new archive dialects, or capabilities outside the issue.
+ 
+
+commit 24ecada0e38d06c7e7b8e386e64e295928414564
+Author: Author 1 [510f2a]
+Date:   2026-08-30 20:57:30 -0500
+
+    COE-589: simplify artifact publication and implementation surface (#11)
+    
+    * refactor(artifacts): simplify no-clobber publication
+    
+    * fix(artifacts): preserve hard-link isolation
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b157e28..82650ac 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -49,6 +49,16 @@ or implement beyond the assigned issue.
+   Atlas, Python/TypeScript capture shim, or Rust component without a later issue
+   backed by measured need.
+ 
++## Trust boundary
++
++- Treat task archives before validation, candidate workspaces, SDK messages,
++  subprocess output, and external responses as untrusted input.
++- Treat EBO configuration, admitted digest-pinned verifier code, and in-process
++  adapter callbacks as trusted implementation inputs.
++- EBO does not defend its private files from a hostile same-user process.
++  Untrusted verifier containment requires an OS or container sandbox; do not
++  approximate either boundary with additional JavaScript filesystem races.
++
+ ## Implementation defaults
+ 
+ - Prefer Node standard-library APIs for files, paths, subprocesses, streams,
+@@ -77,7 +87,7 @@ are `npm ci`, `npm run build`, `npm run typecheck`, `npm test`, and
+ `node dist/src/cli.js --help`. Keep this list and `README.md` current as the
+ project gains only issue-backed commands.
+ 
+-## Review priorities
++## Code Review Rules
+ 
+ Review evidence loss, invented normalization, unsafe export, overwritten partial
+ attempts, protocol-channel corruption, and untested failure paths before style.
+@@ -85,4 +95,10 @@ Treat behavior changes without a runnable check as incomplete. Keep the durable
+ review guide in `.agents/skills/custom-codereview-guide.md` aligned with these
+ priorities.
+ 
++- P0/P1 findings are blocking. A P2 blocks only when it demonstrates an
++  acceptance-criteria failure, evidence loss or corruption, secret leakage, or
++  a violation of the trust boundary above.
++- Do not request speculative hardening for hostile same-user races, trusted
++  callback mutation, new archive dialects, or capabilities outside the issue.
++
+ Use semantic branch prefixes such as `feat/`, `fix/`, `docs/`, `chore/`, `refactor/`, or `test/`.
+
+commit d2bb34506d74f0957df5681d3ccd95427e1e0ba9
+Author: Author 1 [510f2a]
+Date:   2026-08-28 10:33:46 -0500
+
+    Define task-packet and experiment contracts (#3)
+    
+    * feat(contracts): define task packet and experiment schemas
+    
+    Summary:
+    - Add versioned task-packet and experiment JSON Schemas with public/restricted packet boundaries.
+    - Add generic matrix and invalid-evidence fixtures with schema validation tests.
+    
+    Rationale:
+    - Keep task and study configuration externally authored while making frozen evidence explicit.
+    
+    Tests:
+    - Node 24.19.0: npm ci && npm test && npm run typecheck && git diff --check
+    
+    * fix(contracts): tighten packet and experiment boundaries
+    
+    Summary:
+    - Require verified, allowlisted task fixture archives and one digest authority per component.
+    - Pin configuration references, scope limits to source-specific harness conditions, and bound numeric controls.
+    - Add admission-state format validation and regressions for all review findings.
+    
+    Rationale:
+    - Preserve native harness semantics while making materialization and replay evidence unambiguous.
+    
+    Tests:
+    - Node 24.19.0: npm ci, npm run build, npm run typecheck, npm test, node dist/src/cli.js --help, git diff --check
+    
+    * fix(contracts): gate admitted task resolution
+    
+    Summary:
+    - Move tool policies into each digest-pinned native harness condition and define explicit declared matrix order.
+    - Require conditional review records, immutable provenance, and safe public archive locators.
+    - Add the admitted task-packet resolution gate and regressions for all review findings.
+    
+    Rationale:
+    - Preserve source-native harness semantics and prevent unapproved or mutable task conditions from becoming schedulable.
+    
+    Tests:
+    - Node 24.19.0: npm ci, npm run build, npm run typecheck, npm test, node dist/src/cli.js --help, git diff --check
+    
+    * fix(contracts): validate immutable experiment inputs
+    
+    Summary:
+    - Validate declared order permutations and POSIX-only model-visible include paths.
+    - Remove the unverifiable agent-input digest and pin repository URLs and capture profiles.
+    - Add direct regressions for cross-platform paths, stale identity, and configuration provenance.
+    
+    Rationale:
+    - Keep experiment identity auditable without adding runner or adapter behavior.
+    
+    Tests:
+    - Node 24.19.0: npm ci, npm run build, npm run typecheck, npm test, node dist/src/cli.js --help, git diff --check
+    
+    * fix(contracts): pin portable evidence semantics
+    
+    Summary:
+    - Make perturbation and permutation behavior digest-addressed artifacts.
+    - Define literal archive paths, optional reference-solution states, and portable configuration bases.
+    - Remove task taxonomy from packet fields and add resolver regressions.
+    
+    Rationale:
+    - Keep task and experiment evidence reproducible without adding task-generation, runner, or adapter behavior.
+    
+    Tests:
+    - Node 24.19.0: npm ci, npm run build, npm run typecheck, npm test, node dist/src/cli.js --help, git diff --check
+    
+    * fix(contracts): harden archive paths and repository uris
+    
+    Summary:
+    - Reject absolute archive include paths alongside existing traversal protections.
+    - Support credential-free HTTPS repository URIs with explicit valid ports.
+    - Add leading-slash and self-hosted repository regression coverage.
+    
+    Rationale:
+    - Preserve portable archive containment without excluding valid enterprise repository endpoints.
+    
+    Tests:
+    - Node 24.19.0: npm ci, npm run build, npm run typecheck, npm test, node dist/src/cli.js --help, git diff --check
+    
+    * fix(contracts): validate archive and matrix integrity
+    
+    Summary:
+    - Reject selected archive symlinks and duplicate task packet digests.
+    - Verify all resolved experiment configuration artifacts and define declared cell traversal.
+    - Harden task resolution for inherited property names.
+    
+    Rationale:
+    - Keep packet materialization and scheduling reproducible without implementing a runner or harness adapter.
+    
+    Tests:
+    - Node 24.19.0: npm ci, npm run build, npm run typecheck, npm test, node dist/src/cli.js --help, git diff --check
+    
+    * fix(contracts): bound matrix and archive validation
+    
+    Summary:
+    - Validate selected archive paths and reject symlink entries.
+    - Verify duplicate conditions and all resolved configuration digests.
+    - Use lazy declared traversal, review-digest binding, and timer-safe budgets.
+    
+    Rationale:
+    - Preserve reproducible operations without adding runner or adapter behavior.
+    
+    Tests:
+    - Node 24.19.0: npm ci, npm run build, npm run typecheck, npm test, node dist/src/cli.js --help, git diff --check
+    
+    * fix(contracts): harden task experiment resolution
+    
+    * fix(contracts): harden task packet admission
+    
+    * fix(contracts): validate task fixture topology
+    
+    * fix(contracts): bound sanitized archive inputs
+    
+    * fix(contracts): validate task packet references
+    
+    * fix(contracts): index archive topology validation
+    
+    * fix(contracts): bind task archive evidence
+    
+    * fix(contracts): bind pre-admission task reviews
+    
+    * fix(contracts): preserve canonical task paths
+    
+    * fix(contracts): harden task admission
+    
+    * fix(contracts): retain verified task evidence
+    
+    * fix(contracts): bind immutable task inputs
+    
+    * fix(contracts): harden bundle file integrity
+    
+    * fix(contracts): bind archive topology limits
+    
+    * fix(contracts): harden task admission inputs
+    
+    * fix(contracts): canonicalize task provenance
+    
+    * fix(contracts): validate task scheduling inputs
+    
+    * fix(contracts): harden bundle provenance
+    
+    * fix(contracts): harden bundle evidence admission
+    
+    * fix(contracts): preserve locator attribution
+    
+    * fix(contracts): preserve archive validation compatibility
+    
+    * fix(contracts): require complete archive evidence
+    
+    * fix(contracts): recognize implicit archive directories
+    
+    * doc: fix docs
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ea6e5f0..b157e28 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -48,7 +48,6 @@ or implement beyond the assigned issue.
+   universal JSON-RPC broker, dynamic plugin host, trained classifier, hosted
+   Atlas, Python/TypeScript capture shim, or Rust component without a later issue
+   backed by measured need.
+-- Do not introduce Codex as a candidate harness or roadmap item.
+ 
+ ## Implementation defaults
+ 
+@@ -86,5 +85,4 @@ Treat behavior changes without a runnable check as incomplete. Keep the durable
+ review guide in `.agents/skills/custom-codereview-guide.md` aligned with these
+ priorities.
+ 
+-Do not create branches with the `codex/` prefix. Use semantic prefixes such as
+-`feat/`, `fix/`, `docs/`, `chore/`, `refactor/`, or `test/`.
++Use semantic branch prefixes such as `feat/`, `fix/`, `docs/`, `chore/`, `refactor/`, or `test/`.
+
+commit dbeb33e22c12031df5998fb9f7fce2e0cc4eeee1
+Author: Author 1 [510f2a]
+Date:   2026-08-25 22:31:22 -0500
+
+    Bootstrap the EBO TypeScript command surface (#1)
+    
+    * feat(bootstrap): add EBO TypeScript command surface
+    
+    Summary:
+    - Add the pinned Node 24 ESM TypeScript package and importable CLI.
+    - Add a node:test smoke test and narrow local evidence ignores.
+    
+    Rationale:
+    - Establish the smallest executable foundation before capture or evaluation work.
+    
+    Tests:
+    - npm ci; npm run build; npm run typecheck; npm test; node dist/src/cli.js --help
+    
+    * fix(cli): make installed ebo executable
+    
+    Summary:
+    - Add a preserved Node shebang and symlink-safe CLI entry detection.
+    - Anchor generated-output ignores and add installed-bin and ignore tests.
+    
+    Rationale:
+    - Ensure npm-installed EBO commands run and future nested fixtures remain trackable.
+    
+    Tests:
+    - npm ci; npm run build; npm run typecheck; npm test; node dist/src/cli.js --help
+    
+    * fix(package): build CLI in clean source packs
+    
+    Summary:
+    - Build the compiled CLI during npm packing and test a dist-free source copy.
+    - Guard direct execution detection when argv is not a filesystem path.
+    
+    Rationale:
+    - Keep packed binaries complete while making library imports side-effect safe.
+    
+    Tests:
+    - npm ci; npm run build; npm run typecheck; npm test; node dist/src/cli.js --help
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 806a8de..ea6e5f0 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -73,8 +73,10 @@ or implement beyond the assigned issue.
+ 5. Run the documented checks after the final edit and include the fresh output
+    in the PR description.
+ 
+-Until TASK-001 establishes the Node project, do not invent build, lint, or test
+-commands. Once added, keep the commands in this file and `README.md` current.
++The Node release is pinned in `.nvmrc` and `package.json`. The bootstrap checks
++are `npm ci`, `npm run build`, `npm run typecheck`, `npm test`, and
++`node dist/src/cli.js --help`. Keep this list and `README.md` current as the
++project gains only issue-backed commands.
+ 
+ ## Review priorities
+ 
+
+commit 77a7ef1c69281a54637c1f9a223cc2b171fd84e2
+Author: Author 1 [510f2a]
+Date:   2026-08-25 20:53:57 -0500
+
+    docs: define EBO implementation boundaries
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b94a38e..806a8de 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,135 +1,88 @@
+-# AGENTS.md
+-
+-This file provides persistent context for AI agents working on this repository.
+-
+-## Project Overview
+-
+-<!-- Describe your project here. What does it do? What problem does it solve? -->
+-
+-## Technology Stack
+-
+-<!-- List your technologies: languages, frameworks, databases, etc. -->
+-
+-- Language: <!-- e.g., Python 3.11, TypeScript 5.0 -->
+-- Framework: <!-- e.g., FastAPI, React, Next.js -->
+-- Database: <!-- e.g., PostgreSQL, SQLite -->
+-- Testing: <!-- e.g., pytest, vitest -->
+-
+-## Coding Standards
+-
+-### General
+-
+-- Keep functions small and focused
+-- Write self-documenting code with clear names
+-- Add comments only for "why", not "what"
+-- Follow existing patterns in the codebase
+-
+-### Formatting
+-
+-<!-- Add your formatting commands -->
+-
+-- Format command: `<!-- e.g., make format, npm run format -->`
+-- Lint command: `<!-- e.g., make lint, npm run lint -->`
+-- Type check: `<!-- e.g., make typecheck, npm run typecheck -->`
+-
+-### Testing
+-
+-<!-- Add your testing requirements -->
+-
+-- Test command: `<!-- e.g., make test, npm test -->`
+-- Coverage requirement: <!-- e.g., 80%, 100% for critical paths -->
+-- Test location: `<!-- e.g., tests/, __tests__/ -->`
+-
+-## Project Structure
+-
+-```
+-<!-- Customize this structure for your project -->
+-.
+-├── src/                    # Source code
+-├── tests/                  # Test files
+-├── docs/                   # Documentation
+-├── configs/                # Configuration files
+-├── scripts/                # Utility scripts
+-├── AGENTS.md               # This file
+-├── WORKFLOW.md             # OpenSymphony configuration
+-└── README.md               # Project readme
+-```
+-
+-## Key Directories
+-
+-<!-- Document important directories -->
+-
+-- `src/` - <!-- Main source code -->
+-- `tests/` - <!-- Test files -->
+-- `docs/` - <!-- Documentation -->
+-
+-## Dependencies
+-
+-### Runtime
+-
+-<!-- List key runtime dependencies -->
+-
+-### Development
+-
+-<!-- List key dev dependencies -->
+-
+-## Environment Variables
+-
+-| Variable | Description | Required |
+-|----------|-------------|----------|
+-| `EXAMPLE_VAR` | <!-- Description --> | Yes/No |
+-
+-## Local Development Setup
+-
+-<!-- Steps to set up local development -->
+-
+-```bash
+-# Example setup steps
+-# 1. Install dependencies
+-# 2. Configure environment
+-# 3. Run tests
+-```
+-
+-## PR Requirements
+-
+-Before submitting a PR:
+-
+-1. All tests pass
+-2. Code is formatted
+-3. Lint checks pass
+-4. New code has tests
+-5. Documentation updated if needed
+-
+-## Review guidelines
+-
+-Automated PR reviews (OpenHands PR Review plugin or Codex code review — see
+-`Active review provider` in `WORKFLOW.md`) apply this section, together with
+-the full guide in `.agents/skills/custom-codereview-guide.md` when present.
+-Keep both current.
+-
+-- Flag correctness bugs, regressions, security risks, and missing tests first;
+-  skip style-only feedback that formatters and linters already enforce.
+-- Treat behavior changes without test or reproduction evidence as incomplete.
+-- <!-- Add repository-specific review rules here: security-sensitive paths,
+-  architecture invariants, required validation commands. -->
+-
+-## Architecture Decisions
+-
+-<!-- Document key architecture decisions -->
+-
+-### Decision 1
+-
+-- **Context**: <!-- Why this decision was needed -->
+-- **Decision**: <!-- What was decided -->
+-- **Consequences**: <!-- Impact and trade-offs -->
+-
+-## Known Issues / Gotchas
+-
+-<!-- Document any quirks or known issues -->
+-
+-## References
+-
+-<!-- Links to relevant external documentation -->
+-
+-- [Framework Docs](https://example.com)
+-- [API Reference](https://example.com/api)
+\ No newline at end of file
++# Engineering Behavior Observatory agent guide
++
++## Mission
++
++Build a small, inspectable system that connects an engineering agent's outcome
++to the native trajectory evidence that produced it. Deliver capture and
++observation before cross-harness normalization or semantic evaluation.
++
++The implementation plan lives in
++`/Users/magos/dev/trilogy/benchmarking/Anthropic-evals/plans`. Linear is its
++published execution view. Do not copy the planning package into this repository
++or implement beyond the assigned issue.
++
++## Architecture invariants
++
++- TypeScript on a pinned active-LTS Node.js release is the coordinating runtime.
++- Integrate Claude Agent SDK directly through its TypeScript API and retain its
++  fullest version-supported passive lifecycle-hook surface.
++- Run DeepSeek Harness out of process through its official TypeScript client and
++  newline-delimited JSON-RPC stdio server. Runtime configuration and plugins own
++  mechanistic experiments; EBO records the selected composition and native
++  notifications. Do not embed its agent loop or recreate its protocol client.
++- Integrate OpenHands through a pinned Agent Server REST/WebSocket boundary.
++  Claim only the evidence verified through that API; do not assume complete
++  in-process `EventLog` delivery.
++- Keep source control protocols separate from EBO's small uniform event
++  projection. Each adapter retains its own methods, identities, lifecycle, and
++  completion semantics.
++- Native sessions, streams, events, and hooks are semantic evidence; native
++  OpenTelemetry is timing and resource evidence; workspace state plus verifiers
++  are outcome evidence. Preserve native evidence and normalize only after
++  capture qualification.
++- Represent missing or unsupported evidence explicitly. Never synthesize events
++  or turn missing evidence into `false` or zero.
++- Preserve failed and interrupted attempts as valid partial bundles. A retry is
++  a new linked attempt, never a replacement.
++
++## Scope boundaries
++
++- Task authorship, model selection, concrete trial counts, human corpus review,
++  study execution, and partner delivery are operations that consume EBO. Do not
++  hard-code them into the product.
++- Structural extractors report exact facts only. Semantic claims require cited
++  evidence, an alternative explanation, abstention, and human calibration.
++- Export fails closed on unknown sharing classification and excludes secrets,
++  environment values, local identifiers, and hidden reasoning.
++- Do not build a custom telemetry backend, graph database, distributed runner,
++  universal JSON-RPC broker, dynamic plugin host, trained classifier, hosted
++  Atlas, Python/TypeScript capture shim, or Rust component without a later issue
++  backed by measured need.
++- Do not introduce Codex as a candidate harness or roadmap item.
++
++## Implementation defaults
++
++- Prefer Node standard-library APIs for files, paths, subprocesses, streams,
++  hashing, compression, temporary directories, and atomic replacement.
++- Use ESM and `node:test`. Add the smallest dependency that an accepted contract
++  or official integration requires; avoid speculative abstractions.
++- Use versioned JSON/JSONL and content digests for durable interchange. Add a
++  database only when demonstrated queries require one.
++- Write partial evidence continuously before producing a completed manifest.
++- Keep telemetry content capture off by default and never use a console
++  telemetry exporter where stdout is a protocol channel.
++- Leave one small runnable check for each non-trivial behavior change.
++
++## Working on an issue
++
++1. Read this file, [README.md](README.md), and the assigned Linear issue.
++2. Follow its blockers, scope exclusions, deliverables, and acceptance criteria.
++3. Recheck current official SDK/server documentation before depending on beta
++   telemetry, hook availability, protocol completion, or event completeness.
++4. Make the smallest coherent change and preserve existing OpenSymphony files.
++5. Run the documented checks after the final edit and include the fresh output
++   in the PR description.
++
++Until TASK-001 establishes the Node project, do not invent build, lint, or test
++commands. Once added, keep the commands in this file and `README.md` current.
++
++## Review priorities
++
++Review evidence loss, invented normalization, unsafe export, overwritten partial
++attempts, protocol-channel corruption, and untested failure paths before style.
++Treat behavior changes without a runnable check as incomplete. Keep the durable
++review guide in `.agents/skills/custom-codereview-guide.md` aligned with these
++priorities.
++
++Do not create branches with the `codex/` prefix. Use semantic prefixes such as
++`feat/`, `fix/`, `docs/`, `chore/`, `refactor/`, or `test/`.
+
+commit 716574abcd6b0b84335d90fb097364020d739f07
+Author: Author 1 [510f2a]
+Date:   2026-08-25 20:49:19 -0500
+
+    chore: bootstrap OpenSymphony
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..b94a38e
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,135 @@
++# AGENTS.md
++
++This file provides persistent context for AI agents working on this repository.
++
++## Project Overview
++
++<!-- Describe your project here. What does it do? What problem does it solve? -->
++
++## Technology Stack
++
++<!-- List your technologies: languages, frameworks, databases, etc. -->
++
++- Language: <!-- e.g., Python 3.11, TypeScript 5.0 -->
++- Framework: <!-- e.g., FastAPI, React, Next.js -->
++- Database: <!-- e.g., PostgreSQL, SQLite -->
++- Testing: <!-- e.g., pytest, vitest -->
++
++## Coding Standards
++
++### General
++
++- Keep functions small and focused
++- Write self-documenting code with clear names
++- Add comments only for "why", not "what"
++- Follow existing patterns in the codebase
++
++### Formatting
++
++<!-- Add your formatting commands -->
++
++- Format command: `<!-- e.g., make format, npm run format -->`
++- Lint command: `<!-- e.g., make lint, npm run lint -->`
++- Type check: `<!-- e.g., make typecheck, npm run typecheck -->`
++
++### Testing
++
++<!-- Add your testing requirements -->
++
++- Test command: `<!-- e.g., make test, npm test -->`
++- Coverage requirement: <!-- e.g., 80%, 100% for critical paths -->
++- Test location: `<!-- e.g., tests/, __tests__/ -->`
++
++## Project Structure
++
++```
++<!-- Customize this structure for your project -->
++.
++├── src/                    # Source code
++├── tests/                  # Test files
++├── docs/                   # Documentation
++├── configs/                # Configuration files
++├── scripts/                # Utility scripts
++├── AGENTS.md               # This file
++├── WORKFLOW.md             # OpenSymphony configuration
++└── README.md               # Project readme
++```
++
++## Key Directories
++
++<!-- Document important directories -->
++
++- `src/` - <!-- Main source code -->
++- `tests/` - <!-- Test files -->
++- `docs/` - <!-- Documentation -->
++
++## Dependencies
++
++### Runtime
++
++<!-- List key runtime dependencies -->
++
++### Development
++
++<!-- List key dev dependencies -->
++
++## Environment Variables
++
++| Variable | Description | Required |
++|----------|-------------|----------|
++| `EXAMPLE_VAR` | <!-- Description --> | Yes/No |
++
++## Local Development Setup
++
++<!-- Steps to set up local development -->
++
++```bash
++# Example setup steps
++# 1. Install dependencies
++# 2. Configure environment
++# 3. Run tests
++```
++
++## PR Requirements
++
++Before submitting a PR:
++
++1. All tests pass
++2. Code is formatted
++3. Lint checks pass
++4. New code has tests
++5. Documentation updated if needed
++
++## Review guidelines
++
++Automated PR reviews (OpenHands PR Review plugin or Codex code review — see
++`Active review provider` in `WORKFLOW.md`) apply this section, together with
++the full guide in `.agents/skills/custom-codereview-guide.md` when present.
++Keep both current.
++
++- Flag correctness bugs, regressions, security risks, and missing tests first;
++  skip style-only feedback that formatters and linters already enforce.
++- Treat behavior changes without test or reproduction evidence as incomplete.
++- <!-- Add repository-specific review rules here: security-sensitive paths,
++  architecture invariants, required validation commands. -->
++
++## Architecture Decisions
++
++<!-- Document key architecture decisions -->
++
++### Decision 1
++
++- **Context**: <!-- Why this decision was needed -->
++- **Decision**: <!-- What was decided -->
++- **Consequences**: <!-- Impact and trade-offs -->
++
++## Known Issues / Gotchas
++
++<!-- Document any quirks or known issues -->
++
++## References
++
++<!-- Links to relevant external documentation -->
++
++- [Framework Docs](https://example.com)
++- [API Reference](https://example.com/api)
+\ No newline at end of file

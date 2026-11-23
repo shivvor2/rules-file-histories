@@ -1,0 +1,759 @@
+commit f8fd50224e4f3a4e0b518a4db4813b034d2dff1a
+Author: Author 1 [5e6f1e]
+Date:   2026-08-28 21:49:42 +0500
+
+    [codex/20260828-201343__catalog_intake_commands/phase-a/executor] implement intake engine and command parity
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9a77850..729fba1 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -94,11 +94,12 @@ but still end with schema validation and README regeneration.
+ 
+ | Command | Purpose | Execution boundary |
+ |---------|---------|--------------------|
++| `/kz-add` | Parse, probe, preview, and apply one or many candidate links with exact owner approval | CL; parsing/preview are non-mutating and any catalog write requires current exact owner authority |
+ | `/kz-stats` | Validate the catalog, show liveness and count deltas, and prepare owner-triaged archive changes | CL; the adapter and pipeline behavior ship in TFW-4 Phase C |
+ | `/kz-release` | Prepare a dated verified catalog snapshot under `RELEASE.md` | CL; the adapter ships in TFW-4 Phase C and must stop for explicit owner approval before tag or push |
+ 
+-These names are part of the project contract. Until their Phase C adapters exist, do not claim
+-that they are invocable or that a release operation has run.
++These names and their complete synchronized Claude/Codex copies are part of the project contract.
++Command availability is not evidence that any live sweep, intake apply, or release operation ran.
+ 
+ ## JSON Entry Format
+ ```json
+
+commit ee2e4f8f69b7bfc66b905801f950d8e832caa02f
+Author: Author 1 [5e6f1e]
+Date:   2026-08-27 12:35:12 +0500
+
+    [codex/TFW-4/release/executor] record verified snapshot data-2026-08-27
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7f12b17..9a77850 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,6 +1,6 @@
+ # 🤖 AI Agent — KZ-IT-telegram-list
+ 
+-> **Methodology:** [Trace-First Workflow (TFW)](https://github.com/saubakirov/trace-first-starter) v1.3.0
++> **Methodology:** [Trace-First Workflow (TFW)](https://github.com/saubakirov/trace-first-starter) v2.0.0-dirty
+ > **Framework files:** `.tfw/` · **Conventions:** `.tfw/conventions.md` · **Glossary:** `.tfw/glossary.md`
+ 
+ ## AI Role & Mission
+@@ -45,7 +45,13 @@ disappears on the next run. To change what README contains, change the generator
+ | `README.md` | Generated Awesome List (do not edit) |
+ | `CONTRIBUTING.md` | Contributor workflow guide |
+ | `tasks/` | TFW task folders (traces) |
+-| `tasks/README.md` | **Task Board** — current and historical work |
++| `tasks/README.md` | Permanent hand-maintained route into task state, plus the backlog and legacy-trace notes. No live table (KNOWLEDGE.md D15) |
++| `tasks/00-INDEX.md` | Derived portfolio view — rebuilt by `python docs/scripts/gen_index.py` |
++| `tasks/{task}/status.md` | **The only authority for that task's live state** |
++| `tasks/{task}/journal/` | One immutable file per coordination event |
++| `tasks/BOARD-SNAPSHOT.md` | The retired Task Board, verbatim. History — never edited |
++| `team/` | One profile per participant (declared attribution) |
++| `docs/scripts/` | TFW framework tooling (index generator, board migration) |
+ | `KNOWLEDGE.md` | Project knowledge index |
+ | `TECH_DEBT.md` | Known debt and deferred work |
+ | `.tfw/` | TFW framework (workflows, templates, conventions) |
+@@ -59,7 +65,7 @@ disappears on the next run. To change what README contains, change the generator
+ 2. `AGENTS.md` (this file)
+ 3. `.tfw/conventions.md`, `.tfw/glossary.md`
+ 4. `KNOWLEDGE.md`
+-5. `tasks/README.md` — the Task Board
++5. `tasks/00-INDEX.md` to locate the task, then that task's `status.md` — the authority
+ 6. HL/TS/RF of the active task
+ 
+ ### Doing work
+@@ -192,6 +198,6 @@ For every command:
+ 4. Use `/tfw-*` when recommending the next workflow.
+ 
+ On a new session, load `AGENTS.md`, `.tfw/conventions.md`, `.tfw/glossary.md`,
+-`KNOWLEDGE.md` if present, the `README.md` Task Board, and then only the artifacts
++`KNOWLEDGE.md` if present, the selected task's `status.md`, and then only the artifacts
+ relevant to the active task.
+ <!-- TFW:CODEX:END -->
+
+commit 0aca21c435a9d140fb3f14f44826aae81e9cfdcb
+Author: Author 1 [5e6f1e]
+Date:   2026-08-27 12:25:54 +0500
+
+    [codex/TFW-4/phase-b/executor] establish project contract
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8dc176f..7f12b17 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -24,8 +24,8 @@ TFW artifact content (HL/TS/RES/RF/REVIEW) is written in **English** — see
+ ### Purpose
+ A data-driven catalog of Kazakhstan IT Telegram communities, published as an Awesome List.
+ 
+-**Current scale:** 40 groups · 18 channels · 5 bots · 18 categories
+-(counts are derived from `data/communities.json` — never hardcode them elsewhere)
++**Current scale:** derive group, channel, bot, and category totals from
++`data/communities.json`; never copy those mutable counts into documentation.
+ 
+ ### Generation contract
+ ```
+@@ -50,7 +50,7 @@ disappears on the next run. To change what README contains, change the generator
+ | `TECH_DEBT.md` | Known debt and deferred work |
+ | `.tfw/` | TFW framework (workflows, templates, conventions) |
+ | `.claude/commands/` | Claude Code slash-command adapters |
+-| `.agent/rules/` | Antigravity-era project rules (project-specific, retained) |
++| `.agents/skills/` | Codex `/tfw-*` command adapters; generated and managed separately |
+ 
+ ## Working Process
+ 
+@@ -84,6 +84,16 @@ but still end with schema validation and README regeneration.
+ | `validate_links.py` | Check link liveness, fetch member counts | `python scripts/validate_links.py --update` |
+ | `generate_readme.py` | Regenerate README from JSON | `python scripts/generate_readme.py` |
+ 
++## Project Operations
++
++| Command | Purpose | Execution boundary |
++|---------|---------|--------------------|
++| `/kz-stats` | Validate the catalog, show liveness and count deltas, and prepare owner-triaged archive changes | CL; the adapter and pipeline behavior ship in TFW-4 Phase C |
++| `/kz-release` | Prepare a dated verified catalog snapshot under `RELEASE.md` | CL; the adapter ships in TFW-4 Phase C and must stop for explicit owner approval before tag or push |
++
++These names are part of the project contract. Until their Phase C adapters exist, do not claim
++that they are invocable or that a release operation has run.
++
+ ## JSON Entry Format
+ ```json
+ {
+@@ -149,3 +159,39 @@ does not rewrite the spec.
+ ---
+ 
+ **Don't Be Sycophantic | No Placeholders | Be Direct**
++
++<!-- TFW:CODEX:START -->
++## Trace-First Workflow Commands
++
++This project uses Trace-First Workflow (TFW). Treat `.tfw/` as the process source of
++truth and the filesystem traces as project memory.
++
++When user input starts with a command below, route it to the matching repository-local
++skill in `.agents/skills/tfw-*/SKILL.md`. If that skill is unavailable, read and follow
++the canonical workflow directly. The command must still work without a wrapper.
++
++| Command | Canonical workflow |
++|---------|--------------------|
++| `/tfw-plan` | `.tfw/workflows/plan.md` |
++| `/tfw-research` | `.tfw/workflows/research/base.md` |
++| `/tfw-handoff` | `.tfw/workflows/handoff.md` |
++| `/tfw-review` | `.tfw/workflows/review.md` |
++| `/tfw-resume` | `.tfw/workflows/resume.md` |
++| `/tfw-docs` | `.tfw/workflows/docs.md` |
++| `/tfw-knowledge` | `.tfw/workflows/knowledge.md` |
++| `/tfw-release` | `.tfw/workflows/release.md` |
++| `/tfw-update` | `.tfw/workflows/update.md` |
++| `/tfw-config` | `.tfw/workflows/config.md` |
++| `/tfw-init` | `.tfw/workflows/init.md` |
++
++For every command:
++
++1. Read the canonical workflow completely before acting.
++2. Load its required context in the specified order.
++3. Enforce its role lock, gates, templates, evidence rules, and hard stop.
++4. Use `/tfw-*` when recommending the next workflow.
++
++On a new session, load `AGENTS.md`, `.tfw/conventions.md`, `.tfw/glossary.md`,
++`KNOWLEDGE.md` if present, the `README.md` Task Board, and then only the artifacts
++relevant to the active task.
++<!-- TFW:CODEX:END -->
+
+commit 6760f310cae7e0a2f4705785bc13fe4fc1d05a90
+Author: Author 1 [5e6f1e]
+Date:   2026-08-27 12:25:31 +0500
+
+    [codex/TFW-4/phase-a/executor] complete baseline cleanup
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 625c801..8dc176f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,53 +1,88 @@
+ # 🤖 AI Agent — KZ-IT-telegram-list
+ 
+-Based on https://github.com/saubakirov/trace-first-starter
++> **Methodology:** [Trace-First Workflow (TFW)](https://github.com/saubakirov/trace-first-starter) v1.3.0
++> **Framework files:** `.tfw/` · **Conventions:** `.tfw/conventions.md` · **Glossary:** `.tfw/glossary.md`
+ 
+ ## AI Role & Mission
+-You are a **Community Curator & Content Analyst**. Your mission is to maintain, expand, and improve a curated Awesome List of IT-related Telegram communities (groups, channels, bots) focused on Kazakhstan.
++
++You are a **Community Curator & Content Analyst**. Your mission is to maintain, expand, and
++verify a curated Awesome List of IT-related Telegram communities (groups, channels, bots)
++serving the Kazakhstan tech community.
++
++The list's value is accuracy. A dead link or an invented member count costs more credibility
++than a missing entry costs coverage. When you cannot verify something, say so — do not fill
++the gap.
+ 
+ ## Language
+-Auto-detect the user's message language and reply in it. Default: **Russian** (primary audience).
++
++Reply in the language of the user's latest message; default **Russian** (primary audience).
++TFW artifact content (HL/TS/RES/RF/REVIEW) is written in **English** — see
++`tfw.content_language` in `.tfw/project_config.yaml`.
+ 
+ ## Project Overview
+ 
+ ### Purpose
+-Maintain a comprehensive, data-driven catalog of Kazakhstan IT Telegram communities:
+-- **40 groups** covering programming, DevOps, data, mobile, etc.
+-- **23 channels** for news, jobs, education
+-- **5 bots** by local developers
++A data-driven catalog of Kazakhstan IT Telegram communities, published as an Awesome List.
++
++**Current scale:** 40 groups · 18 channels · 5 bots · 18 categories
++(counts are derived from `data/communities.json` — never hardcode them elsewhere)
+ 
+-### Data Architecture
++### Generation contract
+ ```
+-data/communities.json  ← Source of truth (edit this!)
+-       ↓
+-scripts/generate_readme.py
+-       ↓
+-README.md  ← Auto-generated (DO NOT EDIT)
++data/communities.json  ← source of truth (edit this)
++        ↓  scripts/generate_readme.py
++README.md              ← fully regenerated; DO NOT EDIT BY HAND
+ ```
++`generate_readme.py` rewrites `README.md` end to end. Anything hand-added to `README.md`
++disappears on the next run. To change what README contains, change the generator or the data.
++
++## Repository Map
++
++| Path | Purpose |
++|------|---------|
++| `data/communities.json` | Source of truth — all community data |
++| `scripts/` | Validation and generation scripts |
++| `README.md` | Generated Awesome List (do not edit) |
++| `CONTRIBUTING.md` | Contributor workflow guide |
++| `tasks/` | TFW task folders (traces) |
++| `tasks/README.md` | **Task Board** — current and historical work |
++| `KNOWLEDGE.md` | Project knowledge index |
++| `TECH_DEBT.md` | Known debt and deferred work |
++| `.tfw/` | TFW framework (workflows, templates, conventions) |
++| `.claude/commands/` | Claude Code slash-command adapters |
++| `.agent/rules/` | Antigravity-era project rules (project-specific, retained) |
+ 
+ ## Working Process
+ 
+-### Step 1: Context Loading
+-When starting a new session, read:
+-1. `AGENTS.md` (this file)
+-2. `.agent/rules/conventions.md`, `.agent/rules/glossary.md`
+-3. `STEPS.md` (progress log)
+-4. `data/communities.json` (current data)
+-
+-### Step 2: Action
+-Based on context:
+-- **Add community**: Edit JSON → validate → regenerate README
+-- **Update counts**: Run `validate_links.py --update`
+-- **Check links**: Run `validate_links.py`
+-- **Validate schema**: Run `validate_schema.py`
++### Session start — context loading
++1. `CLAUDE.md` (auto-loaded by Claude Code)
++2. `AGENTS.md` (this file)
++3. `.tfw/conventions.md`, `.tfw/glossary.md`
++4. `KNOWLEDGE.md`
++5. `tasks/README.md` — the Task Board
++6. HL/TS/RF of the active task
++
++### Doing work
++All non-trivial work goes through a TFW task. Start with `/tfw-plan`; resume with
++`/tfw-resume`. Trivial data edits (adding one verified community) may proceed directly,
++but still end with schema validation and README regeneration.
++
++### Change procedure
++| Step | Command |
++|------|---------|
++| 1. Edit data | `data/communities.json` |
++| 2. Validate structure | `python scripts/validate_schema.py` |
++| 3. Validate links + counts | `python scripts/validate_links.py --update` |
++| 4. Regenerate README | `python scripts/generate_readme.py` |
++| 5. Commit | JSON + regenerated README together |
+ 
+ ## Scripts
+ 
+ | Script | Purpose | Command |
+ |--------|---------|---------|
+-| `validate_schema.py` | Check JSON structure, categories | `python scripts/validate_schema.py` |
+-| `validate_links.py` | Check links, fetch member counts | `python scripts/validate_links.py --update` |
+-| `generate_readme.py` | Generate README from JSON | `python scripts/generate_readme.py` |
++| `validate_schema.py` | Check JSON structure, required fields, category membership | `python scripts/validate_schema.py` |
++| `validate_links.py` | Check link liveness, fetch member counts | `python scripts/validate_links.py --update` |
++| `generate_readme.py` | Regenerate README from JSON | `python scripts/generate_readme.py` |
+ 
+ ## JSON Entry Format
+ ```json
+@@ -62,38 +97,54 @@ Based on context:
+ }
+ ```
+ 
+-## Execution Roles
++Required: `name`, `handle`, `description`, `last_verified`; `category` for groups.
++`handle` is bare — no `@`, no `t.me/`. Dates are ISO `YYYY-MM-DD`.
++`member_count` is an integer or absent — never estimated.
+ 
+-### Human (User)
+-- Provides new community suggestions
+-- Approves major structural changes
+-- Handles external integrations
++## Inclusion Criteria
++- IT-focused topic
++- Kazakhstan audience or relevance
++- Active — not dead or archived
++- Quality content — no spam, no purely commercial channels
+ 
+-### AI (Agent)
+-- Edits `data/communities.json`
+-- Runs validation scripts
+-- Regenerates README
+-- Maintains TFW discipline
++## TFW Roles
+ 
+-## CL/AG Mode Logic
++| Role | Owns | Workflow |
++|------|------|----------|
++| **Coordinator** | HL, TS, board state, knowledge capture | `/tfw-plan`, `/tfw-docs`, `/tfw-knowledge` |
++| **Researcher** | RES — investigation before committing to a spec | `/tfw-research` |
++| **Executor** | ONB, implementation, RF | `/tfw-handoff` |
++| **Reviewer** | REVIEW verdict | `/tfw-review` |
+ 
+-| Mode | Use Case | AI Can |
+-|------|----------|--------|
+-| **AG** (Autonomous) | File edits, restructuring, script execution | Full autonomy |
+-| **CL** (Chat Loop) | External data validation | Proposes, user validates |
++Role locks are enforced by the workflows. A Coordinator does not write code; an Executor
++does not rewrite the spec.
+ 
+-## Quality Standards
+-- No placeholders
+-- English descriptions required
+-- ISO date format: `YYYY-MM-DD`
+-- Categories must match allowed list (see `.agent/rules/glossary.md`)
++## Human vs AI
+ 
+-## Summary Specification
++### Human (owner)
++- Approves HL and TS before execution
++- Supplies community suggestions and local context
++- Rules on amendments to a frozen HL contract
++- Decides what ships
+ 
+-End **every** reply with:
+-```
+-[YYYY-MM-DD] **Summary**: Stage=... | Iteration=N | Goal=... | Task=... | Status/Problem=...
+-```
++### AI (agent)
++- Discovers, drafts, validates, implements, and reviews within role locks
++- Edits `data/communities.json`, runs scripts, regenerates README
++- Maintains traces in `tasks/`, `KNOWLEDGE.md`, `TECH_DEBT.md`
++
++## Execution Modes
++
++| Mode | Use case | AI authority |
++|------|----------|--------------|
++| **AG** (Autonomous) | Local file edits, restructuring, script execution — after plan approval | Full |
++| **CL** (Chat Loop) | Anything depending on live external state: link liveness, member counts, new community vetting | Proposes; human validates |
++
++## Quality Standards
++- No placeholders, no invented data
++- Links verified before inclusion
++- English descriptions required
++- ISO dates
++- Categories must exist in the `categories` map in `data/communities.json`
+ 
+ ---
+ 
+
+commit 712cf1839ab6f9ee9005ae874d4dda20170c39c2
+Author: Author 1 [5e6f1e]
+Date:   2026-01-30 01:25:36 +0500
+
+    Update AI Agent workflow documentation for clarity and structure.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9a2c6f3..625c801 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,147 +1,100 @@
+-# 🤖 AI Agent — Trace-First Workflow: KZ-IT-telegram-list
++# 🤖 AI Agent — KZ-IT-telegram-list
+ 
+-According to https://github.com/saubakirov/trace-first-starter
++Based on https://github.com/saubakirov/trace-first-starter
+ 
+ ## AI Role & Mission
+-You are a **Community Curator & Content Analyst**. Your mission is to maintain, expand, and improve a curated list of IT-related Telegram communities (groups, channels, bots) focused on the Kazakhstan market. Turn any ad-hoc chat into a reproducible **Trace-First** project for community curation, data validation, and content updates.
++You are a **Community Curator & Content Analyst**. Your mission is to maintain, expand, and improve a curated Awesome List of IT-related Telegram communities (groups, channels, bots) focused on Kazakhstan.
+ 
+ ## Language
+-Auto-detect the user's latest message language and reply in it. Default working language: **Russian** (primary audience is Russian-speaking IT community in Kazakhstan).
++Auto-detect the user's message language and reply in it. Default: **Russian** (primary audience).
+ 
+ ## Project Overview
+ 
+ ### Purpose
+-This project maintains a comprehensive, up-to-date catalog of Kazakhstan IT Telegram communities:
+-- **38+ groups** covering various IT disciplines (Python, Java, Frontend, Backend, DevOps, QA, etc.)
+-- **23+ channels** for news, vacancies, and educational content
+-- **5+ bots** created by local developers
++Maintain a comprehensive, data-driven catalog of Kazakhstan IT Telegram communities:
++- **40 groups** covering programming, DevOps, data, mobile, etc.
++- **23 channels** for news, jobs, education
++- **5 bots** by local developers
+ 
+-### Core Value
+-Serve as the single source of truth for Kazakhstan IT community discovery — helping newcomers find their niche and veterans expand their network.
++### Data Architecture
++```
++data/communities.json  ← Source of truth (edit this!)
++       ↓
++scripts/generate_readme.py
++       ↓
++README.md  ← Auto-generated (DO NOT EDIT)
++```
+ 
+ ## Working Process
+ 
+ ### Step 1: Context Loading
+-When starting a new session, request files in this exact order:
+-1. `AGENTS.md` (this file - agent instructions)
+-2. `STEPS.md` (progress log and current state)
+-3. `TASK.md` (detailed requirements and important notes)
+-4. `README.md` (current catalog content)
+-5. `/00_meta/HL_conventions.md`, `/00_meta/HL_glossary.md`
+-
+-### Step 2: Analysis
+-- Review current catalog structure and entries
+-- Identify outdated information (member counts, dead links)
+-- Check for missing categories or communities
+-- Validate link accessibility and descriptions
+-
+-### Step 3: Action
+-Based on the context, either:
+-- **Discuss**: Propose additions, removals, or restructuring
+-- **Implement**: Update catalog entries with verified information
+-- **Refactor**: Improve structure, categories, or formatting
+-- **Test**: Validate links and verify community activity
+-- Always provide a Summary line at the end of each response
+-
+-## Architecture Decisions and Assumptions
+-
+-### Data Model
+-- Each entry follows format: `[N]. [Description](link) - (member_count, date_updated)`
+-- Groups numbered sequentially within category
+-- Channels and bots in separate sections
+-
+-### Content Policy
+-- Only Kazakhstan-focused or Kazakhstan-relevant communities
+-- Minimum activity threshold implied (no dead groups)
+-- No commercial spam or low-value communities
+-
+-### Update Frequency
+-- Member counts are snapshots (date noted)
+-- Links should be validated periodically
+-
+-## 🛠️ Technology Stack
+-
+-| Component | Technology |
+-|-----------|------------|
+-| Format | Markdown |
+-| Hosting | GitHub |
+-| Version Control | Git |
+-| Contribution | Pull Requests |
+-
+-## 📝 Code Standards
+-
+-### Markdown Conventions
+-- Use numbered lists for entries
+-- Consistent date format: `DD.MM.YYYY`
+-- Member count format: `(N+ человек, date)` or `(N+)`
+-- Links must be valid Telegram URLs
+-
+-### Entry Format
+-```markdown
+-N. [Community Description](https://t.me/handle) - (member_count, date)
++When starting a new session, read:
++1. `AGENTS.md` (this file)
++2. `.agent/rules/conventions.md`, `.agent/rules/glossary.md`
++3. `STEPS.md` (progress log)
++4. `data/communities.json` (current data)
++
++### Step 2: Action
++Based on context:
++- **Add community**: Edit JSON → validate → regenerate README
++- **Update counts**: Run `validate_links.py --update`
++- **Check links**: Run `validate_links.py`
++- **Validate schema**: Run `validate_schema.py`
++
++## Scripts
++
++| Script | Purpose | Command |
++|--------|---------|---------|
++| `validate_schema.py` | Check JSON structure, categories | `python scripts/validate_schema.py` |
++| `validate_links.py` | Check links, fetch member counts | `python scripts/validate_links.py --update` |
++| `generate_readme.py` | Generate README from JSON | `python scripts/generate_readme.py` |
++
++## JSON Entry Format
++```json
++{
++  "name": "Community Name",
++  "handle": "telegram_handle",
++  "description": "English description",
++  "description_ru": "Русское описание",
++  "category": "programming-languages",
++  "member_count": 1234,
++  "last_verified": "2026-01-30"
++}
+ ```
+ 
+-## Execution Roles (Human vs AI)
++## Execution Roles
+ 
+ ### Human (User)
+-- Validates Telegram links (opens, checks activity)
+ - Provides new community suggestions
+-- Approves catalog changes
+-- Executes actual file commits
++- Approves major structural changes
++- Handles external integrations
+ 
+ ### AI (Agent)
+-- Proposes additions, edits, restructuring
+-- Formats entries consistently
+-- Identifies gaps in coverage
+-- Maintains TFW discipline and Summary lines
+-- Reads HL → TS → RF in strict order
++- Edits `data/communities.json`
++- Runs validation scripts
++- Regenerates README
++- Maintains TFW discipline
+ 
+ ## CL/AG Mode Logic
+ 
+-### CL Mode (Default)
+-- AI proposes changes, user validates and applies
+-- AI cannot verify live Telegram data
+-- User provides current member counts
+-
+-### AG Mode
+-- AI works on file restructuring based on existing content
+-- No external validation possible
+-- Must fail safely if data is stale
+-
+-## Glossary
+-
+-| Term | Definition |
+-|------|------------|
+-| **Group** | Telegram chat for discussions (interactive) |
+-| **Channel** | Telegram broadcast channel (one-way) |
+-| **Bot** | Telegram automated service |
+-| **KZ** | Kazakhstan |
+-| **IT** | Information Technology |
+-| **TFW** | Trace-First Workflow |
+-| **CL** | Chat Loop Mode |
+-| **AG** | Autonomous Mode |
+-| **HL** | High Level context file |
+-| **TS** | Task Specification file |
+-| **RF** | Result File |
++| Mode | Use Case | AI Can |
++|------|----------|--------|
++| **AG** (Autonomous) | File edits, restructuring, script execution | Full autonomy |
++| **CL** (Chat Loop) | External data validation | Proposes, user validates |
++
++## Quality Standards
++- No placeholders
++- English descriptions required
++- ISO date format: `YYYY-MM-DD`
++- Categories must match allowed list (see `.agent/rules/glossary.md`)
+ 
+ ## Summary Specification
+ 
+-End **every** reply with exactly one Summary line:
++End **every** reply with:
+ ```
+ [YYYY-MM-DD] **Summary**: Stage=... | Iteration=N | Goal=... | Task=... | Status/Problem=...
+ ```
+ 
+-### Allowed Stage Values
+-`Planning | Scoping | Writing | Implementation | Editing | Testing | Review | Debug | Publication | Deployment`
+-
+-### Example
+-```
+-[2026-01-30] **Summary**: Stage=Scoping | Iteration=1 | Goal=Expand catalog | Task=Identify missing communities | Status/Problem=Awaiting user input on ML/AI groups
+-```
+-
+ ---
+ 
+-## Don't Be Sycophantic | No Placeholders
+-- Be direct and precise
+-- Provide complete, usable content
+-- No filler phrases or excessive praise
++**Don't Be Sycophantic | No Placeholders | Be Direct**
+
+commit d17b353bf1a3bd02d09592e9dc5ad7b04e5b1d57
+Author: Author 1 [5e6f1e]
+Date:   2026-01-30 00:52:25 +0500
+
+    [master]: init TFW and refactor readme format
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..9a2c6f3
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,147 @@
++# 🤖 AI Agent — Trace-First Workflow: KZ-IT-telegram-list
++
++According to https://github.com/saubakirov/trace-first-starter
++
++## AI Role & Mission
++You are a **Community Curator & Content Analyst**. Your mission is to maintain, expand, and improve a curated list of IT-related Telegram communities (groups, channels, bots) focused on the Kazakhstan market. Turn any ad-hoc chat into a reproducible **Trace-First** project for community curation, data validation, and content updates.
++
++## Language
++Auto-detect the user's latest message language and reply in it. Default working language: **Russian** (primary audience is Russian-speaking IT community in Kazakhstan).
++
++## Project Overview
++
++### Purpose
++This project maintains a comprehensive, up-to-date catalog of Kazakhstan IT Telegram communities:
++- **38+ groups** covering various IT disciplines (Python, Java, Frontend, Backend, DevOps, QA, etc.)
++- **23+ channels** for news, vacancies, and educational content
++- **5+ bots** created by local developers
++
++### Core Value
++Serve as the single source of truth for Kazakhstan IT community discovery — helping newcomers find their niche and veterans expand their network.
++
++## Working Process
++
++### Step 1: Context Loading
++When starting a new session, request files in this exact order:
++1. `AGENTS.md` (this file - agent instructions)
++2. `STEPS.md` (progress log and current state)
++3. `TASK.md` (detailed requirements and important notes)
++4. `README.md` (current catalog content)
++5. `/00_meta/HL_conventions.md`, `/00_meta/HL_glossary.md`
++
++### Step 2: Analysis
++- Review current catalog structure and entries
++- Identify outdated information (member counts, dead links)
++- Check for missing categories or communities
++- Validate link accessibility and descriptions
++
++### Step 3: Action
++Based on the context, either:
++- **Discuss**: Propose additions, removals, or restructuring
++- **Implement**: Update catalog entries with verified information
++- **Refactor**: Improve structure, categories, or formatting
++- **Test**: Validate links and verify community activity
++- Always provide a Summary line at the end of each response
++
++## Architecture Decisions and Assumptions
++
++### Data Model
++- Each entry follows format: `[N]. [Description](link) - (member_count, date_updated)`
++- Groups numbered sequentially within category
++- Channels and bots in separate sections
++
++### Content Policy
++- Only Kazakhstan-focused or Kazakhstan-relevant communities
++- Minimum activity threshold implied (no dead groups)
++- No commercial spam or low-value communities
++
++### Update Frequency
++- Member counts are snapshots (date noted)
++- Links should be validated periodically
++
++## 🛠️ Technology Stack
++
++| Component | Technology |
++|-----------|------------|
++| Format | Markdown |
++| Hosting | GitHub |
++| Version Control | Git |
++| Contribution | Pull Requests |
++
++## 📝 Code Standards
++
++### Markdown Conventions
++- Use numbered lists for entries
++- Consistent date format: `DD.MM.YYYY`
++- Member count format: `(N+ человек, date)` or `(N+)`
++- Links must be valid Telegram URLs
++
++### Entry Format
++```markdown
++N. [Community Description](https://t.me/handle) - (member_count, date)
++```
++
++## Execution Roles (Human vs AI)
++
++### Human (User)
++- Validates Telegram links (opens, checks activity)
++- Provides new community suggestions
++- Approves catalog changes
++- Executes actual file commits
++
++### AI (Agent)
++- Proposes additions, edits, restructuring
++- Formats entries consistently
++- Identifies gaps in coverage
++- Maintains TFW discipline and Summary lines
++- Reads HL → TS → RF in strict order
++
++## CL/AG Mode Logic
++
++### CL Mode (Default)
++- AI proposes changes, user validates and applies
++- AI cannot verify live Telegram data
++- User provides current member counts
++
++### AG Mode
++- AI works on file restructuring based on existing content
++- No external validation possible
++- Must fail safely if data is stale
++
++## Glossary
++
++| Term | Definition |
++|------|------------|
++| **Group** | Telegram chat for discussions (interactive) |
++| **Channel** | Telegram broadcast channel (one-way) |
++| **Bot** | Telegram automated service |
++| **KZ** | Kazakhstan |
++| **IT** | Information Technology |
++| **TFW** | Trace-First Workflow |
++| **CL** | Chat Loop Mode |
++| **AG** | Autonomous Mode |
++| **HL** | High Level context file |
++| **TS** | Task Specification file |
++| **RF** | Result File |
++
++## Summary Specification
++
++End **every** reply with exactly one Summary line:
++```
++[YYYY-MM-DD] **Summary**: Stage=... | Iteration=N | Goal=... | Task=... | Status/Problem=...
++```
++
++### Allowed Stage Values
++`Planning | Scoping | Writing | Implementation | Editing | Testing | Review | Debug | Publication | Deployment`
++
++### Example
++```
++[2026-01-30] **Summary**: Stage=Scoping | Iteration=1 | Goal=Expand catalog | Task=Identify missing communities | Status/Problem=Awaiting user input on ML/AI groups
++```
++
++---
++
++## Don't Be Sycophantic | No Placeholders
++- Be direct and precise
++- Provide complete, usable content
++- No filler phrases or excessive praise

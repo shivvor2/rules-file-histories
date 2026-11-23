@@ -1,0 +1,974 @@
+commit 1f7b725564cb278da58e217fa2e621614022974a
+Author: Author 1 [0c2e3a]
+Date:   2026-03-07 15:40:32 +0800
+
+    docs(cr-153/task-1): Turn AGENTS and docs into a lean map for agents
+    
+    Task: #1 Turn AGENTS and docs into a lean map for agents
+    CR: 153 Turn AGENTS and docs into a lean repo map for agents
+    
+    Sophia-CR: 153
+    Sophia-CR-UID: cr_fd9ef4e8-f737-4084-a289-4a69d2c6097b
+    Sophia-Base-Ref: cr-shift-sophia-agent-guidance-from-manuals-into-cl-ff6e
+    Sophia-Base-Commit: ce6192b0aa77343e979c620aed3fcbd47ef535e9
+    Sophia-Branch: cr-turn-agents-and-docs-into-a-lean-repo-map-for-ag-fd9e
+    Sophia-Branch-Scheme: human_alias_v2
+    Sophia-Parent-CR: 152
+    Sophia-Task-Scope-Mode: task_contract
+    Sophia-Task: 1
+    Sophia-Task-Commit-Type: docs
+    Sophia-Task-Commit-Type-Source: explicit_override
+    Sophia-Intent: Turn AGENTS and docs into a lean repo map for agents
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a206a57..5344052 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,85 +1,54 @@
+ # Repository Guidelines
+ 
+-## Build, Test, and Development Commands
+-- `go run ./cmd/sophia <command>`: run the CLI locally without building a binary.
+-- `go build ./cmd/sophia`: compile the Sophia CLI entrypoint.
+-- `go test ./...`: run all unit and integration tests.
+-- `go vet ./...`: run static checks before committing.
++Sophia is a Go CLI for intent-first change-request workflow over Git.
+ 
+-Recommended daily flow (intent-first):
+-0. optional declarative setup for LLMs/humans:
+-   `sophia cr apply --file <plan.yaml> [--dry-run] [--json] [--keep-file]`
+-   Template seed is available at `.sophia/cr-plan.sample.yaml` after `sophia init`.
+-1. `sophia cr add "<title>" --description "<why>"`
+-   Optional stacked/multi-base forms:
+-   `sophia cr add "<title>" --base <git-ref>`
+-   `sophia cr add "<title>" --parent <cr-id>`
+-   `sophia cr child add "<title>" --description "<why>"`
+-2. `sophia cr contract set <id> --why "..." --scope <prefix> ...`
+-   Optional risk hints:
+-   `--risk-critical-scope <prefix> --risk-tier-hint <low|medium|high> --risk-rationale "..."`
+-3. `sophia cr task add <id> "<subtask>"`
+-4. `sophia cr task contract set <id> <task-id> --intent "..." --acceptance "..." --scope <prefix>`
+-5. implement on the active CR branch (typically via `sophia cr switch <id>`)
+-6. `sophia cr task done <id> <task-id> --from-contract` (preferred checkpoint from task contract scope)
+-   Optional hunk flow:
+-   `sophia cr task chunk list <id> <task-id> [--path <file>] [--json]`
+-   `sophia cr task done <id> <task-id> --patch-file <patch-file>`
+-7. `sophia cr validate <id>` (read-only by default; add `--record` to append validation audit event)
+-8. `sophia cr review <id>` (use Trust verdict/required_actions as deterministic confidence signal; treat `attention_actions` as non-blocking improvement guidance; hard-fail means `validation errors > 0` or missing required CR contract fields, and evidence signals come from scope drift, validation warnings/errors, task checkpoints, tests/dependencies touched, and delegated blockers)
+-9. optional machine-readable checks: `sophia cr status <id> --json`, `sophia cr validate <id> --json`, `sophia cr check status <id> --json`, `sophia doctor --json`
+-10. `sophia cr merge <id>`
+-11. if merge conflicts occur:
+-   `sophia cr merge status <id>`
+-   resolve conflicts + `sophia cr merge resume <id>` or `sophia cr merge abort <id>`
+-12. stacked flows when needed: `sophia cr restack <id>` or `sophia cr base set <id> --ref <git-ref> [--rebase]`
+-    parent `sophia cr refresh <id>` cascades to descendant child CRs by default; child refresh remains local to that child
+-13. optional delegated stacking:
+-   `sophia cr task delegate <parent-cr-id> <task-id> --child <child-cr-id>`
+-   `sophia cr stack [<id>] [--json]`
++## Start Here
+ 
+-## Coding Style & Naming Conventions
+-- Language: Go (module `sophia`).
+-- Format all edited Go files with `gofmt`.
+-- Keep packages focused by layer:
+-  - `internal/cli`: Cobra command wiring and output formatting
+-  - `internal/service`: workflow and business logic
+-  - `internal/gitx`: Git command integration
+-  - `internal/store` and `internal/model`: persistence and types
+-- Prefer capability-based file names (avoid milestone names like `plan2`).
+-- Keep identifiers descriptive and stable; avoid abbreviations unless obvious.
++- Repo map: `docs/index.md`
++- Agent setup: `docs/agent-quickstart.md`
++- First-success walkthrough: `docs/getting-started.md`
++- Daily author loop: `docs/workflow.md`
++- Recovery and stale-state handling: `docs/troubleshooting.md`
++- Policy details: `docs/repository-policy.md`
+ 
+-## Testing Guidelines
+-- Test framework: Go `testing` package.
+-- Test files use `*_test.go` naming and live near the code they verify.
+-- Add service-level tests for workflow behavior and git edge cases (temp repos).
+-- For new commands/features, add positive and failure-path tests.
+-- Minimum pre-commit check: `go test ./... && go vet ./...`.
++## Build And Verify
+ 
+-## Commit & Pull Request Guidelines
+-- Follow existing commit style:
+-  - CR merge commits: `[CR-<id>] <intent title>`
+-  - Maintenance commits: `chore: ...`
+-  - Feature commits: `feat: ...`
+-- Use Sophia as the primary workflow interface (`cr`, `task`, `note`, `review`, `merge`, `repair`).
+-- Use contract and risk commands (`cr contract`, `cr impact`, `cr validate`) before merge.
+-- Set task contracts (`cr task contract`) before task completion; `task done` is blocked if missing.
+-- Task completion creates checkpoint commits via `sophia cr task done` and requires explicit scope mode (`--from-contract`, `--path`, `--patch-file`, or `--all`).
+-- For agent-driven checkpoints, always set `--commit-type <type>` (`feat|fix|docs|refactor|test|chore|perf|build|ci|style|revert`) instead of relying on fallback inference.
+-- Prefer `--from-contract` to keep staging aligned with task scope declarations.
+-- Use `--no-checkpoint --no-checkpoint-reason "<why>"` for metadata-only completion; use `--all` only when full-stage behavior is intended.
+-- Pre-staged index changes are rejected before checkpointing to prevent accidental scope drift.
+-- Merge is validation-gated; use `--override-reason` only for audited emergency bypasses.
+-- During unresolved merge state, mutating CR commands are blocked until `cr merge abort` or `cr merge resume` completes.
+-- For non-delegated stacked CRs, merge parents before children unless an audited override is explicitly required.
+-- Delegated child CRs may merge before parent when explicitly linked via `cr task delegate`; parent merge remains blocked until delegated children are merged.
+-- PRs should include:
+-  - intent summary (what/why)
+-  - key command outputs (`go test`, `go vet`, `sophia cr review`)
+-  - notable behavior changes and edge cases covered
++- `go run ./cmd/sophia <command>` runs the CLI locally.
++- `go build ./cmd/sophia` builds the entrypoint.
++- `go test ./...` runs the test suite.
++- `go vet ./...` runs static checks.
+ 
+-## Repository-Specific Notes
+-- `.sophia/` is local-first workflow state and is ignored in Git by default.
+-- If local metadata is missing/out-of-sync, run `sophia repair`.
++## Workflow Invariants
++
++- Use Sophia as the primary workflow interface for CRs, tasks, review, and merge state.
++- Work on the active CR branch, usually via `sophia cr switch <id>`.
++- Set the CR contract before implementation and set each task contract before `task done`.
++- Use explicit checkpoint scope on `sophia cr task done`; prefer `--from-contract` when scope is accurate.
++- For agent-created checkpoints, always pass `--commit-type <type>`.
++- This repo uses `merge.mode=pr_gate`; do not open/sync PRs or push remote state unless explicitly asked.
++- Delegated child CRs may complete before the parent; the parent remains blocked until child work is resolved.
++
++## Codebase Map
++
++- `internal/cli`: Cobra wiring, help text, JSON/text output.
++- `internal/service`: workflow logic, status/review/merge behavior.
++- `internal/gitx`: Git integration helpers.
++- `internal/store`, `internal/model`: persistence and types.
++
++## Coding And Tests
++
++- Format edited Go files with `gofmt`.
++- Keep file names capability-based and identifiers descriptive.
++- Add focused Go tests near the code you change.
++- Minimum local check before handoff: `go test ./... && go vet ./...`.
++
++## Repo Notes
++
++- `.sophia/` is local-first workflow state and is ignored by Git by default.
+ - `_docs/` is local/internal and ignored via `.gitignore`.
+-- Current milestone: CR-29 (merge conflict recovery primitive with deterministic status/abort/resume).
++- If metadata drifts from Git history, run `sophia repair`.
++
++## Skills
++
++- Use `$sophia` for Sophia CLI workflow tasks.
++- Use other installed skills only when the task clearly matches them; the runtime skill registry is the source of truth.
+
+commit fbfaed94aa2937e2ac178a69ca88eb5c10bbd6d4
+Author: Author 1 [0c2e3a]
+Date:   2026-03-07 15:30:22 +0800
+
+    docs(cr-157/task-2): Expose parent-cascade semantics in cr refresh help and workflow docs
+    
+    Task: #2 Expose parent-cascade semantics in cr refresh help and workflow docs
+    CR: 157 Make parent cr refresh cascade to child CRs by default
+    
+    Sophia-CR: 157
+    Sophia-CR-UID: cr_5936518e-6a71-4ace-a891-452a2cd43bc9
+    Sophia-Base-Ref: main
+    Sophia-Base-Commit: b34fad5f0ebf3585caf37c41df1f6e22e48b96a9
+    Sophia-Branch: cr-make-parent-cr-refresh-cascade-to-child-crs-by-d-5936
+    Sophia-Branch-Scheme: human_alias_v2
+    Sophia-Task-Scope-Mode: path
+    Sophia-Task: 2
+    Sophia-Task-Commit-Type: docs
+    Sophia-Task-Commit-Type-Source: explicit_override
+    Sophia-Intent: Make parent cr refresh cascade to child CRs by default
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c8f3f9b..a206a57 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -33,6 +33,7 @@ Recommended daily flow (intent-first):
+    `sophia cr merge status <id>`
+    resolve conflicts + `sophia cr merge resume <id>` or `sophia cr merge abort <id>`
+ 12. stacked flows when needed: `sophia cr restack <id>` or `sophia cr base set <id> --ref <git-ref> [--rebase]`
++    parent `sophia cr refresh <id>` cascades to descendant child CRs by default; child refresh remains local to that child
+ 13. optional delegated stacking:
+    `sophia cr task delegate <parent-cr-id> <task-id> --child <child-cr-id>`
+    `sophia cr stack [<id>] [--json]`
+
+commit f742f7c5ad1315f31f480f4bc394e07943f4852a
+Author: Author 1 [0c2e3a]
+Date:   2026-03-01 20:37:43 +0800
+
+    docs(cr-97/task-5): Document per-checkpoint commit typing workflow
+    
+    Task: #5 Document per-checkpoint commit typing workflow
+    CR: 97 Checkpoint-native commit classification
+    
+    Sophia-CR: 97
+    Sophia-CR-UID: cr_17a48a12-0358-4e42-98fa-822af9c650a1
+    Sophia-Base-Ref: main
+    Sophia-Base-Commit: 1a6564d20503ccf01411e997e7f8d760fad60127
+    Sophia-Branch: cr-checkpoint-native-commit-classification-17a4
+    Sophia-Branch-Scheme: human_alias_v2
+    Sophia-Task-Scope-Mode: path
+    Sophia-Task: 5
+    Sophia-Intent: Checkpoint-native commit classification
+
+diff --git a/AGENTS.md b/AGENTS.md
+index db5c5b7..c8f3f9b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -64,6 +64,7 @@ Recommended daily flow (intent-first):
+ - Use contract and risk commands (`cr contract`, `cr impact`, `cr validate`) before merge.
+ - Set task contracts (`cr task contract`) before task completion; `task done` is blocked if missing.
+ - Task completion creates checkpoint commits via `sophia cr task done` and requires explicit scope mode (`--from-contract`, `--path`, `--patch-file`, or `--all`).
++- For agent-driven checkpoints, always set `--commit-type <type>` (`feat|fix|docs|refactor|test|chore|perf|build|ci|style|revert`) instead of relying on fallback inference.
+ - Prefer `--from-contract` to keep staging aligned with task scope declarations.
+ - Use `--no-checkpoint --no-checkpoint-reason "<why>"` for metadata-only completion; use `--all` only when full-stage behavior is intended.
+ - Pre-staged index changes are rejected before checkpointing to prevent accidental scope drift.
+
+commit 83fba2374b5816592764513ce2a9bdcb80f5ce01
+Author: Author 1 [0c2e3a]
+Date:   2026-02-19 01:52:51 +0800
+
+    chore(cr-45/task-9): Sync AGENTS lifecycle guidance with CR-45 trust/task UX
+    
+    Task: #9 Sync AGENTS lifecycle guidance with CR-45 trust/task UX
+    CR: 45 Trust UX smoothing primitives
+    
+    Sophia-CR: 45
+    Sophia-CR-UID: cr_7d2c57e5-2865-4762-a42c-daa7a0336c87
+    Sophia-Base-Ref: main
+    Sophia-Base-Commit: dcc5a01daab131c53b098fe0a9b8ad260cb9ad7c
+    Sophia-Branch: codex/cr-45-trust-ux-smoothing-primitives
+    Sophia-Branch-Scheme: human_alias_v1
+    Sophia-Parent-CR: 44
+    Sophia-Task-Scope-Mode: path
+    Sophia-Task: 9
+    Sophia-Intent: Trust UX smoothing primitives
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 78b9355..db5c5b7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -20,14 +20,14 @@ Recommended daily flow (intent-first):
+    `--risk-critical-scope <prefix> --risk-tier-hint <low|medium|high> --risk-rationale "..."`
+ 3. `sophia cr task add <id> "<subtask>"`
+ 4. `sophia cr task contract set <id> <task-id> --intent "..." --acceptance "..." --scope <prefix>`
+-5. implement on `sophia/cr-<id>`
++5. implement on the active CR branch (typically via `sophia cr switch <id>`)
+ 6. `sophia cr task done <id> <task-id> --from-contract` (preferred checkpoint from task contract scope)
+    Optional hunk flow:
+    `sophia cr task chunk list <id> <task-id> [--path <file>] [--json]`
+    `sophia cr task done <id> <task-id> --patch-file <patch-file>`
+ 7. `sophia cr validate <id>` (read-only by default; add `--record` to append validation audit event)
+-8. `sophia cr review <id>` (use Trust verdict/required actions as primary metadata confidence signal; diff deep-dive becomes optional when trust is strong; hard-fail means `validation errors > 0` or missing required CR contract fields, and evidence signals come from scope drift, validation warnings/errors, task checkpoints, tests/dependencies touched, and delegated blockers)
+-9. optional machine-readable checks: `sophia cr status <id> --json`, `sophia cr validate <id> --json`, `sophia doctor --json`
++8. `sophia cr review <id>` (use Trust verdict/required_actions as deterministic confidence signal; treat `attention_actions` as non-blocking improvement guidance; hard-fail means `validation errors > 0` or missing required CR contract fields, and evidence signals come from scope drift, validation warnings/errors, task checkpoints, tests/dependencies touched, and delegated blockers)
++9. optional machine-readable checks: `sophia cr status <id> --json`, `sophia cr validate <id> --json`, `sophia cr check status <id> --json`, `sophia doctor --json`
+ 10. `sophia cr merge <id>`
+ 11. if merge conflicts occur:
+    `sophia cr merge status <id>`
+@@ -65,7 +65,7 @@ Recommended daily flow (intent-first):
+ - Set task contracts (`cr task contract`) before task completion; `task done` is blocked if missing.
+ - Task completion creates checkpoint commits via `sophia cr task done` and requires explicit scope mode (`--from-contract`, `--path`, `--patch-file`, or `--all`).
+ - Prefer `--from-contract` to keep staging aligned with task scope declarations.
+-- Use `--no-checkpoint` for metadata-only completion; use `--all` only when full-stage behavior is intended.
++- Use `--no-checkpoint --no-checkpoint-reason "<why>"` for metadata-only completion; use `--all` only when full-stage behavior is intended.
+ - Pre-staged index changes are rejected before checkpointing to prevent accidental scope drift.
+ - Merge is validation-gated; use `--override-reason` only for audited emergency bypasses.
+ - During unresolved merge state, mutating CR commands are blocked until `cr merge abort` or `cr merge resume` completes.
+
+commit 9e1e34e0956a25adbb2735bbcf7210bb0c5841b0
+Author: Author 1 [0c2e3a]
+Date:   2026-02-18 21:03:37 +0800
+
+    chore(cr-41/task-10): Update CLI help/docs and Sophia skill guidance to reflect final behavior
+    
+    Task: #10 Update CLI help/docs and Sophia skill guidance to reflect final behavior
+    CR: 41 LLM-first JSON coverage and CLI UX consistency
+    
+    Sophia-CR: 41
+    Sophia-CR-UID: cr_65f5662d-d012-494f-b296-a5a2137d321f
+    Sophia-Base-Ref: main
+    Sophia-Base-Commit: 0bbc06033bf331771639381ef601515f2f49aeb7
+    Sophia-Task-Scope-Mode: path
+    Sophia-Task: 10
+    Sophia-Intent: LLM-first JSON coverage and CLI UX consistency
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c4cb0ad..78b9355 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -25,9 +25,9 @@ Recommended daily flow (intent-first):
+    Optional hunk flow:
+    `sophia cr task chunk list <id> <task-id> [--path <file>] [--json]`
+    `sophia cr task done <id> <task-id> --patch-file <patch-file>`
+-7. `sophia cr validate <id>`
++7. `sophia cr validate <id>` (read-only by default; add `--record` to append validation audit event)
+ 8. `sophia cr review <id>` (use Trust verdict/required actions as primary metadata confidence signal; diff deep-dive becomes optional when trust is strong; hard-fail means `validation errors > 0` or missing required CR contract fields, and evidence signals come from scope drift, validation warnings/errors, task checkpoints, tests/dependencies touched, and delegated blockers)
+-9. optional machine-readable checks: `sophia cr status <id> --json`, `sophia cr validate <id> --json`
++9. optional machine-readable checks: `sophia cr status <id> --json`, `sophia cr validate <id> --json`, `sophia doctor --json`
+ 10. `sophia cr merge <id>`
+ 11. if merge conflicts occur:
+    `sophia cr merge status <id>`
+
+commit 3dd6f479f0e90fae9f3663e0422daf775b0e59f7
+Author: Author 1 [0c2e3a]
+Date:   2026-02-18 02:20:40 +0800
+
+    chore(cr-29/task-8): Add tests and docs for merge recovery workflow
+    
+    Task: #8 Add tests and docs for merge recovery workflow
+    CR: 29 Merge conflict recovery primitive (status/abort/resume)
+    
+    Sophia-CR: 29
+    Sophia-CR-UID: cr_43982356-3adb-49a5-a761-c8953307f0f2
+    Sophia-Base-Ref: main
+    Sophia-Base-Commit: 36554341f98dc8bbdfcc41900d64c7057d8dd085
+    Sophia-Task-Scope-Mode: path
+    Sophia-Task: 8
+    Sophia-Intent: Merge conflict recovery primitive (status/abort/resume)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ac4ba54..c4cb0ad 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -29,8 +29,11 @@ Recommended daily flow (intent-first):
+ 8. `sophia cr review <id>` (use Trust verdict/required actions as primary metadata confidence signal; diff deep-dive becomes optional when trust is strong; hard-fail means `validation errors > 0` or missing required CR contract fields, and evidence signals come from scope drift, validation warnings/errors, task checkpoints, tests/dependencies touched, and delegated blockers)
+ 9. optional machine-readable checks: `sophia cr status <id> --json`, `sophia cr validate <id> --json`
+ 10. `sophia cr merge <id>`
+-11. stacked flows when needed: `sophia cr restack <id>` or `sophia cr base set <id> --ref <git-ref> [--rebase]`
+-12. optional delegated stacking:
++11. if merge conflicts occur:
++   `sophia cr merge status <id>`
++   resolve conflicts + `sophia cr merge resume <id>` or `sophia cr merge abort <id>`
++12. stacked flows when needed: `sophia cr restack <id>` or `sophia cr base set <id> --ref <git-ref> [--rebase]`
++13. optional delegated stacking:
+    `sophia cr task delegate <parent-cr-id> <task-id> --child <child-cr-id>`
+    `sophia cr stack [<id>] [--json]`
+ 
+@@ -65,6 +68,7 @@ Recommended daily flow (intent-first):
+ - Use `--no-checkpoint` for metadata-only completion; use `--all` only when full-stage behavior is intended.
+ - Pre-staged index changes are rejected before checkpointing to prevent accidental scope drift.
+ - Merge is validation-gated; use `--override-reason` only for audited emergency bypasses.
++- During unresolved merge state, mutating CR commands are blocked until `cr merge abort` or `cr merge resume` completes.
+ - For non-delegated stacked CRs, merge parents before children unless an audited override is explicitly required.
+ - Delegated child CRs may merge before parent when explicitly linked via `cr task delegate`; parent merge remains blocked until delegated children are merged.
+ - PRs should include:
+@@ -76,4 +80,4 @@ Recommended daily flow (intent-first):
+ - `.sophia/` is local-first workflow state and is ignored in Git by default.
+ - If local metadata is missing/out-of-sync, run `sophia repair`.
+ - `_docs/` is local/internal and ignored via `.gitignore`.
+-- Current milestone: CR-22 (YAML plan apply for CR setup, dry-run previews, and init template seeding).
++- Current milestone: CR-29 (merge conflict recovery primitive with deterministic status/abort/resume).
+
+commit f3f5d48e4a54d81a4439092c5e8218a8947eb4ba
+Author: Author 1 [0c2e3a]
+Date:   2026-02-17 23:18:52 +0800
+
+    chore(cr-24/task-5): Define trust evidence signals in one explicit sentence
+    
+    Task: #5 Define trust evidence signals in one explicit sentence
+    CR: 24 Trust envelope in cr review (diff-optional confidence)
+    
+    Sophia-CR: 24
+    Sophia-CR-UID: cr_fa3d013d-4f13-47a7-afdb-34a535d79777
+    Sophia-Base-Ref: main
+    Sophia-Base-Commit: 3a81bbdd6447e6c680e9668710f4b1a169d8ccf1
+    Sophia-Task-Scope-Mode: task_contract
+    Sophia-Task: 5
+    Sophia-Intent: Trust envelope in cr review (diff-optional confidence)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1a63c2a..ac4ba54 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -26,7 +26,7 @@ Recommended daily flow (intent-first):
+    `sophia cr task chunk list <id> <task-id> [--path <file>] [--json]`
+    `sophia cr task done <id> <task-id> --patch-file <patch-file>`
+ 7. `sophia cr validate <id>`
+-8. `sophia cr review <id>` (use Trust verdict/required actions as primary metadata confidence signal; diff deep-dive becomes optional when trust is strong)
++8. `sophia cr review <id>` (use Trust verdict/required actions as primary metadata confidence signal; diff deep-dive becomes optional when trust is strong; hard-fail means `validation errors > 0` or missing required CR contract fields, and evidence signals come from scope drift, validation warnings/errors, task checkpoints, tests/dependencies touched, and delegated blockers)
+ 9. optional machine-readable checks: `sophia cr status <id> --json`, `sophia cr validate <id> --json`
+ 10. `sophia cr merge <id>`
+ 11. stacked flows when needed: `sophia cr restack <id>` or `sophia cr base set <id> --ref <git-ref> [--rebase]`
+
+commit 879c9008bd73f0a73fd502f5a25b8b418a145593
+Author: Author 1 [0c2e3a]
+Date:   2026-02-17 23:12:34 +0800
+
+    chore(cr-24/task-3): Add trust tests and documentation
+    
+    Task: #3 Add trust tests and documentation
+    CR: 24 Trust envelope in cr review (diff-optional confidence)
+    
+    Sophia-CR: 24
+    Sophia-CR-UID: cr_fa3d013d-4f13-47a7-afdb-34a535d79777
+    Sophia-Base-Ref: main
+    Sophia-Base-Commit: 3a81bbdd6447e6c680e9668710f4b1a169d8ccf1
+    Sophia-Task-Scope-Mode: task_contract
+    Sophia-Task: 3
+    Sophia-Intent: Trust envelope in cr review (diff-optional confidence)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index cdaae8d..1a63c2a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -26,7 +26,7 @@ Recommended daily flow (intent-first):
+    `sophia cr task chunk list <id> <task-id> [--path <file>] [--json]`
+    `sophia cr task done <id> <task-id> --patch-file <patch-file>`
+ 7. `sophia cr validate <id>`
+-8. `sophia cr review <id>`
++8. `sophia cr review <id>` (use Trust verdict/required actions as primary metadata confidence signal; diff deep-dive becomes optional when trust is strong)
+ 9. optional machine-readable checks: `sophia cr status <id> --json`, `sophia cr validate <id> --json`
+ 10. `sophia cr merge <id>`
+ 11. stacked flows when needed: `sophia cr restack <id>` or `sophia cr base set <id> --ref <git-ref> [--rebase]`
+
+commit 5015de416b0129c3ac46427b5adda1ef334ee364
+Author: Author 1 [0c2e3a]
+Date:   2026-02-17 22:20:47 +0800
+
+    chore(cr-22/task-3): Add tests, init template seed, and docs
+    
+    Task: #3 Add tests, init template seed, and docs
+    CR: 22 YAML plan apply for CR setup
+    
+    Sophia-CR: 22
+    Sophia-CR-UID: cr_28bfa90f-d61f-492f-9645-d8ed2fcc9daa
+    Sophia-Base-Ref: sophia/cr-21
+    Sophia-Base-Commit: 5bc9327783c77f5134ef343553c49ff460298991
+    Sophia-Task-Scope-Mode: path
+    Sophia-Task: 3
+    Sophia-Intent: YAML plan apply for CR setup
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7bd75c5..cdaae8d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -7,6 +7,9 @@
+ - `go vet ./...`: run static checks before committing.
+ 
+ Recommended daily flow (intent-first):
++0. optional declarative setup for LLMs/humans:
++   `sophia cr apply --file <plan.yaml> [--dry-run] [--json] [--keep-file]`
++   Template seed is available at `.sophia/cr-plan.sample.yaml` after `sophia init`.
+ 1. `sophia cr add "<title>" --description "<why>"`
+    Optional stacked/multi-base forms:
+    `sophia cr add "<title>" --base <git-ref>`
+@@ -73,4 +76,4 @@ Recommended daily flow (intent-first):
+ - `.sophia/` is local-first workflow state and is ignored in Git by default.
+ - If local metadata is missing/out-of-sync, run `sophia repair`.
+ - `_docs/` is local/internal and ignored via `.gitignore`.
+-- Current milestone: CR-20 (CR-native child delegation, stack topology visibility, and delegated merge blockers).
++- Current milestone: CR-22 (YAML plan apply for CR setup, dry-run previews, and init template seeding).
+
+commit 2d5f7eb35e88233b3f79102127cd6926272b3fea
+Author: Author 1 [0c2e3a]
+Date:   2026-02-17 21:44:44 +0800
+
+    chore(cr-21/task-3): Update tests and docs for contract-driven impact signals
+    
+    Task: #3 Update tests and docs for contract-driven impact signals
+    CR: 21 Contract-driven impact signals (remove hardcoded critical prefixes)
+    
+    Sophia-CR: 21
+    Sophia-CR-UID: cr_7213cfcd-d899-434f-92ce-db9b016d120e
+    Sophia-Base-Ref: main
+    Sophia-Base-Commit: f56f01b0fdc6370f873db1de4928391cdbaf6949
+    Sophia-Task-Scope-Mode: path
+    Sophia-Task: 3
+    Sophia-Intent: Contract-driven impact signals (remove hardcoded critical prefixes)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 33993eb..7bd75c5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -13,6 +13,8 @@ Recommended daily flow (intent-first):
+    `sophia cr add "<title>" --parent <cr-id>`
+    `sophia cr child add "<title>" --description "<why>"`
+ 2. `sophia cr contract set <id> --why "..." --scope <prefix> ...`
++   Optional risk hints:
++   `--risk-critical-scope <prefix> --risk-tier-hint <low|medium|high> --risk-rationale "..."`
+ 3. `sophia cr task add <id> "<subtask>"`
+ 4. `sophia cr task contract set <id> <task-id> --intent "..." --acceptance "..." --scope <prefix>`
+ 5. implement on `sophia/cr-<id>`
+
+commit 6a40e01a1e8c866a5c93d8f3d1899736d02f30ea
+Author: Author 1 [0c2e3a]
+Date:   2026-02-17 21:19:03 +0800
+
+    chore(cr-20/task-3): Add tests and docs for CR-native delegated stack workflow
+    
+    Task: #3 Add tests and docs for CR-native delegated stack workflow
+    CR: 20 CR-native child delegation and stack UX
+    
+    Sophia-CR: 20
+    Sophia-CR-UID: cr_0a34cc99-dfd2-4b31-97a7-909b8f96e5dd
+    Sophia-Base-Ref: main
+    Sophia-Base-Commit: d1008dc75448c20b1feadb694b85375c8cc8ddf1
+    Sophia-Task-Scope-Mode: path
+    Sophia-Task: 3
+    Sophia-Intent: CR-native child delegation and stack UX
+
+diff --git a/AGENTS.md b/AGENTS.md
+index cade971..33993eb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -11,6 +11,7 @@ Recommended daily flow (intent-first):
+    Optional stacked/multi-base forms:
+    `sophia cr add "<title>" --base <git-ref>`
+    `sophia cr add "<title>" --parent <cr-id>`
++   `sophia cr child add "<title>" --description "<why>"`
+ 2. `sophia cr contract set <id> --why "..." --scope <prefix> ...`
+ 3. `sophia cr task add <id> "<subtask>"`
+ 4. `sophia cr task contract set <id> <task-id> --intent "..." --acceptance "..." --scope <prefix>`
+@@ -24,6 +25,9 @@ Recommended daily flow (intent-first):
+ 9. optional machine-readable checks: `sophia cr status <id> --json`, `sophia cr validate <id> --json`
+ 10. `sophia cr merge <id>`
+ 11. stacked flows when needed: `sophia cr restack <id>` or `sophia cr base set <id> --ref <git-ref> [--rebase]`
++12. optional delegated stacking:
++   `sophia cr task delegate <parent-cr-id> <task-id> --child <child-cr-id>`
++   `sophia cr stack [<id>] [--json]`
+ 
+ ## Coding Style & Naming Conventions
+ - Language: Go (module `sophia`).
+@@ -56,7 +60,8 @@ Recommended daily flow (intent-first):
+ - Use `--no-checkpoint` for metadata-only completion; use `--all` only when full-stage behavior is intended.
+ - Pre-staged index changes are rejected before checkpointing to prevent accidental scope drift.
+ - Merge is validation-gated; use `--override-reason` only for audited emergency bypasses.
+-- For stacked CRs, merge parents before children unless an audited override is explicitly required.
++- For non-delegated stacked CRs, merge parents before children unless an audited override is explicitly required.
++- Delegated child CRs may merge before parent when explicitly linked via `cr task delegate`; parent merge remains blocked until delegated children are merged.
+ - PRs should include:
+   - intent summary (what/why)
+   - key command outputs (`go test`, `go vet`, `sophia cr review`)
+@@ -66,4 +71,4 @@ Recommended daily flow (intent-first):
+ - `.sophia/` is local-first workflow state and is ignored in Git by default.
+ - If local metadata is missing/out-of-sync, run `sophia repair`.
+ - `_docs/` is local/internal and ignored via `.gitignore`.
+-- Current milestone: CR-16 (hunk-scoped checkpoints, chunk discovery, and chunk metadata validation/read hardening).
++- Current milestone: CR-20 (CR-native child delegation, stack topology visibility, and delegated merge blockers).
+
+commit 0c37a9496994df61a88f7b2efef70a7e28e5503e
+Author: Author 1 [0c2e3a]
+Date:   2026-02-17 20:18:46 +0800
+
+    chore(cr-16/task-3): Update docs and workflow script for patch-file and chunk-list workflows
+    
+    Task: #3 Update docs and workflow script for patch-file and chunk-list workflows
+    CR: 16 Chunk metadata validation and docs hardening
+    
+    Sophia-CR: 16
+    Sophia-CR-UID: cr_dcb3784b-a238-4fed-b00b-3d3583a63137
+    Sophia-Base-Ref: main
+    Sophia-Base-Commit: 43945723b8989a5eaa8fa03161eac02374022259
+    Sophia-Parent-CR: 15
+    Sophia-Task-Scope-Mode: path
+    Sophia-Task: 3
+    Sophia-Intent: Chunk metadata validation and docs hardening
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8b3d3fb..cade971 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -16,6 +16,9 @@ Recommended daily flow (intent-first):
+ 4. `sophia cr task contract set <id> <task-id> --intent "..." --acceptance "..." --scope <prefix>`
+ 5. implement on `sophia/cr-<id>`
+ 6. `sophia cr task done <id> <task-id> --from-contract` (preferred checkpoint from task contract scope)
++   Optional hunk flow:
++   `sophia cr task chunk list <id> <task-id> [--path <file>] [--json]`
++   `sophia cr task done <id> <task-id> --patch-file <patch-file>`
+ 7. `sophia cr validate <id>`
+ 8. `sophia cr review <id>`
+ 9. optional machine-readable checks: `sophia cr status <id> --json`, `sophia cr validate <id> --json`
+@@ -48,7 +51,7 @@ Recommended daily flow (intent-first):
+ - Use Sophia as the primary workflow interface (`cr`, `task`, `note`, `review`, `merge`, `repair`).
+ - Use contract and risk commands (`cr contract`, `cr impact`, `cr validate`) before merge.
+ - Set task contracts (`cr task contract`) before task completion; `task done` is blocked if missing.
+-- Task completion creates checkpoint commits via `sophia cr task done` and requires explicit scope mode (`--from-contract`, `--path`, or `--all`).
++- Task completion creates checkpoint commits via `sophia cr task done` and requires explicit scope mode (`--from-contract`, `--path`, `--patch-file`, or `--all`).
+ - Prefer `--from-contract` to keep staging aligned with task scope declarations.
+ - Use `--no-checkpoint` for metadata-only completion; use `--all` only when full-stage behavior is intended.
+ - Pre-staged index changes are rejected before checkpointing to prevent accidental scope drift.
+@@ -63,4 +66,4 @@ Recommended daily flow (intent-first):
+ - `.sophia/` is local-first workflow state and is ignored in Git by default.
+ - If local metadata is missing/out-of-sync, run `sophia repair`.
+ - `_docs/` is local/internal and ignored via `.gitignore`.
+-- Current milestone: CR-13 (stacked and multi-base change requests: parent/child CRs, per-CR base refs, restack/base-set flows).
++- Current milestone: CR-16 (hunk-scoped checkpoints, chunk discovery, and chunk metadata validation/read hardening).
+
+commit b1f38788e9fd4d237e011e4283c1c1a1b8233b0c
+Author: Author 1 [0c2e3a]
+Date:   2026-02-17 19:47:41 +0800
+
+    chore(cr-13/task-7): Add tests and docs for stacked/multi-base workflows
+    
+    Task: #7 Add tests and docs for stacked/multi-base workflows
+    CR: 13 Stacked and multi-base change requests
+    
+    Sophia-CR: 13
+    Sophia-CR-UID: cr_cd1ee33e-511b-43b7-bf65-f41e3cba8b03
+    Sophia-Base-Ref: main
+    Sophia-Base-Commit: 0626ffc77ccf63fe5cc96216960bd708ba0cf010
+    Sophia-Task: 7
+    Sophia-Intent: Stacked and multi-base change requests
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d9a7a48..8b3d3fb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,6 +8,9 @@
+ 
+ Recommended daily flow (intent-first):
+ 1. `sophia cr add "<title>" --description "<why>"`
++   Optional stacked/multi-base forms:
++   `sophia cr add "<title>" --base <git-ref>`
++   `sophia cr add "<title>" --parent <cr-id>`
+ 2. `sophia cr contract set <id> --why "..." --scope <prefix> ...`
+ 3. `sophia cr task add <id> "<subtask>"`
+ 4. `sophia cr task contract set <id> <task-id> --intent "..." --acceptance "..." --scope <prefix>`
+@@ -17,6 +20,7 @@ Recommended daily flow (intent-first):
+ 8. `sophia cr review <id>`
+ 9. optional machine-readable checks: `sophia cr status <id> --json`, `sophia cr validate <id> --json`
+ 10. `sophia cr merge <id>`
++11. stacked flows when needed: `sophia cr restack <id>` or `sophia cr base set <id> --ref <git-ref> [--rebase]`
+ 
+ ## Coding Style & Naming Conventions
+ - Language: Go (module `sophia`).
+@@ -49,6 +53,7 @@ Recommended daily flow (intent-first):
+ - Use `--no-checkpoint` for metadata-only completion; use `--all` only when full-stage behavior is intended.
+ - Pre-staged index changes are rejected before checkpointing to prevent accidental scope drift.
+ - Merge is validation-gated; use `--override-reason` only for audited emergency bypasses.
++- For stacked CRs, merge parents before children unless an audited override is explicitly required.
+ - PRs should include:
+   - intent summary (what/why)
+   - key command outputs (`go test`, `go vet`, `sophia cr review`)
+@@ -58,4 +63,4 @@ Recommended daily flow (intent-first):
+ - `.sophia/` is local-first workflow state and is ignored in Git by default.
+ - If local metadata is missing/out-of-sync, run `sophia repair`.
+ - `_docs/` is local/internal and ignored via `.gitignore`.
+-- Current milestone: CR-10 (agent-grade git abstraction surfaces: why/status/json/from-contract checkpointing).
++- Current milestone: CR-13 (stacked and multi-base change requests: parent/child CRs, per-CR base refs, restack/base-set flows).
+
+commit 565edd20b28322bfe48f869297c7356d3d0b755f
+Author: Author 1 [0c2e3a]
+Date:   2026-02-17 18:09:57 +0800
+
+    chore(cr-10/task-5): Finalize AGENTS.md CR-10 workflow docs
+    
+    Task: #5 Finalize AGENTS.md CR-10 workflow docs
+    CR: 10 Agent-grade git abstraction surfaces
+    
+    Sophia-CR: 10
+    Sophia-Task: 5
+    Sophia-Intent: Agent-grade git abstraction surfaces
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 427cb75..d9a7a48 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -12,10 +12,11 @@ Recommended daily flow (intent-first):
+ 3. `sophia cr task add <id> "<subtask>"`
+ 4. `sophia cr task contract set <id> <task-id> --intent "..." --acceptance "..." --scope <prefix>`
+ 5. implement on `sophia/cr-<id>`
+-6. `sophia cr task done <id> <task-id> --path <file> [--path <file>...]` (default checkpoint commit with explicit scope)
++6. `sophia cr task done <id> <task-id> --from-contract` (preferred checkpoint from task contract scope)
+ 7. `sophia cr validate <id>`
+ 8. `sophia cr review <id>`
+-9. `sophia cr merge <id>`
++9. optional machine-readable checks: `sophia cr status <id> --json`, `sophia cr validate <id> --json`
++10. `sophia cr merge <id>`
+ 
+ ## Coding Style & Naming Conventions
+ - Language: Go (module `sophia`).
+@@ -43,7 +44,8 @@ Recommended daily flow (intent-first):
+ - Use Sophia as the primary workflow interface (`cr`, `task`, `note`, `review`, `merge`, `repair`).
+ - Use contract and risk commands (`cr contract`, `cr impact`, `cr validate`) before merge.
+ - Set task contracts (`cr task contract`) before task completion; `task done` is blocked if missing.
+-- Task completion creates checkpoint commits via `sophia cr task done` and now requires explicit scope (`--path` or `--all`).
++- Task completion creates checkpoint commits via `sophia cr task done` and requires explicit scope mode (`--from-contract`, `--path`, or `--all`).
++- Prefer `--from-contract` to keep staging aligned with task scope declarations.
+ - Use `--no-checkpoint` for metadata-only completion; use `--all` only when full-stage behavior is intended.
+ - Pre-staged index changes are rejected before checkpointing to prevent accidental scope drift.
+ - Merge is validation-gated; use `--override-reason` only for audited emergency bypasses.
+@@ -56,4 +58,4 @@ Recommended daily flow (intent-first):
+ - `.sophia/` is local-first workflow state and is ignored in Git by default.
+ - If local metadata is missing/out-of-sync, run `sophia repair`.
+ - `_docs/` is local/internal and ignored via `.gitignore`.
+-- Current milestone complete: CR-9 (task-level contract enforcement and drift visibility).
++- Current milestone: CR-10 (agent-grade git abstraction surfaces: why/status/json/from-contract checkpointing).
+
+commit 6c6489cdb0afb2acfd2cc23254feb4323717ae32
+Author: Author 1 [0c2e3a]
+Date:   2026-02-17 17:33:13 +0800
+
+    chore(cr-9/task-5): Add tests and update docs/skill guidance
+    
+    Task: #5 Add tests and update docs/skill guidance
+    CR: 9 Task-level contract enforcement and drift visibility
+    
+    Sophia-CR: 9
+    Sophia-Task: 5
+    Sophia-Intent: Task-level contract enforcement and drift visibility
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b7478d2..427cb75 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -10,11 +10,12 @@ Recommended daily flow (intent-first):
+ 1. `sophia cr add "<title>" --description "<why>"`
+ 2. `sophia cr contract set <id> --why "..." --scope <prefix> ...`
+ 3. `sophia cr task add <id> "<subtask>"`
+-4. implement on `sophia/cr-<id>`
+-5. `sophia cr task done <id> <task-id> --path <file> [--path <file>...]` (default checkpoint commit with explicit scope)
+-6. `sophia cr validate <id>`
+-7. `sophia cr review <id>`
+-8. `sophia cr merge <id>`
++4. `sophia cr task contract set <id> <task-id> --intent "..." --acceptance "..." --scope <prefix>`
++5. implement on `sophia/cr-<id>`
++6. `sophia cr task done <id> <task-id> --path <file> [--path <file>...]` (default checkpoint commit with explicit scope)
++7. `sophia cr validate <id>`
++8. `sophia cr review <id>`
++9. `sophia cr merge <id>`
+ 
+ ## Coding Style & Naming Conventions
+ - Language: Go (module `sophia`).
+@@ -41,6 +42,7 @@ Recommended daily flow (intent-first):
+   - Feature commits: `feat: ...`
+ - Use Sophia as the primary workflow interface (`cr`, `task`, `note`, `review`, `merge`, `repair`).
+ - Use contract and risk commands (`cr contract`, `cr impact`, `cr validate`) before merge.
++- Set task contracts (`cr task contract`) before task completion; `task done` is blocked if missing.
+ - Task completion creates checkpoint commits via `sophia cr task done` and now requires explicit scope (`--path` or `--all`).
+ - Use `--no-checkpoint` for metadata-only completion; use `--all` only when full-stage behavior is intended.
+ - Pre-staged index changes are rejected before checkpointing to prevent accidental scope drift.
+@@ -54,4 +56,4 @@ Recommended daily flow (intent-first):
+ - `.sophia/` is local-first workflow state and is ignored in Git by default.
+ - If local metadata is missing/out-of-sync, run `sophia repair`.
+ - `_docs/` is local/internal and ignored via `.gitignore`.
+-- Current milestone: CR-8 (intent contract, impact validation, merge guardrails).
++- Current milestone complete: CR-9 (task-level contract enforcement and drift visibility).
+
+commit dec0fc9d17668e4a3407746a3e40b4f8a4d4604e
+Author: Author 1 [0c2e3a]
+Date:   2026-02-17 17:18:28 +0800
+
+    chore(cr-8/task-5): Add tests and update docs/skill guidance
+    
+    Task: #5 Add tests and update docs/skill guidance
+    CR: 8 Intent contract, impact validation, and merge guardrails
+    
+    Sophia-CR: 8
+    Sophia-Task: 5
+    Sophia-Intent: Intent contract, impact validation, and merge guardrails
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 09e634c..b7478d2 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,11 +8,13 @@
+ 
+ Recommended daily flow (intent-first):
+ 1. `sophia cr add "<title>" --description "<why>"`
+-2. `sophia cr task add <id> "<subtask>"`
+-3. implement on `sophia/cr-<id>`
+-4. `sophia cr task done <id> <task-id> --path <file> [--path <file>...]` (default checkpoint commit with explicit scope)
+-5. `sophia cr review <id>`
+-6. `sophia cr merge <id>`
++2. `sophia cr contract set <id> --why "..." --scope <prefix> ...`
++3. `sophia cr task add <id> "<subtask>"`
++4. implement on `sophia/cr-<id>`
++5. `sophia cr task done <id> <task-id> --path <file> [--path <file>...]` (default checkpoint commit with explicit scope)
++6. `sophia cr validate <id>`
++7. `sophia cr review <id>`
++8. `sophia cr merge <id>`
+ 
+ ## Coding Style & Naming Conventions
+ - Language: Go (module `sophia`).
+@@ -38,9 +40,11 @@ Recommended daily flow (intent-first):
+   - Maintenance commits: `chore: ...`
+   - Feature commits: `feat: ...`
+ - Use Sophia as the primary workflow interface (`cr`, `task`, `note`, `review`, `merge`, `repair`).
++- Use contract and risk commands (`cr contract`, `cr impact`, `cr validate`) before merge.
+ - Task completion creates checkpoint commits via `sophia cr task done` and now requires explicit scope (`--path` or `--all`).
+ - Use `--no-checkpoint` for metadata-only completion; use `--all` only when full-stage behavior is intended.
+ - Pre-staged index changes are rejected before checkpointing to prevent accidental scope drift.
++- Merge is validation-gated; use `--override-reason` only for audited emergency bypasses.
+ - PRs should include:
+   - intent summary (what/why)
+   - key command outputs (`go test`, `go vet`, `sophia cr review`)
+@@ -50,4 +54,4 @@ Recommended daily flow (intent-first):
+ - `.sophia/` is local-first workflow state and is ignored in Git by default.
+ - If local metadata is missing/out-of-sync, run `sophia repair`.
+ - `_docs/` is local/internal and ignored via `.gitignore`.
+-- Current milestone: CR-7 (task-scoped checkpoint staging, file-level).
++- Current milestone: CR-8 (intent contract, impact validation, merge guardrails).
+
+commit 05692ab197b234626f0b7889ff74ce9fa2b67a61
+Author: Author 1 [0c2e3a]
+Date:   2026-02-17 16:54:36 +0800
+
+    chore(cr-7/task-4): Update README, AGENTS, _docs, and Sophia skill docs
+    
+    Task: #4 Update README, AGENTS, _docs, and Sophia skill docs
+    CR: 7 Task-scoped checkpoint staging
+    
+    Sophia-CR: 7
+    Sophia-Task: 4
+    Sophia-Intent: Task-scoped checkpoint staging
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 80ee80c..09e634c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -10,7 +10,7 @@ Recommended daily flow (intent-first):
+ 1. `sophia cr add "<title>" --description "<why>"`
+ 2. `sophia cr task add <id> "<subtask>"`
+ 3. implement on `sophia/cr-<id>`
+-4. `sophia cr task done <id> <task-id>` (default checkpoint commit; stages all current changes)
++4. `sophia cr task done <id> <task-id> --path <file> [--path <file>...]` (default checkpoint commit with explicit scope)
+ 5. `sophia cr review <id>`
+ 6. `sophia cr merge <id>`
+ 
+@@ -38,8 +38,9 @@ Recommended daily flow (intent-first):
+   - Maintenance commits: `chore: ...`
+   - Feature commits: `feat: ...`
+ - Use Sophia as the primary workflow interface (`cr`, `task`, `note`, `review`, `merge`, `repair`).
+-- Task completion can create checkpoint commits automatically via `sophia cr task done`; use `--no-checkpoint` only when needed.
+-- Checkpoint commits are repo-wide (`git add -A`) in CR-6; no hunk/line-scoped checkpointing yet.
++- Task completion creates checkpoint commits via `sophia cr task done` and now requires explicit scope (`--path` or `--all`).
++- Use `--no-checkpoint` for metadata-only completion; use `--all` only when full-stage behavior is intended.
++- Pre-staged index changes are rejected before checkpointing to prevent accidental scope drift.
+ - PRs should include:
+   - intent summary (what/why)
+   - key command outputs (`go test`, `go vet`, `sophia cr review`)
+@@ -49,4 +50,4 @@ Recommended daily flow (intent-first):
+ - `.sophia/` is local-first workflow state and is ignored in Git by default.
+ - If local metadata is missing/out-of-sync, run `sophia repair`.
+ - `_docs/` is local/internal and ignored via `.gitignore`.
+-- Current milestone: CR-6 (task-driven checkpoint commits).
++- Current milestone: CR-7 (task-scoped checkpoint staging, file-level).
+
+commit cabaf42b40b5562c10c55eb2ef3742c04e9a857d
+Author: Author 1 [0c2e3a]
+Date:   2026-02-17 16:39:27 +0800
+
+    docs(cr-6/task-4): docs: sync README/AGENTS and merge help text with CR-6 behavior
+    
+    Task: #4 docs: sync README/AGENTS and merge help text with CR-6 behavior
+    CR: 6 Task-driven checkpoint commits
+    
+    Sophia-CR: 6
+    Sophia-Task: 4
+    Sophia-Intent: Task-driven checkpoint commits
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 04bee18..80ee80c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,9 +8,11 @@
+ 
+ Recommended daily flow (intent-first):
+ 1. `sophia cr add "<title>" --description "<why>"`
+-2. implement + commit on `sophia/cr-<id>`
+-3. `sophia cr review <id>`
+-4. `sophia cr merge <id>`
++2. `sophia cr task add <id> "<subtask>"`
++3. implement on `sophia/cr-<id>`
++4. `sophia cr task done <id> <task-id>` (default checkpoint commit; stages all current changes)
++5. `sophia cr review <id>`
++6. `sophia cr merge <id>`
+ 
+ ## Coding Style & Naming Conventions
+ - Language: Go (module `sophia`).
+@@ -35,12 +37,16 @@ Recommended daily flow (intent-first):
+   - CR merge commits: `[CR-<id>] <intent title>`
+   - Maintenance commits: `chore: ...`
+   - Feature commits: `feat: ...`
+-- Use Sophia as the interface for work tracking; keep `.sophia/cr/*.yaml` in sync with code changes.
++- Use Sophia as the primary workflow interface (`cr`, `task`, `note`, `review`, `merge`, `repair`).
++- Task completion can create checkpoint commits automatically via `sophia cr task done`; use `--no-checkpoint` only when needed.
++- Checkpoint commits are repo-wide (`git add -A`) in CR-6; no hunk/line-scoped checkpointing yet.
+ - PRs should include:
+   - intent summary (what/why)
+   - key command outputs (`go test`, `go vet`, `sophia cr review`)
+   - notable behavior changes and edge cases covered
+ 
+ ## Repository-Specific Notes
+-- `.sophia/` is part of the workflow state and should be committed when changed.
++- `.sophia/` is local-first workflow state and is ignored in Git by default.
++- If local metadata is missing/out-of-sync, run `sophia repair`.
+ - `_docs/` is local/internal and ignored via `.gitignore`.
++- Current milestone: CR-6 (task-driven checkpoint commits).
+
+commit 9edccc2685b94988eca7b476ed760aad64eb5afd
+Author: Author 1 [0c2e3a]
+Date:   2026-02-17 16:00:46 +0800
+
+    [CR-4] Local metadata and clean merge defaults
+    
+    Intent:
+    Make Sophia local-first intent tracking with cleaner Git graph defaults: one CR commit, default branch cleanup, and fallback intent log from commit metadata.
+    
+    Subtasks:
+    - [x] #1 Checkpoint and commit CR-4 implementation changes
+    
+    Notes:
+    - Implemented CR-4 local metadata mode, merge fast-forward model with default branch deletion, doctor tracked/stale findings, and git-derived log fallback; migrated repo to ignore and untrack .sophia.
+    
+    Metadata:
+    - actor: Kevandrew <[email]>
+    - merged_at: 2026-02-17T08:00:45Z
+    
+    Sophia-CR: 4
+    Sophia-Intent: Local metadata and clean merge defaults
+    Sophia-Tasks: 1 completed
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..04bee18
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,46 @@
++# Repository Guidelines
++
++## Build, Test, and Development Commands
++- `go run ./cmd/sophia <command>`: run the CLI locally without building a binary.
++- `go build ./cmd/sophia`: compile the Sophia CLI entrypoint.
++- `go test ./...`: run all unit and integration tests.
++- `go vet ./...`: run static checks before committing.
++
++Recommended daily flow (intent-first):
++1. `sophia cr add "<title>" --description "<why>"`
++2. implement + commit on `sophia/cr-<id>`
++3. `sophia cr review <id>`
++4. `sophia cr merge <id>`
++
++## Coding Style & Naming Conventions
++- Language: Go (module `sophia`).
++- Format all edited Go files with `gofmt`.
++- Keep packages focused by layer:
++  - `internal/cli`: Cobra command wiring and output formatting
++  - `internal/service`: workflow and business logic
++  - `internal/gitx`: Git command integration
++  - `internal/store` and `internal/model`: persistence and types
++- Prefer capability-based file names (avoid milestone names like `plan2`).
++- Keep identifiers descriptive and stable; avoid abbreviations unless obvious.
++
++## Testing Guidelines
++- Test framework: Go `testing` package.
++- Test files use `*_test.go` naming and live near the code they verify.
++- Add service-level tests for workflow behavior and git edge cases (temp repos).
++- For new commands/features, add positive and failure-path tests.
++- Minimum pre-commit check: `go test ./... && go vet ./...`.
++
++## Commit & Pull Request Guidelines
++- Follow existing commit style:
++  - CR merge commits: `[CR-<id>] <intent title>`
++  - Maintenance commits: `chore: ...`
++  - Feature commits: `feat: ...`
++- Use Sophia as the interface for work tracking; keep `.sophia/cr/*.yaml` in sync with code changes.
++- PRs should include:
++  - intent summary (what/why)
++  - key command outputs (`go test`, `go vet`, `sophia cr review`)
++  - notable behavior changes and edge cases covered
++
++## Repository-Specific Notes
++- `.sophia/` is part of the workflow state and should be committed when changed.
++- `_docs/` is local/internal and ignored via `.gitignore`.

@@ -1,0 +1,3683 @@
+commit afec8caf9c36bf1610bca616482db37b7cdbefba
+Author: Author 11 [daca9f]
+Date:   2026-10-05 19:21:18 +0100
+
+    Rename Pi to Jeff-Code across the codebase (.pi -> .jeff, workflows, issue templates, docs)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a6a2c708..0f7bf653 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -47,11 +47,11 @@
+ - Hydrate/update locally with `npm install --ignore-scripts`; clean/CI-style with `npm ci --ignore-scripts`. Don't run lifecycle scripts unless the user asks.
+ - If dep metadata changes, refresh `package-lock.json` with `npm install --package-lock-only --ignore-scripts`.
+ - If `packages/coding-agent/npm-shrinkwrap.json` needs regen, run `node scripts/generate-coding-agent-shrinkwrap.mjs` (verify with `--check` or `npm run check`). New deps with lifecycle scripts require review and an explicit allowlist entry in that script; never add one silently.
+-- Pre-commit blocks lockfile commits unless `PI_ALLOW_LOCKFILE_CHANGE=1`. Don't bypass unless the user wants the lockfile change committed.
++- Pre-commit blocks lockfile commits unless `JEFF_ALLOW_LOCKFILE_CHANGE=1`. Don't bypass unless the user wants the lockfile change committed.
+ 
+ ## Git
+ 
+-Multiple pi sessions may be running in this cwd at the same time, each modifying different files. Git operations that touch unstaged, staged, or untracked files outside your own changes will stomp on other sessions' work. Follow these rules:
++Multiple Jeff-Code sessions may be running in this cwd at the same time, each modifying different files. Git operations that touch unstaged, staged, or untracked files outside your own changes will stomp on other sessions' work. Follow these rules:
+ 
+ Committing:
+ 
+@@ -95,9 +95,9 @@ When closing issues via commit:
+ 
+ - Include `fixes #<number>` or `closes #<number>` in the message so merging auto-closes the issue. For multiple issues, repeat the keyword per issue (`closes #1, closes #2`); a shared keyword (`closes #1, #2`) only closes the first.
+ 
+-## Testing pi Interactive Mode with tmux
++## Testing Jeff-Code Interactive Mode with tmux
+ 
+-For testing pi's interactive mode, load and follow [.pi/skills/interactive-testing.md](.pi/skills/interactive-testing.md).
++For testing Jeff-Code's interactive mode, load and follow [.jeff/skills/interactive-testing.md](.jeff/skills/interactive-testing.md).
+ 
+ ## Changelog
+ 
+@@ -113,12 +113,12 @@ Rules:
+ 
+ Attribution:
+ 
+-- Internal (from issues): `Fixed foo bar ([#123](https://github.com/earendil-works/pi/issues/123))`
+-- External contributions: `Added feature X ([#456](https://github.com/earendil-works/pi/pull/456) by [@username](https://github.com/username))`
++- Internal (from issues): `Fixed foo bar ([#123](https://github.com/firelex/jeff-code/issues/123))`
++- External contributions: `Added feature X ([#456](https://github.com/firelex/jeff-code/pull/456) by [@username](https://github.com/username))`
+ 
+ ## Releasing
+ 
+-For release preparation, publishing, verification, or recovery, load and follow [.pi/skills/release.md](.pi/skills/release.md).
++For release preparation, publishing, verification, or recovery, load and follow [.jeff/skills/release.md](.jeff/skills/release.md).
+ 
+ ## User Override
+ 
+
+commit 25cc5c7bf4cbc76b2e134c729eb8d57d521ed749
+Author: Author 10 [638690]
+Date:   2026-09-22 16:48:19 +0200
+
+    docs(coding-agent): refresh documentation (#9898)
+    
+    * docs(coding-agent): improve getting started documentation
+    
+    * docs(coding-agent): correct getting started details
+    
+    * docs(coding-agent): clarify SDK entry point
+    
+    * docs(coding-agent): restructure guides and references
+    
+    * docs(coding-agent): improve getting started guides
+    
+    * docs(coding-agent): refresh integration guides
+    
+    * docs(coding-agent): improve terminal and CLI guides
+    
+    * docs(coding-agent): refresh customisation guides
+    
+    * docs(coding-agent): clarify project trust terminology
+    
+    * docs(coding-agent): simplify customisation guidance
+    
+    * docs(coding-agent): improve runtime and reference guidance
+    
+    * Fix settings reference
+    
+    * feat(coding-agent): add Crowdin documentation sync
+    
+    * docs(coding-agent): separate CLI and slash command references
+    
+    * docs(coding-agent): correct compaction reference
+    
+    * docs(coding-agent): streamline package documentation
+    
+    * docs(coding-agent): split RPC reference documentation
+    
+    * Update configuration docs
+    
+    * Shorten config docs
+    
+    * docs(coding-agent): refine configuration references
+    
+    * docs(coding-agent): streamline settings reference
+    
+    * docs(coding-agent): clarify configuration reference
+    
+    * docs(coding-agent): clarify project trust exception
+    
+    * docs(coding-agent): simplify keybindings reference
+    
+    * docs(coding-agent): remove Crowdin integration
+    
+    * docs(coding-agent): turn themes reference into guide
+    
+    * docs(coding-agent): consolidate model and authentication docs
+    
+    * docs(tui): require Component.invalidate() (fixes #9358)
+    
+    * docs(coding-agent): document offline catalog behavior (fixes #8684)
+    
+    * docs(coding-agent): preserve established documentation routes
+    
+    * docs(coding-agent): reorganize documentation navigation
+    
+    * docs(coding-agent): correct audited behavior
+    
+    Clarify provider, session, local-model, Termux, TUI, SDK, debug, and extension behavior. Simplify the documentation audit to report only clear user-visible contradictions.
+    
+    * docs(coding-agent): fix broken documentation links
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 768db368..a6a2c708 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -19,6 +19,7 @@
+ - Inline single-line helpers that have only one call site.
+ - Check node_modules for external API types; don't guess.
+ - **No inline imports** (`await import()`, `import("pkg").Type`, dynamic type imports). Top-level imports only.
++- In `packages/coding-agent`, resolve package assets through helpers in `src/config.ts`. Do not use `__dirname` directly; the helpers account for source checkouts, npm installations, and standalone binaries.
+ - Never remove or downgrade code to fix type errors from outdated deps; upgrade the dep instead.
+ - Use only erasable TypeScript syntax (Node strip-only mode) in code checked by the root config (`packages/*/src`, `packages/*/test`, `packages/coding-agent/examples`): no parameter properties, `enum`, `namespace`/`module`, `import =`, `export =`, or other constructs needing JS emit. Use explicit fields with constructor assignments.
+ - Always ask before removing functionality or code that appears intentional.
+
+commit be26e32704f7cab048e2b356206350ef7ad65999
+Author: Author 8 [9542fa]
+Date:   2026-09-09 10:44:24 +0200
+
+    docs: extract interactive testing and release guidance into skills (#9370)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8cddcd94..768db368 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -96,16 +96,7 @@ When closing issues via commit:
+ 
+ ## Testing pi Interactive Mode with tmux
+ 
+-Run the TUI in a controlled terminal (from the repo root):
+-
+-```bash
+-tmux new-session -d -s pi-test -x 80 -y 24
+-tmux send-keys -t pi-test "./pi-test.sh" Enter
+-sleep 3 && tmux capture-pane -t pi-test -p     # capture after startup
+-tmux send-keys -t pi-test "your prompt here" Enter
+-tmux send-keys -t pi-test Escape               # special keys (also C-o for ctrl+o, etc.)
+-tmux kill-session -t pi-test
+-```
++For testing pi's interactive mode, load and follow [.pi/skills/interactive-testing.md](.pi/skills/interactive-testing.md).
+ 
+ ## Changelog
+ 
+@@ -126,43 +117,7 @@ Attribution:
+ 
+ ## Releasing
+ 
+-**Lockstep versioning**: all packages share one version; every release updates all together. `patch` = fixes + additions, `minor` = breaking changes. No major releases.
+-
+-1. **Update CHANGELOGs**: ask the user whether they ran the `/cl` prompt on the latest commit on `main`. If not, they must run `/cl` first to audit and update each package's `[Unreleased]` section before releasing.
+-
+-2. **Local smoke test**: build an unpublished release and smoke test from outside the repo (so it can't resolve workspace files):
+-   ```bash
+-   npm run release:local -- --out /tmp/pi-local-release --force
+-   cd /tmp
+-
+-   # Node package install smoke tests
+-   /tmp/pi-local-release/node/pi --help
+-   /tmp/pi-local-release/node/pi --version
+-   /tmp/pi-local-release/node/pi --list-models
+-   /tmp/pi-local-release/node/pi -p "Say exactly: ok"
+-   /tmp/pi-local-release/node/pi
+-
+-   # Bun binary smoke tests
+-   /tmp/pi-local-release/bun/pi --help
+-   /tmp/pi-local-release/bun/pi --version
+-   /tmp/pi-local-release/bun/pi --list-models
+-   /tmp/pi-local-release/bun/pi -p "Say exactly: ok"
+-   /tmp/pi-local-release/bun/pi
+-   ```
+-   Verify both Node and Bun startup, model/account listing, interactive startup, and at least one real prompt with the intended default provider. The bare commands `/tmp/pi-local-release/node/pi` and `/tmp/pi-local-release/bun/pi` start interactive mode; run each in tmux, submit a prompt, and wait for the model reply before considering the interactive smoke test passed. Failures are release blockers unless the user explicitly accepts the risk.
+-
+-3. **Run the release script**:
+-   ```bash
+-   PI_ALLOW_LOCKFILE_CHANGE=1 npm_config_min_release_age=0 npm run release:patch    # fixes + additions
+-   PI_ALLOW_LOCKFILE_CHANGE=1 npm_config_min_release_age=0 npm run release:minor    # breaking changes
+-   ```
+-   Use `npm_config_min_release_age=0` only for the release command. The repo's normal npm age gate can otherwise block the release lockfile refresh when the current workspace package version was published recently. Review any lockfile or shrinkwrap diffs the release creates before push.
+-
+-   The release script bumps all package versions, updates changelogs, regenerates release artifacts, runs `npm run check`, commits `Release vX.Y.Z`, tags `vX.Y.Z`, adds fresh `## [Unreleased]` changelog sections, commits `Add [Unreleased] section for next cycle`, then pushes `main` and the tag. Do not rerun the release script after a tag was pushed.
+-
+-4. **CI verifies and announces the npm release**: pushing the `vX.Y.Z` tag triggers `.github/workflows/build-binaries.yml`. The `publish-npm` job uses npm trusted publishing through GitHub Actions OIDC with environment `npm-publish`; no local `npm publish`, `npm whoami`, OTP, or WebAuthn flow is required. After publishing, `announce-pi-dev-release` verifies every public workspace package resolves at the exact release version and that its npm tarball is available, then writes the verified release marker to R2. `pi.dev/api/latest-version` reads that marker; it must never announce a release from npm before this job succeeds.
+-
+-5. **If CI publish or announcement fails**: inspect the failed job. The publish helper is idempotent and skips package versions already present on npm; the announcement job rechecks availability before updating the R2 marker. Rerun the failed job or workflow after fixing CI or transient npm issues. Do not rerun `npm run release:patch` or `npm run release:minor` for the same version.
++For release preparation, publishing, verification, or recovery, load and follow [.pi/skills/release.md](.pi/skills/release.md).
+ 
+ ## User Override
+ 
+
+commit aa23e784c647d713e775a8adcaf3c219e84f5068
+Author: Author 9 [5afb6a]
+Date:   2026-09-07 14:09:39 +0200
+
+    fix(coding-agent): update repository links to "earendil-works/pi" (#9278)
+    
+    - update repository links in prompts, docs, and code to use `earendil-works/pi` instead of `earendil-works/pi-mono`
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 12387d5d..8cddcd94 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -121,8 +121,8 @@ Rules:
+ 
+ Attribution:
+ 
+-- Internal (from issues): `Fixed foo bar ([#123](https://github.com/earendil-works/pi-mono/issues/123))`
+-- External contributions: `Added feature X ([#456](https://github.com/earendil-works/pi-mono/pull/456) by [@username](https://github.com/username))`
++- Internal (from issues): `Fixed foo bar ([#123](https://github.com/earendil-works/pi/issues/123))`
++- External contributions: `Added feature X ([#456](https://github.com/earendil-works/pi/pull/456) by [@username](https://github.com/username))`
+ 
+ ## Releasing
+ 
+
+commit e54d45d119c46e19be163d686c2733ade3469122
+Author: Author 8 [9542fa]
+Date:   2026-08-28 16:39:28 +0200
+
+    docs(coding-agent): remove issue-specific regression test placement rule (#8775)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 765f376b..12387d5d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -35,7 +35,7 @@
+   - `packages/tui` (`node:test`): `node --test test/specific.test.ts`
+ - If you create or modify a test file, run it and iterate on test or implementation until it passes.
+ - For `packages/coding-agent/test/suite/`, use `test/suite/harness.ts` + the faux provider. No real provider APIs, keys, or paid tokens.
+-- Put issue-specific regressions under `packages/coding-agent/test/suite/regressions/` named `<issue-number>-<short-slug>.test.ts`.
++- When regressions tests for fixing a github issue, add a comment with the github issue number next to the test.
+ - For ad-hoc scripts, `write` them to a temp file (e.g. `/tmp`), run, edit if needed, remove when done. Don't embed multi-line scripts in `bash` commands.
+ - Never commit unless the user asks.
+ 
+
+commit c36552212e898221cc9435cc78f4e1c443ecbbca
+Author: Author 5 [e6127a]
+Date:   2026-08-14 12:45:26 +0200
+
+    agents: Adjust rules for changelog entries
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 09eb963f..765f376b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -117,6 +117,7 @@ Rules:
+ 
+ - All new entries go under `## [Unreleased]`. Read the full section first and append to existing subsections; never duplicate them.
+ - Released version sections (e.g. `## [0.12.2]`) are immutable; never modify them.
++- Do not create changelog entries when working on a branch other than `main` or pull request
+ 
+ Attribution:
+ 
+
+commit 4fbdc63ca364844c0166d3d4eabafb5cf8e7c2f3
+Author: Author 1 [542d19]
+Date:   2026-08-07 22:55:48 +0200
+
+    docs: require clear concrete explanations
+
+diff --git a/AGENTS.md b/AGENTS.md
+index fb6446da..09eb963f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,6 +6,9 @@
+ - No emojis in commits, issues, PR comments, or code
+ - No fluff or cheerful filler text (e.g., "Thanks @user" not "Thanks so much @user!")
+ - Technical prose only, be direct
++- Use concise, clear, simple language. Define unavoidable jargon before using it.
++- Explain non-trivial designs and problems as: problem, concrete example or short trace, then solution. State why the solution is necessary and distinguish it from optional complexity.
++- Prefer concrete behavior and small illustrations over abstract summaries, dense terminology, or unexplained lists of changes.
+ - When the user asks a question, answer it first before making edits or running implementation commands.
+ - When responding to user feedback or an analysis, explicitly say whether you agree or disagree before saying what you changed.
+ 
+
+commit 79f72fccecd1465930516fffbb53bfbd5b430da3
+Author: Author 7 [a3a6ee]
+Date:   2026-08-07 06:23:06 +0100
+
+    docs(tui): Clarify TUI test runner and remove stale Vitest  config (#7732)
+    
+    * docs[tui]: clarify Node test runner guidance
+    
+    * docs[tui]: preserve test guidance wording
+    
+    * docs[tui]: keep runner guidance focused
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 74b62808..fb6446da 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -27,7 +27,9 @@
+ 
+ - After code changes (not docs): `npm run check` (full output, no tail). Fix all errors, warnings, and infos before committing. Does not run tests.
+ - Never run `npm run build` or `npm test` unless requested by the user.
+-- Never run the full vitest suite directly: it includes e2e tests that activate when endpoint/auth env vars are present. For all non-e2e tests, run `./test.sh` from the repo root. Otherwise run specific tests from the package root: `node ../../node_modules/vitest/dist/cli.js --run test/specific.test.ts`.
++- Never run the full vitest suite directly: it includes e2e tests that activate when endpoint/auth env vars are present. For all non-e2e tests, run `./test.sh` from the repo root. Otherwise run specific tests from the package root:
++  - Vitest: `node "$(git rev-parse --show-toplevel)/node_modules/vitest/dist/cli.js" --run test/specific.test.ts`
++  - `packages/tui` (`node:test`): `node --test test/specific.test.ts`
+ - If you create or modify a test file, run it and iterate on test or implementation until it passes.
+ - For `packages/coding-agent/test/suite/`, use `test/suite/harness.ts` + the faux provider. No real provider APIs, keys, or paid tokens.
+ - Put issue-specific regressions under `packages/coding-agent/test/suite/regressions/` named `<issue-number>-<short-slug>.test.ts`.
+
+commit 7d046bcf21cb934bc46cd374e531801454e558fc
+Author: Author 5 [e6127a]
+Date:   2026-08-06 22:36:26 +0200
+
+    fix(coding-agent): announce only verified npm releases
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4c3a12d9..74b62808 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -154,9 +154,9 @@ Attribution:
+ 
+    The release script bumps all package versions, updates changelogs, regenerates release artifacts, runs `npm run check`, commits `Release vX.Y.Z`, tags `vX.Y.Z`, adds fresh `## [Unreleased]` changelog sections, commits `Add [Unreleased] section for next cycle`, then pushes `main` and the tag. Do not rerun the release script after a tag was pushed.
+ 
+-4. **CI publishes npm packages**: pushing the `vX.Y.Z` tag triggers `.github/workflows/build-binaries.yml`. The `publish-npm` job uses npm trusted publishing through GitHub Actions OIDC with environment `npm-publish`; no local `npm publish`, `npm whoami`, OTP, or WebAuthn flow is required.
++4. **CI verifies and announces the npm release**: pushing the `vX.Y.Z` tag triggers `.github/workflows/build-binaries.yml`. The `publish-npm` job uses npm trusted publishing through GitHub Actions OIDC with environment `npm-publish`; no local `npm publish`, `npm whoami`, OTP, or WebAuthn flow is required. After publishing, `announce-pi-dev-release` verifies every public workspace package resolves at the exact release version and that its npm tarball is available, then writes the verified release marker to R2. `pi.dev/api/latest-version` reads that marker; it must never announce a release from npm before this job succeeds.
+ 
+-5. **If CI publish fails**: inspect the failed `publish-npm` job. The publish helper is idempotent and skips package versions already present on npm, so rerun the tag workflow after fixing CI or transient npm issues. Do not rerun `npm run release:patch` or `npm run release:minor` for the same version.
++5. **If CI publish or announcement fails**: inspect the failed job. The publish helper is idempotent and skips package versions already present on npm; the announcement job rechecks availability before updating the R2 marker. Rerun the failed job or workflow after fixing CI or transient npm issues. Do not rerun `npm run release:patch` or `npm run release:minor` for the same version.
+ 
+ ## User Override
+ 
+
+commit 221a842c136ab3af23aef9e70034af86061d27c1
+Author: Author 1 [542d19]
+Date:   2026-08-04 10:50:44 +0200
+
+    fix(coding-agent): update undici to 8.9.0 and brace-expansion to 5.0.9 for npm audit advisories
+    
+    Resolves GHSA-8xcm-r25x-g524, GHSA-4cwx-7wf7-3272, GHSA-m8rv-5g2x-5cg5,
+    GHSA-jr45-8vmc-qm54, GHSA-v3r7-h72x-cjcm, and GHSA-rgw5-rvv9-x895.
+    undici 8.10.0 is blocked by the npm min-release-age gate; 8.9.0 is the
+    first fixed 8.x release. Reviewed undici 8.6.0-8.9.0 release notes
+    against http-dispatcher usage; no breaking changes. Adds an AGENTS.md
+    rule requiring changelog review for future undici updates.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d653442f..4c3a12d9 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -37,6 +37,7 @@
+ ## Dependency and Install Security
+ 
+ - Treat npm dep and lockfile changes as reviewed code. Direct external deps stay pinned to exact versions.
++- When updating `undici`, you MUST read its changelog/release notes for the target version and evaluate whether any changes may affect functionality before applying the update.
+ - Hydrate/update locally with `npm install --ignore-scripts`; clean/CI-style with `npm ci --ignore-scripts`. Don't run lifecycle scripts unless the user asks.
+ - If dep metadata changes, refresh `package-lock.json` with `npm install --package-lock-only --ignore-scripts`.
+ - If `packages/coding-agent/npm-shrinkwrap.json` needs regen, run `node scripts/generate-coding-agent-shrinkwrap.mjs` (verify with `--check` or `npm run check`). New deps with lifecycle scripts require review and an explicit allowlist entry in that script; never add one silently.
+
+commit e4d6f45efe234e9609ab7535552c4ece262a3e9b
+Author: Author 6 [9a70be]
+Date:   2026-06-03 23:15:15 -0500
+
+    docs: document commit message format
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 729cb09e..d653442f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -52,6 +52,7 @@ Committing:
+ - Stage explicit paths (`git add <path1> <path2>`); never `git add -A` / `git add .`.
+ - Before committing, run `git status` and verify you are only staging your files.
+ - `packages/ai/src/models.generated.ts` may always be included alongside your files.
++- Message format: `{feat,fix,docs}[(ai,tui,agent,coding-agent)]: <commit message> (optionally multiple lines)`. Message is informative and concise.
+ 
+ Never run (destroys other agents' work or bypasses checks):
+ 
+
+commit 36515a3793279e98a62e5e39c731fe5419450e24
+Author: Author 1 [542d19]
+Date:   2026-05-30 01:47:26 +0200
+
+    Document release npm age gate override
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6686b5e1..729cb09e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -145,9 +145,11 @@ Attribution:
+ 
+ 3. **Run the release script**:
+    ```bash
+-   npm run release:patch    # fixes + additions
+-   npm run release:minor    # breaking changes
++   PI_ALLOW_LOCKFILE_CHANGE=1 npm_config_min_release_age=0 npm run release:patch    # fixes + additions
++   PI_ALLOW_LOCKFILE_CHANGE=1 npm_config_min_release_age=0 npm run release:minor    # breaking changes
+    ```
++   Use `npm_config_min_release_age=0` only for the release command. The repo's normal npm age gate can otherwise block the release lockfile refresh when the current workspace package version was published recently. Review any lockfile or shrinkwrap diffs the release creates before push.
++
+    The release script bumps all package versions, updates changelogs, regenerates release artifacts, runs `npm run check`, commits `Release vX.Y.Z`, tags `vX.Y.Z`, adds fresh `## [Unreleased]` changelog sections, commits `Add [Unreleased] section for next cycle`, then pushes `main` and the tag. Do not rerun the release script after a tag was pushed.
+ 
+ 4. **CI publishes npm packages**: pushing the `vX.Y.Z` tag triggers `.github/workflows/build-binaries.yml`. The `publish-npm` job uses npm trusted publishing through GitHub Actions OIDC with environment `npm-publish`; no local `npm publish`, `npm whoami`, OTP, or WebAuthn flow is required.
+
+commit ae50dec12197823e4f15f16626979824945abcd4
+Author: Author 5 [e6127a]
+Date:   2026-05-28 17:42:33 +0200
+
+    chore(release): publish packages from CI
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8662a98d..6686b5e1 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -143,36 +143,16 @@ Attribution:
+    ```
+    Verify both Node and Bun startup, model/account listing, interactive startup, and at least one real prompt with the intended default provider. The bare commands `/tmp/pi-local-release/node/pi` and `/tmp/pi-local-release/bun/pi` start interactive mode; run each in tmux, submit a prompt, and wait for the model reply before considering the interactive smoke test passed. Failures are release blockers unless the user explicitly accepts the risk.
+ 
+-3. **Verify npm authentication**: run `npm whoami` before starting the release script. If it fails, stop and tell the user to run `npm login` manually first, then retry after they confirm `npm whoami` succeeds.
+-
+-4. **Brief the user on the WebAuthn flow before running anything**. Print exactly the following message and then stop and wait for the user to confirm in their next message:
+-
+-   ```
+-   Before the release publish step, read this carefully:
+-
+-   - `npm publish` uses WebAuthn 2FA.
+-   - The safest flow is for you to run the publish command yourself, because you can see and open the npm authentication URL immediately.
+-   - I will tell you the exact command to run.
+-   - When npm prints an auth URL, cmd/ctrl-click it, log in in the browser, and select the "don't ask again for N minutes" option if available.
+-   - This may happen more than once during publish.
+-   - Do not rerun `npm run release:patch` or `npm run release:minor` after a failed publish; only rerun the publish command I give you.
+-
+-   Reply "ready" once you have read this and are ready to run the command locally.
+-   ```
+-
+-   Do not proceed to step 5 until the user explicitly confirms.
+-
+-5. **Run the release script**:
++3. **Run the release script**:
+    ```bash
+    npm run release:patch    # fixes + additions
+    npm run release:minor    # breaking changes
+    ```
+-   Do not pass a `timeout` to the bash tool for this call. If publish fails during the WebAuthn/OTP step after version bump, stop and tell the user to run `npm run publish` themselves from the repo root. Never rerun the version bump on your own. After the user reports publish success, continue with the post-publish steps.
++   The release script bumps all package versions, updates changelogs, regenerates release artifacts, runs `npm run check`, commits `Release vX.Y.Z`, tags `vX.Y.Z`, adds fresh `## [Unreleased]` changelog sections, commits `Add [Unreleased] section for next cycle`, then pushes `main` and the tag. Do not rerun the release script after a tag was pushed.
++
++4. **CI publishes npm packages**: pushing the `vX.Y.Z` tag triggers `.github/workflows/build-binaries.yml`. The `publish-npm` job uses npm trusted publishing through GitHub Actions OIDC with environment `npm-publish`; no local `npm publish`, `npm whoami`, OTP, or WebAuthn flow is required.
+ 
+-6. **After publish succeeds**:
+-   - Add fresh `## [Unreleased]` sections to package changelogs.
+-   - Commit with `Add [Unreleased] section for next cycle`.
+-   - Push `main` and the release tag.
++5. **If CI publish fails**: inspect the failed `publish-npm` job. The publish helper is idempotent and skips package versions already present on npm, so rerun the tag workflow after fixing CI or transient npm issues. Do not rerun `npm run release:patch` or `npm run release:minor` for the same version.
+ 
+ ## User Override
+ 
+
+commit 458a7bc27ca0ff58c1ece28dffff114808609949
+Author: Author 1 [542d19]
+Date:   2026-05-28 12:02:54 +0200
+
+    Fix Anthropic empty thinking signature replay
+    
+    closes #4464
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 933835e3..8662a98d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -21,7 +21,7 @@
+ - Always ask before removing functionality or code that appears intentional.
+ - Do not preserve backward compatibility unless the user asks for it.
+ - Never hardcode key checks (e.g. `matchesKey(keyData, "ctrl+x")`). Add defaults to `DEFAULT_EDITOR_KEYBINDINGS` or `DEFAULT_APP_KEYBINDINGS` so they stay configurable.
+-- Never modify `packages/ai/src/models.generated.ts` directly; update `packages/ai/scripts/generate-models.ts` instead.
++- Never modify `packages/ai/src/models.generated.ts` directly; update `packages/ai/scripts/generate-models.ts` instead, then regenerate. Including the resulting `models.generated.ts` diff is always OK, even if regeneration includes unrelated upstream model metadata changes.
+ 
+ ## Commands
+ 
+
+commit e43f2c3d0a618bc0128b8528195acc978eb792eb
+Author: Author 1 [542d19]
+Date:   2026-05-28 10:31:03 +0200
+
+    Clarify PR review worktree rules
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 33be8f27..933835e3 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -67,6 +67,12 @@ If rebase conflicts occur:
+ 
+ See `CONTRIBUTING.md` for the contributor gate (auto-close workflows, `lgtm`/`lgtmi`, quality bar).
+ 
++When reviewing PRs:
++
++- Do not run `gh pr checkout`, `git switch`, or otherwise move the worktree to the PR branch unless the user explicitly asks.
++- Use `gh pr view`, `gh pr diff`, `gh api`, and local `git show`/`git diff` against fetched refs to inspect PR metadata, commits, and patches without changing branches.
++- If you need PR file contents, fetch/read them into temporary files or use `git show <ref>:<path>` without switching branches.
++
+ When creating issues:
+ 
+ - Add `pkg:*` labels for affected packages (`pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:tui`); use all that apply.
+
+commit 89ba72c35dcbcdc0144f4e57a0b76568c50c2cbb
+Author: Author 1 [542d19]
+Date:   2026-05-23 12:07:52 +0200
+
+    Update release instructions and image models
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 72cdd05c..33be8f27 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -142,14 +142,16 @@ Attribution:
+ 4. **Brief the user on the WebAuthn flow before running anything**. Print exactly the following message and then stop and wait for the user to confirm in their next message:
+ 
+    ```
+-   Before I run the release script, read this carefully:
++   Before the release publish step, read this carefully:
+ 
+    - `npm publish` uses WebAuthn 2FA.
+-   - A login URL will appear in the live bash output in this TUI. I will NOT see it until the command exits.
+-   - You must watch the bash output, cmd/ctrl-click the URL, log in in the browser, and select the "don't ask again for N minutes" option so publish can continue.
+-   - This may happen more than once during the release.
++   - The safest flow is for you to run the publish command yourself, because you can see and open the npm authentication URL immediately.
++   - I will tell you the exact command to run.
++   - When npm prints an auth URL, cmd/ctrl-click it, log in in the browser, and select the "don't ask again for N minutes" option if available.
++   - This may happen more than once during publish.
++   - Do not rerun `npm run release:patch` or `npm run release:minor` after a failed publish; only rerun the publish command I give you.
+ 
+-   Reply "ready" once you have read this and are watching the bash output. I will not run the release script until you do.
++   Reply "ready" once you have read this and are ready to run the command locally.
+    ```
+ 
+    Do not proceed to step 5 until the user explicitly confirms.
+@@ -159,7 +161,7 @@ Attribution:
+    npm run release:patch    # fixes + additions
+    npm run release:minor    # breaking changes
+    ```
+-   Do not pass a `timeout` to the bash tool for this call. If publish fails partway, stop and report to the user what happened (which package failed, the error output) along with possible solutions. Never rerun the version bump on your own.
++   Do not pass a `timeout` to the bash tool for this call. If publish fails during the WebAuthn/OTP step after version bump, stop and tell the user to run `npm run publish` themselves from the repo root. Never rerun the version bump on your own. After the user reports publish success, continue with the post-publish steps.
+ 
+ 6. **After publish succeeds**:
+    - Add fresh `## [Unreleased]` sections to package changelogs.
+
+commit 83a227aed3f6f7d2f8a63bdd66df0bdb80cd21e2
+Author: Author 1 [542d19]
+Date:   2026-05-23 12:02:35 +0200
+
+    Update release instructions and generated models
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3577f315..72cdd05c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -137,7 +137,9 @@ Attribution:
+    ```
+    Verify both Node and Bun startup, model/account listing, interactive startup, and at least one real prompt with the intended default provider. The bare commands `/tmp/pi-local-release/node/pi` and `/tmp/pi-local-release/bun/pi` start interactive mode; run each in tmux, submit a prompt, and wait for the model reply before considering the interactive smoke test passed. Failures are release blockers unless the user explicitly accepts the risk.
+ 
+-3. **Brief the user on the WebAuthn flow before running anything**. Print exactly the following message and then stop and wait for the user to confirm in their next message:
++3. **Verify npm authentication**: run `npm whoami` before starting the release script. If it fails, stop and tell the user to run `npm login` manually first, then retry after they confirm `npm whoami` succeeds.
++
++4. **Brief the user on the WebAuthn flow before running anything**. Print exactly the following message and then stop and wait for the user to confirm in their next message:
+ 
+    ```
+    Before I run the release script, read this carefully:
+@@ -150,16 +152,16 @@ Attribution:
+    Reply "ready" once you have read this and are watching the bash output. I will not run the release script until you do.
+    ```
+ 
+-   Do not proceed to step 4 until the user explicitly confirms.
++   Do not proceed to step 5 until the user explicitly confirms.
+ 
+-4. **Run the release script**:
++5. **Run the release script**:
+    ```bash
+    npm run release:patch    # fixes + additions
+    npm run release:minor    # breaking changes
+    ```
+    Do not pass a `timeout` to the bash tool for this call. If publish fails partway, stop and report to the user what happened (which package failed, the error output) along with possible solutions. Never rerun the version bump on your own.
+ 
+-5. **After publish succeeds**:
++6. **After publish succeeds**:
+    - Add fresh `## [Unreleased]` sections to package changelogs.
+    - Commit with `Add [Unreleased] section for next cycle`.
+    - Push `main` and the release tag.
+
+commit 98477f2ee790f502f3bf675a522c6559d41811c1
+Author: Author 1 [542d19]
+Date:   2026-05-23 11:54:36 +0200
+
+    Clarify release smoke test instructions
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 065f2541..3577f315 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -120,13 +120,22 @@ Attribution:
+    ```bash
+    npm run release:local -- --out /tmp/pi-local-release --force
+    cd /tmp
++
++   # Node package install smoke tests
+    /tmp/pi-local-release/node/pi --help
+    /tmp/pi-local-release/node/pi --version
++   /tmp/pi-local-release/node/pi --list-models
++   /tmp/pi-local-release/node/pi -p "Say exactly: ok"
+    /tmp/pi-local-release/node/pi
++
++   # Bun binary smoke tests
+    /tmp/pi-local-release/bun/pi --help
+    /tmp/pi-local-release/bun/pi --version
++   /tmp/pi-local-release/bun/pi --list-models
++   /tmp/pi-local-release/bun/pi -p "Say exactly: ok"
++   /tmp/pi-local-release/bun/pi
+    ```
+-   Verify startup, model/account listing, and at least one real prompt with the intended default provider. Failures are release blockers unless the user explicitly accepts the risk.
++   Verify both Node and Bun startup, model/account listing, interactive startup, and at least one real prompt with the intended default provider. The bare commands `/tmp/pi-local-release/node/pi` and `/tmp/pi-local-release/bun/pi` start interactive mode; run each in tmux, submit a prompt, and wait for the model reply before considering the interactive smoke test passed. Failures are release blockers unless the user explicitly accepts the risk.
+ 
+ 3. **Brief the user on the WebAuthn flow before running anything**. Print exactly the following message and then stop and wait for the user to confirm in their next message:
+ 
+
+commit c841a6c78fbbb12e3ef6014c3044faa15aa7b259
+Author: Author 1 [542d19]
+Date:   2026-05-22 15:50:52 +0200
+
+    Clean up OAuth device-code callbacks
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 144d2c60..065f2541 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -7,6 +7,7 @@
+ - No fluff or cheerful filler text (e.g., "Thanks @user" not "Thanks so much @user!")
+ - Technical prose only, be direct
+ - When the user asks a question, answer it first before making edits or running implementation commands.
++- When responding to user feedback or an analysis, explicitly say whether you agree or disagree before saying what you changed.
+ 
+ ## Code Quality
+ 
+
+commit 7426ce977d2bbbf7d289d4a897a5e351ce8dfce7
+Author: Author 1 [542d19]
+Date:   2026-05-22 12:04:01 +0200
+
+    Tighten AGENTS.md and extract LLM provider checklist to skill
+    
+    - Tighten all sections (279 -> 159 lines) without dropping rules.
+    - Reorganize: git rules moved next to issues/PRs.
+    - Defer contributor gate details to CONTRIBUTING.md.
+    - Replace stale npx tsx test command with node (strip-only mode); add ./test.sh + e2e warning.
+    - Releasing: explicit WebAuthn briefing step, no bash timeout, stop on partial publish failure.
+    - Move LLM provider checklist to .pi/skills/add-llm-provider.md.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 10f28ef5..144d2c60 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,202 +4,118 @@
+ 
+ - Keep answers short and concise
+ - No emojis in commits, issues, PR comments, or code
+-- No fluff or cheerful filler text
+-- Technical prose only, be kind but direct (e.g., "Thanks @user" not "Thanks so much @user!")
++- No fluff or cheerful filler text (e.g., "Thanks @user" not "Thanks so much @user!")
++- Technical prose only, be direct
+ - When the user asks a question, answer it first before making edits or running implementation commands.
+ 
+ ## Code Quality
+ 
+-- Read files in full before making wide-ranging changes, before editing files you have not already fully inspected, and when the user asks you to investigate or audit something. Do not rely only on search snippets for broad changes.
+-- No `any` types unless absolutely necessary
+-- Single-line helper functions with a single call site are forbidden; inline them instead.
+-- Check node_modules for external API type definitions instead of guessing
+-- **NEVER use inline imports** - no `await import("./foo.js")`, no `import("pkg").Type` in type positions, no dynamic imports for types. Always use standard top-level imports.
+-- NEVER remove or downgrade code to fix type errors from outdated dependencies; upgrade the dependency instead
+-- Use only erasable TypeScript syntax compatible with Node strip-only mode in TypeScript checked by the root config (`packages/*/src`, `packages/*/test`, and `packages/coding-agent/examples`). Do not use constructor parameter properties, `enum`, `namespace`/`module`, `import =`, `export =`, or other TypeScript constructs that require JavaScript emit. Use explicit fields and constructor assignments instead of parameter properties.
+-- Always ask before removing functionality or code that appears to be intentional
+-- Do not preserve backward compatibility unless the user explicitly asks for it
+-- Never hardcode key checks with, eg. `matchesKey(keyData, "ctrl+x")`. All keybindings must be configurable. Add default to matching object (`DEFAULT_EDITOR_KEYBINDINGS` or `DEFAULT_APP_KEYBINDINGS`)
+-- NEVER modify `packages/ai/src/models.generated.ts` directly. Update `packages/ai/scripts/generate-models.ts` instead.
++- Read files in full before wide-ranging changes, before editing files you have not fully inspected, and when asked to investigate or audit. Do not rely on search snippets for broad changes.
++- No `any` unless absolutely necessary.
++- Inline single-line helpers that have only one call site.
++- Check node_modules for external API types; don't guess.
++- **No inline imports** (`await import()`, `import("pkg").Type`, dynamic type imports). Top-level imports only.
++- Never remove or downgrade code to fix type errors from outdated deps; upgrade the dep instead.
++- Use only erasable TypeScript syntax (Node strip-only mode) in code checked by the root config (`packages/*/src`, `packages/*/test`, `packages/coding-agent/examples`): no parameter properties, `enum`, `namespace`/`module`, `import =`, `export =`, or other constructs needing JS emit. Use explicit fields with constructor assignments.
++- Always ask before removing functionality or code that appears intentional.
++- Do not preserve backward compatibility unless the user asks for it.
++- Never hardcode key checks (e.g. `matchesKey(keyData, "ctrl+x")`). Add defaults to `DEFAULT_EDITOR_KEYBINDINGS` or `DEFAULT_APP_KEYBINDINGS` so they stay configurable.
++- Never modify `packages/ai/src/models.generated.ts` directly; update `packages/ai/scripts/generate-models.ts` instead.
+ 
+ ## Commands
+ 
+-- After code changes (not documentation changes): `npm run check` (get full output, no tail). Fix all errors, warnings, and infos before committing.
+-- Note: `npm run check` does not run tests.
+-- NEVER run: `npm run build`, `npm test`
+-- Only run specific tests if user instructs: `npx tsx ../../node_modules/vitest/dist/cli.js --run test/specific.test.ts`
+-- Run tests from the package root, not the repo root.
+-- If you create or modify a test file, you MUST run that test file and iterate until it passes.
+-- When writing tests, run them, identify issues in either the test or implementation, and iterate until fixed.
+-- For `packages/coding-agent/test/suite/`, use `test/suite/harness.ts` plus the faux provider. Do not use real provider APIs, real API keys, or paid tokens.
+-- Put issue-specific regressions under `packages/coding-agent/test/suite/regressions/` and name them `<issue-number>-<short-slug>.test.ts`.
+-- For ad-hoc scripts, write the script to a temporary file (for example under `/tmp`) using `write`, run that file, edit it if needed, and remove it when it is no longer needed. Do not embed multi-line scripts directly in `bash` commands.
+-- NEVER commit unless user asks
++- After code changes (not docs): `npm run check` (full output, no tail). Fix all errors, warnings, and infos before committing. Does not run tests.
++- Never run `npm run build` or `npm test` unless requested by the user.
++- Never run the full vitest suite directly: it includes e2e tests that activate when endpoint/auth env vars are present. For all non-e2e tests, run `./test.sh` from the repo root. Otherwise run specific tests from the package root: `node ../../node_modules/vitest/dist/cli.js --run test/specific.test.ts`.
++- If you create or modify a test file, run it and iterate on test or implementation until it passes.
++- For `packages/coding-agent/test/suite/`, use `test/suite/harness.ts` + the faux provider. No real provider APIs, keys, or paid tokens.
++- Put issue-specific regressions under `packages/coding-agent/test/suite/regressions/` named `<issue-number>-<short-slug>.test.ts`.
++- For ad-hoc scripts, `write` them to a temp file (e.g. `/tmp`), run, edit if needed, remove when done. Don't embed multi-line scripts in `bash` commands.
++- Never commit unless the user asks.
+ 
+ ## Dependency and Install Security
+ 
+-- Treat npm dependency and lockfile changes as reviewed code changes. Direct external dependencies must stay pinned to exact versions.
+-- Use `npm install --ignore-scripts` to hydrate/update `node_modules` locally. Use `npm ci --ignore-scripts` for clean installs/CI-style verification. Do not run lifecycle scripts unless the user explicitly asks.
+-- If dependency metadata changes, run `npm install --package-lock-only --ignore-scripts` to update `package-lock.json` without installing or running scripts.
+-- If `packages/coding-agent/npm-shrinkwrap.json` needs regeneration, run `node scripts/generate-coding-agent-shrinkwrap.mjs`; verify with `node scripts/generate-coding-agent-shrinkwrap.mjs --check` or `npm run check`.
+-- Pre-commit blocks accidental lockfile commits unless `PI_ALLOW_LOCKFILE_CHANGE=1` is set. Do not bypass it unless the user explicitly wants the lockfile change committed.
+-- New dependencies with lifecycle scripts require review and an explicit allowlist entry in `scripts/generate-coding-agent-shrinkwrap.mjs`; do not add one silently.
++- Treat npm dep and lockfile changes as reviewed code. Direct external deps stay pinned to exact versions.
++- Hydrate/update locally with `npm install --ignore-scripts`; clean/CI-style with `npm ci --ignore-scripts`. Don't run lifecycle scripts unless the user asks.
++- If dep metadata changes, refresh `package-lock.json` with `npm install --package-lock-only --ignore-scripts`.
++- If `packages/coding-agent/npm-shrinkwrap.json` needs regen, run `node scripts/generate-coding-agent-shrinkwrap.mjs` (verify with `--check` or `npm run check`). New deps with lifecycle scripts require review and an explicit allowlist entry in that script; never add one silently.
++- Pre-commit blocks lockfile commits unless `PI_ALLOW_LOCKFILE_CHANGE=1`. Don't bypass unless the user wants the lockfile change committed.
+ 
+-## Contribution Gate
++## Git
+ 
+-- New issues from new contributors are auto-closed by `.github/workflows/issue-gate.yml`
+-- New PRs from new contributors without PR rights are auto-closed by `.github/workflows/pr-gate.yml`
+-- Maintainer approval comments are handled by `.github/workflows/approve-contributor.yml`
+-- Maintainers review auto-closed issues daily
+-- Issues that do not meet the quality bar in `CONTRIBUTING.md` are not reopened and do not receive a reply
+-- `lgtmi` approves future issues
+-- `lgtm` approves future issues and rights to submit PRs
++Multiple pi sessions may be running in this cwd at the same time, each modifying different files. Git operations that touch unstaged, staged, or untracked files outside your own changes will stomp on other sessions' work. Follow these rules:
+ 
+-When creating issues:
++Committing:
+ 
+-- Add `pkg:*` labels to indicate which package(s) the issue affects
+-  - Available labels: `pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:tui`
+-- If an issue spans multiple packages, add all relevant labels
++- Only commit files YOU changed in THIS session.
++- Stage explicit paths (`git add <path1> <path2>`); never `git add -A` / `git add .`.
++- Before committing, run `git status` and verify you are only staging your files.
++- `packages/ai/src/models.generated.ts` may always be included alongside your files.
+ 
+-When posting issue/PR comments:
++Never run (destroys other agents' work or bypasses checks):
+ 
+-- Write the full comment to a temp file and use `gh issue comment --body-file` or `gh pr comment --body-file`
+-- Never pass multi-line markdown directly via `--body` in shell commands
+-- Preview the exact comment text before posting
+-- Post exactly one final comment unless the user explicitly asks for multiple comments
+-- If a comment is malformed, delete it immediately, then post one corrected comment
+-- Keep comments concise, technical, and in the user's tone
++- `git reset --hard`, `git checkout .`, `git clean -fd`, `git stash`, `git add -A`, `git add .`, `git commit --no-verify`.
+ 
+-When closing issues via commit:
++If rebase conflicts occur:
+ 
+-- Include `fixes #<number>` or `closes #<number>` in the commit message
+-- This automatically closes the issue when the commit is merged
++- Resolve conflicts only in files you modified.
++- If a conflict is in a file you did not modify, abort and ask the user.
++- Never force push.
+ 
+-## PR Workflow
++## Issues and PRs
+ 
+-- Analyze PRs without pulling locally first
+-- If the user approves: create a feature branch, pull PR, rebase on main, apply adjustments, commit, merge into main, push, close PR, and leave a comment in the user's tone
+-- You never open PRs yourself. We work in feature branches until everything is according to the user's requirements, then merge into main, and push.
++See `CONTRIBUTING.md` for the contributor gate (auto-close workflows, `lgtm`/`lgtmi`, quality bar).
+ 
+-## Testing pi Interactive Mode with tmux
++When creating issues:
+ 
+-To test pi's TUI in a controlled terminal environment:
++- Add `pkg:*` labels for affected packages (`pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:tui`); use all that apply.
+ 
+-```bash
+-# Create tmux session with specific dimensions
+-tmux new-session -d -s pi-test -x 80 -y 24
++When posting issue/PR comments:
+ 
+-# Start pi from source
+-tmux send-keys -t pi-test "cd /Users/badlogic/workspaces/pi-mono && ./pi-test.sh" Enter
++- Write the comment to a temp file and post with `gh issue/pr comment --body-file` (never multi-line markdown via `--body`).
++- Keep comments concise, technical, in the user's tone.
++- End every AI-posted comment with the AI-generated disclaimer line specified by the originating prompt (e.g. `This comment is AI-generated by `/wr``).
+ 
+-# Wait for startup, then capture output
+-sleep 3 && tmux capture-pane -t pi-test -p
++When closing issues via commit:
+ 
+-# Send input
+-tmux send-keys -t pi-test "your prompt here" Enter
++- Include `fixes #<number>` or `closes #<number>` in the message so merging auto-closes the issue. For multiple issues, repeat the keyword per issue (`closes #1, closes #2`); a shared keyword (`closes #1, #2`) only closes the first.
++
++## Testing pi Interactive Mode with tmux
+ 
+-# Send special keys
+-tmux send-keys -t pi-test Escape
+-tmux send-keys -t pi-test C-o  # ctrl+o
++Run the TUI in a controlled terminal (from the repo root):
+ 
+-# Cleanup
++```bash
++tmux new-session -d -s pi-test -x 80 -y 24
++tmux send-keys -t pi-test "./pi-test.sh" Enter
++sleep 3 && tmux capture-pane -t pi-test -p     # capture after startup
++tmux send-keys -t pi-test "your prompt here" Enter
++tmux send-keys -t pi-test Escape               # special keys (also C-o for ctrl+o, etc.)
+ tmux kill-session -t pi-test
+ ```
+ 
+ ## Changelog
+ 
+-Location: `packages/*/CHANGELOG.md` (each package has its own)
+-
+-### Format
+-
+-Use these sections under `## [Unreleased]`:
+-
+-- `### Breaking Changes` - API changes requiring migration
+-- `### Added` - New features
+-- `### Changed` - Changes to existing functionality
+-- `### Fixed` - Bug fixes
+-- `### Removed` - Removed features
+-
+-### Rules
+-
+-- Before adding entries, read the full `[Unreleased]` section to see which subsections already exist
+-- New entries ALWAYS go under `## [Unreleased]` section
+-- Append to existing subsections (e.g., `### Fixed`), do not create duplicates
+-- NEVER modify already-released version sections (e.g., `## [0.12.2]`)
+-- Each version section is immutable once released
+-
+-### Attribution
+-
+-- **Internal changes (from issues)**: `Fixed foo bar ([#123](https://github.com/earendil-works/pi-mono/issues/123))`
+-- **External contributions**: `Added feature X ([#456](https://github.com/earendil-works/pi-mono/pull/456) by [@username](https://github.com/username))`
+-
+-## Adding a New LLM Provider (packages/ai)
+-
+-Adding a new provider requires changes across multiple files:
+-
+-### 1. Core Types (`packages/ai/src/types.ts`)
+-
+-- Add API identifier to `Api` type union (e.g., `"bedrock-converse-stream"`)
+-- Create options interface extending `StreamOptions`
+-- Add mapping to `ApiOptionsMap`
+-- Add provider name to `KnownProvider` type union
+-
+-### 2. Provider Implementation (`packages/ai/src/providers/`)
+-
+-Create provider file exporting:
+-
+-- `stream<Provider>()` function returning `AssistantMessageEventStream`
+-- `streamSimple<Provider>()` for `SimpleStreamOptions` mapping
+-- Provider-specific options interface
+-- Message/tool conversion functions
+-- Response parsing emitting standardized events (`text`, `tool_call`, `thinking`, `usage`, `stop`)
+-
+-### 3. Provider Exports and Lazy Registration
+-
+-- Add a package subpath export in `packages/ai/package.json` pointing at `./dist/providers/<provider>.js`
+-- Add `export type` re-exports in `packages/ai/src/index.ts` for provider option types that should remain available from the root entry
+-- Register the provider in `packages/ai/src/providers/register-builtins.ts` via lazy loader wrappers, do not statically import provider implementation modules there
+-- Add credential detection in `packages/ai/src/env-api-keys.ts`
++Location: `packages/*/CHANGELOG.md` (one per package).
+ 
+-### 4. Model Generation (`packages/ai/scripts/generate-models.ts`)
++Sections under `## [Unreleased]`: `### Breaking Changes` (API changes requiring migration), `### Added`, `### Changed`, `### Fixed`, `### Removed`.
+ 
+-- Add logic to fetch/parse models from provider source
+-- Map to standardized `Model` interface
++Rules:
+ 
+-### 5. Tests (`packages/ai/test/`)
++- All new entries go under `## [Unreleased]`. Read the full section first and append to existing subsections; never duplicate them.
++- Released version sections (e.g. `## [0.12.2]`) are immutable; never modify them.
+ 
+-- Always add the provider to `stream.test.ts` with at least one representative model, even if it reuses an existing API implementation such as `openai-completions`.
+-- Add the provider to the broader provider matrix where applicable: `tokens.test.ts`, `abort.test.ts`, `empty.test.ts`, `context-overflow.test.ts`, `unicode-surrogate.test.ts`, `tool-call-without-result.test.ts`, `image-tool-result.test.ts`, `total-tokens.test.ts`, `cross-provider-handoff.test.ts`.
+-- For `cross-provider-handoff.test.ts`, add at least one provider/model pair. If the provider exposes multiple model families (for example GPT and Claude), add at least one pair per family.
+-- For non-standard auth, create utility (e.g., `bedrock-utils.ts`) with credential detection.
++Attribution:
+ 
+-### 6. Coding Agent (`packages/coding-agent/`)
+-
+-- `src/core/model-resolver.ts`: Add default model ID to `defaultModelPerProvider`
+-- `src/core/provider-display-names.ts`: Add API-key login display name so `/login` and related UI show the provider for built-in API-key auth.
+-- `src/cli/args.ts`: Add env var documentation
+-- `README.md`: Add provider setup instructions
+-- `docs/providers.md`: Add setup instructions, env var, and `auth.json` key
+-
+-### 7. Documentation
+-
+-- `packages/ai/README.md`: Add to providers table, document options/auth, add env vars
+-- `packages/ai/CHANGELOG.md`: Add entry under `## [Unreleased]`
++- Internal (from issues): `Fixed foo bar ([#123](https://github.com/earendil-works/pi-mono/issues/123))`
++- External contributions: `Added feature X ([#456](https://github.com/earendil-works/pi-mono/pull/456) by [@username](https://github.com/username))`
+ 
+ ## Releasing
+ 
+-**Lockstep versioning**: All packages always share the same version number. Every release updates all packages together.
+-
+-**Version semantics** (no major releases):
++**Lockstep versioning**: all packages share one version; every release updates all together. `patch` = fixes + additions, `minor` = breaking changes. No major releases.
+ 
+-- `patch`: Bug fixes and new features
+-- `minor`: API breaking changes
++1. **Update CHANGELOGs**: ask the user whether they ran the `/cl` prompt on the latest commit on `main`. If not, they must run `/cl` first to audit and update each package's `[Unreleased]` section before releasing.
+ 
+-### Steps
+-
+-1. **Update CHANGELOGs**: Ensure all changes since last release are documented in the `[Unreleased]` section of each affected package's CHANGELOG.md
+-
+-2. **Soft gate: local release smoke test**: Before running the real release script, build an unpublished local release and manually smoke test it from outside the repository so it cannot accidentally resolve workspace files:
++2. **Local smoke test**: build an unpublished release and smoke test from outside the repo (so it can't resolve workspace files):
+    ```bash
+    npm run release:local -- --out /tmp/pi-local-release --force
+    cd /tmp
+@@ -209,71 +125,35 @@ Create provider file exporting:
+    /tmp/pi-local-release/bun/pi --help
+    /tmp/pi-local-release/bun/pi --version
+    ```
+-   In the interactive smoke test, verify startup, model/account listing, and at least one real prompt with the intended default provider. Treat failures as release blockers unless the user explicitly accepts the risk.
+-
+-3. **Run release script until npm publish**:
+-   ```bash
+-   npm run release:patch    # Fixes and additions
+-   npm run release:minor    # API breaking changes
+-   ```
+-
+-   npm publishing requires the maintainer's npm WebAuthn/security-key 2FA and cannot be completed by an agent alone. If the release script stops at `npm publish` with an npm browser authentication URL, the maintainer must run or approve `npm run publish` locally. Do not rerun the version bump.
+-
+-4. **After publish succeeds, finish release bookkeeping**:
+-   - Add fresh `## [Unreleased]` sections to package changelogs.
+-   - Commit with `Add [Unreleased] section for next cycle`.
+-   - Push `main` and the release tag.
+-
+-The release script handles the full flow when npm publish auth is already satisfied. If npm requires WebAuthn during publish, continue manually from the existing release commit/tag using the steps above.
+-
+-## **CRITICAL** Git Rules for Parallel Agents **CRITICAL**
++   Verify startup, model/account listing, and at least one real prompt with the intended default provider. Failures are release blockers unless the user explicitly accepts the risk.
+ 
+-Multiple agents may work on different files in the same worktree simultaneously. You MUST follow these rules:
++3. **Brief the user on the WebAuthn flow before running anything**. Print exactly the following message and then stop and wait for the user to confirm in their next message:
+ 
+-### Committing
+-
+-- **ONLY commit files YOU changed in THIS session**
+-- ALWAYS include `fixes #<number>` or `closes #<number>` in the commit message when there is a related issue or PR
+-- NEVER use `git add -A` or `git add .` - these sweep up changes from other agents
+-- ALWAYS use `git add <specific-file-paths>` listing only files you modified
+-- Before committing, run `git status` and verify you are only staging YOUR files
+-- Track which files you created/modified/deleted during the session
+-- It is always fine to include `packages/ai/src/models.generated.ts` in a commit alongside the actual files you want to commit
+-
+-### Forbidden Git Operations
+-
+-These commands can destroy other agents' work:
+-
+-- `git reset --hard` - destroys uncommitted changes
+-- `git checkout .` - destroys uncommitted changes
+-- `git clean -fd` - deletes untracked files
+-- `git stash` - stashes ALL changes including other agents' work
+-- `git add -A` / `git add .` - stages other agents' uncommitted work
+-- `git commit --no-verify` - bypasses required checks and is never allowed
+-
+-### Safe Workflow
+-
+-```bash
+-# 1. Check status first
+-git status
++   ```
++   Before I run the release script, read this carefully:
+ 
+-# 2. Add ONLY your specific files
+-git add packages/ai/src/providers/transform-messages.ts
+-git add packages/ai/CHANGELOG.md
++   - `npm publish` uses WebAuthn 2FA.
++   - A login URL will appear in the live bash output in this TUI. I will NOT see it until the command exits.
++   - You must watch the bash output, cmd/ctrl-click the URL, log in in the browser, and select the "don't ask again for N minutes" option so publish can continue.
++   - This may happen more than once during the release.
+ 
+-# 3. Commit
+-git commit -m "fix(ai): description"
++   Reply "ready" once you have read this and are watching the bash output. I will not run the release script until you do.
++   ```
+ 
+-# 4. Push (pull --rebase if needed, but NEVER reset/checkout)
+-git pull --rebase && git push
+-```
++   Do not proceed to step 4 until the user explicitly confirms.
+ 
+-### If Rebase Conflicts Occur
++4. **Run the release script**:
++   ```bash
++   npm run release:patch    # fixes + additions
++   npm run release:minor    # breaking changes
++   ```
++   Do not pass a `timeout` to the bash tool for this call. If publish fails partway, stop and report to the user what happened (which package failed, the error output) along with possible solutions. Never rerun the version bump on your own.
+ 
+-- Resolve conflicts in YOUR files only
+-- If conflict is in a file you didn't modify, abort and ask the user
+-- NEVER force push
++5. **After publish succeeds**:
++   - Add fresh `## [Unreleased]` sections to package changelogs.
++   - Commit with `Add [Unreleased] section for next cycle`.
++   - Push `main` and the release tag.
+ 
+-### User override
++## User Override
+ 
+-If the user instructions conflict with rules set out here, ask for confirmation that they want to override the rules. Only then execute their instructions.
++If the user's instructions conflict with any rule in this document, ask for explicit confirmation before overriding. Only then execute their instructions.
+
+commit 385a11bf531cf34f0b5c74085ed1b49625263f0f
+Author: Author 1 [542d19]
+Date:   2026-05-20 22:53:38 +0200
+
+    docs: document dependency install security
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 67cdf06d..10f28ef5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -36,6 +36,15 @@
+ - For ad-hoc scripts, write the script to a temporary file (for example under `/tmp`) using `write`, run that file, edit it if needed, and remove it when it is no longer needed. Do not embed multi-line scripts directly in `bash` commands.
+ - NEVER commit unless user asks
+ 
++## Dependency and Install Security
++
++- Treat npm dependency and lockfile changes as reviewed code changes. Direct external dependencies must stay pinned to exact versions.
++- Use `npm install --ignore-scripts` to hydrate/update `node_modules` locally. Use `npm ci --ignore-scripts` for clean installs/CI-style verification. Do not run lifecycle scripts unless the user explicitly asks.
++- If dependency metadata changes, run `npm install --package-lock-only --ignore-scripts` to update `package-lock.json` without installing or running scripts.
++- If `packages/coding-agent/npm-shrinkwrap.json` needs regeneration, run `node scripts/generate-coding-agent-shrinkwrap.mjs`; verify with `node scripts/generate-coding-agent-shrinkwrap.mjs --check` or `npm run check`.
++- Pre-commit blocks accidental lockfile commits unless `PI_ALLOW_LOCKFILE_CHANGE=1` is set. Do not bypass it unless the user explicitly wants the lockfile change committed.
++- New dependencies with lifecycle scripts require review and an explicit allowlist entry in `scripts/generate-coding-agent-shrinkwrap.mjs`; do not add one silently.
++
+ ## Contribution Gate
+ 
+ - New issues from new contributors are auto-closed by `.github/workflows/issue-gate.yml`
+
+commit b8326ca93598baaf6222ab6b3922963f859edfe3
+Author: Author 1 [542d19]
+Date:   2026-05-20 16:26:05 +0200
+
+    Add [Unreleased] section for next cycle
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4f1d1ccb..67cdf06d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -202,13 +202,20 @@ Create provider file exporting:
+    ```
+    In the interactive smoke test, verify startup, model/account listing, and at least one real prompt with the intended default provider. Treat failures as release blockers unless the user explicitly accepts the risk.
+ 
+-3. **Run release script**:
++3. **Run release script until npm publish**:
+    ```bash
+    npm run release:patch    # Fixes and additions
+    npm run release:minor    # API breaking changes
+    ```
+ 
+-The release script handles: version bump, CHANGELOG finalization, commit, tag, publish, and adding new `[Unreleased]` sections.
++   npm publishing requires the maintainer's npm WebAuthn/security-key 2FA and cannot be completed by an agent alone. If the release script stops at `npm publish` with an npm browser authentication URL, the maintainer must run or approve `npm run publish` locally. Do not rerun the version bump.
++
++4. **After publish succeeds, finish release bookkeeping**:
++   - Add fresh `## [Unreleased]` sections to package changelogs.
++   - Commit with `Add [Unreleased] section for next cycle`.
++   - Push `main` and the release tag.
++
++The release script handles the full flow when npm publish auth is already satisfied. If npm requires WebAuthn during publish, continue manually from the existing release commit/tag using the steps above.
+ 
+ ## **CRITICAL** Git Rules for Parallel Agents **CRITICAL**
+ 
+
+commit beefa6a4fed88422219b125153e82f7404353839
+Author: Author 1 [542d19]
+Date:   2026-05-20 16:02:30 +0200
+
+    chore: add bun local release smoke install
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a05fab61..4f1d1ccb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -194,9 +194,11 @@ Create provider file exporting:
+    ```bash
+    npm run release:local -- --out /tmp/pi-local-release --force
+    cd /tmp
+-   /tmp/pi-local-release/bin/pi --help
+-   /tmp/pi-local-release/bin/pi --version
+-   /tmp/pi-local-release/bin/pi
++   /tmp/pi-local-release/node/pi --help
++   /tmp/pi-local-release/node/pi --version
++   /tmp/pi-local-release/node/pi
++   /tmp/pi-local-release/bun/pi --help
++   /tmp/pi-local-release/bun/pi --version
+    ```
+    In the interactive smoke test, verify startup, model/account listing, and at least one real prompt with the intended default provider. Treat failures as release blockers unless the user explicitly accepts the risk.
+ 
+
+commit fec3871432b45602c38dd2f85a8788951a0f5e80
+Author: Author 1 [542d19]
+Date:   2026-05-20 13:38:40 +0200
+
+    docs: require local release smoke test
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3e752675..a05fab61 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -190,13 +190,23 @@ Create provider file exporting:
+ 
+ 1. **Update CHANGELOGs**: Ensure all changes since last release are documented in the `[Unreleased]` section of each affected package's CHANGELOG.md
+ 
+-2. **Run release script**:
++2. **Soft gate: local release smoke test**: Before running the real release script, build an unpublished local release and manually smoke test it from outside the repository so it cannot accidentally resolve workspace files:
++   ```bash
++   npm run release:local -- --out /tmp/pi-local-release --force
++   cd /tmp
++   /tmp/pi-local-release/bin/pi --help
++   /tmp/pi-local-release/bin/pi --version
++   /tmp/pi-local-release/bin/pi
++   ```
++   In the interactive smoke test, verify startup, model/account listing, and at least one real prompt with the intended default provider. Treat failures as release blockers unless the user explicitly accepts the risk.
++
++3. **Run release script**:
+    ```bash
+    npm run release:patch    # Fixes and additions
+    npm run release:minor    # API breaking changes
+    ```
+ 
+-The script handles: version bump, CHANGELOG finalization, commit, tag, publish, and adding new `[Unreleased]` sections.
++The release script handles: version bump, CHANGELOG finalization, commit, tag, publish, and adding new `[Unreleased]` sections.
+ 
+ ## **CRITICAL** Git Rules for Parallel Agents **CRITICAL**
+ 
+
+commit b141e1fa2460868686ffd19c5d4ced743eee6c24
+Author: Author 1 [542d19]
+Date:   2026-05-20 02:21:11 +0200
+
+    chore: remove web-ui workspace
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 03b1f4eb..3e752675 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -16,7 +16,7 @@
+ - Check node_modules for external API type definitions instead of guessing
+ - **NEVER use inline imports** - no `await import("./foo.js")`, no `import("pkg").Type` in type positions, no dynamic imports for types. Always use standard top-level imports.
+ - NEVER remove or downgrade code to fix type errors from outdated dependencies; upgrade the dependency instead
+-- In core source packages (`packages/ai/src`, `packages/agent/src`, `packages/coding-agent/src`), use only erasable TypeScript syntax compatible with Node strip-only mode. Do not use constructor parameter properties, `enum`, `namespace`/`module`, `import =`, `export =`, or other TypeScript constructs that require JavaScript emit. Use explicit fields and constructor assignments instead of parameter properties.
++- Use only erasable TypeScript syntax compatible with Node strip-only mode in TypeScript checked by the root config (`packages/*/src`, `packages/*/test`, and `packages/coding-agent/examples`). Do not use constructor parameter properties, `enum`, `namespace`/`module`, `import =`, `export =`, or other TypeScript constructs that require JavaScript emit. Use explicit fields and constructor assignments instead of parameter properties.
+ - Always ask before removing functionality or code that appears to be intentional
+ - Do not preserve backward compatibility unless the user explicitly asks for it
+ - Never hardcode key checks with, eg. `matchesKey(keyData, "ctrl+x")`. All keybindings must be configurable. Add default to matching object (`DEFAULT_EDITOR_KEYBINDINGS` or `DEFAULT_APP_KEYBINDINGS`)
+@@ -26,7 +26,7 @@
+ 
+ - After code changes (not documentation changes): `npm run check` (get full output, no tail). Fix all errors, warnings, and infos before committing.
+ - Note: `npm run check` does not run tests.
+-- NEVER run: `npm run dev`, `npm run build`, `npm test`
++- NEVER run: `npm run build`, `npm test`
+ - Only run specific tests if user instructs: `npx tsx ../../node_modules/vitest/dist/cli.js --run test/specific.test.ts`
+ - Run tests from the package root, not the repo root.
+ - If you create or modify a test file, you MUST run that test file and iterate until it passes.
+@@ -49,7 +49,7 @@
+ When creating issues:
+ 
+ - Add `pkg:*` labels to indicate which package(s) the issue affects
+-  - Available labels: `pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:tui`, `pkg:web-ui`
++  - Available labels: `pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:tui`
+ - If an issue spans multiple packages, add all relevant labels
+ 
+ When posting issue/PR comments:
+
+commit 06c6c324d773564decb5429adc744624a9229cfc
+Author: Author 1 [542d19]
+Date:   2026-05-19 23:15:39 +0200
+
+    chore: enforce erasable TypeScript syntax
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 40438dc4..03b1f4eb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -16,6 +16,7 @@
+ - Check node_modules for external API type definitions instead of guessing
+ - **NEVER use inline imports** - no `await import("./foo.js")`, no `import("pkg").Type` in type positions, no dynamic imports for types. Always use standard top-level imports.
+ - NEVER remove or downgrade code to fix type errors from outdated dependencies; upgrade the dependency instead
++- In core source packages (`packages/ai/src`, `packages/agent/src`, `packages/coding-agent/src`), use only erasable TypeScript syntax compatible with Node strip-only mode. Do not use constructor parameter properties, `enum`, `namespace`/`module`, `import =`, `export =`, or other TypeScript constructs that require JavaScript emit. Use explicit fields and constructor assignments instead of parameter properties.
+ - Always ask before removing functionality or code that appears to be intentional
+ - Do not preserve backward compatibility unless the user explicitly asks for it
+ - Never hardcode key checks with, eg. `matchesKey(keyData, "ctrl+x")`. All keybindings must be configurable. Add default to matching object (`DEFAULT_EDITOR_KEYBINDINGS` or `DEFAULT_APP_KEYBINDINGS`)
+
+commit 6a21a52d910eae0d109b6db066781c2d9c0bbc0a
+Author: Author 1 [542d19]
+Date:   2026-05-18 23:50:22 +0200
+
+    docs: add ad-hoc script guidance
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e3880791..40438dc4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -32,6 +32,7 @@
+ - When writing tests, run them, identify issues in either the test or implementation, and iterate until fixed.
+ - For `packages/coding-agent/test/suite/`, use `test/suite/harness.ts` plus the faux provider. Do not use real provider APIs, real API keys, or paid tokens.
+ - Put issue-specific regressions under `packages/coding-agent/test/suite/regressions/` and name them `<issue-number>-<short-slug>.test.ts`.
++- For ad-hoc scripts, write the script to a temporary file (for example under `/tmp`) using `write`, run that file, edit it if needed, and remove it when it is no longer needed. Do not embed multi-line scripts directly in `bash` commands.
+ - NEVER commit unless user asks
+ 
+ ## Contribution Gate
+
+commit 4f40f62b7b63c13b3a249719394d474ba58d65cb
+Author: Author 1 [542d19]
+Date:   2026-05-16 00:32:16 +0200
+
+    refactor(agent): harden harness session semantics
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bf250bc4..e3880791 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,6 +6,7 @@
+ - No emojis in commits, issues, PR comments, or code
+ - No fluff or cheerful filler text
+ - Technical prose only, be kind but direct (e.g., "Thanks @user" not "Thanks so much @user!")
++- When the user asks a question, answer it first before making edits or running implementation commands.
+ 
+ ## Code Quality
+ 
+
+commit 9fcf924ac9ec35ec5d1415fd97e3fc1ffae5f980
+Author: Author 1 [542d19]
+Date:   2026-05-14 18:03:06 +0200
+
+    docs: add helper inlining rule
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f9205e03..bf250bc4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -11,6 +11,7 @@
+ 
+ - Read files in full before making wide-ranging changes, before editing files you have not already fully inspected, and when the user asks you to investigate or audit something. Do not rely only on search snippets for broad changes.
+ - No `any` types unless absolutely necessary
++- Single-line helper functions with a single call site are forbidden; inline them instead.
+ - Check node_modules for external API type definitions instead of guessing
+ - **NEVER use inline imports** - no `await import("./foo.js")`, no `import("pkg").Type` in type positions, no dynamic imports for types. Always use standard top-level imports.
+ - NEVER remove or downgrade code to fix type errors from outdated dependencies; upgrade the dependency instead
+
+commit 7adb8e7634ccaee0510698ddf7df5362667db14c
+Author: Author 1 [542d19]
+Date:   2026-05-08 16:44:18 +0200
+
+    feat(ai): add Together AI provider
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6c064ac7..f9205e03 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -156,7 +156,7 @@ Create provider file exporting:
+ ### 5. Tests (`packages/ai/test/`)
+ 
+ - Always add the provider to `stream.test.ts` with at least one representative model, even if it reuses an existing API implementation such as `openai-completions`.
+-- Add the provider to the broader provider matrix where applicable: `tokens.test.ts`, `abort.test.ts`, `empty.test.ts`, `context-overflow.test.ts`, `image-limits.test.ts`, `unicode-surrogate.test.ts`, `tool-call-without-result.test.ts`, `image-tool-result.test.ts`, `total-tokens.test.ts`, `cross-provider-handoff.test.ts`.
++- Add the provider to the broader provider matrix where applicable: `tokens.test.ts`, `abort.test.ts`, `empty.test.ts`, `context-overflow.test.ts`, `unicode-surrogate.test.ts`, `tool-call-without-result.test.ts`, `image-tool-result.test.ts`, `total-tokens.test.ts`, `cross-provider-handoff.test.ts`.
+ - For `cross-provider-handoff.test.ts`, add at least one provider/model pair. If the provider exposes multiple model families (for example GPT and Claude), add at least one pair per family.
+ - For non-standard auth, create utility (e.g., `bedrock-utils.ts`) with credential detection.
+ 
+
+commit 3e5ad67e0f325d4888f82f9b82966218eb4407f5
+Author: Author 1 [542d19]
+Date:   2026-05-07 15:59:42 +0200
+
+    chore: migrate pi packages to earendil works scope
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f9ba16a5..6c064ac7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -9,6 +9,7 @@
+ 
+ ## Code Quality
+ 
++- Read files in full before making wide-ranging changes, before editing files you have not already fully inspected, and when the user asks you to investigate or audit something. Do not rely only on search snippets for broad changes.
+ - No `any` types unless absolutely necessary
+ - Check node_modules for external API type definitions instead of guessing
+ - **NEVER use inline imports** - no `await import("./foo.js")`, no `import("pkg").Type` in type positions, no dynamic imports for types. Always use standard top-level imports.
+@@ -116,8 +117,8 @@ Use these sections under `## [Unreleased]`:
+ 
+ ### Attribution
+ 
+-- **Internal changes (from issues)**: `Fixed foo bar ([#123](https://github.com/badlogic/pi-mono/issues/123))`
+-- **External contributions**: `Added feature X ([#456](https://github.com/badlogic/pi-mono/pull/456) by [@username](https://github.com/username))`
++- **Internal changes (from issues)**: `Fixed foo bar ([#123](https://github.com/earendil-works/pi-mono/issues/123))`
++- **External contributions**: `Added feature X ([#456](https://github.com/earendil-works/pi-mono/pull/456) by [@username](https://github.com/username))`
+ 
+ ## Adding a New LLM Provider (packages/ai)
+ 
+
+commit c0e046990e0b8bada9f3f2c1b665436820589d9f
+Author: Author 1 [542d19]
+Date:   2026-05-02 01:36:34 +0200
+
+    fix(ai): use Xiaomi Token Plan Anthropic endpoint
+    
+    closes #3912
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bb21cf7c..f9ba16a5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -16,6 +16,7 @@
+ - Always ask before removing functionality or code that appears to be intentional
+ - Do not preserve backward compatibility unless the user explicitly asks for it
+ - Never hardcode key checks with, eg. `matchesKey(keyData, "ctrl+x")`. All keybindings must be configurable. Add default to matching object (`DEFAULT_EDITOR_KEYBINDINGS` or `DEFAULT_APP_KEYBINDINGS`)
++- NEVER modify `packages/ai/src/models.generated.ts` directly. Update `packages/ai/scripts/generate-models.ts` instead.
+ 
+ ## Commands
+ 
+
+commit 0ed0d434397f847c3a4b8b0444e2808d1169b15a
+Author: Author 1 [542d19]
+Date:   2026-04-30 23:00:56 +0200
+
+    remove mom and pods packages
+    
+    People should check out pi-chat (earendil-works/pi-chat on GitHub), or use an older commit for mom and fork.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index cf7efd41..bb21cf7c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -43,7 +43,7 @@
+ When creating issues:
+ 
+ - Add `pkg:*` labels to indicate which package(s) the issue affects
+-  - Available labels: `pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:mom`, `pkg:pods`, `pkg:tui`, `pkg:web-ui`
++  - Available labels: `pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:tui`, `pkg:web-ui`
+ - If an issue spans multiple packages, add all relevant labels
+ 
+ When posting issue/PR comments:
+
+commit cf5ec232400bb0e270abe2441c65c0285dea3c77
+Author: Author 1 [542d19]
+Date:   2026-04-30 00:10:38 +0200
+
+    feat(coding-agent): add provider display names
+    
+    closes #3956
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1bd09a6d..cf7efd41 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -161,7 +161,7 @@ Create provider file exporting:
+ ### 6. Coding Agent (`packages/coding-agent/`)
+ 
+ - `src/core/model-resolver.ts`: Add default model ID to `defaultModelPerProvider`
+-- `src/modes/interactive/interactive-mode.ts`: Add API-key login display name to `API_KEY_LOGIN_PROVIDERS` so `/login` shows the provider for built-in API-key auth.
++- `src/core/provider-display-names.ts`: Add API-key login display name so `/login` and related UI show the provider for built-in API-key auth.
+ - `src/cli/args.ts`: Add env var documentation
+ - `README.md`: Add provider setup instructions
+ - `docs/providers.md`: Add setup instructions, env var, and `auth.json` key
+
+commit 1e334925254b78a74100ec87f9c255cafb4bca99
+Author: Author 1 [542d19]
+Date:   2026-04-24 12:52:32 +0200
+
+    fix(coding-agent): harden clipboard copy
+    
+    closes #3639
+
+diff --git a/AGENTS.md b/AGENTS.md
+index aa201ff4..1bd09a6d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -153,17 +153,18 @@ Create provider file exporting:
+ 
+ ### 5. Tests (`packages/ai/test/`)
+ 
+-Add provider to: `stream.test.ts`, `tokens.test.ts`, `abort.test.ts`, `empty.test.ts`, `context-overflow.test.ts`, `image-limits.test.ts`, `unicode-surrogate.test.ts`, `tool-call-without-result.test.ts`, `image-tool-result.test.ts`, `total-tokens.test.ts`, `cross-provider-handoff.test.ts`.
+-
+-For `cross-provider-handoff.test.ts`, add at least one provider/model pair. If the provider exposes multiple model families (for example GPT and Claude), add at least one pair per family.
+-
+-For non-standard auth, create utility (e.g., `bedrock-utils.ts`) with credential detection.
++- Always add the provider to `stream.test.ts` with at least one representative model, even if it reuses an existing API implementation such as `openai-completions`.
++- Add the provider to the broader provider matrix where applicable: `tokens.test.ts`, `abort.test.ts`, `empty.test.ts`, `context-overflow.test.ts`, `image-limits.test.ts`, `unicode-surrogate.test.ts`, `tool-call-without-result.test.ts`, `image-tool-result.test.ts`, `total-tokens.test.ts`, `cross-provider-handoff.test.ts`.
++- For `cross-provider-handoff.test.ts`, add at least one provider/model pair. If the provider exposes multiple model families (for example GPT and Claude), add at least one pair per family.
++- For non-standard auth, create utility (e.g., `bedrock-utils.ts`) with credential detection.
+ 
+ ### 6. Coding Agent (`packages/coding-agent/`)
+ 
+-- `src/core/model-resolver.ts`: Add default model ID to `DEFAULT_MODELS`
++- `src/core/model-resolver.ts`: Add default model ID to `defaultModelPerProvider`
++- `src/modes/interactive/interactive-mode.ts`: Add API-key login display name to `API_KEY_LOGIN_PROVIDERS` so `/login` shows the provider for built-in API-key auth.
+ - `src/cli/args.ts`: Add env var documentation
+ - `README.md`: Add provider setup instructions
++- `docs/providers.md`: Add setup instructions, env var, and `auth.json` key
+ 
+ ### 7. Documentation
+ 
+
+commit 2926f7e8870b045d00e9fbad186ddca6833bdfe5
+Author: Author 1 [542d19]
+Date:   2026-04-24 00:34:47 +0200
+
+    chore: update generated models
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 485c7bd5..aa201ff4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -203,6 +203,7 @@ Multiple agents may work on different files in the same worktree simultaneously.
+ - ALWAYS use `git add <specific-file-paths>` listing only files you modified
+ - Before committing, run `git status` and verify you are only staging YOUR files
+ - Track which files you created/modified/deleted during the session
++- It is always fine to include `packages/ai/src/models.generated.ts` in a commit alongside the actual files you want to commit
+ 
+ ### Forbidden Git Operations
+ 
+
+commit 79df7c3114f2dfa8561ff4a8e4da7c2c25835b72
+Author: Author 1 [542d19]
+Date:   2026-04-15 14:04:07 +0200
+
+    docs: update root AGENTS guidance
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6b30ee38..485c7bd5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,17 +1,14 @@
+ # Development Rules
+ 
+-## First Message
+-If the user did not give you a concrete task in their first message,
+-read README.md, then ask which module(s) to work on. Based on the answer, read the relevant README.md files in parallel.
+-- packages/ai/README.md
+-- packages/tui/README.md
+-- packages/agent/README.md
+-- packages/coding-agent/README.md
+-- packages/mom/README.md
+-- packages/pods/README.md
+-- packages/web-ui/README.md
++## Conversational Style
++
++- Keep answers short and concise
++- No emojis in commits, issues, PR comments, or code
++- No fluff or cheerful filler text
++- Technical prose only, be kind but direct (e.g., "Thanks @user" not "Thanks so much @user!")
+ 
+ ## Code Quality
++
+ - No `any` types unless absolutely necessary
+ - Check node_modules for external API type definitions instead of guessing
+ - **NEVER use inline imports** - no `await import("./foo.js")`, no `import("pkg").Type` in type positions, no dynamic imports for types. Always use standard top-level imports.
+@@ -21,6 +18,7 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - Never hardcode key checks with, eg. `matchesKey(keyData, "ctrl+x")`. All keybindings must be configurable. Add default to matching object (`DEFAULT_EDITOR_KEYBINDINGS` or `DEFAULT_APP_KEYBINDINGS`)
+ 
+ ## Commands
++
+ - After code changes (not documentation changes): `npm run check` (get full output, no tail). Fix all errors, warnings, and infos before committing.
+ - Note: `npm run check` does not run tests.
+ - NEVER run: `npm run dev`, `npm run build`, `npm test`
+@@ -32,15 +30,8 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - Put issue-specific regressions under `packages/coding-agent/test/suite/regressions/` and name them `<issue-number>-<short-slug>.test.ts`.
+ - NEVER commit unless user asks
+ 
+-## GitHub Issues
+-When reading issues:
+-- Always read all comments on the issue
+-- Use this command to get everything in one call:
+-  ```bash
+-  gh issue view <number> --json title,body,comments,labels,state
+-  ```
+-
+ ## Contribution Gate
++
+ - New issues from new contributors are auto-closed by `.github/workflows/issue-gate.yml`
+ - New PRs from new contributors without PR rights are auto-closed by `.github/workflows/pr-gate.yml`
+ - Maintainer approval comments are handled by `.github/workflows/approve-contributor.yml`
+@@ -50,11 +41,13 @@ When reading issues:
+ - `lgtm` approves future issues and rights to submit PRs
+ 
+ When creating issues:
++
+ - Add `pkg:*` labels to indicate which package(s) the issue affects
+   - Available labels: `pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:mom`, `pkg:pods`, `pkg:tui`, `pkg:web-ui`
+ - If an issue spans multiple packages, add all relevant labels
+ 
+ When posting issue/PR comments:
++
+ - Write the full comment to a temp file and use `gh issue comment --body-file` or `gh pr comment --body-file`
+ - Never pass multi-line markdown directly via `--body` in shell commands
+ - Preview the exact comment text before posting
+@@ -63,18 +56,16 @@ When posting issue/PR comments:
+ - Keep comments concise, technical, and in the user's tone
+ 
+ When closing issues via commit:
++
+ - Include `fixes #<number>` or `closes #<number>` in the commit message
+ - This automatically closes the issue when the commit is merged
+ 
+ ## PR Workflow
++
+ - Analyze PRs without pulling locally first
+ - If the user approves: create a feature branch, pull PR, rebase on main, apply adjustments, commit, merge into main, push, close PR, and leave a comment in the user's tone
+ - You never open PRs yourself. We work in feature branches until everything is according to the user's requirements, then merge into main, and push.
+ 
+-## Tools
+-- GitHub CLI for issues/PRs
+-- Add package labels to issues/PRs: pkg:agent, pkg:ai, pkg:coding-agent, pkg:mom, pkg:pods, pkg:tui, pkg:web-ui
+-
+ ## Testing pi Interactive Mode with tmux
+ 
+ To test pi's TUI in a controlled terminal environment:
+@@ -100,17 +91,14 @@ tmux send-keys -t pi-test C-o  # ctrl+o
+ tmux kill-session -t pi-test
+ ```
+ 
+-## Style
+-- Keep answers short and concise
+-- No emojis in commits, issues, PR comments, or code
+-- No fluff or cheerful filler text
+-- Technical prose only, be kind but direct (e.g., "Thanks @user" not "Thanks so much @user!")
+-
+ ## Changelog
++
+ Location: `packages/*/CHANGELOG.md` (each package has its own)
+ 
+ ### Format
++
+ Use these sections under `## [Unreleased]`:
++
+ - `### Breaking Changes` - API changes requiring migration
+ - `### Added` - New features
+ - `### Changed` - Changes to existing functionality
+@@ -118,6 +106,7 @@ Use these sections under `## [Unreleased]`:
+ - `### Removed` - Removed features
+ 
+ ### Rules
++
+ - Before adding entries, read the full `[Unreleased]` section to see which subsections already exist
+ - New entries ALWAYS go under `## [Unreleased]` section
+ - Append to existing subsections (e.g., `### Fixed`), do not create duplicates
+@@ -125,6 +114,7 @@ Use these sections under `## [Unreleased]`:
+ - Each version section is immutable once released
+ 
+ ### Attribution
++
+ - **Internal changes (from issues)**: `Fixed foo bar ([#123](https://github.com/badlogic/pi-mono/issues/123))`
+ - **External contributions**: `Added feature X ([#456](https://github.com/badlogic/pi-mono/pull/456) by [@username](https://github.com/username))`
+ 
+@@ -133,13 +123,16 @@ Use these sections under `## [Unreleased]`:
+ Adding a new provider requires changes across multiple files:
+ 
+ ### 1. Core Types (`packages/ai/src/types.ts`)
++
+ - Add API identifier to `Api` type union (e.g., `"bedrock-converse-stream"`)
+ - Create options interface extending `StreamOptions`
+ - Add mapping to `ApiOptionsMap`
+ - Add provider name to `KnownProvider` type union
+ 
+ ### 2. Provider Implementation (`packages/ai/src/providers/`)
++
+ Create provider file exporting:
++
+ - `stream<Provider>()` function returning `AssistantMessageEventStream`
+ - `streamSimple<Provider>()` for `SimpleStreamOptions` mapping
+ - Provider-specific options interface
+@@ -147,16 +140,19 @@ Create provider file exporting:
+ - Response parsing emitting standardized events (`text`, `tool_call`, `thinking`, `usage`, `stop`)
+ 
+ ### 3. Provider Exports and Lazy Registration
++
+ - Add a package subpath export in `packages/ai/package.json` pointing at `./dist/providers/<provider>.js`
+ - Add `export type` re-exports in `packages/ai/src/index.ts` for provider option types that should remain available from the root entry
+ - Register the provider in `packages/ai/src/providers/register-builtins.ts` via lazy loader wrappers, do not statically import provider implementation modules there
+ - Add credential detection in `packages/ai/src/env-api-keys.ts`
+ 
+ ### 4. Model Generation (`packages/ai/scripts/generate-models.ts`)
++
+ - Add logic to fetch/parse models from provider source
+ - Map to standardized `Model` interface
+ 
+ ### 5. Tests (`packages/ai/test/`)
++
+ Add provider to: `stream.test.ts`, `tokens.test.ts`, `abort.test.ts`, `empty.test.ts`, `context-overflow.test.ts`, `image-limits.test.ts`, `unicode-surrogate.test.ts`, `tool-call-without-result.test.ts`, `image-tool-result.test.ts`, `total-tokens.test.ts`, `cross-provider-handoff.test.ts`.
+ 
+ For `cross-provider-handoff.test.ts`, add at least one provider/model pair. If the provider exposes multiple model families (for example GPT and Claude), add at least one pair per family.
+@@ -164,11 +160,13 @@ For `cross-provider-handoff.test.ts`, add at least one provider/model pair. If t
+ For non-standard auth, create utility (e.g., `bedrock-utils.ts`) with credential detection.
+ 
+ ### 6. Coding Agent (`packages/coding-agent/`)
++
+ - `src/core/model-resolver.ts`: Add default model ID to `DEFAULT_MODELS`
+ - `src/cli/args.ts`: Add env var documentation
+ - `README.md`: Add provider setup instructions
+ 
+ ### 7. Documentation
++
+ - `packages/ai/README.md`: Add to providers table, document options/auth, add env vars
+ - `packages/ai/CHANGELOG.md`: Add entry under `## [Unreleased]`
+ 
+@@ -177,6 +175,7 @@ For non-standard auth, create utility (e.g., `bedrock-utils.ts`) with credential
+ **Lockstep versioning**: All packages always share the same version number. Every release updates all packages together.
+ 
+ **Version semantics** (no major releases):
++
+ - `patch`: Bug fixes and new features
+ - `minor`: API breaking changes
+ 
+@@ -192,15 +191,12 @@ For non-standard auth, create utility (e.g., `bedrock-utils.ts`) with credential
+ 
+ The script handles: version bump, CHANGELOG finalization, commit, tag, publish, and adding new `[Unreleased]` sections.
+ 
+-## **CRITICAL** Tool Usage Rules **CRITICAL**
+-- NEVER use sed/cat to read a file or a range of a file. Always use the read tool (use offset + limit for ranged reads).
+-- You MUST read every file you modify in full before editing.
+-
+ ## **CRITICAL** Git Rules for Parallel Agents **CRITICAL**
+ 
+ Multiple agents may work on different files in the same worktree simultaneously. You MUST follow these rules:
+ 
+ ### Committing
++
+ - **ONLY commit files YOU changed in THIS session**
+ - ALWAYS include `fixes #<number>` or `closes #<number>` in the commit message when there is a related issue or PR
+ - NEVER use `git add -A` or `git add .` - these sweep up changes from other agents
+@@ -209,7 +205,9 @@ Multiple agents may work on different files in the same worktree simultaneously.
+ - Track which files you created/modified/deleted during the session
+ 
+ ### Forbidden Git Operations
++
+ These commands can destroy other agents' work:
++
+ - `git reset --hard` - destroys uncommitted changes
+ - `git checkout .` - destroys uncommitted changes
+ - `git clean -fd` - deletes untracked files
+@@ -218,6 +216,7 @@ These commands can destroy other agents' work:
+ - `git commit --no-verify` - bypasses required checks and is never allowed
+ 
+ ### Safe Workflow
++
+ ```bash
+ # 1. Check status first
+ git status
+@@ -234,9 +233,11 @@ git pull --rebase && git push
+ ```
+ 
+ ### If Rebase Conflicts Occur
++
+ - Resolve conflicts in YOUR files only
+ - If conflict is in a file you didn't modify, abort and ask the user
+ - NEVER force push
+ 
+ ### User override
++
+ If the user instructions conflict with rules set out here, ask for confirmation that they want to override the rules. Only then execute their instructions.
+
+commit d62d22173aec06f551f51006b5fa2558ae17cd0a
+Author: Author 1 [542d19]
+Date:   2026-04-14 23:16:11 +0200
+
+    chore: replace OSS weekend with permanent contribution gate
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c18d9977..6b30ee38 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -40,12 +40,14 @@ When reading issues:
+   gh issue view <number> --json title,body,comments,labels,state
+   ```
+ 
+-## OSS Weekend
+-- If the user says `enable OSS weekend mode until X`, run `node scripts/oss-weekend.mjs --mode=close --end-date=YYYY-MM-DD --git` with the requested end date
+-- If the user says `end OSS weekend mode`, run `node scripts/oss-weekend.mjs --mode=open --git`
+-- The script updates `README.md`, `packages/coding-agent/README.md`, and `.github/oss-weekend.json`
+-- With `--git`, the script stages only those OSS weekend files, commits them, and pushes them
+-- During OSS weekend, `.github/workflows/oss-weekend-issues.yml` auto-closes new issues from non-maintainers, and `.github/workflows/pr-gate.yml` auto-closes PRs from approved non-maintainers with the weekend message
++## Contribution Gate
++- New issues from new contributors are auto-closed by `.github/workflows/issue-gate.yml`
++- New PRs from new contributors without PR rights are auto-closed by `.github/workflows/pr-gate.yml`
++- Maintainer approval comments are handled by `.github/workflows/approve-contributor.yml`
++- Maintainers review auto-closed issues daily
++- Issues that do not meet the quality bar in `CONTRIBUTING.md` are not reopened and do not receive a reply
++- `lgtmi` approves future issues
++- `lgtm` approves future issues and rights to submit PRs
+ 
+ When creating issues:
+ - Add `pkg:*` labels to indicate which package(s) the issue affects
+
+commit 957f21cea8fe914aca2c3ef6fcc81b9b1a6d7f20
+Author: Author 1 [542d19]
+Date:   2026-04-01 14:31:02 +0200
+
+    test(coding-agent): add queue characterization coverage
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 0ce6db2e..c18d9977 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -28,6 +28,8 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - Run tests from the package root, not the repo root.
+ - If you create or modify a test file, you MUST run that test file and iterate until it passes.
+ - When writing tests, run them, identify issues in either the test or implementation, and iterate until fixed.
++- For `packages/coding-agent/test/suite/`, use `test/suite/harness.ts` plus the faux provider. Do not use real provider APIs, real API keys, or paid tokens.
++- Put issue-specific regressions under `packages/coding-agent/test/suite/regressions/` and name them `<issue-number>-<short-slug>.test.ts`.
+ - NEVER commit unless user asks
+ 
+ ## GitHub Issues
+
+commit fa890e3f9483d68c1afd97e4ea2440ef00c953dc
+Author: Author 1 [542d19]
+Date:   2026-03-29 19:38:39 +0200
+
+    docs: update AGENTS instructions
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 38a32682..0ce6db2e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -233,3 +233,6 @@ git pull --rebase && git push
+ - Resolve conflicts in YOUR files only
+ - If conflict is in a file you didn't modify, abort and ask the user
+ - NEVER force push
++
++### User override
++If the user instructions conflict with rules set out here, ask for confirmation that they want to override the rules. Only then execute their instructions.
+
+commit 7a786d88aa3a683d22f8abd5184ec317ca62f5eb
+Author: Author 1 [542d19]
+Date:   2026-03-27 00:19:00 +0100
+
+    fix(coding-agent): resolve models.json auth per request closes #1835
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4f197118..38a32682 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -17,6 +17,7 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - **NEVER use inline imports** - no `await import("./foo.js")`, no `import("pkg").Type` in type positions, no dynamic imports for types. Always use standard top-level imports.
+ - NEVER remove or downgrade code to fix type errors from outdated dependencies; upgrade the dependency instead
+ - Always ask before removing functionality or code that appears to be intentional
++- Do not preserve backward compatibility unless the user explicitly asks for it
+ - Never hardcode key checks with, eg. `matchesKey(keyData, "ctrl+x")`. All keybindings must be configurable. Add default to matching object (`DEFAULT_EDITOR_KEYBINDINGS` or `DEFAULT_APP_KEYBINDINGS`)
+ 
+ ## Commands
+
+commit a7559f01e9998182176355a9f1177c1fdc806bcd
+Author: Author 1 [542d19]
+Date:   2026-03-17 18:03:24 +0100
+
+    feat(ai): lazy-load provider modules for faster startup fixes #2297
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e405c514..4f197118 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -136,14 +136,16 @@ Adding a new provider requires changes across multiple files:
+ ### 2. Provider Implementation (`packages/ai/src/providers/`)
+ Create provider file exporting:
+ - `stream<Provider>()` function returning `AssistantMessageEventStream`
++- `streamSimple<Provider>()` for `SimpleStreamOptions` mapping
++- Provider-specific options interface
+ - Message/tool conversion functions
+ - Response parsing emitting standardized events (`text`, `tool_call`, `thinking`, `usage`, `stop`)
+ 
+-### 3. Stream Integration (`packages/ai/src/stream.ts`)
+-- Import provider's stream function and options type
+-- Add credential detection in `getEnvApiKey()`
+-- Add case in `mapOptionsForApi()` for `SimpleStreamOptions` mapping
+-- Add provider to `streamFunctions` map
++### 3. Provider Exports and Lazy Registration
++- Add a package subpath export in `packages/ai/package.json` pointing at `./dist/providers/<provider>.js`
++- Add `export type` re-exports in `packages/ai/src/index.ts` for provider option types that should remain available from the root entry
++- Register the provider in `packages/ai/src/providers/register-builtins.ts` via lazy loader wrappers, do not statically import provider implementation modules there
++- Add credential detection in `packages/ai/src/env-api-keys.ts`
+ 
+ ### 4. Model Generation (`packages/ai/scripts/generate-models.ts`)
+ - Add logic to fetch/parse models from provider source
+
+commit 700bcf34554733cd823dd20392fdddae01955cbd
+Author: Author 1 [542d19]
+Date:   2026-03-15 19:08:24 +0100
+
+    fix(coding-agent): normalize fuzzy edit matching and run touched tests closes #2044
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bb6cf309..e405c514 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -25,6 +25,7 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - NEVER run: `npm run dev`, `npm run build`, `npm test`
+ - Only run specific tests if user instructs: `npx tsx ../../node_modules/vitest/dist/cli.js --run test/specific.test.ts`
+ - Run tests from the package root, not the repo root.
++- If you create or modify a test file, you MUST run that test file and iterate until it passes.
+ - When writing tests, run them, identify issues in either the test or implementation, and iterate until fixed.
+ - NEVER commit unless user asks
+ 
+
+commit 8f973897f31650d014f5bf77cbe104738353af1d
+Author: Author 1 [542d19]
+Date:   2026-03-14 16:34:49 +0100
+
+    chore: streamline OSS weekend toggling
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2f5ea7d5..bb6cf309 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -36,6 +36,13 @@ When reading issues:
+   gh issue view <number> --json title,body,comments,labels,state
+   ```
+ 
++## OSS Weekend
++- If the user says `enable OSS weekend mode until X`, run `node scripts/oss-weekend.mjs --mode=close --end-date=YYYY-MM-DD --git` with the requested end date
++- If the user says `end OSS weekend mode`, run `node scripts/oss-weekend.mjs --mode=open --git`
++- The script updates `README.md`, `packages/coding-agent/README.md`, and `.github/oss-weekend.json`
++- With `--git`, the script stages only those OSS weekend files, commits them, and pushes them
++- During OSS weekend, `.github/workflows/oss-weekend-issues.yml` auto-closes new issues from non-maintainers, and `.github/workflows/pr-gate.yml` auto-closes PRs from approved non-maintainers with the weekend message
++
+ When creating issues:
+ - Add `pkg:*` labels to indicate which package(s) the issue affects
+   - Available labels: `pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:mom`, `pkg:pods`, `pkg:tui`, `pkg:web-ui`
+
+commit 8e157412a60621232678698407bbb95235b1f4b3
+Author: Author 1 [542d19]
+Date:   2026-03-04 18:06:19 +0100
+
+    Update AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a18fd45c..2f5ea7d5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -41,6 +41,14 @@ When creating issues:
+   - Available labels: `pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:mom`, `pkg:pods`, `pkg:tui`, `pkg:web-ui`
+ - If an issue spans multiple packages, add all relevant labels
+ 
++When posting issue/PR comments:
++- Write the full comment to a temp file and use `gh issue comment --body-file` or `gh pr comment --body-file`
++- Never pass multi-line markdown directly via `--body` in shell commands
++- Preview the exact comment text before posting
++- Post exactly one final comment unless the user explicitly asks for multiple comments
++- If a comment is malformed, delete it immediately, then post one corrected comment
++- Keep comments concise, technical, and in the user's tone
++
+ When closing issues via commit:
+ - Include `fixes #<number>` or `closes #<number>` in the commit message
+ - This automatically closes the issue when the commit is merged
+
+commit 961d3aacbc9ac5145ac40448960582e3f44d7c4a
+Author: Author 1 [542d19]
+Date:   2026-02-06 11:38:11 +0100
+
+    docs: fix test command path for vitest via tsx
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 336665fa..a18fd45c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -23,7 +23,7 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - After code changes (not documentation changes): `npm run check` (get full output, no tail). Fix all errors, warnings, and infos before committing.
+ - Note: `npm run check` does not run tests.
+ - NEVER run: `npm run dev`, `npm run build`, `npm test`
+-- Only run specific tests if user instructs: `npx tsx ./node_modules/vitest/vitest.mjs --run test/specific.test.ts`
++- Only run specific tests if user instructs: `npx tsx ../../node_modules/vitest/dist/cli.js --run test/specific.test.ts`
+ - Run tests from the package root, not the repo root.
+ - When writing tests, run them, identify issues in either the test or implementation, and iterate until fixed.
+ - NEVER commit unless user asks
+
+commit b050c582a1e578fee39712cc8d05168d4ce911be
+Author: Author 1 [542d19]
+Date:   2026-02-06 11:30:43 +0100
+
+    fix(agent,coding-agent): resume queued messages after auto-compaction
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f16e830d..336665fa 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -23,7 +23,7 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - After code changes (not documentation changes): `npm run check` (get full output, no tail). Fix all errors, warnings, and infos before committing.
+ - Note: `npm run check` does not run tests.
+ - NEVER run: `npm run dev`, `npm run build`, `npm test`
+-- Only run specific tests if user instructs: `npm test -- test/specific.test.ts`
++- Only run specific tests if user instructs: `npx tsx ./node_modules/vitest/vitest.mjs --run test/specific.test.ts`
+ - Run tests from the package root, not the repo root.
+ - When writing tests, run them, identify issues in either the test or implementation, and iterate until fixed.
+ - NEVER commit unless user asks
+
+commit 62385e22306c63fa6603493d5d35d99b0545e72e
+Author: Author 1 [542d19]
+Date:   2026-02-05 22:00:30 +0100
+
+    docs: forbid git commit --no-verify in agent rules
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 10194031..f16e830d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -192,6 +192,7 @@ These commands can destroy other agents' work:
+ - `git clean -fd` - deletes untracked files
+ - `git stash` - stashes ALL changes including other agents' work
+ - `git add -A` / `git add .` - stages other agents' uncommitted work
++- `git commit --no-verify` - bypasses required checks and is never allowed
+ 
+ ### Safe Workflow
+ ```bash
+
+commit d0679dcfc0ffb49bcb059c9ad5a3e607093eb45c
+Author: Author 1 [542d19]
+Date:   2026-02-04 14:20:24 +0100
+
+    fix(coding-agent): ignore unknown skill frontmatter fields
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b06f0296..10194031 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -24,6 +24,7 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - Note: `npm run check` does not run tests.
+ - NEVER run: `npm run dev`, `npm run build`, `npm test`
+ - Only run specific tests if user instructs: `npm test -- test/specific.test.ts`
++- Run tests from the package root, not the repo root.
+ - When writing tests, run them, identify issues in either the test or implementation, and iterate until fixed.
+ - NEVER commit unless user asks
+ 
+
+commit 2b197c7fb19364f583a6b8582896ec01ec2d6169
+Author: Author 1 [542d19]
+Date:   2026-02-03 01:36:35 +0100
+
+    docs: require closes/fixes in commit messages
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a469045c2..b06f02961 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -178,6 +178,7 @@ Multiple agents may work on different files in the same worktree simultaneously.
+ 
+ ### Committing
+ - **ONLY commit files YOU changed in THIS session**
++- ALWAYS include `fixes #<number>` or `closes #<number>` in the commit message when there is a related issue or PR
+ - NEVER use `git add -A` or `git add .` - these sweep up changes from other agents
+ - ALWAYS use `git add <specific-file-paths>` listing only files you modified
+ - Before committing, run `git status` and verify you are only staging YOUR files
+
+commit 3b8d0a892141a950eeb255120c540b0ccf8ff8e9
+Author: Author 1 [542d19]
+Date:   2026-02-01 02:20:23 +0100
+
+    feat(coding-agent): add resources_discover hook
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7ec327d58..a469045c2 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -21,6 +21,7 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ 
+ ## Commands
+ - After code changes (not documentation changes): `npm run check` (get full output, no tail). Fix all errors, warnings, and infos before committing.
++- Note: `npm run check` does not run tests.
+ - NEVER run: `npm run dev`, `npm run build`, `npm test`
+ - Only run specific tests if user instructs: `npm test -- test/specific.test.ts`
+ - When writing tests, run them, identify issues in either the test or implementation, and iterate until fixed.
+
+commit 098f396cf3db416438cb046cf707a3dbc29fa5aa
+Author: Author 1 [542d19]
+Date:   2026-01-30 01:02:45 +0100
+
+    fix(coding-agent): respect .gitignore/.ignore/.fdignore when scanning package resources
+    
+    fixes #1072
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1a8cf10ad..7ec327d58 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -23,6 +23,7 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - After code changes (not documentation changes): `npm run check` (get full output, no tail). Fix all errors, warnings, and infos before committing.
+ - NEVER run: `npm run dev`, `npm run build`, `npm test`
+ - Only run specific tests if user instructs: `npm test -- test/specific.test.ts`
++- When writing tests, run them, identify issues in either the test or implementation, and iterate until fixed.
+ - NEVER commit unless user asks
+ 
+ ## GitHub Issues
+
+commit b1b0fd82b66c969f608470b96b9c0cc15420b1cd
+Author: Author 4 [52f0c7]
+Date:   2026-01-26 03:42:49 -0500
+
+    docs: add blurb about not hardcoding keybindings (#955)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ce9651c36..1a8cf10ad 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -17,6 +17,7 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - **NEVER use inline imports** - no `await import("./foo.js")`, no `import("pkg").Type` in type positions, no dynamic imports for types. Always use standard top-level imports.
+ - NEVER remove or downgrade code to fix type errors from outdated dependencies; upgrade the dependency instead
+ - Always ask before removing functionality or code that appears to be intentional
++- Never hardcode key checks with, eg. `matchesKey(keyData, "ctrl+x")`. All keybindings must be configurable. Add default to matching object (`DEFAULT_EDITOR_KEYBINDINGS` or `DEFAULT_APP_KEYBINDINGS`)
+ 
+ ## Commands
+ - After code changes (not documentation changes): `npm run check` (get full output, no tail). Fix all errors, warnings, and infos before committing.
+
+commit 62209c4a0f1224e267aa4b37455243fdc084bc7c
+Author: Author 1 [542d19]
+Date:   2026-01-25 19:20:14 +0100
+
+    docs: add tmux testing instructions to AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 12a8c34b3..ce9651c36 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -50,6 +50,31 @@ When closing issues via commit:
+ - GitHub CLI for issues/PRs
+ - Add package labels to issues/PRs: pkg:agent, pkg:ai, pkg:coding-agent, pkg:mom, pkg:pods, pkg:tui, pkg:web-ui
+ 
++## Testing pi Interactive Mode with tmux
++
++To test pi's TUI in a controlled terminal environment:
++
++```bash
++# Create tmux session with specific dimensions
++tmux new-session -d -s pi-test -x 80 -y 24
++
++# Start pi from source
++tmux send-keys -t pi-test "cd /Users/badlogic/workspaces/pi-mono && ./pi-test.sh" Enter
++
++# Wait for startup, then capture output
++sleep 3 && tmux capture-pane -t pi-test -p
++
++# Send input
++tmux send-keys -t pi-test "your prompt here" Enter
++
++# Send special keys
++tmux send-keys -t pi-test Escape
++tmux send-keys -t pi-test C-o  # ctrl+o
++
++# Cleanup
++tmux kill-session -t pi-test
++```
++
+ ## Style
+ - Keep answers short and concise
+ - No emojis in commits, issues, PR comments, or code
+
+commit 0faba293e61ebf451a0a238f16bc437d3a2cbcf4
+Author: Author 1 [542d19]
+Date:   2026-01-25 19:19:41 +0100
+
+    fix(coding-agent): truncate bash hint line to terminal width
+    
+    Fixes TUI crash on narrow terminals (< 40 chars) when displaying
+    collapsed bash output with 'earlier lines' hint.
+    
+    fixes #941
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 21f841897..12a8c34b3 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -49,7 +49,6 @@ When closing issues via commit:
+ ## Tools
+ - GitHub CLI for issues/PRs
+ - Add package labels to issues/PRs: pkg:agent, pkg:ai, pkg:coding-agent, pkg:mom, pkg:pods, pkg:tui, pkg:web-ui
+-- See pi-tmux-test skill if you need to test pi interactive mode
+ 
+ ## Style
+ - Keep answers short and concise
+
+commit c8db8e613f14e63bcba7d9ee256fd12b7d739371
+Author: Author 1 [542d19]
+Date:   2026-01-19 00:15:46 +0100
+
+    docs(ai): note handoff coverage for new providers
+
+diff --git a/AGENTS.md b/AGENTS.md
+index fbc8bcdae..21f841897 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -106,7 +106,9 @@ Create provider file exporting:
+ - Map to standardized `Model` interface
+ 
+ ### 5. Tests (`packages/ai/test/`)
+-Add provider to: `stream.test.ts`, `tokens.test.ts`, `abort.test.ts`, `empty.test.ts`, `context-overflow.test.ts`, `image-limits.test.ts`, `unicode-surrogate.test.ts`, `tool-call-without-result.test.ts`, `image-tool-result.test.ts`, `total-tokens.test.ts`
++Add provider to: `stream.test.ts`, `tokens.test.ts`, `abort.test.ts`, `empty.test.ts`, `context-overflow.test.ts`, `image-limits.test.ts`, `unicode-surrogate.test.ts`, `tool-call-without-result.test.ts`, `image-tool-result.test.ts`, `total-tokens.test.ts`, `cross-provider-handoff.test.ts`.
++
++For `cross-provider-handoff.test.ts`, add at least one provider/model pair. If the provider exposes multiple model families (for example GPT and Claude), add at least one pair per family.
+ 
+ For non-standard auth, create utility (e.g., `bedrock-utils.ts`) with credential detection.
+ 
+
+commit 5c59caee4e2906e467081cb7c48c212b77e59707
+Author: Author 1 [542d19]
+Date:   2026-01-16 22:41:29 +0100
+
+    docs: add critical git rules for parallel agent work
+    
+    Multiple agents may work on different files in the same worktree.
+    Added rules to prevent agents from accidentally committing or
+    destroying each other's work.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index dd6d39c09..fbc8bcdae 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -142,3 +142,43 @@ The script handles: version bump, CHANGELOG finalization, commit, tag, publish,
+ ## **CRITICAL** Tool Usage Rules **CRITICAL**
+ - NEVER use sed/cat to read a file or a range of a file. Always use the read tool (use offset + limit for ranged reads).
+ - You MUST read every file you modify in full before editing.
++
++## **CRITICAL** Git Rules for Parallel Agents **CRITICAL**
++
++Multiple agents may work on different files in the same worktree simultaneously. You MUST follow these rules:
++
++### Committing
++- **ONLY commit files YOU changed in THIS session**
++- NEVER use `git add -A` or `git add .` - these sweep up changes from other agents
++- ALWAYS use `git add <specific-file-paths>` listing only files you modified
++- Before committing, run `git status` and verify you are only staging YOUR files
++- Track which files you created/modified/deleted during the session
++
++### Forbidden Git Operations
++These commands can destroy other agents' work:
++- `git reset --hard` - destroys uncommitted changes
++- `git checkout .` - destroys uncommitted changes
++- `git clean -fd` - deletes untracked files
++- `git stash` - stashes ALL changes including other agents' work
++- `git add -A` / `git add .` - stages other agents' uncommitted work
++
++### Safe Workflow
++```bash
++# 1. Check status first
++git status
++
++# 2. Add ONLY your specific files
++git add packages/ai/src/providers/transform-messages.ts
++git add packages/ai/CHANGELOG.md
++
++# 3. Commit
++git commit -m "fix(ai): description"
++
++# 4. Push (pull --rebase if needed, but NEVER reset/checkout)
++git pull --rebase && git push
++```
++
++### If Rebase Conflicts Occur
++- Resolve conflicts in YOUR files only
++- If conflict is in a file you didn't modify, abort and ask the user
++- NEVER force push
+
+commit d30f6460fa8bf5769570c01555554dd02b601c1b
+Author: Author 1 [542d19]
+Date:   2026-01-16 03:35:41 +0100
+
+    Fix ctx.shutdown() not waiting for pending UI renders, fixes #756
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e8bdff277..dd6d39c09 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -49,7 +49,7 @@ When closing issues via commit:
+ ## Tools
+ - GitHub CLI for issues/PRs
+ - Add package labels to issues/PRs: pkg:agent, pkg:ai, pkg:coding-agent, pkg:mom, pkg:pods, pkg:tui, pkg:web-ui
+-- TUI interaction: use tmux
++- See pi-tmux-test skill if you need to test pi interactive mode
+ 
+ ## Style
+ - Keep answers short and concise
+
+commit c08801e4c5cd8fcf5a5fc6e796125fac270d2b4b
+Author: Author 1 [542d19]
+Date:   2026-01-16 03:14:32 +0100
+
+    Add retry logic to OpenAI Codex provider
+    
+    Fixes #733
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d96c59f3a..e8bdff277 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -27,6 +27,10 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ ## GitHub Issues
+ When reading issues:
+ - Always read all comments on the issue
++- Use this command to get everything in one call:
++  ```bash
++  gh issue view <number> --json title,body,comments,labels,state
++  ```
+ 
+ When creating issues:
+ - Add `pkg:*` labels to indicate which package(s) the issue affects
+
+commit fd268479a4a9844a76d317ef688823cede2ea91e
+Author: Author 1 [542d19]
+Date:   2026-01-13 00:32:59 +0100
+
+    feat(ai): Add Amazon Bedrock provider (#494)
+    
+    Adds support for Amazon Bedrock with Claude models including:
+    - Full streaming support via Converse API
+    - Reasoning/thinking support for Claude models
+    - Cross-region inference model ID handling
+    - Multiple AWS credential sources (profile, IAM keys, API keys)
+    - Image support in messages and tool results
+    - Unicode surrogate sanitization
+    
+    Also adds 'Adding a New Provider' documentation to AGENTS.md and README.
+    
+    Co-authored-by: Author 3 [a10d77]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 0cbc75384..d96c59f3a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -75,6 +75,46 @@ Use these sections under `## [Unreleased]`:
+ - **Internal changes (from issues)**: `Fixed foo bar ([#123](https://github.com/badlogic/pi-mono/issues/123))`
+ - **External contributions**: `Added feature X ([#456](https://github.com/badlogic/pi-mono/pull/456) by [@username](https://github.com/username))`
+ 
++## Adding a New LLM Provider (packages/ai)
++
++Adding a new provider requires changes across multiple files:
++
++### 1. Core Types (`packages/ai/src/types.ts`)
++- Add API identifier to `Api` type union (e.g., `"bedrock-converse-stream"`)
++- Create options interface extending `StreamOptions`
++- Add mapping to `ApiOptionsMap`
++- Add provider name to `KnownProvider` type union
++
++### 2. Provider Implementation (`packages/ai/src/providers/`)
++Create provider file exporting:
++- `stream<Provider>()` function returning `AssistantMessageEventStream`
++- Message/tool conversion functions
++- Response parsing emitting standardized events (`text`, `tool_call`, `thinking`, `usage`, `stop`)
++
++### 3. Stream Integration (`packages/ai/src/stream.ts`)
++- Import provider's stream function and options type
++- Add credential detection in `getEnvApiKey()`
++- Add case in `mapOptionsForApi()` for `SimpleStreamOptions` mapping
++- Add provider to `streamFunctions` map
++
++### 4. Model Generation (`packages/ai/scripts/generate-models.ts`)
++- Add logic to fetch/parse models from provider source
++- Map to standardized `Model` interface
++
++### 5. Tests (`packages/ai/test/`)
++Add provider to: `stream.test.ts`, `tokens.test.ts`, `abort.test.ts`, `empty.test.ts`, `context-overflow.test.ts`, `image-limits.test.ts`, `unicode-surrogate.test.ts`, `tool-call-without-result.test.ts`, `image-tool-result.test.ts`, `total-tokens.test.ts`
++
++For non-standard auth, create utility (e.g., `bedrock-utils.ts`) with credential detection.
++
++### 6. Coding Agent (`packages/coding-agent/`)
++- `src/core/model-resolver.ts`: Add default model ID to `DEFAULT_MODELS`
++- `src/cli/args.ts`: Add env var documentation
++- `README.md`: Add provider setup instructions
++
++### 7. Documentation
++- `packages/ai/README.md`: Add to providers table, document options/auth, add env vars
++- `packages/ai/CHANGELOG.md`: Add entry under `## [Unreleased]`
++
+ ## Releasing
+ 
+ **Lockstep versioning**: All packages always share the same version number. Every release updates all packages together.
+
+commit 709081062c20cc9e9db67f6f2bbd71b02e8bde18
+Author: Author 2 [bc2c57]
+Date:   2026-01-11 18:15:21 +0100
+
+    Fix header level for tool usage rules
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1c4809692..0cbc75384 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -95,6 +95,6 @@ Use these sections under `## [Unreleased]`:
+ 
+ The script handles: version bump, CHANGELOG finalization, commit, tag, publish, and adding new `[Unreleased]` sections.
+ 
+-### **CRITICAL** Tool Usage Rules **CRITICAL**
++## **CRITICAL** Tool Usage Rules **CRITICAL**
+ - NEVER use sed/cat to read a file or a range of a file. Always use the read tool (use offset + limit for ranged reads).
+-- You MUST read every file you modify in full before editing.
+\ No newline at end of file
++- You MUST read every file you modify in full before editing.
+
+commit cf922b01b42b99b6cabbc7c5a7cb5f00b8d90e99
+Author: Author 1 [542d19]
+Date:   2026-01-10 01:41:48 +0100
+
+    docs: update changelogs and clarify lockstep versioning in AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1e2a279a7..1c4809692 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -77,13 +77,20 @@ Use these sections under `## [Unreleased]`:
+ 
+ ## Releasing
+ 
++**Lockstep versioning**: All packages always share the same version number. Every release updates all packages together.
++
++**Version semantics** (no major releases):
++- `patch`: Bug fixes and new features
++- `minor`: API breaking changes
++
++### Steps
++
+ 1. **Update CHANGELOGs**: Ensure all changes since last release are documented in the `[Unreleased]` section of each affected package's CHANGELOG.md
+ 
+ 2. **Run release script**:
+    ```bash
+-   npm run release:patch    # Bug fixes
+-   npm run release:minor    # New features
+-   npm run release:major    # Breaking changes
++   npm run release:patch    # Fixes and additions
++   npm run release:minor    # API breaking changes
+    ```
+ 
+ The script handles: version bump, CHANGELOG finalization, commit, tag, publish, and adding new `[Unreleased]` sections.
+
+commit 498958a92a4ad0aabb1dc2e7d6a9124a16c01f8a
+Author: Author 1 [542d19]
+Date:   2026-01-09 23:15:14 +0100
+
+    Updated AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9447e55eb..1e2a279a7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -39,8 +39,8 @@ When closing issues via commit:
+ 
+ ## PR Workflow
+ - Analyze PRs without pulling locally first
+-- If the user approves: create a feature branch, rebase on main, apply adjustments, commit, merge into main, push, close PR, and leave a comment in the user's tone
+-- Do not open a new PR for changelog-only adjustments unless explicitly requested
++- If the user approves: create a feature branch, pull PR, rebase on main, apply adjustments, commit, merge into main, push, close PR, and leave a comment in the user's tone
++- You never open PRs yourself. We work in feature branches until everything is according to the user's requirements, then merge into main, and push.
+ 
+ ## Tools
+ - GitHub CLI for issues/PRs
+
+commit dbd82df5af1a404c378f872abfa0394c80553883
+Author: Author 1 [542d19]
+Date:   2026-01-09 23:11:19 +0100
+
+    docs: add PR workflow rules
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4bda30957..9447e55eb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -37,6 +37,11 @@ When closing issues via commit:
+ - Include `fixes #<number>` or `closes #<number>` in the commit message
+ - This automatically closes the issue when the commit is merged
+ 
++## PR Workflow
++- Analyze PRs without pulling locally first
++- If the user approves: create a feature branch, rebase on main, apply adjustments, commit, merge into main, push, close PR, and leave a comment in the user's tone
++- Do not open a new PR for changelog-only adjustments unless explicitly requested
++
+ ## Tools
+ - GitHub CLI for issues/PRs
+ - Add package labels to issues/PRs: pkg:agent, pkg:ai, pkg:coding-agent, pkg:mom, pkg:pods, pkg:tui, pkg:web-ui
+
+commit ef7c52ffa170ef109e80404438450ef6ed159e8b
+Author: Author 1 [542d19]
+Date:   2026-01-08 23:44:26 +0100
+
+    chore: fix template literal lint, update AGENTS.md to require fixing all check output
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2befbcf52..4bda30957 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -19,7 +19,7 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - Always ask before removing functionality or code that appears to be intentional
+ 
+ ## Commands
+-- After code changes (not documentation changes): `npm run check` (get full output, no tail)
++- After code changes (not documentation changes): `npm run check` (get full output, no tail). Fix all errors, warnings, and infos before committing.
+ - NEVER run: `npm run dev`, `npm run build`, `npm test`
+ - Only run specific tests if user instructs: `npm test -- test/specific.test.ts`
+ - NEVER commit unless user asks
+
+commit 91cca23d234f30dac767fd28d2620e7782d6f23a
+Author: Author 1 [542d19]
+Date:   2026-01-05 02:41:08 +0100
+
+    Add migration for commands->prompts, warn about deprecated hooks/tools dirs
+    
+    - Auto-migrate commands/ to prompts/ on startup
+    - Warn if hooks/ or tools/ directories contain custom extensions
+    - Show deprecation warnings in interactive mode with keypress to continue
+    - Update CHANGELOG and docs with full migration guide
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b71720cb9..2befbcf52 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -19,7 +19,7 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - Always ask before removing functionality or code that appears to be intentional
+ 
+ ## Commands
+-- After code changes: `npm run check` (get full output, no tail)
++- After code changes (not documentation changes): `npm run check` (get full output, no tail)
+ - NEVER run: `npm run dev`, `npm run build`, `npm test`
+ - Only run specific tests if user instructs: `npm test -- test/specific.test.ts`
+ - NEVER commit unless user asks
+
+commit c6f496441c56f0427bc31a778f01962c7c4faf47
+Author: Author 1 [542d19]
+Date:   2026-01-03 00:38:39 +0100
+
+    AGENTS.md: read full Unreleased section before adding changelog entries
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3196088f8..b71720cb9 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -60,7 +60,9 @@ Use these sections under `## [Unreleased]`:
+ - `### Removed` - Removed features
+ 
+ ### Rules
++- Before adding entries, read the full `[Unreleased]` section to see which subsections already exist
+ - New entries ALWAYS go under `## [Unreleased]` section
++- Append to existing subsections (e.g., `### Fixed`), do not create duplicates
+ - NEVER modify already-released version sections (e.g., `## [0.12.2]`)
+ - Each version section is immutable once released
+ 
+
+commit a3772d2fd70bf643901ede9ce2e380f4812c84a1
+Author: Author 1 [542d19]
+Date:   2026-01-02 22:48:39 +0100
+
+    test(agent): update tests for steer()/followUp() API, update AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 686a1a324..3196088f8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -81,5 +81,6 @@ Use these sections under `## [Unreleased]`:
+ 
+ The script handles: version bump, CHANGELOG finalization, commit, tag, publish, and adding new `[Unreleased]` sections.
+ 
+-### Tool Usage
+-**CTRICIAL**: NEVER use sed/cat to read a file or a range of a file. Always use the read tool (use offset + limit for ranged reads).
+\ No newline at end of file
++### **CRITICAL** Tool Usage Rules **CRITICAL**
++- NEVER use sed/cat to read a file or a range of a file. Always use the read tool (use offset + limit for ranged reads).
++- You MUST read every file you modify in full before editing.
+\ No newline at end of file
+
+commit 01c4e879a170d714615f1fd98183157d62208974
+Author: Author 1 [542d19]
+Date:   2025-12-28 12:04:26 +0100
+
+    Clean-up
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 89eb10699..686a1a324 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -81,4 +81,5 @@ Use these sections under `## [Unreleased]`:
+ 
+ The script handles: version bump, CHANGELOG finalization, commit, tag, publish, and adding new `[Unreleased]` sections.
+ 
++### Tool Usage
+ **CTRICIAL**: NEVER use sed/cat to read a file or a range of a file. Always use the read tool (use offset + limit for ranged reads).
+\ No newline at end of file
+
+commit 78aa417ef1b39f20de78020c225f2fbf63804d10
+Author: Author 1 [542d19]
+Date:   2025-12-28 12:02:47 +0100
+
+    Update Changelog and Releasing sections in AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 30ced1a2a..89eb10699 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -49,44 +49,36 @@ When closing issues via commit:
+ - Technical prose only, be kind but direct (e.g., "Thanks @user" not "Thanks so much @user!")
+ 
+ ## Changelog
+-Location: `packages/coding-agent/CHANGELOG.md`, `packages/ai/CHANGELOG.md`, `packages/tui/CHANGELOG.md`, pick the one relevant to the changes or ask user.
++Location: `packages/*/CHANGELOG.md` (each package has its own)
++
++### Format
++Use these sections under `## [Unreleased]`:
++- `### Breaking Changes` - API changes requiring migration
++- `### Added` - New features
++- `### Changed` - Changes to existing functionality
++- `### Fixed` - Bug fixes
++- `### Removed` - Removed features
++
++### Rules
+ - New entries ALWAYS go under `## [Unreleased]` section
+ - NEVER modify already-released version sections (e.g., `## [0.12.2]`)
+ - Each version section is immutable once released
+-- When releasing: rename `[Unreleased]` to the new version, then add a fresh empty `[Unreleased]` section
+ 
+-### Attribution format
+-- **Internal changes (from issues)**: Reference issue only
+-  - Example: `Fixed foo bar ([#123](https://github.com/badlogic/pi-mono/issues/123))`
+-- **External contributions (PRs from others)**: Reference PR and credit the contributor
+-  - Example: `Added feature X ([#456](https://github.com/badlogic/pi-mono/pull/456) by [@username](https://github.com/username))`
+-- If a PR addresses an issue, reference both: `([#123](...issues/123), [#456](...pull/456) by [@user](...))` or just the PR if the issue context is clear from the description
++### Attribution
++- **Internal changes (from issues)**: `Fixed foo bar ([#123](https://github.com/badlogic/pi-mono/issues/123))`
++- **External contributions**: `Added feature X ([#456](https://github.com/badlogic/pi-mono/pull/456) by [@username](https://github.com/username))`
+ 
+ ## Releasing
+ 
+-1. **Bump version** (all packages use lockstep versioning):
+-   ```bash
+-   npm run version:patch    # For bug fixes
+-   npm run version:minor    # For new features
+-   npm run version:major    # For breaking changes
+-   ```
+-
+-2. **Finalize CHANGELOG.md**: Change `[Unreleased]` to the new version with today's date (e.g., `## [0.12.12] - 2025-12-05`)
+-
+-3. **Commit and tag**:
+-   ```bash
+-   git add .
+-   git commit -m "Release v0.12.12"
+-   git tag v0.12.12
+-   git push origin main
+-   git push origin v0.12.12
+-   ```
++1. **Update CHANGELOGs**: Ensure all changes since last release are documented in the `[Unreleased]` section of each affected package's CHANGELOG.md
+ 
+-4. **Publish to npm**:
++2. **Run release script**:
+    ```bash
+-   npm run publish
++   npm run release:patch    # Bug fixes
++   npm run release:minor    # New features
++   npm run release:major    # Breaking changes
+    ```
+ 
+-5. **Add new [Unreleased] section** at top of CHANGELOG.md for next cycle, commit it
++The script handles: version bump, CHANGELOG finalization, commit, tag, publish, and adding new `[Unreleased]` sections.
+ 
+ **CTRICIAL**: NEVER use sed/cat to read a file or a range of a file. Always use the read tool (use offset + limit for ranged reads).
+\ No newline at end of file
+
+commit 0f98decf65daed5c35ec5048fdeeb4ab19402bc2
+Author: Author 1 [542d19]
+Date:   2025-12-28 11:59:02 +0100
+
+    Remove proxy package
+    
+    The proxy functionality is now handled by web-ui's createStreamFn
+    with external proxy servers.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f509ba3bc..30ced1a2a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -30,7 +30,7 @@ When reading issues:
+ 
+ When creating issues:
+ - Add `pkg:*` labels to indicate which package(s) the issue affects
+-  - Available labels: `pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:mom`, `pkg:pods`, `pkg:proxy`, `pkg:tui`, `pkg:web-ui`
++  - Available labels: `pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:mom`, `pkg:pods`, `pkg:tui`, `pkg:web-ui`
+ - If an issue spans multiple packages, add all relevant labels
+ 
+ When closing issues via commit:
+@@ -39,7 +39,7 @@ When closing issues via commit:
+ 
+ ## Tools
+ - GitHub CLI for issues/PRs
+-- Add package labels to issues/PRs: pkg:agent, pkg:ai, pkg:coding-agent, pkg:mom, pkg:pods, pkg:proxy, pkg:tui, pkg:web-ui
++- Add package labels to issues/PRs: pkg:agent, pkg:ai, pkg:coding-agent, pkg:mom, pkg:pods, pkg:tui, pkg:web-ui
+ - TUI interaction: use tmux
+ 
+ ## Style
+
+commit ba11622d0c3e78ce214173e4ce6209973b0ed975
+Author: Author 1 [542d19]
+Date:   2025-12-26 23:32:22 +0100
+
+    Wire up hook custom message renderers to TUI
+    
+    - CustomMessageComponent accepts optional CustomMessageRenderer
+    - If hook provides a renderer, call it and use returned Component inside Box
+    - Falls back to default rendering (label + Markdown) if no renderer or null returned
+    - renderSessionContext gets renderer from hookRunner and passes to component
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3990816fd..f509ba3bc 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -89,3 +89,4 @@ Location: `packages/coding-agent/CHANGELOG.md`, `packages/ai/CHANGELOG.md`, `pac
+ 
+ 5. **Add new [Unreleased] section** at top of CHANGELOG.md for next cycle, commit it
+ 
++**CTRICIAL**: NEVER use sed/cat to read a file or a range of a file. Always use the read tool (use offset + limit for ranged reads).
+\ No newline at end of file
+
+commit b4f7a957c4bfa0323d81fae4406fbc2055360c63
+Author: Author 1 [542d19]
+Date:   2025-12-25 15:39:42 +0100
+
+    Add /settings command with unified settings menu (#312)
+    
+    * Add /settings command with unified settings menu
+    
+    - Add SettingsList component to tui package with support for:
+      - Inline value cycling (Enter/Space toggles)
+      - Submenus for complex selections
+      - Selection preservation when returning from submenu
+    
+    - Add /settings slash command consolidating:
+      - Auto-compact (toggle)
+      - Show images (toggle)
+      - Queue mode (cycle)
+      - Hide thinking (toggle)
+      - Collapse changelog (toggle)
+      - Thinking level (submenu)
+      - Theme (submenu with preview)
+    
+    - Update AGENTS.md to clarify no inline imports rule
+    
+    Fixes #310
+    
+    * Add /settings to README slash commands table
+    
+    * Remove old settings slash commands, consolidate into /settings
+    
+    - Remove /thinking, /queue, /theme, /autocompact, /show-images commands
+    - Remove unused selector methods and imports
+    - Update README references to use /settings
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 780d382fc..3990816fd 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -14,7 +14,7 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ ## Code Quality
+ - No `any` types unless absolutely necessary
+ - Check node_modules for external API type definitions instead of guessing
+-- No inline imports like `await import("./foo.js")`
++- **NEVER use inline imports** - no `await import("./foo.js")`, no `import("pkg").Type` in type positions, no dynamic imports for types. Always use standard top-level imports.
+ - NEVER remove or downgrade code to fix type errors from outdated dependencies; upgrade the dependency instead
+ - Always ask before removing functionality or code that appears to be intentional
+ 
+
+commit c53b22db43666b0b15d0ab6052d9118d3a20aec1
+Author: Author 1 [542d19]
+Date:   2025-12-25 15:35:06 +0100
+
+    Add /settings command with unified settings menu
+    
+    - Add SettingsList component to tui package with support for:
+      - Inline value cycling (Enter/Space toggles)
+      - Submenus for complex selections
+      - Selection preservation when returning from submenu
+    
+    - Add /settings slash command consolidating:
+      - Auto-compact (toggle)
+      - Show images (toggle)
+      - Queue mode (cycle)
+      - Hide thinking (toggle)
+      - Collapse changelog (toggle)
+      - Thinking level (submenu)
+      - Theme (submenu with preview)
+    
+    - Update AGENTS.md to clarify no inline imports rule
+    
+    Fixes #310
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 780d382fc..3990816fd 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -14,7 +14,7 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ ## Code Quality
+ - No `any` types unless absolutely necessary
+ - Check node_modules for external API type definitions instead of guessing
+-- No inline imports like `await import("./foo.js")`
++- **NEVER use inline imports** - no `await import("./foo.js")`, no `import("pkg").Type` in type positions, no dynamic imports for types. Always use standard top-level imports.
+ - NEVER remove or downgrade code to fix type errors from outdated dependencies; upgrade the dependency instead
+ - Always ask before removing functionality or code that appears to be intentional
+ 
+
+commit bab5cddd4d473e8b1fc781cb7769d1326a3d4445
+Author: Author 1 [542d19]
+Date:   2025-12-19 01:46:33 +0100
+
+    Add changelog entry and README link for subagent example (#215)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f42581d03..780d382fc 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -49,7 +49,7 @@ When closing issues via commit:
+ - Technical prose only, be kind but direct (e.g., "Thanks @user" not "Thanks so much @user!")
+ 
+ ## Changelog
+-Location: `packages/coding-agent/CHANGELOG.md`
++Location: `packages/coding-agent/CHANGELOG.md`, `packages/ai/CHANGELOG.md`, `packages/tui/CHANGELOG.md`, pick the one relevant to the changes or ask user.
+ - New entries ALWAYS go under `## [Unreleased]` section
+ - NEVER modify already-released version sections (e.g., `## [0.12.2]`)
+ - Each version section is immutable once released
+
+commit 774aaadbc094ad8dcb88eafeea8f1ced48a82f64
+Author: Author 1 [542d19]
+Date:   2025-12-19 01:37:53 +0100
+
+    Simplify getApiKey pass-through, add changelog entry for #223
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9523052c1..f42581d03 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -49,6 +49,7 @@ When closing issues via commit:
+ - Technical prose only, be kind but direct (e.g., "Thanks @user" not "Thanks so much @user!")
+ 
+ ## Changelog
++Location: `packages/coding-agent/CHANGELOG.md`
+ - New entries ALWAYS go under `## [Unreleased]` section
+ - NEVER modify already-released version sections (e.g., `## [0.12.2]`)
+ - Each version section is immutable once released
+
+commit 1a944f50f935c28a967ac83f77f31c46e3cc05ae
+Author: Author 1 [542d19]
+Date:   2025-12-18 16:01:01 +0100
+
+    Syntax highlighting improvements
+    
+    - Fix cli-highlight import (use static import instead of dynamic require)
+    - Add syntax highlighting to read/write tool output
+    - Update dark/light themes with VS Code default syntax colors
+    - Add highlightCode and getLanguageFromPath exports
+    - Upgrade @google/genai to 1.34.0 for IMAGE_RECITATION/IMAGE_OTHER FinishReason
+    - Add AGENTS.md rule: never downgrade code to fix type errors from outdated deps
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3e35c1092..1191b9589 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -15,6 +15,8 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - No `any` types unless absolutely necessary
+ - Check node_modules for external API type definitions instead of guessing
+ - No inline imports like `await import("./foo.js")`
++- NEVER remove or downgrade code to fix type errors from outdated dependencies; upgrade the dependency instead
++- Always ask before removing functionality or code that appears to be intentional
+ 
+ ## Commands
+ - After code changes: `npm run check` (get full output, no tail)
+
+commit a8b58335c3b01a5d734c57345c744c4a340588c6
+Author: Author 1 [542d19]
+Date:   2025-12-18 11:51:27 +0000
+
+    Remove coding-agent section from AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3e35c1092..62f50fd1f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -86,56 +86,3 @@ When closing issues via commit:
+ 
+ 5. **Add new [Unreleased] section** at top of CHANGELOG.md for next cycle, commit it
+ 
+-## coding-agent Code Map
+-
+-```
+-packages/coding-agent/src/
+-├── cli.ts                    # CLI entry point
+-├── main.ts                   # Main orchestration, mode routing
+-├── index.ts                  # Public exports
+-
+-├── cli/                      # CLI-specific utilities
+-│   ├── args.ts               # Argument parsing, help display
+-│   ├── file-processor.ts     # @file argument processing
+-│   └── session-picker.ts     # TUI session selector for --resume
+-
+-├── core/                     # Core business logic (mode-agnostic)
+-│   ├── agent-session.ts      # AgentSession: unified session management
+-│   ├── bash-executor.ts      # Bash command execution
+-│   ├── compaction.ts         # Context compaction logic
+-│   ├── export-html.ts        # HTML export functionality
+-│   ├── messages.ts           # Message types and transformers
+-│   ├── model-config.ts       # Model configuration loading
+-│   ├── model-resolver.ts     # Model resolution and scoping
+-│   ├── session-manager.ts    # Session persistence (JSONL)
+-│   ├── settings-manager.ts   # User settings persistence
+-│   ├── slash-commands.ts     # Slash command loading
+-│   ├── system-prompt.ts      # System prompt construction
+-│   ├── oauth/                # OAuth authentication
+-│   └── tools/                # Tool implementations (read, bash, edit, write, etc.)
+-
+-├── modes/                    # Run mode implementations
+-│   ├── index.ts              # Mode exports
+-│   ├── print-mode.ts         # Non-interactive print mode
+-│   ├── interactive/          # Interactive TUI mode
+-│   │   ├── interactive-mode.ts   # InteractiveMode class
+-│   │   ├── components/           # TUI components
+-│   │   └── theme/                # Theme definitions
+-│   └── rpc/                  # RPC/JSON mode for programmatic use
+-│       ├── rpc-mode.ts           # RPC server (stdin/stdout JSON protocol)
+-│       ├── rpc-types.ts          # RpcCommand, RpcResponse types
+-│       └── rpc-client.ts         # RpcClient class for embedding
+-
+-└── utils/                    # Generic utilities
+-    ├── changelog.ts          # Changelog parsing
+-    ├── clipboard.ts          # Clipboard operations
+-    ├── config.ts             # App configuration, paths
+-    ├── fuzzy.ts              # Fuzzy matching
+-    ├── shell.ts              # Shell detection
+-    └── tools-manager.ts      # External tool management (fd, etc.)
+-```
+-
+-Key abstractions:
+-- `AgentSession` (core/agent-session.ts): Central session management, wraps Agent with persistence, compaction, model cycling
+-- `InteractiveMode` (modes/interactive/interactive-mode.ts): TUI rendering and user interaction
+-- `runPrintMode` / `runRpcMode`: Non-interactive output modes
+
+commit 82dceb22e1aab282808641252e12b3696c98409b
+Author: Author 1 [542d19]
+Date:   2025-12-15 22:32:23 +0100
+
+    Fix RGB to 256-color mapping for non-truecolor terminals
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5d51be7e7..3e35c1092 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -18,7 +18,8 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ 
+ ## Commands
+ - After code changes: `npm run check` (get full output, no tail)
+-- NEVER run: `npm run dev`, `npm run build`
++- NEVER run: `npm run dev`, `npm run build`, `npm test`
++- Only run specific tests if user instructs: `npm test -- test/specific.test.ts`
+ - NEVER commit unless user asks
+ 
+ ## GitHub Issues
+
+commit 38119ffbb04966a34bc7c7510eb61898385ff8a6
+Author: Author 1 [542d19]
+Date:   2025-12-13 02:06:39 +0100
+
+    Add changelog entry for #173, document attribution format in AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4bab1823b..5d51be7e7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -51,6 +51,13 @@ When closing issues via commit:
+ - Each version section is immutable once released
+ - When releasing: rename `[Unreleased]` to the new version, then add a fresh empty `[Unreleased]` section
+ 
++### Attribution format
++- **Internal changes (from issues)**: Reference issue only
++  - Example: `Fixed foo bar ([#123](https://github.com/badlogic/pi-mono/issues/123))`
++- **External contributions (PRs from others)**: Reference PR and credit the contributor
++  - Example: `Added feature X ([#456](https://github.com/badlogic/pi-mono/pull/456) by [@username](https://github.com/username))`
++- If a PR addresses an issue, reference both: `([#123](...issues/123), [#456](...pull/456) by [@user](...))` or just the PR if the issue context is clear from the description
++
+ ## Releasing
+ 
+ 1. **Bump version** (all packages use lockstep versioning):
+
+commit e707ac4cd01de5e90c1f9f5b85c550889952e855
+Author: Author 1 [542d19]
+Date:   2025-12-13 00:56:10 +0100
+
+    coding-agent, mom: add skills API export and mom skills auto-discovery
+    
+    coding-agent:
+    - Export loadSkillsFromDir, formatSkillsForPrompt, and related types
+    - Refactor skills.ts to expose public API
+    
+    mom:
+    - Add skills auto-discovery from workspace/skills and channel/skills
+    - Fix skill loading to use host paths (not Docker container paths)
+    - Update README and system prompt with SKILL.md format docs
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4c5ebafd5..4bab1823b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -37,7 +37,6 @@ When closing issues via commit:
+ ## Tools
+ - GitHub CLI for issues/PRs
+ - Add package labels to issues/PRs: pkg:agent, pkg:ai, pkg:coding-agent, pkg:mom, pkg:pods, pkg:proxy, pkg:tui, pkg:web-ui
+-- Browser tools (~/agent-tools/browser-tools/README.md): browser automation for frontend testing, web searches, fetching documentation
+ - TUI interaction: use tmux
+ 
+ ## Style
+
+commit 1194fb8afa1fc7b836111e83da1aa29fe7b2d6ee
+Author: Author 1 [542d19]
+Date:   2025-12-09 14:14:05 +0100
+
+    Update code map with RPC directory structure
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5590f165c..4c5ebafd5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -110,11 +110,14 @@ packages/coding-agent/src/
+ ├── modes/                    # Run mode implementations
+ │   ├── index.ts              # Mode exports
+ │   ├── print-mode.ts         # Non-interactive print mode
+-│   ├── rpc-mode.ts           # RPC/JSON mode for programmatic use
+-│   └── interactive/          # Interactive TUI mode
+-│       ├── interactive-mode.ts   # InteractiveMode class
+-│       ├── components/           # TUI components
+-│       └── theme/                # Theme definitions
++│   ├── interactive/          # Interactive TUI mode
++│   │   ├── interactive-mode.ts   # InteractiveMode class
++│   │   ├── components/           # TUI components
++│   │   └── theme/                # Theme definitions
++│   └── rpc/                  # RPC/JSON mode for programmatic use
++│       ├── rpc-mode.ts           # RPC server (stdin/stdout JSON protocol)
++│       ├── rpc-types.ts          # RpcCommand, RpcResponse types
++│       └── rpc-client.ts         # RpcClient class for embedding
+ 
+ └── utils/                    # Generic utilities
+     ├── changelog.ts          # Changelog parsing
+
+commit 3559a43ba026be095e95483ef62012cee9e34e40
+Author: Author 1 [542d19]
+Date:   2025-12-09 14:13:28 +0100
+
+    Rewrite RPC mode with typed protocol and client
+    
+    - Move RPC files to modes/rpc/ directory
+    - Add properly typed RpcCommand and RpcResponse types
+    - Expose full AgentSession API via RPC commands:
+      - State: get_state
+      - Model: set_model, cycle_model, get_available_models
+      - Thinking: set_thinking_level, cycle_thinking_level
+      - Queue: set_queue_mode
+      - Compaction: compact, set_auto_compaction
+      - Bash: bash, abort_bash
+      - Session: get_session_stats, export_html, switch_session, branch, etc.
+    - Add RpcClient class for programmatic access
+    - Rewrite tests to use RpcClient instead of raw process spawning
+    - All commands support optional correlation ID for request/response matching
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 748ee7ab2..5590f165c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -22,6 +22,8 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - NEVER commit unless user asks
+ 
+ ## GitHub Issues
++When reading issues:
++- Always read all comments on the issue
+ 
+ When creating issues:
+ - Add `pkg:*` labels to indicate which package(s) the issue affects
+
+commit 0c1a9c30913960c1912e61fef474c1a544d9a057
+Author: Author 1 [542d19]
+Date:   2025-12-09 01:23:06 +0100
+
+    Add code map to AGENTS.md, add DEVELOPMENT.md for coding-agent
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e3d819045..748ee7ab2 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -76,3 +76,54 @@ When closing issues via commit:
+    ```
+ 
+ 5. **Add new [Unreleased] section** at top of CHANGELOG.md for next cycle, commit it
++
++## coding-agent Code Map
++
++```
++packages/coding-agent/src/
++├── cli.ts                    # CLI entry point
++├── main.ts                   # Main orchestration, mode routing
++├── index.ts                  # Public exports
++
++├── cli/                      # CLI-specific utilities
++│   ├── args.ts               # Argument parsing, help display
++│   ├── file-processor.ts     # @file argument processing
++│   └── session-picker.ts     # TUI session selector for --resume
++
++├── core/                     # Core business logic (mode-agnostic)
++│   ├── agent-session.ts      # AgentSession: unified session management
++│   ├── bash-executor.ts      # Bash command execution
++│   ├── compaction.ts         # Context compaction logic
++│   ├── export-html.ts        # HTML export functionality
++│   ├── messages.ts           # Message types and transformers
++│   ├── model-config.ts       # Model configuration loading
++│   ├── model-resolver.ts     # Model resolution and scoping
++│   ├── session-manager.ts    # Session persistence (JSONL)
++│   ├── settings-manager.ts   # User settings persistence
++│   ├── slash-commands.ts     # Slash command loading
++│   ├── system-prompt.ts      # System prompt construction
++│   ├── oauth/                # OAuth authentication
++│   └── tools/                # Tool implementations (read, bash, edit, write, etc.)
++
++├── modes/                    # Run mode implementations
++│   ├── index.ts              # Mode exports
++│   ├── print-mode.ts         # Non-interactive print mode
++│   ├── rpc-mode.ts           # RPC/JSON mode for programmatic use
++│   └── interactive/          # Interactive TUI mode
++│       ├── interactive-mode.ts   # InteractiveMode class
++│       ├── components/           # TUI components
++│       └── theme/                # Theme definitions
++
++└── utils/                    # Generic utilities
++    ├── changelog.ts          # Changelog parsing
++    ├── clipboard.ts          # Clipboard operations
++    ├── config.ts             # App configuration, paths
++    ├── fuzzy.ts              # Fuzzy matching
++    ├── shell.ts              # Shell detection
++    └── tools-manager.ts      # External tool management (fd, etc.)
++```
++
++Key abstractions:
++- `AgentSession` (core/agent-session.ts): Central session management, wraps Agent with persistence, compaction, model cycling
++- `InteractiveMode` (modes/interactive/interactive-mode.ts): TUI rendering and user interaction
++- `runPrintMode` / `runRpcMode`: Non-interactive output modes
+
+commit ddf09720ccefc18020619f90c423128d6dc70ed1
+Author: Author 1 [542d19]
+Date:   2025-12-05 23:00:45 +0100
+
+    Release v0.12.12
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c01bec646..e3d819045 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -49,3 +49,30 @@ When closing issues via commit:
+ - NEVER modify already-released version sections (e.g., `## [0.12.2]`)
+ - Each version section is immutable once released
+ - When releasing: rename `[Unreleased]` to the new version, then add a fresh empty `[Unreleased]` section
++
++## Releasing
++
++1. **Bump version** (all packages use lockstep versioning):
++   ```bash
++   npm run version:patch    # For bug fixes
++   npm run version:minor    # For new features
++   npm run version:major    # For breaking changes
++   ```
++
++2. **Finalize CHANGELOG.md**: Change `[Unreleased]` to the new version with today's date (e.g., `## [0.12.12] - 2025-12-05`)
++
++3. **Commit and tag**:
++   ```bash
++   git add .
++   git commit -m "Release v0.12.12"
++   git tag v0.12.12
++   git push origin main
++   git push origin v0.12.12
++   ```
++
++4. **Publish to npm**:
++   ```bash
++   npm run publish
++   ```
++
++5. **Add new [Unreleased] section** at top of CHANGELOG.md for next cycle, commit it
+
+commit eb5cd9d4be2d32b0ecb73f0e0282acfbab710940
+Author: Author 1 [542d19]
+Date:   2025-12-02 22:18:12 +0100
+
+    Add CTRL+ENTER note for WSL
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3ada3736b..c01bec646 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -28,6 +28,10 @@ When creating issues:
+   - Available labels: `pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:mom`, `pkg:pods`, `pkg:proxy`, `pkg:tui`, `pkg:web-ui`
+ - If an issue spans multiple packages, add all relevant labels
+ 
++When closing issues via commit:
++- Include `fixes #<number>` or `closes #<number>` in the commit message
++- This automatically closes the issue when the commit is merged
++
+ ## Tools
+ - GitHub CLI for issues/PRs
+ - Add package labels to issues/PRs: pkg:agent, pkg:ai, pkg:coding-agent, pkg:mom, pkg:pods, pkg:proxy, pkg:tui, pkg:web-ui
+
+commit 4432fc9b72a50e971c47cded925cc17cd5a91c3f
+Author: Author 1 [542d19]
+Date:   2025-12-02 13:15:17 +0100
+
+    docs: add changelog rules to prevent modifying released versions
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ff5f4317b..3ada3736b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -38,4 +38,10 @@ When creating issues:
+ - Keep answers short and concise
+ - No emojis in commits, issues, PR comments, or code
+ - No fluff or cheerful filler text
+-- Technical prose only, be kind but direct (e.g., "Thanks @user" not "Thanks so much @user! 🎉")
++- Technical prose only, be kind but direct (e.g., "Thanks @user" not "Thanks so much @user!")
++
++## Changelog
++- New entries ALWAYS go under `## [Unreleased]` section
++- NEVER modify already-released version sections (e.g., `## [0.12.2]`)
++- Each version section is immutable once released
++- When releasing: rename `[Unreleased]` to the new version, then add a fresh empty `[Unreleased]` section
+
+commit b348c2549ec49b0e257a751d211e9f32a7d32c5e
+Author: Author 1 [542d19]
+Date:   2025-12-02 12:20:32 +0100
+
+    docs: update AGENTS.md style guide - no emojis, no fluff
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 59f79d36d..ff5f4317b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -36,3 +36,6 @@ When creating issues:
+ 
+ ## Style
+ - Keep answers short and concise
++- No emojis in commits, issues, PR comments, or code
++- No fluff or cheerful filler text
++- Technical prose only, be kind but direct (e.g., "Thanks @user" not "Thanks so much @user! 🎉")
+
+commit d2b60f11ebe5e5ad7acc195ee0bc9ead0ab4114d
+Author: Author 1 [542d19]
+Date:   2025-12-01 01:19:17 +0100
+
+    fix: RPC mode session management not saving sessions
+    
+    Since version 0.9.0, RPC mode (--mode rpc) was not saving messages to
+    session files. The agent.subscribe() call with session management logic
+    was only present in the TUI renderer after it was refactored.
+    
+    RPC mode now properly saves sessions just like interactive mode.
+    
+    Added test for RPC mode session management to prevent regression.
+    
+    Fixes #83
+    
+    Thanks @kiliman for reporting this issue!
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ebdfa155b..59f79d36d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -21,6 +21,13 @@ read README.md, then ask which module(s) to work on. Based on the answer, read t
+ - NEVER run: `npm run dev`, `npm run build`
+ - NEVER commit unless user asks
+ 
++## GitHub Issues
++
++When creating issues:
++- Add `pkg:*` labels to indicate which package(s) the issue affects
++  - Available labels: `pkg:agent`, `pkg:ai`, `pkg:coding-agent`, `pkg:mom`, `pkg:pods`, `pkg:proxy`, `pkg:tui`, `pkg:web-ui`
++- If an issue spans multiple packages, add all relevant labels
++
+ ## Tools
+ - GitHub CLI for issues/PRs
+ - Add package labels to issues/PRs: pkg:agent, pkg:ai, pkg:coding-agent, pkg:mom, pkg:pods, pkg:proxy, pkg:tui, pkg:web-ui
+
+commit 66517b72e90c7e549d9aedada50a80d8b24360fa
+Author: Author 1 [542d19]
+Date:   2025-11-29 01:02:08 +0100
+
+    fix(tui): use consistent accent color for entire selected line in file selector
+    
+    Previously, the selected line in @ fuzzy search and Tab completion used
+    accent color for prefix/label but muted color for description. Now the
+    entire selected line uses the accent color for better visual consistency.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c7c9e671f..ebdfa155b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,7 +1,8 @@
+ # Development Rules
+ 
+ ## First Message
+-Read README.md, then ask which module(s) to work on. Read those README.md files in parallel:
++If the user did not give you a concrete task in their first message,
++read README.md, then ask which module(s) to work on. Based on the answer, read the relevant README.md files in parallel.
+ - packages/ai/README.md
+ - packages/tui/README.md
+ - packages/agent/README.md
+
+commit 48df1ff2591f28494147581d9f0d2e9f99c666e2
+Author: Author 1 [542d19]
+Date:   2025-11-27 12:32:45 +0100
+
+    Improved HTML export with timestamps, better styling, and comprehensive stats
+    
+    - Added timestamps to each user and assistant message (HH:MM:SS format)
+    - Fixed text clipping issues with comprehensive word-wrapping CSS
+    - Improved font selection: ui-monospace, Cascadia Code, Source Code Pro
+    - Reduced font sizes for more compact display (12px base, down from 14px)
+    - Added model switch indicators in conversation timeline with subtle background
+    - Created dedicated Tokens & Cost section showing:
+      - Cumulative input/output/cache read/write tokens
+      - Cost breakdown by token type with 4 decimal precision
+      - Total cost in bold
+      - Context usage with token count, percentage, and model identification
+    - Now displays all unique models used during session (not just initial model)
+    - Made Messages section more compact (reduced gaps, removed redundant fields)
+    
+    Closes #51
+    Closes #52
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b1317b239..c7c9e671f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,19 +1,30 @@
+-- When receiving the first user message, you MUST read README.md in full. Then ask the user which module(s) they want to work on. Then you MUST read the corresponding README.md files in full, in parallel:
+-    - packages/ai/README.md
+-    - packages/tui/README.md
+-    - packages/agent/README.md
+-    - packages/coding-agent/README.md
+-    - packages/mom/README.md
+-    - packages/pods/README.md
+-    - packages/web-ui/README.md
+-- We must NEVER have type `any` anywhere, unless absolutely, positively necessary.
+-- If you are working with an external API, check node_modules for the type definitions as needed instead of assuming things.
+-- Always run `npm run check` in the project's root directory after making code changes. Do not tail the output, you must get the full output to see ALL errors.
+-- You must NEVER run `npm run dev` yourself. Doing is means you failed the user hard.
+-- You must NEVER run `npm run build` yourself. Only ever run `npm run check`.
+-- Do NOT commit unless asked to by the user
+-- Keep you answers short and concise and to the point.
+-- Do NOT use inline imports ala `await import("./theme/theme.js");`
+-- Read `~/agent-tools/browser-tools/README.md` if you need to run an interact with a browser
+-- Use GitHub CLI to interact with GitHub issues and pull requests
+-- Use `tmux` (installed globally) if you need to interact with a TUI app
+\ No newline at end of file
++# Development Rules
++
++## First Message
++Read README.md, then ask which module(s) to work on. Read those README.md files in parallel:
++- packages/ai/README.md
++- packages/tui/README.md
++- packages/agent/README.md
++- packages/coding-agent/README.md
++- packages/mom/README.md
++- packages/pods/README.md
++- packages/web-ui/README.md
++
++## Code Quality
++- No `any` types unless absolutely necessary
++- Check node_modules for external API type definitions instead of guessing
++- No inline imports like `await import("./foo.js")`
++
++## Commands
++- After code changes: `npm run check` (get full output, no tail)
++- NEVER run: `npm run dev`, `npm run build`
++- NEVER commit unless user asks
++
++## Tools
++- GitHub CLI for issues/PRs
++- Add package labels to issues/PRs: pkg:agent, pkg:ai, pkg:coding-agent, pkg:mom, pkg:pods, pkg:proxy, pkg:tui, pkg:web-ui
++- Browser tools (~/agent-tools/browser-tools/README.md): browser automation for frontend testing, web searches, fetching documentation
++- TUI interaction: use tmux
++
++## Style
++- Keep answers short and concise
+
+commit ca0a86b981d135b707a8bf4918ea9defd56e3dac
+Author: Author 1 [542d19]
+Date:   2025-11-27 12:08:36 +0100
+
+    Fix editor cursor navigation for wrapped lines, add word navigation
+    
+    - Up/down arrows now navigate visual (wrapped) lines instead of logical lines
+    - Fixed double cursor display at wrap boundaries
+    - Added word by word navigation via Option+Left/Right or Ctrl+Left/Right
+    - Updated README keyboard shortcuts documentation
+    
+    Closes #61
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 726193b6f..b1317b239 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,8 +8,9 @@
+     - packages/web-ui/README.md
+ - We must NEVER have type `any` anywhere, unless absolutely, positively necessary.
+ - If you are working with an external API, check node_modules for the type definitions as needed instead of assuming things.
+-- Always run `npm run check` in the project's root directory after making code changes.
++- Always run `npm run check` in the project's root directory after making code changes. Do not tail the output, you must get the full output to see ALL errors.
+ - You must NEVER run `npm run dev` yourself. Doing is means you failed the user hard.
++- You must NEVER run `npm run build` yourself. Only ever run `npm run check`.
+ - Do NOT commit unless asked to by the user
+ - Keep you answers short and concise and to the point.
+ - Do NOT use inline imports ala `await import("./theme/theme.js");`
+
+commit aa9e0582498afd2b6423b3f9816b3b7096f862ac
+Author: Author 1 [542d19]
+Date:   2025-11-26 00:27:21 +0100
+
+    mom: Slack bot with abort support, streaming console output, removed sandbox
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3a840603c..726193b6f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -2,7 +2,8 @@
+     - packages/ai/README.md
+     - packages/tui/README.md
+     - packages/agent/README.md
+-    - packages/coding-agent.md
++    - packages/coding-agent/README.md
++    - packages/mom/README.md
+     - packages/pods/README.md
+     - packages/web-ui/README.md
+ - We must NEVER have type `any` anywhere, unless absolutely, positively necessary.
+
+commit 68ca83441b5a580a7f0581e8904f85da631bcc74
+Author: Author 1 [542d19]
+Date:   2025-11-24 19:17:50 +0100
+
+    Changes to AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c08f7bdeb..3a840603c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -13,4 +13,5 @@
+ - Keep you answers short and concise and to the point.
+ - Do NOT use inline imports ala `await import("./theme/theme.js");`
+ - Read `~/agent-tools/browser-tools/README.md` if you need to run an interact with a browser
+-- Use GitHub CLI to interact with GitHub issues and pull requests
+\ No newline at end of file
++- Use GitHub CLI to interact with GitHub issues and pull requests
++- Use `tmux` (installed globally) if you need to interact with a TUI app
+\ No newline at end of file
+
+commit 18db1fd6eb3da85fd027d5174872944fcd2cff85
+Author: Author 1 [542d19]
+Date:   2025-11-24 19:00:28 +0100
+
+    Changes for AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c6e36eaf5..c08f7bdeb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -11,4 +11,6 @@
+ - You must NEVER run `npm run dev` yourself. Doing is means you failed the user hard.
+ - Do NOT commit unless asked to by the user
+ - Keep you answers short and concise and to the point.
+-- Do NOT use inline imports ala `await import("./theme/theme.js");`
+\ No newline at end of file
++- Do NOT use inline imports ala `await import("./theme/theme.js");`
++- Read `~/agent-tools/browser-tools/README.md` if you need to run an interact with a browser
++- Use GitHub CLI to interact with GitHub issues and pull requests
+\ No newline at end of file
+
+commit cc88095140c0ae7aa4142fa31c5b42c2b1dd2dfc
+Author: Author 1 [542d19]
+Date:   2025-11-20 23:16:05 +0100
+
+    WIP: Add theming system with /theme command
+    
+    - Consolidated theme system into single src/theme/ directory
+    - Created Theme class with fg(), bg(), bold(), italic(), underline()
+    - Added dark and light built-in themes with 36 color tokens
+    - Support for custom themes in ~/.pi/agent/themes/*.json
+    - JSON schema for theme validation
+    - Theme selector UI with /theme command
+    - Save theme preference to settings
+    - Uses chalk for text formatting to preserve colors
+    
+    TODO:
+    - Replace hardcoded colors throughout TUI components
+    - Apply markdown theming to Markdown components
+    - Add theme support to all TUI elements
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4dc7c6142..c6e36eaf5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -10,4 +10,5 @@
+ - Always run `npm run check` in the project's root directory after making code changes.
+ - You must NEVER run `npm run dev` yourself. Doing is means you failed the user hard.
+ - Do NOT commit unless asked to by the user
+-- Keep you answers short and concise and to the point.
+\ No newline at end of file
++- Keep you answers short and concise and to the point.
++- Do NOT use inline imports ala `await import("./theme/theme.js");`
+\ No newline at end of file
+
+commit f2b3953711c17f0412ea191bdb6700ddea448999
+Author: Author 1 [542d19]
+Date:   2025-11-17 12:53:57 +0100
+
+    v0.7.15: Anthropic OAuth support
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c6f35bb28..4dc7c6142 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,5 +1,4 @@
+-- When receiving the first user message, ask the user which module(s) they want to work on. Then you MUST read the corresponding README.md files in full, in parallel:
+-    - README.md
++- When receiving the first user message, you MUST read README.md in full. Then ask the user which module(s) they want to work on. Then you MUST read the corresponding README.md files in full, in parallel:
+     - packages/ai/README.md
+     - packages/tui/README.md
+     - packages/agent/README.md
+
+commit a686f61c1d91a7e5c5c4ced3747192b81937888f
+Author: Author 1 [542d19]
+Date:   2025-11-14 23:19:24 +0100
+
+    feat(tui): improve editor Ctrl/Alt word and line deletion shortcuts
+    
+    - Add Ctrl+W for word deletion (stops at whitespace/punctuation)
+    - Add Ctrl+U for delete to start of line (merges with previous line at col 0)
+    - Change Ctrl+K from delete entire line to delete to end of line (merges with next line at EOL)
+    - Add Option+Backspace support in Ghostty (maps to Ctrl+W via ESC+DEL sequence)
+    - Cmd+Backspace in Ghostty works as Ctrl+U (terminal sends same control code)
+    - Update README and CHANGELOG with new keyboard shortcuts
+    
+    Fixes #2, Fixes #3
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 97c013d71..c6f35bb28 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -10,4 +10,5 @@
+ - If you are working with an external API, check node_modules for the type definitions as needed instead of assuming things.
+ - Always run `npm run check` in the project's root directory after making code changes.
+ - You must NEVER run `npm run dev` yourself. Doing is means you failed the user hard.
+-- Do NOT commit unless asked to by the user
+\ No newline at end of file
++- Do NOT commit unless asked to by the user
++- Keep you answers short and concise and to the point.
+\ No newline at end of file
+
+commit 508d1bb2d65a71bad1dc270a247f86339e51a557
+Author: Author 1 [542d19]
+Date:   2025-11-14 21:32:16 +0100
+
+    Clean-up
+
+diff --git a/CLAUDE.md b/AGENTS.md
+similarity index 80%
+rename from CLAUDE.md
+rename to AGENTS.md
+index 000a2aaa3..97c013d71 100644
+--- a/CLAUDE.md
++++ b/AGENTS.md
+@@ -3,10 +3,11 @@
+     - packages/ai/README.md
+     - packages/tui/README.md
+     - packages/agent/README.md
++    - packages/coding-agent.md
+     - packages/pods/README.md
+     - packages/web-ui/README.md
+-- We must NEVER have type any anywhere, unless absolutely, positively necessary.
++- We must NEVER have type `any` anywhere, unless absolutely, positively necessary.
+ - If you are working with an external API, check node_modules for the type definitions as needed instead of assuming things.
+ - Always run `npm run check` in the project's root directory after making code changes.
+ - You must NEVER run `npm run dev` yourself. Doing is means you failed the user hard.
+--
+\ No newline at end of file
++- Do NOT commit unless asked to by the user
+\ No newline at end of file
+
+commit 2dbe7771fd7e2d03332c79dae65f445e5dc7e2db
+Author: Author 1 [542d19]
+Date:   2025-10-06 18:40:04 +0200
+
+    Clean up browser-extension references from monorepo
+    
+    - Update README.md to reference sitegeist repo
+    - Update CLAUDE.md to replace browser-extension with web-ui
+    - Update packages/web-ui/README.md examples to point to sitegeist
+    - Remove browser-extension exclude from tsconfig.json
+    - Remove browser-extension from .claude/settings.local.json permissions
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 20574e1e4..000a2aaa3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@
+     - packages/tui/README.md
+     - packages/agent/README.md
+     - packages/pods/README.md
+-    - packages/browser-extension/README.md
++    - packages/web-ui/README.md
+ - We must NEVER have type any anywhere, unless absolutely, positively necessary.
+ - If you are working with an external API, check node_modules for the type definitions as needed instead of assuming things.
+ - Always run `npm run check` in the project's root directory after making code changes.
+
+commit 51f5448a5c20ef2bb8ff92054506551acf807fef
+Author: Author 1 [542d19]
+Date:   2025-10-01 22:18:30 +0200
+
+    Remove tool calls for which there are no results in subsequent user messages.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 24a407a64..20574e1e4 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,9 +1,12 @@
+-- When receiving the first user message, you MUST read the following files in full, in parallel:
++- When receiving the first user message, ask the user which module(s) they want to work on. Then you MUST read the corresponding README.md files in full, in parallel:
+     - README.md
+     - packages/ai/README.md
+     - packages/tui/README.md
+     - packages/agent/README.md
+     - packages/pods/README.md
++    - packages/browser-extension/README.md
+ - We must NEVER have type any anywhere, unless absolutely, positively necessary.
+ - If you are working with an external API, check node_modules for the type definitions as needed instead of assuming things.
+-- Always run `npm run check` in the project's root directory after making code changes.
+\ No newline at end of file
++- Always run `npm run check` in the project's root directory after making code changes.
++- You must NEVER run `npm run dev` yourself. Doing is means you failed the user hard.
++-
+\ No newline at end of file
+
+commit 3f36051bc6b9344dc835540b2956760a2f280545
+Author: Author 1 [542d19]
+Date:   2025-08-29 21:32:45 +0200
+
+    feat(ai): Migrate tests to Vitest and add provider test coverage
+    
+    - Switch from Node.js test runner to Vitest for better DX
+    - Add test suites for Grok, Groq, Cerebras, and OpenRouter providers
+    - Add Ollama test suite with automatic server lifecycle management
+    - Include thinking mode and multi-turn tests for all providers
+    - Remove example files (consolidated into test suite)
+    - Add VS Code test configuration
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 58b98f91e..24a407a64 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,5 +1,6 @@
+ - When receiving the first user message, you MUST read the following files in full, in parallel:
+     - README.md
++    - packages/ai/README.md
+     - packages/tui/README.md
+     - packages/agent/README.md
+     - packages/pods/README.md
+
+commit a42c54e6fef567ecb5c902ea2287b22efaa55e64
+Author: Author 1 [542d19]
+Date:   2025-08-24 20:21:38 +0200
+
+    docs: Update file paths after moving AI docs to packages/ai/docs/
+    
+    - Update task.md to reference docs in new location
+    - Update CLAUDE.md with project instructions
+    - Update analysis.md with implementation progress
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6430cfa4f..58b98f91e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,4 +4,5 @@
+     - packages/agent/README.md
+     - packages/pods/README.md
+ - We must NEVER have type any anywhere, unless absolutely, positively necessary.
+-- If you are working with an external API, check node_modules for the type definitions as needed instead of assuming things.
+\ No newline at end of file
++- If you are working with an external API, check node_modules for the type definitions as needed instead of assuming things.
++- Always run `npm run check` in the project's root directory after making code changes.
+\ No newline at end of file
+
+commit 62d9eefc2a60afb0bb32e1f635db357630a2c298
+Author: Author 1 [542d19]
+Date:   2025-08-10 00:32:30 +0200
+
+    agent: Add reasoning token support for OpenAI reasoning models
+    
+    - Extract and display reasoning tokens from both Chat Completions and Responses APIs
+    - Add smart preflight detection to check reasoning support per model/API (cached per agent)
+    - Support both reasoning_text (o1/o3) and summary_text (gpt-5) formats
+    - Display reasoning tokens with ⚡ symbol in console and TUI renderers
+    - Only send reasoning parameters to models that support them
+    - Fix event type from "thinking" to "reasoning" for consistency
+    
+    Note: Chat Completions API only returns reasoning token counts, not content (by design).
+    Only Responses API exposes actual thinking/reasoning events.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0fb2278d1..6430cfa4f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -2,4 +2,6 @@
+     - README.md
+     - packages/tui/README.md
+     - packages/agent/README.md
+-    - packages/pods/README.md
+\ No newline at end of file
++    - packages/pods/README.md
++- We must NEVER have type any anywhere, unless absolutely, positively necessary.
++- If you are working with an external API, check node_modules for the type definitions as needed instead of assuming things.
+\ No newline at end of file
+
+commit 9544a8edf91a0a1309e9397dcf5404d85db73458
+Author: Author 1 [542d19]
+Date:   2025-08-09 20:10:15 +0200
+
+    Display tool call metrics: Add ⚒ counter to token usage display
+    
+    - Show tool call count alongside token metrics in TUI and console renderers
+    - TUI: Display at bottom with format "↑X ↓Y ⚒Z"
+    - Console: Show metrics after assistant messages complete
+    - Counter increments on each tool_call event
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e2e492264..0fb2278d1 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1 +1,5 @@
+-- You MUST read README.md in full
+\ No newline at end of file
++- When receiving the first user message, you MUST read the following files in full, in parallel:
++    - README.md
++    - packages/tui/README.md
++    - packages/agent/README.md
++    - packages/pods/README.md
+\ No newline at end of file
+
+commit f579a3f112824c1dceaa2d0591abbec54d00c1a0
+Author: Author 1 [542d19]
+Date:   2025-08-09 19:37:12 +0200
+
+    v0.5.4 - Fix lockstep versioning and update all packages
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 000000000..e2e492264
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1 @@
++- You MUST read README.md in full
+\ No newline at end of file

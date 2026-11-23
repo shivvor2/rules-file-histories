@@ -1,0 +1,829 @@
+commit 13a586d878ecc9725258f017f781b277b38690a3
+Author: Author 1 [2f104f]
+Date:   2026-07-22 20:57:37 +0200
+
+    fix(config): set build number via CURRENT_PROJECT_VERSION
+    
+    App Store validation rejected the 1.1.0 upload because the built
+    bundle carried CFBundleVersion 1: CURRENT_PROJECT_VERSION in the
+    project file overrides Info.plist's CFBundleVersion the same way
+    MARKETING_VERSION overrides the version string. Bump it to 110 in
+    all configurations and document it as a fourth place to update in
+    the release process.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 17f998c..fcbaec4 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -252,10 +252,12 @@ xcodebuild -exportArchive \
+ - For regular development: Use the default `ZenDevToolkit` scheme (auto-updater enabled)
+ - For App Store testing: Use the `ZenDevToolkit` scheme with `Debug-AppStore` configuration
+ 
+-1. **Update Version Numbers** (3 places):
++1. **Update Version Numbers** (4 places):
+    - `ZenDevToolkit/Info.plist`: Update both `CFBundleShortVersionString` (e.g., "1.0.1") and `CFBundleVersion` (e.g., "101")
+-   - `ZenDevToolkit.xcodeproj/project.pbxproj`: Update `MARKETING_VERSION` (this overrides Info.plist!)
+-     - Search for `MARKETING_VERSION = "x.x.x";` and update ALL occurrences (usually 6)
++   - `ZenDevToolkit.xcodeproj/project.pbxproj`: Update `MARKETING_VERSION` (this overrides Info.plist's `CFBundleShortVersionString`!)
++     - Search for `MARKETING_VERSION = x.x.x;` and update ALL occurrences
++   - `ZenDevToolkit.xcodeproj/project.pbxproj`: Update `CURRENT_PROJECT_VERSION` (this overrides Info.plist's `CFBundleVersion`! App Store validation rejects uploads whose build number doesn't increase)
++     - Search for `CURRENT_PROJECT_VERSION = n;` and update ALL occurrences
+    - `README.md`: Update the version badge
+ 
+ 2. **Update Documentation**:
+@@ -288,7 +290,7 @@ xcodebuild -exportArchive \
+    - Link to the full changelog
+ 
+ ### Important Notes
+-- **MARKETING_VERSION in project.pbxproj overrides Info.plist** - Always update both!
++- **MARKETING_VERSION and CURRENT_PROJECT_VERSION in project.pbxproj override Info.plist** - Always update all of them!
+ - Only create the tag after all version updates are committed
+ - Use semantic versioning (MAJOR.MINOR.PATCH)
+ - The CI/CD pipeline triggers on tags starting with 'v'
+
+commit 2fab8f1b8efbb8ea7a9094c7924fb312f2c0e961
+Author: Author 1 [2f104f]
+Date:   2026-07-22 20:03:22 +0200
+
+    docs: update readme and project docs for v1.1.0
+    
+    Document the new features (global hotkey, launch at login,
+    keyboard shortcuts, pin mode, UUID v7, Base64 image preview) and
+    codify the UI design language for future tools. Fix stale claims:
+    tool views described as placeholders, wrong window size, and a
+    resizable-window feature that no longer exists.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index bfa335d..17f998c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -15,18 +15,30 @@ ZenDevToolkit is a lightweight macOS menu bar application that provides develope
+ 
+ - **ZenDevToolkitApp.swift**: Main app entry point with menu bar setup via AppDelegate
+   - Manages NSStatusItem for menu bar presence
+-  - Controls NSPopover for tool interface (360x500 size)
+-  
++  - Controls a custom borderless NSPanel (ToolkitPanel, 420×680) hosting ContentView
++  - Installs the ⌘1–⌘7 local key monitor and the global hotkey (via HotkeyManager)
++  - Right-click menu: About, Check for Updates (Homebrew builds), Launch at Login (SMAppService), Global Hotkey presets, Quit
++
+ - **ContentView.swift**: Main UI container that hosts all tools
+-  - Segmented picker for tool selection
+-  - Currently implements JSON formatter with placeholder views for other tools
++  - Compact icon tool buttons in a fixed header (order defined by `AppState.toolTags`)
++  - Last-used tool persisted via `@AppStorage("selectedTool")`
++  - Pin toggle to keep the panel open when clicking outside
++
++- **AppState.swift**: Shared session state (pin) and the canonical tool-tag order
++- **HotkeyManager.swift**: Global hotkey registration via Carbon `RegisterEventHotKey` (presets: off/⌃⌥Space/⌥Space/⌃⌥Z, persisted in `globalHotkeyPreset`)
++- **UndoableTextEditor.swift**: Shared NSTextView wrapper used by all text-based tools (undo/redo, monospace)
++- **UpdateChecker.swift / UpdateNotificationView.swift**: GitHub-release update check (compiled out in App Store builds)
+ 
+ ### Tool Views
+ 
+-Each tool is implemented as a separate SwiftUI view:
+-- JSONFormatterView: Fully implemented with format/minify/validate functionality
+-- TimestampConverterView: Fully implemented with Unix/human date conversion and timezone support
+-- Base64View, URLEncoderView, HashGeneratorView, UUIDGeneratorView: Placeholder implementations
++Each tool is implemented as a separate SwiftUI view — all fully implemented:
++- JSONFormatterView (+ JSONPathParser): format/minify/validate plus a JSONPath query tab
++- Base64View (+ ImageDataInspector): text/file/drag-drop encode-decode, URL-safe and line-break options, `data:` URI stripping, image preview with Copy Image/Save for decoded images
++- URLEncoderView: encode/decode/analyze with URL component breakdown
++- HashGeneratorView: MD5/SHA-1/SHA-256/384/512, HMAC, file hashing, hash compare
++- UUIDGeneratorView (+ UUIDv7): v4 and time-ordered v7 (RFC 9562), formats, bulk generation
++- TimestampConverterView: Unix/human conversion with timezone support
++- JWTView: decode/generate/verify (HS256/HS384/HS512)
+ 
+ ## Build Configuration
+ 
+@@ -117,27 +129,29 @@ xcodebuild test -scheme ZenDevToolkit -only-testing:ZenDevToolkitTests
+ open ZenDevToolkit.xcodeproj
+ ```
+ 
+-## Planned Features (v1.0)
++## Features
+ 
+ 1. **JSON Formatter & Validator** ✅ (Implemented)
+    - Format, minify, validate with error messages
++   - JSONPath query tab (property access, recursive descent, slices, basic filters)
+    - Clipboard integration, monospace font display
+ 
+-2. **Base64 Encoder/Decoder** (Placeholder)
+-   - Text and file support planned
+-   - Bidirectional encoding/decoding
++2. **Base64 Encoder/Decoder** ✅ (Implemented)
++   - Text, file, and drag-and-drop input; URL-safe and line-break options
++   - Automatic `data:<mime>;base64,` prefix stripping on decode
++   - Image preview for decoded images (thumbnail, dimensions, Copy Image, Save)
+ 
+-3. **URL Encoder/Decoder** (Placeholder)
+-   - Percent-encoding for URLs
+-   - Query parameter handling
++3. **URL Encoder/Decoder** ✅ (Implemented)
++   - Standard/component/form-data encoding modes
++   - Analyze mode with component breakdown and query params as JSON
+ 
+-4. **Hash Generator** (Placeholder)
+-   - MD5, SHA1, SHA256 support planned
+-   - Uses CommonCrypto framework
++4. **Hash Generator** ✅ (Implemented)
++   - MD5, SHA-1, SHA-256, SHA-384, SHA-512 with HMAC support
++   - File hashing and hash comparison
+ 
+-5. **UUID Generator** (Placeholder)
+-   - Version 4 UUIDs
+-   - Multiple format options
++5. **UUID Generator** ✅ (Implemented)
++   - Version 4 (random) and Version 7 (time-ordered, RFC 9562) UUIDs
++   - Multiple format options, bulk generation
+ 
+ 6. **Timestamp Converter** ✅ (Implemented)
+    - Convert Unix timestamps to human-readable dates
+@@ -155,6 +169,13 @@ open ZenDevToolkit.xcodeproj
+    - Toggle between readable and JSON views for payload
+    - Base64URL encoding/decoding for JWT format compliance
+ 
++8. **App Shell / Quality of Life** ✅ (Implemented)
++   - Global hotkey to toggle the popover (presets: ⌃⌥Space, ⌥Space, ⌃⌥Z; off by default; Carbon `RegisterEventHotKey`, App Store safe)
++   - Launch at Login via `SMAppService` (right-click menu toggle)
++   - ⌘1–⌘7 tool switching (local key monitor, active only while the panel is key)
++   - Last-used tool remembered across launches (`@AppStorage("selectedTool")`)
++   - Pin toggle to keep the panel open while clicking other apps (session-only, gates both the event-monitor and `resignKey` dismissal paths)
++
+ ## Key Implementation Notes
+ 
+ - The app uses SwiftUI for all UI components
+@@ -167,31 +188,36 @@ open ZenDevToolkit.xcodeproj
+ ## Adding New Tools
+ 
+ To add a new tool:
+-1. Create a new SwiftUI View in ContentView.swift or a separate file
+-2. Add a new case to the Picker in ContentView
+-3. Add the corresponding case in the switch statement
+-4. Implement the tool's functionality following the JSONFormatterView pattern
++1. Create a new SwiftUI View in a separate file (it joins the target automatically — the project uses Xcode synchronized folder groups, so never edit project.pbxproj by hand)
++2. Add a `CompactToolButton` to the header row in ContentView and a case to its switch statement
++3. Append the tool's tag to `AppState.toolTags` in the same position as its header button (this drives the ⌘1–⌘9 shortcuts and tooltips)
++4. Implement the tool's functionality following the JSONFormatterView pattern (UndoableTextEditor for text areas, ⌘Return for the primary action)
+ 
+ ## UI/UX Guidelines
+ 
+ ### Design Principles
+-- Clean, minimalist interface that adapts to macOS light/dark mode
+-- Tools follow a consistent layout: input area → action buttons → output area
+-- Use `.buttonStyle(.borderedProminent)` for primary actions
+-- Use `.buttonStyle(.bordered)` for secondary actions
+-- Include copy/paste buttons for user convenience
+-- Show validation feedback with visual indicators (checkmarks, error messages)
++
++The design language (exemplar: Base64View.swift — read it before styling anything):
++- The panel sits on a translucent `NSVisualEffectView` material (`VisualEffectBackground`); tool views must NOT set an opaque root background
++- Mode/tab choices are native segmented `Picker`s (`.pickerStyle(.segmented)`, `.labelsHidden()`, `.fixedSize()` when compact); boolean options are small native checkboxes (`.toggleStyle(.checkbox)`, `.controlSize(.small)`, no icons in labels)
++- Prefer live processing on input change over explicit action buttons; keep buttons only for genuine transformations (Format, Generate) as native `.borderedProminent`/`.bordered` — never full-width custom shapes
++- Section labels: 11pt medium `.secondary`; utility actions (Paste/File/Clear/Save/Swap) are icon-only 12pt secondary buttons with `.help()` tooltips; at most ONE accent action per header row (usually Copy, icon + 11pt text)
++- Content containers: `RoundedRectangle(cornerRadius: 8)` filled `Color.primary.opacity(0.04)` with a `Color.secondary.opacity(0.15)` hairline border; red border only for errors; success is a green checkmark icon in the header, never a green border
++- Placeholders: system font 12 (monospace is for content only), `secondary.opacity(0.5)`, top-leading, no trailing "..."
++- Rhythm: 16pt horizontal padding, section VStacks spacing 8, header rows `HStack(spacing: 10)`, top controls row `.padding(.top, 14).padding(.bottom, 10)`
+ 
+ ### Performance Requirements
+ - Launch time must be <1 second
+ - All operations should feel instant (no loading spinners for local operations)
+ - Lightweight memory footprint for always-running menu bar app
+ 
+-### Future Enhancements (Post v1.0)
++### Future Enhancements (Post v1.1)
+ - Regex tester and matcher
+-- Color converter (hex, RGB, HSL)
++- Color converter (hex, RGB, HSL) with native eyedropper (NSColorSampler)
+ - QR code generator
+-- Custom keyboard shortcuts
++- Cron expression explainer
++- Smart clipboard detection (route clipboard content to the matching tool; mind macOS 15.4 pasteboard privacy prompts)
++- Tool visibility settings once the tab count outgrows the header row
+ - Bulk file processing
+ 
+ ## Release Process
+
+commit 7d18fd6be64b3095fd5c75adc9498b50a2974843
+Author: Author 1 [2f104f]
+Date:   2025-08-16 20:40:42 +0200
+
+    feat: implement single-branch strategy with conditional auto-updater
+    
+    - Merge window management improvements from App Store branch
+    - Add conditional compilation for auto-updater feature
+    - Auto-updater enabled by default for development and Homebrew
+    - Disabled via DISABLE_AUTO_UPDATE flag for App Store submissions
+    - Add Debug-AppStore and Release-AppStore build configurations
+    - Improve window behavior with App Store-compliant dismissal
+    - Update documentation for new build process
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 596d7db..bfa335d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -28,16 +28,36 @@ Each tool is implemented as a separate SwiftUI view:
+ - TimestampConverterView: Fully implemented with Unix/human date conversion and timezone support
+ - Base64View, URLEncoderView, HashGeneratorView, UUIDGeneratorView: Placeholder implementations
+ 
++## Build Configuration
++
++### Single Branch Strategy
++
++The project now uses a single `main` branch for both Homebrew and App Store distribution. The auto-updater feature is **enabled by default** and conditionally disabled with the `DISABLE_AUTO_UPDATE` flag:
++
++- **Default builds (Debug/Release)**: Auto-updater enabled
++- **GitHub Actions/Homebrew**: Auto-updater enabled (default)
++- **App Store builds**: Auto-updater disabled (use Debug-AppStore or add DISABLE_AUTO_UPDATE flag)
++
++This approach is App Store compliant as disabled code paths are acceptable for review.
++
+ ## Development Commands
+ 
+ ### Build and Run
+ ```bash
+-# Build the app
++# Build for Development/Homebrew (auto-updater enabled by default)
+ xcodebuild -scheme ZenDevToolkit -configuration Debug
+ 
+-# Build for release
++# Build for App Store (auto-updater disabled)
++xcodebuild -scheme ZenDevToolkit -configuration Debug \
++  SWIFT_ACTIVE_COMPILATION_CONDITIONS="DISABLE_AUTO_UPDATE"
++
++# Build for release (Homebrew - auto-updater enabled by default)
+ xcodebuild -scheme ZenDevToolkit -configuration Release
+ 
++# Build for release (App Store - auto-updater disabled)
++xcodebuild -scheme ZenDevToolkit -configuration Release \
++  SWIFT_ACTIVE_COMPILATION_CONDITIONS="DISABLE_AUTO_UPDATE"
++
+ # Clean build folder
+ xcodebuild -scheme ZenDevToolkit clean
+ ```
+@@ -180,6 +200,32 @@ To add a new tool:
+ 
+ When preparing a new release, follow these steps:
+ 
++#### Building for Different Platforms
++
++**For Homebrew Release (GitHub)**:
++- The GitHub Actions workflow automatically builds with auto-updater enabled (default)
++- Just create and push a tag to trigger the release
++
++**For App Store Submission**:
++```bash
++# Build with auto-updater disabled for App Store
++xcodebuild -scheme ZenDevToolkit \
++  -configuration Release \
++  -archivePath build/ZenDevToolkit.xcarchive \
++  SWIFT_ACTIVE_COMPILATION_CONDITIONS="DISABLE_AUTO_UPDATE" \
++  archive
++
++# Export for App Store Connect
++xcodebuild -exportArchive \
++  -archivePath build/ZenDevToolkit.xcarchive \
++  -exportPath build/export-appstore \
++  -exportOptionsPlist scripts/ExportOptions-AppStore.plist
++```
++
++**Using Xcode UI**:
++- For regular development: Use the default `ZenDevToolkit` scheme (auto-updater enabled)
++- For App Store testing: Use the `ZenDevToolkit` scheme with `Debug-AppStore` configuration
++
+ 1. **Update Version Numbers** (3 places):
+    - `ZenDevToolkit/Info.plist`: Update both `CFBundleShortVersionString` (e.g., "1.0.1") and `CFBundleVersion` (e.g., "101")
+    - `ZenDevToolkit.xcodeproj/project.pbxproj`: Update `MARKETING_VERSION` (this overrides Info.plist!)
+
+commit 61284914db1ebe6c4ae3f79f5e8ab9557784733f
+Author: Author 1 [2f104f]
+Date:   2025-08-12 23:07:19 +0200
+
+    feat: improve update experience for different installation methods
+    
+    - Detect if app was installed via Homebrew or direct download
+    - Show appropriate update instructions based on installation method
+    - Homebrew users get 'brew upgrade' command with copy button
+    - Direct download users get download link
+    - Update release workflow to include upgrade instructions
+    - Add release template for consistent release notes
+    - Document the complete release process in CLAUDE.md
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 70c0ebc..596d7db 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -209,11 +209,18 @@ When preparing a new release, follow these steps:
+    - Create a GitHub release
+    - Upload the built artifacts
+ 
++6. **After CI/CD completes, update the release description**:
++   - Use `.github/RELEASE_TEMPLATE.md` as a guide
++   - Include both installation AND upgrade instructions
++   - Add checksums from the built artifacts
++   - Link to the full changelog
++
+ ### Important Notes
+ - **MARKETING_VERSION in project.pbxproj overrides Info.plist** - Always update both!
+ - Only create the tag after all version updates are committed
+ - Use semantic versioning (MAJOR.MINOR.PATCH)
+ - The CI/CD pipeline triggers on tags starting with 'v'
++- Always include upgrade instructions for both Homebrew and direct download users
+ 
+ ## Important Instructions
+ 
+
+commit 8d5a810ee6c9d03b7db91e6ba1ce811c7ff69ea7
+Author: Author 1 [2f104f]
+Date:   2025-08-12 22:50:47 +0200
+
+    docs: add comprehensive release process instructions
+    
+    - Document all version update locations (Info.plist, project.pbxproj, README)
+    - Clarify that MARKETING_VERSION overrides Info.plist
+    - Add step-by-step release checklist
+    - Include git commands for tagging and pushing
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b3e5ef2..70c0ebc 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -174,6 +174,47 @@ To add a new tool:
+ - Custom keyboard shortcuts
+ - Bulk file processing
+ 
++## Release Process
++
++### Creating a New Release
++
++When preparing a new release, follow these steps:
++
++1. **Update Version Numbers** (3 places):
++   - `ZenDevToolkit/Info.plist`: Update both `CFBundleShortVersionString` (e.g., "1.0.1") and `CFBundleVersion` (e.g., "101")
++   - `ZenDevToolkit.xcodeproj/project.pbxproj`: Update `MARKETING_VERSION` (this overrides Info.plist!)
++     - Search for `MARKETING_VERSION = "x.x.x";` and update ALL occurrences (usually 6)
++   - `README.md`: Update the version badge
++
++2. **Update Documentation**:
++   - `CHANGELOG.md`: Add new version section with release notes
++   - Move items from `[Unreleased]` to the new version section
++   - Update the comparison links at the bottom
++
++3. **Commit Changes**:
++   ```bash
++   git add -A
++   git commit -m "feat: release version X.X.X"
++   ```
++
++4. **Create and Push Tag**:
++   ```bash
++   git tag -a vX.X.X -m "Release version X.X.X"
++   git push origin main
++   git push origin vX.X.X
++   ```
++
++5. **GitHub Actions will automatically**:
++   - Build and sign the app
++   - Create a GitHub release
++   - Upload the built artifacts
++
++### Important Notes
++- **MARKETING_VERSION in project.pbxproj overrides Info.plist** - Always update both!
++- Only create the tag after all version updates are committed
++- Use semantic versioning (MAJOR.MINOR.PATCH)
++- The CI/CD pipeline triggers on tags starting with 'v'
++
+ ## Important Instructions
+ 
+ ### Git Commit Rules
+
+commit 056c38a175d83ef61216452be881a5b964e81cca
+Author: Author 1 [2f104f]
+Date:   2025-08-12 21:08:08 +0200
+
+    feat: implement JWT token tool with decode, generate, and verify capabilities
+    
+    - Add comprehensive JWT token decoder with header, payload, and signature display
+    - Implement JWT token generator with custom claims and HMAC algorithm support
+    - Add signature verification with secret key validation
+    - Support HS256, HS384, and HS512 algorithms
+    - Include human-readable claims display with expiration tracking
+    - Add toggle between readable and JSON views for payload data
+    - Fix UI consistency issues in JWT view text areas
+    - Fix deprecated onChange warning in JSONFormatterView
+    - Improve button height consistency in URL encoder view
+    - Update documentation with JWT tool features
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c7cc6d7..b3e5ef2 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -126,6 +126,15 @@ open ZenDevToolkit.xcodeproj
+    - Multiple date format support
+    - Relative time display ("2 hours ago")
+ 
++7. **JWT Token Tool** ✅ (Implemented)
++   - Decode JWT tokens with header, payload, and signature display
++   - Generate JWT tokens with custom claims
++   - Verify JWT signatures with secret key validation
++   - Support for HMAC algorithms (HS256, HS384, HS512)
++   - Human-readable claims display with expiration tracking
++   - Toggle between readable and JSON views for payload
++   - Base64URL encoding/decoding for JWT format compliance
++
+ ## Key Implementation Notes
+ 
+ - The app uses SwiftUI for all UI components
+
+commit 5715f27bdcf0846ec2a673028130d6c6b1bee097
+Author: Author 1 [2f104f]
+Date:   2025-08-12 18:59:36 +0200
+
+    docs: update changelog and documentation for v1.0.0-beta.10
+    
+    - Add timestamp converter feature to changelog
+    - Update CLAUDE.md tool views section
+    - Include comprehensive feature documentation
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2a0d2cf..c7cc6d7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -25,6 +25,7 @@ ZenDevToolkit is a lightweight macOS menu bar application that provides develope
+ 
+ Each tool is implemented as a separate SwiftUI view:
+ - JSONFormatterView: Fully implemented with format/minify/validate functionality
++- TimestampConverterView: Fully implemented with Unix/human date conversion and timezone support
+ - Base64View, URLEncoderView, HashGeneratorView, UUIDGeneratorView: Placeholder implementations
+ 
+ ## Development Commands
+
+commit d4243d005d74fa981f38e22f5cb61a06771e75cd
+Author: Author 2 [4345ee]
+Date:   2025-08-12 18:48:57 +0200
+
+    Implement Timestamp Converter
+    https://github.com/dilee/zen-dev-toolkit/issues/1
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a11986b..2a0d2cf 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -118,6 +118,13 @@ open ZenDevToolkit.xcodeproj
+    - Version 4 UUIDs
+    - Multiple format options
+ 
++6. **Timestamp Converter** ✅ (Implemented)
++   - Convert Unix timestamps to human-readable dates
++   - Convert human dates to Unix timestamps
++   - Support for multiple timezones
++   - Multiple date format support
++   - Relative time display ("2 hours ago")
++
+ ## Key Implementation Notes
+ 
+ - The app uses SwiftUI for all UI components
+@@ -153,7 +160,6 @@ To add a new tool:
+ ### Future Enhancements (Post v1.0)
+ - Regex tester and matcher
+ - Color converter (hex, RGB, HSL)
+-- Timestamp converter
+ - QR code generator
+ - Custom keyboard shortcuts
+ - Bulk file processing
+
+commit bd64ebc561fa56d20e8d6eb8a76f48000d97ef6f
+Author: Author 3 [4bbf5f]
+Date:   2025-08-12 18:42:21 +0200
+
+    Revert "Implement Timestamp Converter"
+    
+    This reverts commit e6ec8ed7f7dd52a528853e2d84a953f5c1d17dbf.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2a0d2cf..a11986b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -118,13 +118,6 @@ open ZenDevToolkit.xcodeproj
+    - Version 4 UUIDs
+    - Multiple format options
+ 
+-6. **Timestamp Converter** ✅ (Implemented)
+-   - Convert Unix timestamps to human-readable dates
+-   - Convert human dates to Unix timestamps
+-   - Support for multiple timezones
+-   - Multiple date format support
+-   - Relative time display ("2 hours ago")
+-
+ ## Key Implementation Notes
+ 
+ - The app uses SwiftUI for all UI components
+@@ -160,6 +153,7 @@ To add a new tool:
+ ### Future Enhancements (Post v1.0)
+ - Regex tester and matcher
+ - Color converter (hex, RGB, HSL)
++- Timestamp converter
+ - QR code generator
+ - Custom keyboard shortcuts
+ - Bulk file processing
+
+commit e6ec8ed7f7dd52a528853e2d84a953f5c1d17dbf
+Author: Author 2 [4345ee]
+Date:   2025-08-12 17:40:04 +0200
+
+    Implement Timestamp Converter
+    https://github.com/dilee/zen-dev-toolkit/issues/1
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a11986b..2a0d2cf 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -118,6 +118,13 @@ open ZenDevToolkit.xcodeproj
+    - Version 4 UUIDs
+    - Multiple format options
+ 
++6. **Timestamp Converter** ✅ (Implemented)
++   - Convert Unix timestamps to human-readable dates
++   - Convert human dates to Unix timestamps
++   - Support for multiple timezones
++   - Multiple date format support
++   - Relative time display ("2 hours ago")
++
+ ## Key Implementation Notes
+ 
+ - The app uses SwiftUI for all UI components
+@@ -153,7 +160,6 @@ To add a new tool:
+ ### Future Enhancements (Post v1.0)
+ - Regex tester and matcher
+ - Color converter (hex, RGB, HSL)
+-- Timestamp converter
+ - QR code generator
+ - Custom keyboard shortcuts
+ - Bulk file processing
+
+commit 670f6376bc8f623ec9633978a65ec99d008be42e
+Author: Author 1 [2f104f]
+Date:   2025-08-11 13:27:45 +0200
+
+    feat: add code signing and notarization infrastructure
+    
+    - Add automated build script for signed releases
+    - Configure Developer ID Application certificate signing
+    - Add notarization workflow with Apple Developer integration
+    - Include distribution export configurations for trusted deployment
+    - Update project configuration with correct team ID
+    - Add comprehensive setup documentation for certificate management
+    
+    Scripts include:
+    - build-release.sh: Complete build, sign, and notarization pipeline
+    - notarize.sh: Dedicated notarization with validation
+    - Export options for both development and distribution builds
+    
+    Ready for Mac App Store or direct distribution with proper code signing.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d7e1024..a11986b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -41,6 +41,47 @@ xcodebuild -scheme ZenDevToolkit -configuration Release
+ xcodebuild -scheme ZenDevToolkit clean
+ ```
+ 
++### Signed Release Build
++```bash
++# Build, sign, and prepare for distribution
++./scripts/build-release.sh
++
++# This script:
++# - Creates a signed archive
++# - Exports with Developer ID certificate
++# - Verifies code signature
++# - Creates ZIP for notarization
++# - Optionally submits for notarization (if credentials are set)
++```
++
++### Code Signing & Notarization
++
++The app is configured for trusted distribution with:
++- **Team ID**: 3Z86BP8YAG (Author 3 [4bbf5f])
++- **Bundle ID**: com.luminaxa.ZenDevToolkit
++- **Code Signing**: Automatic with Developer ID Application certificate
++- **Hardened Runtime**: Enabled
++- **Sandboxing**: Enabled with file access permissions
++
++#### Manual Notarization
++```bash
++# Set credentials (required for notarization)
++export APPLE_ID="[email]"
++export APPLE_APP_PASSWORD="your-app-specific-password"
++
++# Notarize the built app
++./scripts/notarize.sh build/export-distribution/ZenDevToolkit.app
++
++# Or notarize a ZIP file
++./scripts/notarize.sh build/ZenDevToolkit.zip
++```
++
++#### Creating App-Specific Password
++1. Go to https://appleid.apple.com/ (sign in with [email])
++2. Navigate to Security section
++3. Generate app-specific password for "ZenDevToolkit Notarization"
++4. Use this password as `APPLE_APP_PASSWORD`
++
+ ### Testing
+ ```bash
+ # Run all tests
+
+commit 5697e9cc3b195e0476111f06e8a63805290f2979
+Author: Author 1 [2f104f]
+Date:   2025-08-10 20:08:55 +0200
+
+    chore: add release automation and prepare for v1.0.0-beta.1
+    
+    - Add GitHub Actions workflow for automated releases
+    - Add release script for local builds
+    - Update CHANGELOG for beta release
+    - Add RELEASE_GUIDE documentation
+    - Add git commit rules to CLAUDE.md
+    - Mark as beta in README
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1ae7257..d7e1024 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -115,4 +115,12 @@ To add a new tool:
+ - Timestamp converter
+ - QR code generator
+ - Custom keyboard shortcuts
+-- Bulk file processing
+\ No newline at end of file
++- Bulk file processing
++
++## Important Instructions
++
++### Git Commit Rules
++- NEVER include any mentions of Claude, AI, or automated generation in commit messages
++- Write commit messages as if they were written by a human developer
++- Keep commit messages professional and focused solely on the changes made
++- Use conventional commit format (feat:, fix:, docs:, etc.) when appropriate
+\ No newline at end of file
+
+commit 7256bdd5d591e24c174cb9b6f9a43161c5bf66ba
+Author: Author 1 [2f104f]
+Date:   2025-08-10 14:20:40 +0200
+
+    feat: initial release of ZenDevToolkit
+    
+    Initial macOS menu bar application providing developer utilities.
+    
+    Features:
+    - JSON Formatter with format, minify, and validation
+    - Menu bar application with resizable popover (320x400 to 600x800)
+    - Keyboard shortcuts support (Cmd+C, Cmd+V, Cmd+A, Cmd+Return)
+    - Real-time JSON validation with error messages
+    - Character and line counting
+    - Copy/paste integration with system clipboard
+    - Dark mode support
+    - Right-click menu with About and Quit options
+    
+    Project setup:
+    - SwiftUI-based macOS application
+    - MIT License
+    - Comprehensive documentation (README, CONTRIBUTING, etc.)
+    - Conventional Commits and Semantic Versioning
+    - GitHub issue/PR templates
+    - SwiftLint configuration
+    
+    Planned features:
+    - Base64 encoder/decoder
+    - URL encoder/decoder
+    - Hash generator (MD5, SHA1, SHA256)
+    - UUID generator
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..1ae7257
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,118 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project Overview
++
++ZenDevToolkit is a lightweight macOS menu bar application that provides developers with quick access to commonly-needed utility functions without opening a web browser. The app lives in the system menu bar and opens a clean, organized popup interface (360x500px) when clicked.
++
++**Target Platform**: macOS native app for Mac App Store distribution ($3.99 one-time purchase)
++**Target Users**: Software developers who frequently need to format JSON, encode/decode data, generate hashes, and perform other common development tasks
++
++## Architecture
++
++### Core Components
++
++- **ZenDevToolkitApp.swift**: Main app entry point with menu bar setup via AppDelegate
++  - Manages NSStatusItem for menu bar presence
++  - Controls NSPopover for tool interface (360x500 size)
++  
++- **ContentView.swift**: Main UI container that hosts all tools
++  - Segmented picker for tool selection
++  - Currently implements JSON formatter with placeholder views for other tools
++
++### Tool Views
++
++Each tool is implemented as a separate SwiftUI view:
++- JSONFormatterView: Fully implemented with format/minify/validate functionality
++- Base64View, URLEncoderView, HashGeneratorView, UUIDGeneratorView: Placeholder implementations
++
++## Development Commands
++
++### Build and Run
++```bash
++# Build the app
++xcodebuild -scheme ZenDevToolkit -configuration Debug
++
++# Build for release
++xcodebuild -scheme ZenDevToolkit -configuration Release
++
++# Clean build folder
++xcodebuild -scheme ZenDevToolkit clean
++```
++
++### Testing
++```bash
++# Run all tests
++xcodebuild test -scheme ZenDevToolkit -destination 'platform=macOS'
++
++# Run specific test target
++xcodebuild test -scheme ZenDevToolkit -only-testing:ZenDevToolkitTests
++```
++
++### Open in Xcode
++```bash
++open ZenDevToolkit.xcodeproj
++```
++
++## Planned Features (v1.0)
++
++1. **JSON Formatter & Validator** ✅ (Implemented)
++   - Format, minify, validate with error messages
++   - Clipboard integration, monospace font display
++
++2. **Base64 Encoder/Decoder** (Placeholder)
++   - Text and file support planned
++   - Bidirectional encoding/decoding
++
++3. **URL Encoder/Decoder** (Placeholder)
++   - Percent-encoding for URLs
++   - Query parameter handling
++
++4. **Hash Generator** (Placeholder)
++   - MD5, SHA1, SHA256 support planned
++   - Uses CommonCrypto framework
++
++5. **UUID Generator** (Placeholder)
++   - Version 4 UUIDs
++   - Multiple format options
++
++## Key Implementation Notes
++
++- The app uses SwiftUI for all UI components
++- Menu bar integration is handled through AppDelegate pattern with NSStatusItem
++- The app uses the new Swift Testing framework (`import Testing`) rather than XCTest
++- NSPasteboard is used for clipboard operations (copy/paste functionality)
++- The popover behavior is set to `.transient` (dismisses when clicking outside)
++- App should launch in <1 second for optimal developer workflow
++
++## Adding New Tools
++
++To add a new tool:
++1. Create a new SwiftUI View in ContentView.swift or a separate file
++2. Add a new case to the Picker in ContentView
++3. Add the corresponding case in the switch statement
++4. Implement the tool's functionality following the JSONFormatterView pattern
++
++## UI/UX Guidelines
++
++### Design Principles
++- Clean, minimalist interface that adapts to macOS light/dark mode
++- Tools follow a consistent layout: input area → action buttons → output area
++- Use `.buttonStyle(.borderedProminent)` for primary actions
++- Use `.buttonStyle(.bordered)` for secondary actions
++- Include copy/paste buttons for user convenience
++- Show validation feedback with visual indicators (checkmarks, error messages)
++
++### Performance Requirements
++- Launch time must be <1 second
++- All operations should feel instant (no loading spinners for local operations)
++- Lightweight memory footprint for always-running menu bar app
++
++### Future Enhancements (Post v1.0)
++- Regex tester and matcher
++- Color converter (hex, RGB, HSL)
++- Timestamp converter
++- QR code generator
++- Custom keyboard shortcuts
++- Bulk file processing
+\ No newline at end of file

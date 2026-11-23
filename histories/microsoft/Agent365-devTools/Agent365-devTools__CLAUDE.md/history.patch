@@ -1,0 +1,642 @@
+commit 90c444832fd3f01cda17fb0b1c39536cf05e85f2
+Author: Author 2 [6486b2]
+Date:   2026-06-15 10:22:26 -0700
+
+    Fix #460: skip redundant agent-identity S2S grant when role is inherited (#461)
+    
+    * Fix #460: skip redundant agent-identity S2S grant when role is inherited
+    
+    When inheritable permissions are configured (allAllowed) and the blueprint SP
+    holds the app roles, the agent identity inherits them automatically — the same
+    basis the OBO/delegated path already relies on. The direct grant on the agent
+    identity SP was therefore redundant and, when the CLI token cannot write app
+    roles, produced a spurious "Action Required" PowerShell block on an otherwise
+    successful Global Admin run.
+    
+    - Skip the per-identity grant (and the PowerShell prompt) when the blueprint
+      grant and inheritance both succeeded; report the inherited grant as Granted.
+    - When a direct grant is still needed (developer / non-inherited path), retry
+      via az rest before falling back to PowerShell, matching the blueprint grant.
+    - Correct stale README/CHANGELOG claim that Phase 2a/2b are always skipped for
+      non-DW agents (untrue since #421).
+    - Add review-time checks for comment-essay and CHANGELOG crispness
+      (pr-code-reviewer #30/#31, review-pr SKILL) and codify both in CLAUDE.md and
+      copilot-instructions.
+    
+    Verified live: setup completes cleanly with no PowerShell block, and
+    query-entra reports the Observability app role granted on the blueprint SP with
+    effective inheritance OK.
+    
+    * Address review comments on #461: crisp doc-comments; explicit az rest GET stub in test
+    
+    - Collapse multi-line XML <summary>/inline comment blocks to a one-line why plus issue ref (pr-code-reviewer #30).
+    
+    - Stub the initial GET appRoleAssignments call explicitly in the Graph-and-az-rest-both-fail test so it no longer relies on BuildMockExecutor's default.
+    
+    * Strengthen PR review tooling: mandatory comment-density emit, test-determinism rule
+    
+    - pr-code-reviewer #30: mandatory-emit so the comment-density sweep is reported every run, not dropped as low-severity noise.
+    
+    - pr-code-reviewer #32: flag a test that relies on a shared mock-builder default instead of stubbing the call explicitly.
+    
+    - review-pr SKILL: read the working-tree copy of the rule files so a PR that adds a review rule is checked by that rule in the same run.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4fc1ab3..e26ed20 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -111,6 +111,27 @@ src/Microsoft.Agents.A365.DevTools.Cli/
+ - All `IDisposable` objects must be disposed (especially `HttpResponseMessage`)
+ - Cross-platform compatibility required (Windows, macOS, Linux)
+ 
++### Comments
++Comments are crisp: state *why* in one line, not *what* the code already shows. Do not write essays.
++- A code comment (`//` or `///` `<summary>`) is **one or two lines**. If you need a paragraph of rationale, it belongs in the commit message or PR description, not in source.
++- Keep an issue/PR reference (`(issue #460)`) but drop the surrounding narration.
++- Never narrate the change ("previously we did X, now Y because...") — that is commit-message content.
++- Trivial mechanical edits (log-level change, blank-line separator, `catch { throw; }`) get zero or one line, never a rationale block.
++
++```csharp
++// Bad: essay restating the change and its history
++// Issue #460: when inheritable permissions were configured with kind=allAllowed (covering both
++// scopes and roles) AND the blueprint SP was granted the app roles, the agent identity inherits
++// them automatically — the same basis the OBO branch relies on. A direct grant then only adds a
++// duplicate row and a spurious prompt, so we skip it and report the inherited grant as Granted.
++
++// Good: one-line why + reference
++// Skip the direct grant when the role is already inherited from the blueprint (issue #460).
++```
++
++### CHANGELOG entries
++`CHANGELOG.md` `[Unreleased]` ships verbatim to nuget.org release notes. Each entry is **one crisp consumer-facing sentence** about the user-visible change — no class/method names, no implementation mechanism, no multi-sentence rationale. Keep the `(#NNN)` reference. When a change makes a sibling entry stale, fix it in the same edit.
++
+ ### Input Validation
+ User-controlled input that reaches file system operations must be validated before use. This applies to CLI arguments, config values read from disk, and any value whose origin is outside this process.
+ 
+
+commit b76c9639a3c93a969e755ee59ae4ffdba1d47738
+Author: Author 2 [6486b2]
+Date:   2026-05-11 14:23:46 -0700
+
+    Add logs export command, fix macOS secret-null bug, fix file logger Debug capture (#411)
+    
+    * Add logs export command, fix macOS secret-null bug, fix file logger Debug capture
+    
+    - `a365 logs export [command]`: new top-level command that produces a
+      redacted copy of a CLI log file safe to share with Microsoft support.
+      Redacts JWT tokens, email addresses, and GUIDs with consistent aliases
+      so log correlation is preserved. Includes LogRedactionService with 15
+      unit tests.
+    
+    - Fix `agentBlueprintClientSecret: null` on macOS: `CreateBlueprintClientSecretAsync`
+      was saving the secret via `Environment.CurrentDirectory` (getcwd,
+      symlink-resolved) which diverged from `config.DirectoryName` (unresolved)
+      on systems with symlinks in the project path. Fixed by threading the
+      resolved `generatedConfigPath` explicitly through the method. Same fix
+      applied to `AllSubcommand.SaveStateAsync`. `generatedConfigPath` is now
+      required (throws `ArgumentNullException` if null).
+    
+    - Fix CLI log file not capturing `[DBG]` messages: `SetMinimumLevel` was
+      applied globally, blocking Debug from reaching `FileLoggerProvider`.
+      Fixed by setting global minimum to `Debug` and adding a per-provider
+      `AddFilter<ConsoleLoggerProvider>` so the console still gates at
+      Information (or Debug with -v).
+    
+    - Add SP-403 troubleshooting guide at docs/troubleshooting.md.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * Address Copilot review comments on PR #411
+    
+    - LogsCommand: filter out *.redacted.log files from auto-discovery,
+      broaden exception catch to include UnauthorizedAccessException and
+      SecurityException, unify structured-log key to {CliCommand} across
+      all three log calls in the export loop
+    - BlueprintSubcommand: make generatedConfigPath non-nullable required
+      (string instead of string?) — compile-time enforcement replaces
+      runtime ArgumentNullException guard
+    - LogRedactionService: replace em dash with plain hyphen in header
+    - BlueprintSubcommandTests: update 6 call sites for required parameter
+    - LogRedactionServiceTests: add because: clauses to security/privacy
+      invariant assertions
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * Add path username redaction to logs export
+    
+    Redacts OS usernames embedded in log file paths (/Users/<name>/,
+    /home/<name>/, C:\Users\<name>\) with consistent <username-N> aliases.
+    Adds UsernamesRedacted count to LogRedactionResult and the export
+    summary header and console output. Adds 5 unit tests.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * Address Copilot review: exit code, path traversal, header redaction, empty path guard
+    
+    - Exit code 1 when a named log is not found (was silently 0)
+    - Validate commandName against ^[a-z0-9-]+$ before using it in file
+      paths to prevent path traversal via user-controlled input
+    - Redact OS path username in the 'Original:' header line using the same
+      alias map as content, so the exported log is fully safe to share
+    - ArgumentException.ThrowIfNullOrWhiteSpace guard on generatedConfigPath
+      in CreateBlueprintClientSecretAsync before the try/catch block
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * Strengthen code standards and review rules from Copilot signal
+    
+    Adds four explicit standards derived from recurring Copilot review
+    comments on PR #411: input validation before file path use, exit code
+    completeness on every failure branch, data flow consistency for
+    transformations, and value safety beyond non-nullable types.
+    
+    Added to both CLAUDE.md (for code writing) and
+    .github/copilot-instructions.md (for PR review), so both Claude and
+    Copilot check against the same criteria going forward.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * Address Copilot review: whitespace output validation and command handler tests
+    
+    - Reject --output values that are explicitly empty or whitespace with a
+      targeted error rather than falling through to Directory.Exists("")
+    - Add LogsCommandTests covering all handler branches: invalid command
+      name, whitespace output, nonexistent output dir, missing log file
+      (exit code 1), successful export (exit code 0, correct file name),
+      and auto-discovery exclusion of *.redacted.log files (7 tests)
+    - Extend CLAUDE.md and copilot-instructions.md with rules for Option
+      whitespace validation and mandatory command handler branch coverage
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * Fix setup blueprint 8-minute hang and dedupe admin consent warnings
+    
+    - Setup blueprint no longer hangs ~8 min for developers on the strict
+      7-permission set. The SP-propagation check probes oauth2PermissionGrants,
+      which 403's permanently for callers lacking DelegatedPermissionGrant.Read.All.
+      The retry helper's `result => !result` predicate was treating the 403 as
+      transient and burning 12 attempts × backoff. Both sites (existing-blueprint
+      SP-recreate and fresh-SP-propagation) now detect 403 inside the retry
+      callback, set a captured flag, and short-circuit. The fresh-SP site
+      switched from GraphGetAsync to GraphGetWithResponseAsync so the status
+      code is visible to the predicate.
+    
+    - Removed a false-positive "Tenant-wide admin consent may be needed for
+      the CLI client app" warning from ClientAppValidator. The check probes
+      oauth2PermissionGrants which requires DelegatedPermissionGrant.Read.All;
+      developers don't have that scope by design, so the GET always 403's and
+      the warning fired on every developer run regardless of actual consent
+      state. Real consent failures still surface via the operations that need
+      them.
+    
+    - Removed a duplicate "Admin consent may not have been detected" block
+      in BlueprintSubcommand that printed the same admin consent URL a second
+      time after the role-check warning. Inner emissions are now self-sufficient
+      (DoesNotHaveRole path: labeled warning + URL on its own line;
+      browser-consent-failed path: gained the URL on its own line).
+    
+    - Relabeled the DoesNotHaveRole consent warning to make the scope
+      explicit ("Tenant-wide admin consent is needed for the agent blueprint's
+      delegated scopes (per-blueprint)") so a developer can distinguish it
+      from any future tenant-level consent message.
+    
+    - Removed 4 stale doc-comment references to a non-existent A365SetupRunner
+      type in BlueprintSubcommand (addresses Copilot review comment on PR #411).
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * Fix false-positive 'grant admin consent now?' prompt for non-admin developers
+    
+    `ClientAppValidator.GetConsentedPermissionsAsync` queries
+    `/v1.0/oauth2PermissionGrants?$filter=clientId eq '{spId}'` to determine which
+    permissions the custom client app has tenant-wide consent for. That endpoint
+    requires `DelegatedPermissionGrant.Read.All`, which the strict 7-permission set
+    intentionally excludes — so non-admin developers always 403 on this query.
+    
+    Before this fix the method returned an empty consented set on any null response
+    (including 403). `GetUnconsentedRequiredPermissionsAsync` then reported ALL 7
+    required permissions as unconsented and `EnsureConsentWithPromptAsync` in
+    `NonDwBlueprintSetupOrchestrator` prompted the developer to grant admin consent
+    — even when the admin had already granted it. False positive on every non-admin
+    `setup all` run.
+    
+    The fix switches from `GraphGetAsync` (null-on-any-failure, opaque) to
+    `GraphGetWithResponseAsync` (status code visible). On `StatusCode == 403` the
+    method now returns the full `RequiredClientAppPermissions` set — presume
+    consented when we can't verify, rather than presume unconsented. Real consent
+    failures still surface from the operations that actually need the scopes.
+    
+    Other failure modes (404, 5xx, network exceptions) continue to return an empty
+    set, preserving the existing conservative behavior for those paths.
+    
+    Validated end-to-end: `setup all --agent-name SellakAdminTest --authmode s2s`
+    as Agent ID Developer on the strict 7-set no longer prompts. Bootstrap proceeds
+    straight from requirements check to blueprint creation. Unit suite: 1419 pass /
+    12 skipped, ~3 s.
+    
+    Sibling call sites in ClientAppValidator (TryExtendConsentGrantScopesAsync,
+    HasPrincipalOnlyConsentGrantAsync, UpgradePrincipalGrantsToAllPrincipalsAsync)
+    have the same `oauth2PermissionGrants` read pattern and may have similar
+    regressions in code paths not yet exercised. Deferred to a follow-on audit.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * Restore green CI on ClientAppValidatorTests after F-10 production change
+    
+    The previous commit (baebc95) switched
+    `ClientAppValidator.GetConsentedPermissionsAsync` from `GraphGetAsync` to
+    `GraphGetWithResponseAsync` so the method can detect 403 (caller lacks
+    DelegatedPermissionGrant.Read.All) and fail-open. The test helpers
+    `SetupConsentGrantForAgentIdentityCreate` and `SetupAdminConsentGrantsEmpty`
+    were only mocking the old `GraphGetAsync` method on the oauth2PermissionGrants
+    endpoint, so the new production path read a default (null) GraphResponse
+    instead of the synthetic grants the 7 affected tests rely on for beta-permission
+    resolution. Result: 7 ClientAppValidatorTests failed on PR #411 CI.
+    
+    Adds parallel `GraphGetWithResponseAsync` mocks to both helpers, returning
+    the same JSON content wrapped in a `GraphResponse { StatusCode = 200, Json = ... }`.
+    The existing `GraphGetAsync` mocks are kept to cover other call sites that
+    still use the old method.
+    
+    Verified with fresh build (no --no-build): 1419/1419 tests pass.
+    ClientAppValidatorTests specifically: 30/30 pass (was 23/7-fail).
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * Improve admin-developer UX: surface consent URLs, fix setup hang, add cleanup flags
+    
+    Setup:
+    - setup blueprint: no longer hangs ~8 minutes when the developer cannot read
+      tenant-wide consent grants (was retrying a permanent 403 as transient)
+    - setup all (non-DW): "Grant admin consent now?" prompt skipped for non-admin
+      developers; admin consent URL printed for hand-off
+    - setup permissions mcp/bot/custom: print admin consent URL when tenant-wide
+      consent is missing
+    - setup permissions custom --resource-app-id <guid> --scopes <scopes>:
+      clear admin-consent guidance on 403; inline args validated before loading config
+    - setup blueprint --m365 alone: prints a clarifying note (the flag only takes
+      effect with --endpoint-only or --update-endpoint); help text updated to match
+    
+    Cleanup:
+    - cleanup blueprint/azure/instance: accept --yes / -y for non-interactive use
+    - a365 cleanup --dry-run: previews resources across blueprint/azure/instance
+    - cleanup --agent-name <typo> no longer silently deletes via a stale local
+      generated config — refuses to proceed and points at clear next steps
+    
+    Diagnostics:
+    - query-entra instance-scopes: stops claiming "admin consent has not been
+      granted" when oauth2PermissionGrants is unreadable; redirects to Entra portal
+    - Graph error bodies in [DBG] logs compressed to {code}: {message} instead of
+      the full JSON envelope
+    - logs export header "# Original:" line now redacts emails, GUIDs, and JWTs
+      (not just usernames)
+    - JsonDocument from GraphGetWithResponseAsync disposed on every path in
+      setup blueprint retry loop and ClientAppValidator.GetConsentedPermissionsAsync
+    
+    Tests: 1419 passed / 0 failed / 12 skipped.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c26ef47..4fc1ab3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -111,6 +111,50 @@ src/Microsoft.Agents.A365.DevTools.Cli/
+ - All `IDisposable` objects must be disposed (especially `HttpResponseMessage`)
+ - Cross-platform compatibility required (Windows, macOS, Linux)
+ 
++### Input Validation
++User-controlled input that reaches file system operations must be validated before use. This applies to CLI arguments, config values read from disk, and any value whose origin is outside this process.
++
++- Validate against an explicit allowlist pattern (e.g. `^[a-z0-9-]+$`) before interpolating into file names or paths
++- Reject inputs containing path separators, `..` segments, or characters outside the allowed set
++- Apply `ArgumentException.ThrowIfNullOrWhiteSpace` for string parameters where an empty or whitespace value would cause a silent failure — a non-nullable type alone is insufficient
++- CLI `Option<string?>` values default to null when omitted but can be explicitly passed as empty or whitespace by the user — check `IsNullOrWhiteSpace` on option values before use, and emit a targeted error rather than falling through to a confusing downstream failure (e.g. `Directory.Exists("")`)
++
++```csharp
++// Correct: validate user input before using it in a path
++if (!Regex.IsMatch(commandName, @"^[a-z0-9-]+$"))
++{
++    logger.LogError("Invalid command name '{Name}'. Use lowercase letters, digits, and hyphens only.", commandName);
++    context.ExitCode = 1;
++    return;
++}
++
++// Correct: guard non-nullable string parameters against empty/whitespace
++ArgumentException.ThrowIfNullOrWhiteSpace(generatedConfigPath);
++```
++
++### CLI Command Exit Codes
++Every failure path in a command handler must set `context.ExitCode = 1` before returning or continuing. This includes `continue` statements inside loops, not just top-level `return` statements.
++
++- Trace every branch — `if (!condition) { log; continue; }` is a failure path and needs `ExitCode = 1`
++- Verify the post-loop summary block covers all zero-export cases, not just the auto-discovery case
++
++```csharp
++// Wrong: warning logged but ExitCode left at 0
++logger.LogWarning("No log found for '{Name}'.", name);
++continue;
++
++// Correct: set exit code before every failure exit
++logger.LogWarning("No log found for '{Name}'.", name);
++context.ExitCode = 1;
++continue;
++```
++
++### Data Flow Consistency
++When a transformation (redaction, sanitization, encoding) is applied to a value, identify every place that same value is written and apply the transformation consistently. Header lines, log output, and file names are common places where the same data appears a second time without the transformation.
++
++- After writing redaction or sanitization logic, ask: "where else does this raw value appear in the output?"
++- The source file path, for example, may appear both in log content and in a header — both need the same redaction pass
++
+ ### Error Handling
+ - Use centralized error codes from `Constants/ErrorCodes.cs`
+ - Use centralized messages from `Constants/ErrorMessages.cs`
+@@ -145,3 +189,8 @@ Central NuGet package management in `src/Directory.Packages.props`. Key dependen
+ 3. Ensure SOLID principles are followed
+ 4. Resource disposal for all IDisposable objects
+ 5. Cross-platform compatibility
++6. **Input validation:** Any CLI argument or external value used in a file path or file name is validated against an allowlist pattern before use
++7. **Value safety:** String parameters that must be non-empty use `ArgumentException.ThrowIfNullOrWhiteSpace`, not just a non-nullable type
++8. **Exit code completeness:** Every failure branch in a command handler (including `continue` inside loops) sets `context.ExitCode = 1`
++9. **Data flow consistency:** Any transformation applied to a value (redaction, sanitization) is applied everywhere that value is written — including headers, summaries, and log lines, not just the primary content
++10. **Command handler branch tests:** Every new `SetHandler` command handler must have invocation tests covering: invalid input → exit code 1, missing resource → exit code 1, bad output path → exit code 1, and successful path → exit code 0 with expected side effect (file written, message logged)
+
+commit f4a0ee646c52c94ea765380537336afe2b91df5e
+Author: Author 3 [b1d3b0]
+Date:   2026-03-06 10:21:18 -0800
+
+    Remove redundant usage documentation (#311)
+    
+    * Remove redundant usage documentation
+    
+    * Update docs/commands/README.md
+    
+    Co-authored-by: Copilot
+    
+    * Update docs for Agent 365 CLI and new permissions commands
+    
+    Clarified documentation to reference "Agent 365 CLI commands" and added links for `setup permissions custom` and `setup permissions copilotstudio` commands. Updated design docs to point to official Microsoft Learn references and fixed architecture doc path. Improves clarity and ensures links to authoritative sources.
+    
+    * docs: update command descriptions for clarity and consistency
+    
+    * Update docs/commands/README.md
+    
+    Co-authored-by: Copilot
+    
+    * Update docs/design.md
+    
+    Co-authored-by: Copilot
+    
+    * Update CLAUDE.md
+    
+    Co-authored-by: Copilot
+    
+    * Update docs/commands/README.md
+    
+    Co-authored-by: Copilot
+    
+    * Update docs/commands/README.md
+    
+    Co-authored-by: Copilot
+    
+    * Apply suggestion from @Copilot
+    
+    Co-authored-by: Copilot
+    
+    ---------
+    
+    Co-authored-by: Copilot
+    Co-authored-by: Author 2 [6486b2]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 21237bb..c26ef47 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -134,9 +134,9 @@ Central NuGet package management in `src/Directory.Packages.props`. Key dependen
+ 
+ ## Key Documentation
+ 
+-- `Readme-Usage.md` - CLI usage guide with examples
++- [Agent 365 CLI reference](https://learn.microsoft.com/microsoft-agent-365/developer/reference/cli/) - CLI usage guide with examples
+ - `.github/copilot-instructions.md` - Code standards and review rules
+-- `docs/commands/` - Individual command documentation
++- `docs/commands/` - Index/pointers to CLI command documentation on Microsoft Learn
+ 
+ ## Code Review Checklist
+ 
+
+commit 61107da00a918f9f6f5d22fb3cacbaa8b7b6bc18
+Author: Author 2 [6486b2]
+Date:   2026-02-19 10:46:37 -0800
+
+    fix: Enable .NET runtime roll-forward for compatibility with newer versions (#276)
+    
+    Add RollForward property to support running CLI on .NET 9, 10, and future versions without requiring exact .NET 8.0 installation.
+    
+    Changes:
+    - Add <RollForward>Major</RollForward> to CLI csproj
+    - Update README.md with .NET 8.0+ system requirements
+    - Update CLAUDE.md to reflect cross-version compatibility
+    - Update .NET badge to show "8.0+" instead of "8.0"
+    
+    Fixes issue where users with only newer .NET versions (e.g., 10.0.3) couldn't run the CLI without installing .NET 8.0 specifically.
+    
+    Co-authored-by: Claude Sonnet 4.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a53d780..21237bb 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ 
+ ## Project Overview
+ 
+-Microsoft Agent 365 DevTools CLI (`a365`) - A .NET 8.0 CLI tool for deploying and managing Microsoft Agent 365 applications on Azure. Supports .NET, Node.js, and Python applications with auto-detection.
++Microsoft Agent 365 DevTools CLI (`a365`) - A .NET CLI tool built on .NET 8.0 with support for running on .NET 8.0 or higher (e.g., .NET 9, 10). Used for deploying and managing Microsoft Agent 365 applications on Azure. Supports .NET, Node.js, and Python applications with auto-detection.
+ 
+ ## Build Commands
+ 
+
+commit cee1afa19d7f88d608fb53d1161d465df511fcdd
+Author: Author 1 [15f0fc]
+Date:   2026-02-06 09:22:16 -0800
+
+    Initialize Claude and agents; add documentation (#225)
+    
+    * Add architecture documentation and README files for CLI components
+    
+    - Created README.md files for Exceptions, Helpers, Models, Services, and their subfolders to provide detailed descriptions and usage patterns.
+    - Added design.md for the CLI architecture, covering project structure, configuration system, command pattern implementation, and multiplatform deployment architecture.
+    - Introduced design.md for the MockToolingServer, outlining its purpose, architecture, component reference, and usage instructions.
+    
+    * Add agents for PR comment resolution, task generation, PRD writing, task implementation, and test coverage review
+    
+    - Introduced `pr-comment-resolver` agent to systematically address code review comments on pull requests.
+    - Added `prd-task-generator` agent to break down Product Requirements Documents into actionable tasks.
+    - Created `prd-writer` agent for documenting new features and requirements in a structured PRD format.
+    - Implemented `task-implementer` agent for writing production-quality code based on user-defined tasks.
+    - Developed `test-coverage-reviewer` agent to verify test coverage and quality for code changes.
+    - Updated `.gitignore` to exclude local settings for Claude agents while allowing necessary directories.
+    
+    ---------
+    
+    Co-authored-by: Author 1 [15f0fc]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..a53d780
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,147 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project Overview
++
++Microsoft Agent 365 DevTools CLI (`a365`) - A .NET 8.0 CLI tool for deploying and managing Microsoft Agent 365 applications on Azure. Supports .NET, Node.js, and Python applications with auto-detection.
++
++## Build Commands
++
++```bash
++# Install CLI locally (from repo root)
++.\scripts\cli\install-cli.ps1
++
++# Manual build and install
++cd src/Microsoft.Agents.A365.DevTools.Cli
++dotnet clean
++dotnet build -c Release
++dotnet pack -c Release --no-build
++dotnet tool install -g Microsoft.Agents.A365.DevTools.Cli --add-source ./bin/Release --prerelease
++
++# Restore all dependencies
++cd src
++dotnet restore dirs.proj
++dotnet restore tests.proj
++
++# Build all projects
++dotnet build dirs.proj --configuration Release
++```
++
++## Test Commands
++
++```bash
++# Run all tests
++cd src
++dotnet test tests.proj --configuration Release
++
++# Run specific test class
++dotnet test --filter "FullyQualifiedName~SetupCommandTests"
++
++# Run with coverage
++dotnet test --collect:"XPlat Code Coverage"
++```
++
++**Test Framework:** xUnit with FluentAssertions and NSubstitute
++
++**Test Location:** `src/Tests/Microsoft.Agents.A365.DevTools.Cli.Tests/`
++
++**Parallel Test Execution:** Tests modifying environment variables or shared resources must disable parallelization:
++```csharp
++[CollectionDefinition("EnvTests", DisableParallelization = true)]
++public class EnvTestCollection { }
++
++[Collection("EnvTests")]
++public class MyTests { }
++```
++
++## Architecture
++
++### Project Structure
++```
++src/Microsoft.Agents.A365.DevTools.Cli/
++├── Commands/              # CLI command implementations (AsyncCommand<Settings>)
++├── Services/              # Business logic (ConfigService, DeploymentService, etc.)
++├── Models/                # Data models (Agent365Config, etc.)
++├── Constants/             # Centralized error codes, messages, auth constants
++├── Exceptions/            # Custom exceptions
++├── Templates/             # Embedded resources (manifest.json, icons)
++└── Helpers/               # Helper utilities
++```
++
++### Key Patterns
++
++1. **Command Pattern:** Commands inherit from `AsyncCommand<Settings>`, return exit codes (0=success)
++
++2. **Configuration Architecture (Two-file design):**
++   - `a365.config.json` - Static, user-managed, version-controlled
++   - `a365.generated.config.json` - Dynamic, CLI-managed, gitignored
++   - `Agent365Config` model has init-only (static) and get/set (dynamic) properties
++
++3. **Platform Builder Strategy:** `IPlatformBuilder` interface with implementations for DotNet, Node, Python
++
++4. **Dependency Injection:** ServiceCollection in Program.cs with singletons for stateless services
++
++### Key Services
++- `ConfigService` - Configuration load/merge/save with environment variable overrides
++- `DeploymentService` - Multiplatform deployment orchestration
++- `PlatformDetector` - Auto-detect project type (.NET/Node/Python)
++- `AuthenticationService` - MSAL.NET for Azure and Graph authentication
++- `GraphApiService` - Microsoft Graph API interactions
++
++## Code Standards
++
++### Required Copyright Header (all .cs files)
++```csharp
++// Copyright (c) Microsoft Corporation.
++// Licensed under the MIT License.
++```
++
++### Naming Conventions
++- Commands: `{Verb}Command.cs`
++- Services: `{Noun}Service.cs` or `{Noun}Configurator.cs`
++- Tests: `{ClassName}Tests.cs`
++- Private fields: `_camelCase`
++- Public properties: `PascalCase`
++
++### Code Quality
++- No emojis in code, comments, logs, or output
++- Nullable reference types enabled (strict null checking)
++- Warnings treated as errors
++- All `IDisposable` objects must be disposed (especially `HttpResponseMessage`)
++- Cross-platform compatibility required (Windows, macOS, Linux)
++
++### Error Handling
++- Use centralized error codes from `Constants/ErrorCodes.cs`
++- Use centralized messages from `Constants/ErrorMessages.cs`
++- Structured logging with `ILogger<T>` and named placeholders
++
++## Package Management
++
++Central NuGet package management in `src/Directory.Packages.props`. Key dependencies:
++- System.CommandLine v2.0.0-beta4
++- Microsoft.Identity.Client (MSAL.NET)
++- Azure.ResourceManager.* (Azure SDK)
++- Microsoft.Graph (Graph API)
++- ModelContextProtocol (MCP support)
++
++## Architecture Documentation
++
++- **[docs/design.md](docs/design.md)** - Repository-level architecture, patterns, decisions
++- **[src/Microsoft.Agents.A365.DevTools.Cli/design.md](src/Microsoft.Agents.A365.DevTools.Cli/design.md)** - CLI project architecture, configuration system
++- **[src/Microsoft.Agents.A365.DevTools.MockToolingServer/design.md](src/Microsoft.Agents.A365.DevTools.MockToolingServer/design.md)** - Mock MCP server architecture
++- **[src/DEVELOPER.md](src/DEVELOPER.md)** - How to develop, build, test, contribute
++
++## Key Documentation
++
++- `Readme-Usage.md` - CLI usage guide with examples
++- `.github/copilot-instructions.md` - Code standards and review rules
++- `docs/commands/` - Individual command documentation
++
++## Code Review Checklist
++
++1. Check for "Kairo" keyword - flag for review if found
++2. Verify Microsoft copyright header on all .cs files
++3. Ensure SOLID principles are followed
++4. Resource disposal for all IDisposable objects
++5. Cross-platform compatibility

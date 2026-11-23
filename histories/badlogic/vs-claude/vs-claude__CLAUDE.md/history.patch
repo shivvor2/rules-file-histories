@@ -1,0 +1,307 @@
+commit 88d1cdbf2564a45b576e46658e583be23374f159
+Author: Author 1 [542d19]
+Date:   2025-07-07 05:19:25 +0200
+
+    Implement webview panel infrastructure with Lit and Tailwind CSS
+    
+    - Created reusable panel infrastructure for webview-based UI panels
+    - Added base classes: WebviewBase (Lit components) and Panel (extension-side)
+    - Implemented PanelManager for lifecycle management and state persistence
+    - Created automatic resource enumeration from resources/ folder
+    - Built sample Settings panel demonstrating all features
+    - Added panel build process with esbuild and Tailwind CSS
+    - Implemented bidirectional typed message passing
+    - Added comprehensive E2E tests for panel functionality
+    - Updated build scripts to copy resources automatically
+    - All tests passing (21/21)
+    
+    Key components:
+    - src/webview-base.ts: Base class for Lit webview components
+    - src/panel-base.ts: Base class for extension-side panels
+    - src/panel-manager.ts: Manages panel lifecycle and persistence
+    - src/panels/settings/: Sample implementation
+    - scripts/build-panels.js: Panel build script
+    - resources/: Auto-enumerated resources folder
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 55be5f4..e5d0591 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,2 +1,4 @@
+ - *CRITICAL* ALWAYS USE `rg` instead of `grep` via the Bash tool
+-- NEVER commit and push without the user instructing you directly to do so
+\ No newline at end of file
++- NEVER commit and push without the user instructing you directly to do so
++- NEVER skip ignore type errors, ALWAYS fix them
++- NEVER create mocks in tests, always use the real deal
+\ No newline at end of file
+
+commit 87e01df8dae44cde8e2c34ad6dbf26e7ec9e6944
+Author: Author 1 [542d19]
+Date:   2025-07-07 01:52:30 +0200
+
+    Rename build-binaries.sh to build-mcp-server.sh
+    
+    - Rename script file for clarity
+    - Update package.json build script reference
+    - Update README.md documentation
+    - Verified build works correctly with all binaries produced
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d5035b0..55be5f4 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,8 +1,2 @@
+-# CRITICAL
+-- Run `npm run check` to format, lint, and type check all code
+-- Only rebuild the Go binaries if you made changes to Go sources. Never rebuild TypeScript. It is built on demand.
+-- After completing code changes, run `npm run check` to ensure everything passes.
+-- Never commit and/or push before the user has signed off on changes.
+-
+-# COMMUNICATION
+-- DO NOT SAY ANYTHING UNLESS SPECIFICALLY ASKED. JUST EXECUTE YOUR TASK. AFTER COMPLETING YOUR TASK, GIVE ME A MINIMAL SUMMARY OF WHAT YOU DID AND WHY
+\ No newline at end of file
++- *CRITICAL* ALWAYS USE `rg` instead of `grep` via the Bash tool
++- NEVER commit and push without the user instructing you directly to do so
+\ No newline at end of file
+
+commit 44735bb9a5ee99db852d4eb3a599ff1ab7509950
+Author: Author 1 [542d19]
+Date:   2025-06-27 04:08:42 +0200
+
+    feat: add fileTypes query and refactor webviews to use external files
+    
+    - Add new fileTypes query to get all types and top-level functions in a file
+    - Refactor webviews to use separate HTML/JS files for better debugging
+    - Remove file outline functionality
+    - Fix definition query to handle both Location and LocationLink types
+    - Fix parseLocation to correctly handle paths with dashes
+    - Update test tool UI to include fileTypes section
+    - Update build process to copy webview assets
+    - Update documentation
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f33c503..d5035b0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -2,4 +2,7 @@
+ - Run `npm run check` to format, lint, and type check all code
+ - Only rebuild the Go binaries if you made changes to Go sources. Never rebuild TypeScript. It is built on demand.
+ - After completing code changes, run `npm run check` to ensure everything passes.
+-- Never commit and/or push before the user has signed off on changes.
+\ No newline at end of file
++- Never commit and/or push before the user has signed off on changes.
++
++# COMMUNICATION
++- DO NOT SAY ANYTHING UNLESS SPECIFICALLY ASKED. JUST EXECUTE YOUR TASK. AFTER COMPLETING YOUR TASK, GIVE ME A MINIMAL SUMMARY OF WHAT YOU DID AND WHY
+\ No newline at end of file
+
+commit ed9de5c8a185aac9699cf46ad67c0bb47e82c7bc
+Author: Author 1 [542d19]
+Date:   2025-06-26 21:49:32 +0200
+
+    refactor: merge typecheck into check script
+    
+    - Combined formatting, linting, and type checking into single check command
+    - Removed separate typecheck script from package.json
+    - Updated pre-commit hook to use the unified check command
+    - Updated documentation to reflect the change
+    
+    This simplifies the development workflow by having one command that
+    does all validation: biome formatting/linting, Go formatting, and
+    TypeScript type checking.
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 30a7d2c..f33c503 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,6 +1,5 @@
+ # CRITICAL
+-- Run `npm run check` to format and lint all code
+-- Run `npm run typecheck` to ensure TypeScript types are correct
++- Run `npm run check` to format, lint, and type check all code
+ - Only rebuild the Go binaries if you made changes to Go sources. Never rebuild TypeScript. It is built on demand.
+-- After completing code changes, run `npm run check` and `npm run typecheck` to ensure everything passes.
++- After completing code changes, run `npm run check` to ensure everything passes.
+ - Never commit and/or push before the user has signed off on changes.
+\ No newline at end of file
+
+commit cedf05d1c7255088124fae4937db547e17b464df
+Author: Author 1 [542d19]
+Date:   2025-06-26 21:33:11 +0200
+
+    refactor: separate check and build scripts, optimize test script
+    
+    - Added separate `check` script for formatting and linting
+    - Added `typecheck` script for TypeScript type checking
+    - Updated `build` script to only compile TypeScript and build binaries
+    - Optimized `test` script to only build MCP server binary (not full build)
+    - Updated pre-commit hook to run typecheck and check scripts
+    - Updated documentation to reflect new script structure
+    
+    This separation allows for more granular control during development.
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7cbd9b1..30a7d2c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,5 +1,6 @@
+ # CRITICAL
+-- The build command automatically formats and lints all code
++- Run `npm run check` to format and lint all code
++- Run `npm run typecheck` to ensure TypeScript types are correct
+ - Only rebuild the Go binaries if you made changes to Go sources. Never rebuild TypeScript. It is built on demand.
+-- After completing code changes, run `npm run build` to ensure everything passes.
++- After completing code changes, run `npm run check` and `npm run typecheck` to ensure everything passes.
+ - Never commit and/or push before the user has signed off on changes.
+\ No newline at end of file
+
+commit 99617f46af4fc484970c4e920da45bafab128634
+Author: Author 1 [542d19]
+Date:   2025-06-26 21:31:05 +0200
+
+    refactor: simplify npm scripts and update documentation
+    
+    - Reduced npm scripts to just build, test, and clean
+    - Updated build command to run biome check --write (formats and lints)
+    - Removed separate lint, format, check, watch, and variant build scripts
+    - Updated README.md:
+      - Cleaner introduction and tool descriptions
+      - Added VS Code marketplace installation option
+      - Removed symbol navigation from open tool (feature doesn't exist)
+      - Simplified architecture section
+      - Updated development scripts documentation
+    - Updated CLAUDE.md to reflect new build workflow
+    - Removed symbol examples from open tool in main.go
+    - Updated test documentation
+    - Updated pre-commit hook to remove typecheck
+    
+    Building is fast enough that multiple build variants aren't needed.
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 488ef41..7cbd9b1 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,5 +1,5 @@
+ # CRITICAL
+-- ALWAYS apply the linter and formatter when changing code
+-- Only rebuild the Go binaries if you made changes to Go sources. Never rebuild TypeScript. It is build on demand.
+-- After completing code changes, apply lint and format fixing, and typecheck.
++- The build command automatically formats and lints all code
++- Only rebuild the Go binaries if you made changes to Go sources. Never rebuild TypeScript. It is built on demand.
++- After completing code changes, run `npm run build` to ensure everything passes.
+ - Never commit and/or push before the user has signed off on changes.
+\ No newline at end of file
+
+commit 42908b1571d578966d2b26c2a78188c61c678d7f
+Author: Author 1 [542d19]
+Date:   2025-06-26 12:09:51 +0200
+
+    fix: add file paths to top-level symbols in query results
+    
+    - Add full file path to location for all top-level symbols
+    - Keep child symbols with relative locations (same file)
+    - Ensure consistency across workspace, folder, and file queries
+    - Remove unused addFilePathToSymbol method
+    
+    This allows LLMs to properly locate symbols and use them with other
+    queries like supertype/subtype that require the file path.
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index adf98b3..488ef41 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,4 +1,5 @@
+ # CRITICAL
+ - ALWAYS apply the linter and formatter when changing code
+ - Only rebuild the Go binaries if you made changes to Go sources. Never rebuild TypeScript. It is build on demand.
+-- After completing code changes, apply lint and format fixing, and typecheck.
+\ No newline at end of file
++- After completing code changes, apply lint and format fixing, and typecheck.
++- Never commit and/or push before the user has signed off on changes.
+\ No newline at end of file
+
+commit f50fa3a2bc940619fdf5e44cce007dfaa6606334
+Author: Author 1 [542d19]
+Date:   2025-06-26 03:55:01 +0200
+
+    refactor: remove redundant exact parameter
+    
+    - Remove exact parameter from findSymbols - minimatch already handles exact matching
+    - "Animation" matches exactly Animation (not AnimationController)
+    - "Animation*" matches Animation, AnimationController, etc.
+    - Simplify code by removing unnecessary exact matching logic
+    - Update documentation and test UI to reflect this change
+    
+    Minimatch naturally provides exact matching when there are no glob patterns,
+    making the exact parameter redundant.
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index dd08ce4..adf98b3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,3 +1,4 @@
+ # CRITICAL
+ - ALWAYS apply the linter and formatter when changing code
+-- Only rebuild the Go binaries if you made changes to Go sources. Never rebuild TypeScript. It is build on demand.
+\ No newline at end of file
++- Only rebuild the Go binaries if you made changes to Go sources. Never rebuild TypeScript. It is build on demand.
++- After completing code changes, apply lint and format fixing, and typecheck.
+\ No newline at end of file
+
+commit 68d0ea0d3f48abfd9fa649a82bf0e06c53aa4651
+Author: Author 1 [542d19]
+Date:   2025-06-25 01:23:59 +0200
+
+    feat: Complete VS Claude implementation with MCP server
+    
+    - Implement VS Code extension that tracks windows and watches for commands
+    - Create Go-based MCP server using mark3labs/mcp-go library
+    - Add file-based IPC between MCP server and VS Code windows
+    - Implement openFile tool with line/range highlighting
+    - Implement openDiff tool for comparing files
+    - Add automatic cleanup of stale window files (5-second timeout)
+    - Configure Biome for TypeScript linting and formatting
+    - Set up Husky pre-commit hooks for code quality
+    - Add comprehensive build scripts for cross-platform binaries
+    - Create minimal debug build configuration
+    - Update README with detailed documentation
+    
+    🤖 Generated with Claude Code
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..dd08ce4
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,3 @@
++# CRITICAL
++- ALWAYS apply the linter and formatter when changing code
++- Only rebuild the Go binaries if you made changes to Go sources. Never rebuild TypeScript. It is build on demand.
+\ No newline at end of file

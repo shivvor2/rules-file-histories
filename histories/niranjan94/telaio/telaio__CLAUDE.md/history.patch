@@ -1,0 +1,324 @@
+commit 5de3d2a5e06703395fb0d474c754275d49a317da
+Author: Author 1 [770c27]
+Date:   2026-03-24 15:40:32 +0530
+
+    docs: update all references from pg to postgres.js
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 008fb9d..79d991d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -66,13 +66,13 @@ docs/                 # Fumadocs UI (Next.js) — public documentation site
+ 
+ - **Builder phantom types:** `withDatabase()` returns `AppBuilder<F & { database: true }, ...>` -- `buildApi()` returns `TelaioApi` and `buildConsumer()` returns `TelaioConsumer`, both conditionally exposing `pool`/`db`/`cache`/`queue` based on feature flags.
+ - **Two build targets:** `buildApi()` creates a Fastify server; `buildConsumer()` creates a lightweight pg-boss worker. Both share `onStart`/`onStop` lifecycle hooks.
+-- **Optional peer deps:** All heavy deps (kysely, pg, redis, pg-boss, AWS SDK, etc.) are optional peer dependencies loaded via dynamic `import()` with clear error messages.
++- **Optional peer deps:** All heavy deps (kysely, kysely-postgres-js, postgres, redis, pg-boss, AWS SDK, etc.) are optional peer dependencies loaded via dynamic `import()` with clear error messages.
+ - **Standalone factories:** `createPool`, `createDatabase`, `createCache` work independently of the builder — used to resolve auth chicken-and-egg (config → pool → auth lib → builder receives existing instances).
+ - **Queue registry:** `satisfies Record<string, QueueJobHandler>` for type inference; `JobDataFor<TQueues, Name>` extracts payload types.
+ 
+ ## Gotchas
+ 
+-- `db.destroy()` (Kysely) also ends the underlying pg Pool via PostgresDialect — never call both `db.destroy()` and `pool.end()`.
++- `db.destroy()` (Kysely) does NOT close the postgres.js connection when using `PostgresJSDialect`. Always call `sql.end()` separately after `db.destroy()`.
+ - Vitest 4 type tests use `vitest run --typecheck.only` (not the old `vitest typecheck` subcommand).
+ - E2E tests require Docker running. If Docker is unavailable, tests skip gracefully via `describe.skipIf(skipE2e)`.
+ - Config's `InferConfig<Modules, never>` collapses to `never` in Zod v4 — use `loadConfig()` with defaults instead of the generic directly.
+
+commit b0844dc5c2bd98a7a2d04aad94ffada8bf84ab92
+Author: Author 1 [770c27]
+Date:   2026-03-20 12:51:06 +0530
+
+    docs: update CLAUDE.md for lifecycle hooks changes
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index da6624b..008fb9d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -27,13 +27,13 @@ TypeScript-first Fastify 5 framework with a builder pattern and phantom types fo
+ ```
+ src/
+   builder.ts          # AppBuilder — fluent API, phantom-typed features
+-  types.ts            # TelaioApp<F, TSession, TConfig> conditional type
++  types.ts            # TelaioApi/TelaioConsumer conditional types
+   index.ts            # Public API re-exports
+   config/             # Composable Zod config with modules
+   db/                 # createPool, createDatabase, Kysely migrations
+     query-builders/   # Typed dynamic filters and sort/pagination helpers
+   cache/              # Redis wrapper with graceful disabled mode
+-  queue/              # pg-boss typed producer/consumer
++  queue/              # pg-boss typed producer + buildConsumer() worker
+   auth/               # AuthAdapter<TSession> + Fastify plugin
+     better-auth/      # better-auth integration: adapter, session hooks, email templates, SES sender
+   email/              # React Email sender via SES
+@@ -41,7 +41,7 @@ src/
+   logger/             # Pino logger factory
+   schema/             # TypeBox schema helpers
+   server/             # Fastify plugins, hooks, Swagger, Scalar
+-  cli/                # CLI commands: init, migrate, build, dev, gen-client, db:types
++  cli/                # CLI commands: init, migrate, build, gen-client, db:types
+   errors/             # Typed HTTP errors (RequestError subclasses)
+ 
+ docs/                 # Fumadocs UI (Next.js) — public documentation site
+@@ -64,7 +64,8 @@ docs/                 # Fumadocs UI (Next.js) — public documentation site
+ 
+ ## Key Patterns
+ 
+-- **Builder phantom types:** `withDatabase()` returns `AppBuilder<F & { database: true }, ...>` — the built `TelaioApp` conditionally exposes `pool`/`db`/`cache`/`queue` based on feature flags.
++- **Builder phantom types:** `withDatabase()` returns `AppBuilder<F & { database: true }, ...>` -- `buildApi()` returns `TelaioApi` and `buildConsumer()` returns `TelaioConsumer`, both conditionally exposing `pool`/`db`/`cache`/`queue` based on feature flags.
++- **Two build targets:** `buildApi()` creates a Fastify server; `buildConsumer()` creates a lightweight pg-boss worker. Both share `onStart`/`onStop` lifecycle hooks.
+ - **Optional peer deps:** All heavy deps (kysely, pg, redis, pg-boss, AWS SDK, etc.) are optional peer dependencies loaded via dynamic `import()` with clear error messages.
+ - **Standalone factories:** `createPool`, `createDatabase`, `createCache` work independently of the builder — used to resolve auth chicken-and-egg (config → pool → auth lib → builder receives existing instances).
+ - **Queue registry:** `satisfies Record<string, QueueJobHandler>` for type inference; `JobDataFor<TQueues, Name>` extracts payload types.
+
+commit 3d52f1043a606836858a96d0b973a276937a9a0b
+Author: Author 1 [770c27]
+Date:   2026-03-03 22:34:10 +0530
+
+    docs: update CLAUDE.md for consistency and clarity
+    
+    - Align command table formatting for better readability
+    - Update test command description to reflect all four suites sequentially
+    - Simplify quality gate instructions by removing redundant integration test reference
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 96b5f46..da6624b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,22 +4,21 @@ TypeScript-first Fastify 5 framework with a builder pattern and phantom types fo
+ 
+ ## Commands
+ 
+-| Command | Purpose |
+-|---------|---------|
+-| `pnpm run build` | Clean + compile (`rm -rf dist && tsc`) |
++| Command | Purpose                                      |
++|---------|----------------------------------------------|
++| `pnpm run build` | Clean + compile (`rm -rf dist && tsc`)       |
+ | `pnpm run build:check` | Type-check without emitting (`tsc --noEmit`) |
+-| `pnpm run dev` | Watch mode (`tsc --watch`) |
+-| `pnpm run format` | Auto-format with Biome |
+-| `pnpm run test` | Lint (Biome) + unit tests |
+-| `pnpm run test:unit` | Unit tests only (no lint) |
+-| `pnpm run test:integration` | Integration tests with mocked deps |
+-| `pnpm run test:types` | Compile-time type tests |
+-| `pnpm run test:e2e` | E2E with testcontainers — requires Docker |
+-| `pnpm run test:all` | All four suites sequentially |
+-| `pnpm run --filter telaio dev` | Docs dev server (Next.js) |
+-| `pnpm run --filter telaio build` | Build docs for production |
+-
+-**Quality gate after every change:** `pnpm run format && pnpm run build && pnpm run test && pnpm run test:integration`
++| `pnpm run dev` | Watch mode (`tsc --watch`)                   |
++| `pnpm run format` | Auto-format with Biome                       |
++| `pnpm run test` | Lint + All four suites sequentially          |
++| `pnpm run test:unit` | Unit tests only (no lint)                    |
++| `pnpm run test:integration` | Integration tests with mocked deps           |
++| `pnpm run test:types` | Compile-time type tests                      |
++| `pnpm run test:e2e` | E2E with testcontainers — requires Docker    |
++| `pnpm run --filter telaio dev` | Docs dev server (Next.js)                    |
++| `pnpm run --filter telaio build` | Build docs for production                    |
++
++**Quality gate after every change:** `pnpm run format && pnpm run build && pnpm run test`
+ 
+ **Docs requirement:** Every API, feature, or behaviour change must include corresponding documentation updates in `docs/content/docs/`. The docs app is the primary reference for users.
+ 
+
+commit 03a13b5beccc164e67f80206af1fddac538f4fe9
+Author: Author 1 [770c27]
+Date:   2026-03-03 19:24:23 +0530
+
+    feat(docs): replace ioredis references with node-redis updates
+    
+    Updates all caching documentation to reflect the migration from ioredis to node-redis. Includes adjustments to usage examples, method names, API references, and peer dependency notes. Expands CLAUDE.md with docs workflow and structure details for improved contributor guidance.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index dbdc530..96b5f46 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -16,9 +16,13 @@ TypeScript-first Fastify 5 framework with a builder pattern and phantom types fo
+ | `pnpm run test:types` | Compile-time type tests |
+ | `pnpm run test:e2e` | E2E with testcontainers — requires Docker |
+ | `pnpm run test:all` | All four suites sequentially |
++| `pnpm run --filter telaio dev` | Docs dev server (Next.js) |
++| `pnpm run --filter telaio build` | Build docs for production |
+ 
+ **Quality gate after every change:** `pnpm run format && pnpm run build && pnpm run test && pnpm run test:integration`
+ 
++**Docs requirement:** Every API, feature, or behaviour change must include corresponding documentation updates in `docs/content/docs/`. The docs app is the primary reference for users.
++
+ ## Architecture
+ 
+ ```
+@@ -40,6 +44,16 @@ src/
+   server/             # Fastify plugins, hooks, Swagger, Scalar
+   cli/                # CLI commands: init, migrate, build, dev, gen-client, db:types
+   errors/             # Typed HTTP errors (RequestError subclasses)
++
++docs/                 # Fumadocs UI (Next.js) — public documentation site
++  content/docs/
++    introduction/     # Getting started guides
++    core-concepts/    # Builder, phantom types, config
++    modules/          # Per-feature module docs (db, cache, queue, auth, email, s3)
++    server/           # Fastify server setup
++    cli/              # CLI command reference
++    api-reference/    # Generated/manual API docs
++  source.config.ts    # Fumadocs content source config
+ ```
+ 
+ ## Code Style
+
+commit 574a08decfdf773ecb3d48cdd5785a86552224a9
+Author: Author 1 [770c27]
+Date:   2026-03-03 17:13:02 +0530
+
+    docs: enhance CLAUDE.md with new commands, directories, and dependencies
+    
+    Add `build:check` and `dev` commands, refine test command explanations, and include new directories like `query-builders` and `better-auth`. Document opt-in peer dependencies for React Email renderers.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index dd9b69e..dbdc530 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,11 +7,14 @@ TypeScript-first Fastify 5 framework with a builder pattern and phantom types fo
+ | Command | Purpose |
+ |---------|---------|
+ | `pnpm run build` | Clean + compile (`rm -rf dist && tsc`) |
++| `pnpm run build:check` | Type-check without emitting (`tsc --noEmit`) |
++| `pnpm run dev` | Watch mode (`tsc --watch`) |
+ | `pnpm run format` | Auto-format with Biome |
+-| `pnpm run test` | Lint + unit tests (107 tests) |
+-| `pnpm run test:integration` | Integration tests with mocked deps (20 tests) |
+-| `pnpm run test:types` | Compile-time type tests (30 tests) |
+-| `pnpm run test:e2e` | E2E with testcontainers — requires Docker (14 tests) |
++| `pnpm run test` | Lint (Biome) + unit tests |
++| `pnpm run test:unit` | Unit tests only (no lint) |
++| `pnpm run test:integration` | Integration tests with mocked deps |
++| `pnpm run test:types` | Compile-time type tests |
++| `pnpm run test:e2e` | E2E with testcontainers — requires Docker |
+ | `pnpm run test:all` | All four suites sequentially |
+ 
+ **Quality gate after every change:** `pnpm run format && pnpm run build && pnpm run test && pnpm run test:integration`
+@@ -25,9 +28,11 @@ src/
+   index.ts            # Public API re-exports
+   config/             # Composable Zod config with modules
+   db/                 # createPool, createDatabase, Kysely migrations
++    query-builders/   # Typed dynamic filters and sort/pagination helpers
+   cache/              # Redis wrapper with graceful disabled mode
+   queue/              # pg-boss typed producer/consumer
+   auth/               # AuthAdapter<TSession> + Fastify plugin
++    better-auth/      # better-auth integration: adapter, session hooks, email templates, SES sender
+   email/              # React Email sender via SES
+   s3/                 # S3 client factory
+   logger/             # Pino logger factory
+@@ -56,7 +61,8 @@ src/
+ - `db.destroy()` (Kysely) also ends the underlying pg Pool via PostgresDialect — never call both `db.destroy()` and `pool.end()`.
+ - Vitest 4 type tests use `vitest run --typecheck.only` (not the old `vitest typecheck` subcommand).
+ - E2E tests require Docker running. If Docker is unavailable, tests skip gracefully via `describe.skipIf(skipE2e)`.
+-- Config's `InferConfig<Flags, never>` collapses to `never` in Zod v4 — use `loadConfig()` with defaults instead of the generic directly.
++- Config's `InferConfig<Modules, never>` collapses to `never` in Zod v4 — use `loadConfig()` with defaults instead of the generic directly.
++- `telaio/auth/better-auth` React Email renderers (`renderEmailVerificationReact`, `renderMagicLinkReact`) require opt-in peer deps: `@daveyplate/better-auth-ui` and `@react-email/components`.
+ 
+ ## Package Manager
+ 
+
+commit af46ede0dde3c9ffe26aaf2b546ce63472a890a0
+Author: Author 1 [770c27]
+Date:   2026-03-03 16:53:56 +0530
+
+    docs: update CLAUDE.md for modules rename
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1288b6d..dd9b69e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -23,7 +23,7 @@ src/
+   builder.ts          # AppBuilder — fluent API, phantom-typed features
+   types.ts            # TelaioApp<F, TSession, TConfig> conditional type
+   index.ts            # Public API re-exports
+-  config/             # Composable Zod config with module flags
++  config/             # Composable Zod config with modules
+   db/                 # createPool, createDatabase, Kysely migrations
+   cache/              # Redis wrapper with graceful disabled mode
+   queue/              # pg-boss typed producer/consumer
+
+commit 27130c00f30f65b9b26b07c34e7fd9fb974055c7
+Author: Author 1 [770c27]
+Date:   2026-03-02 19:50:26 +0530
+
+    feat(cli, builder, queue, db, tests): add enhanced CLI commands, typed queues, dynamic imports, and test coverage improvements
+    
+    - Introduced detailed `telaio` CLI commands including gen-client, consumer, and improved process config handling.
+    - Updated builder to use dynamic imports for peer dependencies and conditional feature resolution.
+    - Added type-safe `createWithAuth` guard factory for fine-grained auth logic.
+    - Refactored pool and database creation methods to be asynchronous.
+    - Improved test coverage with new compile-time type tests and test suites for CLI, database, and queue functionality.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..1288b6d
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,63 @@
++# Telaio
++
++TypeScript-first Fastify 5 framework with a builder pattern and phantom types for compile-time feature safety. ESM-only, Node >= 20.
++
++## Commands
++
++| Command | Purpose |
++|---------|---------|
++| `pnpm run build` | Clean + compile (`rm -rf dist && tsc`) |
++| `pnpm run format` | Auto-format with Biome |
++| `pnpm run test` | Lint + unit tests (107 tests) |
++| `pnpm run test:integration` | Integration tests with mocked deps (20 tests) |
++| `pnpm run test:types` | Compile-time type tests (30 tests) |
++| `pnpm run test:e2e` | E2E with testcontainers — requires Docker (14 tests) |
++| `pnpm run test:all` | All four suites sequentially |
++
++**Quality gate after every change:** `pnpm run format && pnpm run build && pnpm run test && pnpm run test:integration`
++
++## Architecture
++
++```
++src/
++  builder.ts          # AppBuilder — fluent API, phantom-typed features
++  types.ts            # TelaioApp<F, TSession, TConfig> conditional type
++  index.ts            # Public API re-exports
++  config/             # Composable Zod config with module flags
++  db/                 # createPool, createDatabase, Kysely migrations
++  cache/              # Redis wrapper with graceful disabled mode
++  queue/              # pg-boss typed producer/consumer
++  auth/               # AuthAdapter<TSession> + Fastify plugin
++  email/              # React Email sender via SES
++  s3/                 # S3 client factory
++  logger/             # Pino logger factory
++  schema/             # TypeBox schema helpers
++  server/             # Fastify plugins, hooks, Swagger, Scalar
++  cli/                # CLI commands: init, migrate, build, dev, gen-client, db:types
++  errors/             # Typed HTTP errors (RequestError subclasses)
++```
++
++## Code Style
++
++- **Formatter/Linter:** Biome — 2-space indent, single quotes, organize imports
++- **Files:** kebab-case
++- **Language:** TypeScript ESM (`"type": "module"`)
++- **Tests:** Unit tests colocated in `src/*/__tests__/`, integration/e2e/type-tests in `tests/`
++
++## Key Patterns
++
++- **Builder phantom types:** `withDatabase()` returns `AppBuilder<F & { database: true }, ...>` — the built `TelaioApp` conditionally exposes `pool`/`db`/`cache`/`queue` based on feature flags.
++- **Optional peer deps:** All heavy deps (kysely, pg, redis, pg-boss, AWS SDK, etc.) are optional peer dependencies loaded via dynamic `import()` with clear error messages.
++- **Standalone factories:** `createPool`, `createDatabase`, `createCache` work independently of the builder — used to resolve auth chicken-and-egg (config → pool → auth lib → builder receives existing instances).
++- **Queue registry:** `satisfies Record<string, QueueJobHandler>` for type inference; `JobDataFor<TQueues, Name>` extracts payload types.
++
++## Gotchas
++
++- `db.destroy()` (Kysely) also ends the underlying pg Pool via PostgresDialect — never call both `db.destroy()` and `pool.end()`.
++- Vitest 4 type tests use `vitest run --typecheck.only` (not the old `vitest typecheck` subcommand).
++- E2E tests require Docker running. If Docker is unavailable, tests skip gracefully via `describe.skipIf(skipE2e)`.
++- Config's `InferConfig<Flags, never>` collapses to `never` in Zod v4 — use `loadConfig()` with defaults instead of the generic directly.
++
++## Package Manager
++
++**pnpm** — always use `pnpx` instead of `npx`.

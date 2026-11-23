@@ -1,0 +1,479 @@
+commit 181ae4635af88d7e8ae8da7b05b90329b180791c
+Author: Author 2 [61bc47]
+Date:   2026-08-24 19:21:12 -0400
+
+    docs: document the biosignal session and analytics packages
+    
+    Add docs/guides/using-biosignal-sessions.md — the minimal recording flow
+    (clock anchor -> handshake port -> RecorderCore -> streams and samples ->
+    finalize), the host's ACK-means-durable obligations, the testing harness,
+    and chunk decoding. Every documented symbol was verified against the
+    committed source or the built .d.ts.
+    
+    The repo's package inventories had also drifted: AGENTS.md, docs/repo-map.md,
+    docs/releasing.md and docs/guides/ai-assisted-development.md listed only the
+    original three or four packages. They now list all eleven publishable
+    packages — including app-metrics, app-payments, app-state, ppg-web and
+    rppg-models-web, which were missing before this change — and record which
+    ones are excluded from `./run.sh release all` (app-payments and
+    biosignal-analytics, while their APIs settle) and which are not registered
+    as release targets at all (app-state).
+    
+    Release order, tag prefixes, and validate-tarballs coverage are now stated
+    from scripts/run-lib.sh and scripts/validate-tarballs.mjs rather than from
+    memory.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7ce37c8..8349a4f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -42,6 +42,13 @@ docs.
+ - `packages/eeg-web`: TS wrapper around generated EEG WASM bindings
+ - `packages/eeg-web-ble`: Web Bluetooth transport for EEG headbands — `src/transport/` (`BleTransport`) vs `src/devices/muse/` (Muse protocol); open to additional `src/devices/` modules
+ - `packages/rppg-web`: TS wrapper and demo tooling for the rPPG pipeline
++- `packages/rppg-models-web`: optional ONNX waveform-reconstruction adapter for `rppg-web`
++- `packages/ppg-web`: Muse PPG heart-rate/HRV estimation over `HeadbandFrameV1`
++- `packages/app-metrics`: per-user metrics storage for sandboxed appstore apps
++- `packages/app-payments`: in-app purchases for sandboxed appstore apps
++- `packages/app-state`: per-user, per-app key-value storage for sandboxed appstore apps
++- `packages/biosignal-session`: local-first biosignal session recording — contracts, MessagePort wire protocol, Arrow IPC chunk encoding
++- `packages/biosignal-analytics`: local analytics over recorded biosignals — metric registry, WASM EEG window features, HRV/statistics, headline scores
+ - `packages/create-elata-demo`: published scaffolder for demo apps
+ - `eeg-demo/`: in-repo EEG browser demo
+ - `ios-demo/`, `android-demo/`: native demos
+@@ -170,8 +177,21 @@ Published packages currently include:
+ - `@elata-biosciences/eeg-web`
+ - `@elata-biosciences/eeg-web-ble`
+ - `@elata-biosciences/rppg-web`
++- `@elata-biosciences/rppg-models-web`
++- `@elata-biosciences/ppg-web`
++- `@elata-biosciences/app-metrics`
++- `@elata-biosciences/app-payments`
++- `@elata-biosciences/app-state`
++- `@elata-biosciences/biosignal-session`
++- `@elata-biosciences/biosignal-analytics`
+ - `@elata-biosciences/create-elata-demo`
+ 
++Not every publishable package is in the `all` release set. `release_targets_for`
++in `scripts/run-lib.sh` is the source of truth: `app-payments` and
++`biosignal-analytics` are individually releasable but deliberately excluded from
++`./run.sh release all` while their APIs settle, and `app-state` is not wired
++into the release targets at all yet.
++
+ Before making release-related claims, inspect current `package.json` files and
+ [docs/releasing.md](docs/releasing.md).
+ 
+
+commit 5240e1831b092e0c128a9ffcfa1ab83a037b12b4
+Author: Author 1 [cb563c]
+Date:   2026-04-08 13:59:12 -0700
+
+    docs: enhance AI-assisted development guidance and update template references
+    
+    - Added a new guide for AI-assisted development, detailing workflows for agents and automation.
+    - Updated the README to highlight the new AI-assisted development map.
+    - Revised documentation to reflect the current template IDs: `rppg-demo`, `eeg-demo`, and `eeg-ble`, including aliases and legacy names.
+    - Improved clarity in various guides regarding the integration of EEG and rPPG functionalities.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ed727e8..7ce37c8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -24,6 +24,7 @@ When starting work, orient with these files first:
+ - [README.md](README.md): repo overview, package list, build/demo commands
+ - [run.sh](run.sh): canonical task runner for build, test, release, and local package workflows
+ - [CONTRIBUTING.md](CONTRIBUTING.md): contribution and verification expectations
++- [docs/guides/ai-assisted-development.md](docs/guides/ai-assisted-development.md): map for AI agents—`docs/` vs `elata-docs/` tutorials vs package `README`/`llms.txt` (includes vendor headset paths)
+ - [docs/releasing.md](docs/releasing.md): release flow and publish rules
+ - [docs/create-elata-demo.md](docs/create-elata-demo.md): canonical scaffolding workflow
+ 
+@@ -151,6 +152,7 @@ verify more broadly than the edited file suggests.
+ ## When To Edit Which Doc
+ 
+ - Edit [README.md](README.md) for repo entry points, package inventory, and high-level workflows.
++- Edit [docs/guides/ai-assisted-development.md](docs/guides/ai-assisted-development.md) when you add or rename **tutorial routes** in `elata-docs/`, change **vendor integration** entry points, or add new **published packages** that agents should discover via `llms.txt`/README.
+ - Edit package READMEs for package-specific install/usage/build details.
+ - Edit [docs/create-elata-demo.md](docs/create-elata-demo.md) for scaffolder workflows and caveats.
+ - Edit [docs/releasing.md](docs/releasing.md) for release policy and maintainer flow.
+
+commit a9af2c18a2f09c14ecdd11843bef1728470a7916
+Author: Author 1 [cb563c]
+Date:   2026-04-04 15:57:37 +0700
+
+    docs: reorganize EEG transport documentation and clarify device integration
+    
+    - Updated `AGENTS.md`, `contributing-eeg-transports.md`, and various guides to reflect the new source structure for `BleTransport` and `MuseBleDevice`.
+    - Enhanced descriptions to clarify the roles of `src/transport/` and `src/devices/muse/`, emphasizing the separation of transport logic and device protocols.
+    - Improved consistency in references to device integration patterns and the use of custom devices within the Web Bluetooth framework.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 07f8f67..ed727e8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -39,7 +39,7 @@ docs.
+ 
+ - `crates/`: Rust crates for EEG, rPPG, protocol support, FFI, and bridges
+ - `packages/eeg-web`: TS wrapper around generated EEG WASM bindings
+-- `packages/eeg-web-ble`: Web Bluetooth transport for EEG headbands (Muse built-in; open to additional devices)
++- `packages/eeg-web-ble`: Web Bluetooth transport for EEG headbands — `src/transport/` (`BleTransport`) vs `src/devices/muse/` (Muse protocol); open to additional `src/devices/` modules
+ - `packages/rppg-web`: TS wrapper and demo tooling for the rPPG pipeline
+ - `packages/create-elata-demo`: published scaffolder for demo apps
+ - `eeg-demo/`: in-repo EEG browser demo
+
+commit 3e6e547741735faeec1f736de7448683b2d0c3ba
+Author: Author 1 [cb563c]
+Date:   2026-04-04 15:51:04 +0700
+
+    docs: update EEG transport documentation and enhance contributing guidelines
+    
+    - Revised `AGENTS.md`, `README.md`, and various guides to clarify the role of the `eeg-web-ble` package for EEG headset transport, emphasizing built-in Muse support and extensibility for additional devices.
+    - Introduced a new `contributing-eeg-transports.md` document to guide contributors on adding or extending headset support, detailing integration patterns and contribution expectations.
+    - Updated references across documentation to ensure consistency regarding headset transport and integration processes.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3915703..07f8f67 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -9,7 +9,7 @@ avoiding common mistakes.
+ Elata SDK is a mixed Rust + TypeScript monorepo for biosignal tooling:
+ 
+ - EEG core crates and WASM bindings
+-- Web Bluetooth EEG transport
++- Web Bluetooth EEG headset transport (`eeg-web-ble`; Muse built-in, extensible)
+ - rPPG processing for web
+ - Native FFI layers for mobile/native clients
+ - Demo scaffolding via `create-elata-demo`
+@@ -39,7 +39,7 @@ docs.
+ 
+ - `crates/`: Rust crates for EEG, rPPG, protocol support, FFI, and bridges
+ - `packages/eeg-web`: TS wrapper around generated EEG WASM bindings
+-- `packages/eeg-web-ble`: Web Bluetooth transport for Muse-compatible EEG devices
++- `packages/eeg-web-ble`: Web Bluetooth transport for EEG headbands (Muse built-in; open to additional devices)
+ - `packages/rppg-web`: TS wrapper and demo tooling for the rPPG pipeline
+ - `packages/create-elata-demo`: published scaffolder for demo apps
+ - `eeg-demo/`: in-repo EEG browser demo
+@@ -154,6 +154,7 @@ verify more broadly than the edited file suggests.
+ - Edit package READMEs for package-specific install/usage/build details.
+ - Edit [docs/create-elata-demo.md](docs/create-elata-demo.md) for scaffolder workflows and caveats.
+ - Edit [docs/releasing.md](docs/releasing.md) for release policy and maintainer flow.
++- Edit [docs/contributing-eeg-transports.md](docs/contributing-eeg-transports.md) when headset transport contribution expectations change.
+ 
+ If a workflow changed in code, update the nearest doc in the same task when practical.
+ 
+
+commit 27a684ad45dfb80766eed5056cc17b37ced5b519
+Author: Author 1 [cb563c]
+Date:   2026-03-21 15:05:21 +0700
+
+    Add contributing guidelines and resources to README
+    
+    - Introduced a new "Contributing" section in README.md to guide potential contributors on setup, PR flow, testing expectations, and changesets.
+    - Added links to the CONTRIBUTING.md file and a contributor video walkthrough for better onboarding.
+    - Included a reference to AGENTS.md for those working with AI coding agents in the repository.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3edba3a..3915703 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -21,11 +21,11 @@ TypeScript wrappers, demo apps, and release tooling.
+ 
+ When starting work, orient with these files first:
+ 
+-- [README.md](/Users/khan/Documents/Projects/elata-bio-sdk/README.md): repo overview, package list, build/demo commands
+-- [run.sh](/Users/khan/Documents/Projects/elata-bio-sdk/run.sh): canonical task runner for build, test, release, and local package workflows
+-- [CONTRIBUTING.md](/Users/khan/Documents/Projects/elata-bio-sdk/CONTRIBUTING.md): contribution and verification expectations
+-- [docs/releasing.md](/Users/khan/Documents/Projects/elata-bio-sdk/docs/releasing.md): release flow and publish rules
+-- [docs/create-elata-demo.md](/Users/khan/Documents/Projects/elata-bio-sdk/docs/create-elata-demo.md): canonical scaffolding workflow
++- [README.md](README.md): repo overview, package list, build/demo commands
++- [run.sh](run.sh): canonical task runner for build, test, release, and local package workflows
++- [CONTRIBUTING.md](CONTRIBUTING.md): contribution and verification expectations
++- [docs/releasing.md](docs/releasing.md): release flow and publish rules
++- [docs/create-elata-demo.md](docs/create-elata-demo.md): canonical scaffolding workflow
+ 
+ For package-specific work, read the nearest package README and `package.json`
+ before changing code.
+@@ -99,7 +99,7 @@ chance that consumers follow an internal or legacy-looking path:
+ 
+ If a scaffolded app is created inside this repository, `pnpm install` from that
+ app directory may still bind to the parent workspace defined in
+-[pnpm-workspace.yaml](/Users/khan/Documents/Projects/elata-bio-sdk/pnpm-workspace.yaml).
++[pnpm-workspace.yaml](pnpm-workspace.yaml).
+ 
+ That means the app may not get its own `node_modules` if it is not included in
+ the workspace globs.
+@@ -120,8 +120,8 @@ whether `pnpm` attached to the parent workspace.
+ 
+ When asked whether something is still relevant, supported, or canonical:
+ 
+-1. Check [README.md](/Users/khan/Documents/Projects/elata-bio-sdk/README.md).
+-2. Check [run.sh](/Users/khan/Documents/Projects/elata-bio-sdk/run.sh) for the real command behavior.
++1. Check [README.md](README.md).
++2. Check [run.sh](run.sh) for the real command behavior.
+ 3. Check the relevant package `package.json` scripts.
+ 4. Check the nearest package README or docs page.
+ 5. Search the repo for usage with `rg`.
+@@ -150,10 +150,10 @@ verify more broadly than the edited file suggests.
+ 
+ ## When To Edit Which Doc
+ 
+-- Edit [README.md](/Users/khan/Documents/Projects/elata-bio-sdk/README.md) for repo entry points, package inventory, and high-level workflows.
++- Edit [README.md](README.md) for repo entry points, package inventory, and high-level workflows.
+ - Edit package READMEs for package-specific install/usage/build details.
+-- Edit [docs/create-elata-demo.md](/Users/khan/Documents/Projects/elata-bio-sdk/docs/create-elata-demo.md) for scaffolder workflows and caveats.
+-- Edit [docs/releasing.md](/Users/khan/Documents/Projects/elata-bio-sdk/docs/releasing.md) for release policy and maintainer flow.
++- Edit [docs/create-elata-demo.md](docs/create-elata-demo.md) for scaffolder workflows and caveats.
++- Edit [docs/releasing.md](docs/releasing.md) for release policy and maintainer flow.
+ 
+ If a workflow changed in code, update the nearest doc in the same task when practical.
+ 
+@@ -170,7 +170,7 @@ Published packages currently include:
+ - `@elata-biosciences/create-elata-demo`
+ 
+ Before making release-related claims, inspect current `package.json` files and
+-[docs/releasing.md](/Users/khan/Documents/Projects/elata-bio-sdk/docs/releasing.md).
++[docs/releasing.md](docs/releasing.md).
+ 
+ ## Editing Guidance
+ 
+
+commit 7fed52d29d3d382ffbd3ce2848f6c338c900f744
+Author: Author 1 [cb563c]
+Date:   2026-03-18 17:37:26 +0700
+
+    Enhance documentation and normalize rPPG integration
+    
+    - Updated AGENTS.md, README.md, and various guides to clarify the preferred paths for new users and emphasize the use of `createRppgSession()` for browser rPPG integration.
+    - Introduced a new section on wrong-path prevention to guide users away from internal workflows and legacy paths.
+    - Normalized `initEegWasm()` inputs to align with the non-deprecated WASM initialization shape and added smoke tests for the rPPG pipeline.
+    - Improved type safety and clarity in the `eeg-web` package, ensuring better user experience and integration flow.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 90ff434..3edba3a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -68,11 +68,33 @@ If a package README and `run.sh` disagree, inspect `run.sh` and current
+ These are easy places to get confused:
+ 
+ - `create-elata-demo` is the preferred scaffolding path for new demo apps.
++- for browser rPPG integration, `createRppgSession()` is the preferred app entrypoint
+ - `sync-to` still exists, but it is an internal EEG local-dev helper.
+ - `sync-to` only builds and links `packages/eeg-web`; it is not a general repo sync command.
+ - `scripts/dev-link.sh` is only a backward-compatible wrapper around `run.sh sync-to`.
+ - `pnpm` is the preferred repo package manager, but workspace behavior matters.
+ 
++## Wrong-Path Prevention
++
++When writing docs, answering questions, or generating examples, reduce the
++chance that consumers follow an internal or legacy-looking path:
++
++- Lead with the canonical consumer path first:
++  - new app or evaluation: `@elata-biosciences/create-elata-demo`
++  - existing browser app: published packages such as `@elata-biosciences/eeg-web`, `@elata-biosciences/eeg-web-ble`, or `@elata-biosciences/rppg-web`
++- Explicitly label internal workflows as internal when they appear:
++  - `./run.sh sync-to`
++  - `scripts/dev-link.sh`
++  - in-repo demos used for SDK development
++  - historical `docs/implementation-plan-*.md` files
++- Do not present internal helpers and consumer onboarding flows as equivalent options.
++- If mentioning a non-default path, explain who it is for, why it exists, and why the default path is still preferred.
++- If a user asks "which path should I take?", answer in this shape:
++  - recommended default
++  - only use the alternative when a specific repo-maintainer or advanced-integration condition applies
++- For browser rPPG work, start with `createRppgSession()` and only drop to generated WASM bindings if you are intentionally debugging the SDK itself.
++- If a reported consumer issue might actually be workspace coupling, check the `pnpm --ignore-workspace` caveat before concluding that the scaffold or template is broken.
++
+ ## Important Gotcha: Scaffolding Inside This Repo
+ 
+ If a scaffolded app is created inside this repository, `pnpm install` from that
+
+commit 1adc308e6dc87e629e87802f8c74bc0885cbedd2
+Author: Author 1 [cb563c]
+Date:   2026-03-17 17:18:49 +0700
+
+    Add AGENTS.md for AI agent guidance and update documentation references
+    
+    - Introduced AGENTS.md as a comprehensive guide for AI coding agents, detailing repository structure, workflows, and common pitfalls.
+    - Updated CONTRIBUTING.md to reference AGENTS.md for AI agent onboarding.
+    - Revised README.md to include a brief overview of the new AGENTS.md file and its purpose.
+    - Enhanced documentation across various files to improve clarity and accessibility for new contributors and maintainers.
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..90ff434
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,172 @@
++# AI Agent Guide
++
++This file is for AI coding agents working in this repository. Use it as a
++practical playbook for understanding the repo, choosing the right workflow, and
++avoiding common mistakes.
++
++## What This Repo Is
++
++Elata SDK is a mixed Rust + TypeScript monorepo for biosignal tooling:
++
++- EEG core crates and WASM bindings
++- Web Bluetooth EEG transport
++- rPPG processing for web
++- Native FFI layers for mobile/native clients
++- Demo scaffolding via `create-elata-demo`
++
++The repo is not a generic JS monorepo. Many changes cross Rust, generated WASM,
++TypeScript wrappers, demo apps, and release tooling.
++
++## First Things To Read
++
++When starting work, orient with these files first:
++
++- [README.md](/Users/khan/Documents/Projects/elata-bio-sdk/README.md): repo overview, package list, build/demo commands
++- [run.sh](/Users/khan/Documents/Projects/elata-bio-sdk/run.sh): canonical task runner for build, test, release, and local package workflows
++- [CONTRIBUTING.md](/Users/khan/Documents/Projects/elata-bio-sdk/CONTRIBUTING.md): contribution and verification expectations
++- [docs/releasing.md](/Users/khan/Documents/Projects/elata-bio-sdk/docs/releasing.md): release flow and publish rules
++- [docs/create-elata-demo.md](/Users/khan/Documents/Projects/elata-bio-sdk/docs/create-elata-demo.md): canonical scaffolding workflow
++
++For package-specific work, read the nearest package README and `package.json`
++before changing code.
++
++Treat `docs/implementation-plan-*.md` as planning or historical context unless
++they clearly match the current code. For operational truth, prefer `run.sh`,
++package `package.json` scripts, package READMEs, and maintainer/scaffolding
++docs.
++
++## Repo Map
++
++- `crates/`: Rust crates for EEG, rPPG, protocol support, FFI, and bridges
++- `packages/eeg-web`: TS wrapper around generated EEG WASM bindings
++- `packages/eeg-web-ble`: Web Bluetooth transport for Muse-compatible EEG devices
++- `packages/rppg-web`: TS wrapper and demo tooling for the rPPG pipeline
++- `packages/create-elata-demo`: published scaffolder for demo apps
++- `eeg-demo/`: in-repo EEG browser demo
++- `ios-demo/`, `android-demo/`: native demos
++- `scripts/`: helper scripts used by package and release flows
++- `docs/`: architecture, scaffolding, and release docs
++
++## Canonical Commands
++
++Prefer these repo-level commands over ad hoc package commands when possible:
++
++- `./run.sh doctor`: fast health check for toolchain, repo state, and artifacts
++- `./run.sh dev [eeg|rppg|all]`: build debug artifacts
++- `./run.sh build [eeg|rppg|all]`: build release artifacts
++- `./run.sh demo [eeg|rppg|hal]`: run demo flows
++- `./run.sh test`: run Rust and web test suites
++- `./run.sh test create-elata-demo`: run scaffolder tests plus template smoke builds
++- `./run.sh verify-all`: run publish-grade verification
++- `./run.sh changeset`: create a changeset for releasable work
++
++If a package README and `run.sh` disagree, inspect `run.sh` and current
++`package.json` scripts before deciding the package README is authoritative.
++
++## Current Source Of Truths
++
++These are easy places to get confused:
++
++- `create-elata-demo` is the preferred scaffolding path for new demo apps.
++- `sync-to` still exists, but it is an internal EEG local-dev helper.
++- `sync-to` only builds and links `packages/eeg-web`; it is not a general repo sync command.
++- `scripts/dev-link.sh` is only a backward-compatible wrapper around `run.sh sync-to`.
++- `pnpm` is the preferred repo package manager, but workspace behavior matters.
++
++## Important Gotcha: Scaffolding Inside This Repo
++
++If a scaffolded app is created inside this repository, `pnpm install` from that
++app directory may still bind to the parent workspace defined in
++[pnpm-workspace.yaml](/Users/khan/Documents/Projects/elata-bio-sdk/pnpm-workspace.yaml).
++
++That means the app may not get its own `node_modules` if it is not included in
++the workspace globs.
++
++Use one of these instead:
++
++```bash
++pnpm --dir my-app --ignore-workspace install
++pnpm --dir my-app --ignore-workspace run dev
++```
++
++Or use `npm install` / `npm run dev` from inside the scaffolded app.
++
++Do not assume a scaffold failure means the template is broken until you check
++whether `pnpm` attached to the parent workspace.
++
++## How To Interrogate The Repo
++
++When asked whether something is still relevant, supported, or canonical:
++
++1. Check [README.md](/Users/khan/Documents/Projects/elata-bio-sdk/README.md).
++2. Check [run.sh](/Users/khan/Documents/Projects/elata-bio-sdk/run.sh) for the real command behavior.
++3. Check the relevant package `package.json` scripts.
++4. Check the nearest package README or docs page.
++5. Search the repo for usage with `rg`.
++
++Prefer confirming behavior from code over inferring from docs alone.
++
++Useful searches:
++
++- `rg -n "sync-to|create-elata-demo|prepare:publish|verify:publish" .`
++- `rg -n "run_pkg_script|build_eeg_web_package|build_rppg_web_package" run.sh`
++- `find packages -maxdepth 2 -name README.md`
++
++## Build And Test Rules Of Thumb
++
++Pick the smallest verification that matches the change:
++
++- Scaffolder changes: `pnpm --dir packages/create-elata-demo test`
++- `packages/eeg-web` changes: run that package tests and confirm the WASM sync/build path
++- `packages/eeg-web-ble` changes: run its tests and check TypeScript build behavior
++- `packages/rppg-web` changes: run its tests; if demo/build behavior changed, run package demo build too
++- Release tooling changes: run `./run.sh verify-all` if feasible
++- Docs-only changes: tests usually not needed, but validate referenced commands against current scripts
++
++If a change touches generated WASM, publish packaging, or repo task orchestration,
++verify more broadly than the edited file suggests.
++
++## When To Edit Which Doc
++
++- Edit [README.md](/Users/khan/Documents/Projects/elata-bio-sdk/README.md) for repo entry points, package inventory, and high-level workflows.
++- Edit package READMEs for package-specific install/usage/build details.
++- Edit [docs/create-elata-demo.md](/Users/khan/Documents/Projects/elata-bio-sdk/docs/create-elata-demo.md) for scaffolder workflows and caveats.
++- Edit [docs/releasing.md](/Users/khan/Documents/Projects/elata-bio-sdk/docs/releasing.md) for release policy and maintainer flow.
++
++If a workflow changed in code, update the nearest doc in the same task when practical.
++
++## Release And Versioning Expectations
++
++This repo uses Changesets. If a user-facing package change should ship, expect a
++changeset unless the user explicitly says otherwise.
++
++Published packages currently include:
++
++- `@elata-biosciences/eeg-web`
++- `@elata-biosciences/eeg-web-ble`
++- `@elata-biosciences/rppg-web`
++- `@elata-biosciences/create-elata-demo`
++
++Before making release-related claims, inspect current `package.json` files and
++[docs/releasing.md](/Users/khan/Documents/Projects/elata-bio-sdk/docs/releasing.md).
++
++## Editing Guidance
++
++- Preserve existing patterns in shell scripts and package scripts.
++- Avoid inventing new top-level workflows if `run.sh` already owns that job.
++- Do not remove backward-compatible wrappers like `scripts/dev-link.sh` unless explicitly requested.
++- Be careful with generated-artifact flows: some packages publish generated files intentionally.
++- If docs mention commands, confirm the commands still exist before editing.
++
++## Good Default Workflow For Agents
++
++For most coding tasks:
++
++1. Read the relevant package README and `package.json`.
++2. Inspect `run.sh` if the task involves build/test/release/demo behavior.
++3. Search for the feature or command with `rg`.
++4. Make the smallest coherent change.
++5. Run the narrowest useful verification.
++6. If user-visible behavior changed, update nearby docs.
++
++Following that sequence will prevent most false assumptions in this repo.

@@ -1,0 +1,1874 @@
+commit e49f8f8aa3440fef9bc05ee85b0d84a1b7b4aba1
+Author: Author 1 [d04620]
+Date:   2026-10-15 18:48:54 -0500
+
+    docs: every sidebar page to one standard — job pages, Packs tab, pack template (core 3.1.6) (#1568)
+    
+    * wip(docs): job-page standard, CLI pages rewritten to it, Packs page explains only, no page decks
+    
+    * wip(docs): restore outcome line, pack pills, cd before repo installs, market page rewritten, job-pages spec
+    
+    * wip(docs): no step numbers in headings rule
+    
+    * wip(docs-site): Packs tab with About packs first; mid-width top bar fits
+    
+    * wip(docs): agent prompts on the CLI pages
+    
+    * docs(guides): set up and decide job pages to the standard
+    
+    Spec: docs/specs/docs-job-pages/spec.md
+    
+    * wip(docs): Operating model rewritten as one storyline
+    
+    * wip(docs): Run the build loop label
+    
+    * fix(docs): agentbundle detects agents only at user scope; say so
+    
+    * docs(guides): shape job pages to the standard
+    
+    Spec: docs/specs/docs-job-pages/spec.md
+    
+    * wip(docs-site): Decide and Shape sidebar entries point at the job pages
+    
+    * docs(packs): pack pages follow one template (core 3.1.6)
+    
+    Every pack README now follows the pack-page template. Code Intelligence
+    display name is Title Case. Core is released as 3.1.6. The credentials
+    how-to is cut to the promise and the shortest path; the full walkthrough
+    moves to a reference page.
+    
+    Spec: docs/specs/docs-job-pages/spec.md
+    
+    * docs(guides): author and catalogue pages to the standard
+    
+    Spec: docs/specs/docs-job-pages/spec.md
+    
+    * wip(docs-site): Author and Catalogue reference entries
+    
+    * docs(guides): build and ship job pages to the standard
+    
+    Rewrite Run the build loop, Fix a bug, Review a pull request, Build a page or
+    component, Record a decision, Write the docs, Release a change, and Measure
+    delivery to the job-page standard; add Change infrastructure. The core
+    guidebook steps and navigate-decisions fold into their job pages with aliases.
+    
+    Spec: docs/specs/docs-job-pages/spec.md
+    
+    * wip(docs): Build and Ship nav; retire guidebook machinery
+    
+    * docs: repoint source links from merged pages to the pages that absorbed them
+    
+    * test(web): wayfinding spec checks the Intro, not the retired hub
+    
+    * docs: sidebar pages pass the plain-prose audit; pills on every pack-backed how-to
+    
+    * docs(guides): guide index pages list the job pages
+    
+    Spec: docs/specs/docs-job-pages/spec.md
+    
+    * docs(guides): plain index summaries; broker-first test reads the walkthrough
+    
+    * docs: fix walkthrough self-anchor
+    
+    * docs: credential contract section and intent template mirror kept on the new pages
+    
+    * docs(specs): record moved checks
+    
+    * docs: plain Operating model terms, agentbundle line on pack pages, no Conductor
+    
+    * fix: adversarial review — gate pin, frontend privacy claim, broker choice first, retire guidebook lint
+    
+    * test(roster): broker choice precedes the credential example
+    
+    * docs: apply experience review — buy-lines, plain headings, one prompt per section
+    
+    Spec: docs/specs/docs-job-pages/spec.md
+    
+    * docs: reference index links the reference architecture page
+    
+    * docs: experience re-review — install detail to reference, pack pages lead with the template, plain openings
+    
+    * docs: credentials pointer, core skill links, setup check clause
+    
+    * docs-site: playbook reached from Roll out, not the sidebar
+    
+    * docs(specs): docs-job-pages shipped
+    
+    * fix: CI fallout — stale roster path, core README reconciliation phrase, generic ADR prompt
+    
+    Engine-Change-RFC: n/a — no engine behaviour change beyond one optional field. Under packages/agentbundle/ this changeset only (1) re-syncs the generated catalogue-scaffold copy of guides/_shared/reference/catalogue-authoring-standards.md and its manifest hash (tools/catalogue/sync_authoring_scaffold.py --check reports no drift), and (2) mirrors contracts/guide.schema.json into the packaged _data twin that test_contract_parity pins byte-identical; the only schema change is an optional `uses` list of pack names, governed by docs/specs/docs-job-pages/spec.md. Under packs/credential-brokers/ only README.md changes (pack page template).
+    
+    Spec: docs/specs/docs-job-pages/spec.md
+
+diff --git a/guides/AGENTS.md b/guides/AGENTS.md
+index 439078ba..c70ccb4f 100644
+--- a/guides/AGENTS.md
++++ b/guides/AGENTS.md
+@@ -21,13 +21,19 @@ the same change. The nav-ineligible set is pinned by its inventory test.
+ - Prefer in-tree link targets: links out of `guides/` render as GitHub blob URLs
+   and send readers off-site.
+ 
+-## The guidebook step contract
++## Job pages
+ 
+-A guidebook step is a guide page carrying `order:` frontmatter inside a pack's
+-guidebook, and every step must carry every obligation the contract enumerates.
+-The contract is [`docs/guides/guidebook-step-contract.md`](../docs/guides/guidebook-step-contract.md)
+-and `tools/lint-guidebook-steps.py` enforces it, reading its identifiers and
+-label forms out of that file.
++A page the docs sidebar lists is a job page. The CLI tab pages are the model.
++
++- Open with one sentence on what the reader can do. No subtitle, no history.
++- Each section: a lead-in sentence ending in a colon, one command or prompt,
++  then one sentence on what happens. Put choices and decisions in prose.
++- Say which packs the job needs and how to install them; never assume `core`.
++- Explain a file or term where the reader first acts on it, in plain words.
++- Flags, environment variables, edge cases, and errors go to a reference page.
++- No callouts; a table only to compare options. About 150–400 words.
++- No "Step N" in headings: verb-phrase H2s in reading order, H3 for sub-parts.
++- Name no agent host outside the supported agents (no Conductor, Orca, etc.).
+ 
+ ## Essential commands
+ 
+@@ -35,7 +41,6 @@ label forms out of that file.
+ python3 tools/validate_guides.py
+ python3 tools/check-guide-index.py
+ python3 tools/lint-guide-titles.py
+-python3 tools/lint-guidebook-steps.py guides/<pack>
+ python3 tools/build-site.py
+ ```
+ 
+
+commit f2b1f5ab415eadf036680eb1f3a83311ca896b55
+Author: Author 1 [d04620]
+Date:   2026-09-13 00:56:14 -0500
+
+    feat(guides): make every pack guidebook walkable, and prove it stays that way (#1276)
+    
+    * docs(research): survey guidebooks for multi-step chat-driven skill workflows
+    
+    Applied-mode survey behind S7. Seven retrievers across three passes: guidebook
+    structure, chat-tool affordances, sequence wayfinding, Diataxis versus task
+    sequence, deliverable anchoring, output review, and generated-artifact
+    documentation — plus counter-research commissioned because the anchoring
+    evidence comes from assessed printed work rather than versioned artifacts.
+    
+    Headline: sequential ordering organises the navigation, type separation governs
+    the authoring. The two are compatible, which `contracts/guide.schema.json`
+    already encodes by calling `kind` a page contract rather than a directory
+    requirement.
+    
+    Records what the evidence does not support, because three of the protocol's
+    obligations rest on documented failure modes whose remedies have no measured
+    effect: a next-step link has no controlled evidence, no evidence exists on
+    which variability wording calibrates a reader, one exemplar study found no
+    quality gain, and one checklist study found no defect-detection gain. Every
+    obligation carries its own confidence, and the known-unknowns say why the
+    missing evidence is missing.
+    
+    * docs(specs): open pack-guidebook-walkability and consolidate its scope
+    
+    S7 of sdlc-guide-uplift-and-learning-paths, re-cut. The slice fixes a guidebook
+    step contract, enforces it with a lint, and makes each of the five SOP packs'
+    journeys walkable against it.
+    
+    Measured, across desk-research, product-strategy, experience-design,
+    product-engineering and core: 29 of 74 published skills are named nowhere in
+    their own pack's journey; 2 of 42 how-to and tutorial guides carry a prompt, a
+    worked input, a sample output and a stated outcome together; and 6 of 74 skills
+    name what to run next. experience-design has 2 guides for 20 skills and neither
+    shows a prompt or an output.
+    
+    Corrects an inherited premise rather than building on it. S6 shipped, and the
+    brief repeated, that each discipline hands a named artifact to the next. The
+    packs' own shipped contracts disagree: discovery-loop ends product-engineering
+    at a decision brief, experience-pack guarantees its skills stay
+    standalone-useful, and product-strategy forks to both downstream packs. The
+    surfaces are corrected and no pack source is touched, so this is not a released
+    pack change.
+    
+    Consolidates nine artifacts, all Draft, by exact target path rather than by
+    pack name — guide-invocation-outcome-coverage alone holds 16 SKILL.md targets
+    inside these five packs that this slice cannot edit, and a pack-level carve-out
+    would have stranded them in neither slice. skill-sequence-wayfinding is
+    extended to carry deliverable orientation as its second half and records this
+    slice as its first delivery.
+    
+    Five review rounds on Codex gpt-5.6-sol; one finding refuted with evidence from
+    the governing contract and the refutation independently confirmed. Records
+    carry the grounding pass, the premise correction, the acceptance-set
+    construction, the review trend split by origin, and the ownership ledger.
+    
+    * feat(guides): state the guidebook step contract in scoped guidance
+    
+    T1 of pack-guidebook-walkability. Every guidebook step must carry each
+    obligation the contract enumerates: where you are, what you must already hold
+    and what skipping it costs, what you type, what comes back attributed as the
+    agent's turn, that output varies, where you decide, how to tell it worked, what
+    to do when it does not, the deliverable and its path, the headings to expect
+    inside it, what to run next, and any concept the step depends on.
+    
+    Lives in guides/AGENTS.md, the scoped guidance for the tree it governs, because
+    the root AGENTS.md rule-lookup walk already obliges an author to read it — so a
+    step author reads the contract by construction. docs/CONVENTIONS.md,
+    AGENT_RULES.md and root AGENTS.md are all byte-identical pack-seed projections
+    and closed to this slice.
+    
+    Carries the closed set of judgement kinds and the prohibited-claim vocabulary,
+    which are what let a lint decide the machine/human boundary: a judgement list
+    containing machine-checkable items degrades its own judgement items. Cites the
+    survey for the evidence rather than restating it, and labels the four
+    obligations that are house choices the evidence does not support.
+    
+    Six mutations, each killed, each restored by editing and confirmed
+    byte-identical. Two guards could not fail on first attempt and both were found
+    by the mutation surviving: the judgement-kind parser excluded underscores,
+    which every machine-owned obligation identifier contains, so it could not see
+    the shape it existed to detect; widening it then flagged a false overlap
+    because the section's prose names judgement_check. The contract's shape was the
+    defect — the closed set is now a list, parsed as list items.
+    
+    * fix(workspace): move the in-progress spec to [work].active
+    
+    An `Implementing` spec sitting in `[work].queue` is an impossible lifecycle
+    transition, and canonical reconciliation raised `impossible_transition` for it
+    once the status changed. Membership follows status: queue is for Approved work
+    awaiting dispatch, active for work in progress.
+    
+    Also drops a cardinality from the entry's summary, which named the contract's
+    obligation count and went stale the moment an obligation was added.
+    
+    Roster suite 1400 passed, 6 skipped. Canonical findings for this spec: none.
+    
+    * feat(tools): enforce the guidebook step contract with a lint
+    
+    Completes wave 0 of pack-guidebook-walkability: T1a's measurement ledger and
+    T2's checker.
+    
+    The lint parses the obligation identifiers, label forms, judgement kinds and
+    prohibited vocabulary out of guides/AGENTS.md and copies none of them, so the
+    contract and its enforcement cannot drift apart unnoticed. Pure stdlib. One
+    omission fixture per obligation, derived from the contract rather than from a
+    list in the suite, plus artifact_outline's divergence mode, a judgement check
+    with no declared kind, a kind naming a machine-owned obligation, and an
+    unresolvable named concept. 24 cases.
+    
+    T1a corrects a cost claim this plan carried. core declares no deliverable form
+    for 13 of 18 skills, not product-strategy for 8 of 9 — the earlier claim named
+    the wrong pack and rested on a predicate that returned 0 or 1 for the same pack
+    depending on how it was written. Wave order is unchanged; it never rested on
+    cost.
+    
+    Three defects found while verifying the worker's output, none in its report.
+    AC-0003's refusal was a wall of red with the cause unstated, so a targeted case
+    now pins that it names the unimplemented obligation. And two prohibited terms —
+    faster adoption, productive sooner — were never enforced: written in prose that
+    wrapped across a newline, the backtick span was not one token and the parser
+    skipped them in silence. Six of eight terms parsed.
+    
+    That last pattern bit three times in one contract, and the parser failed open
+    every time. Every closed set is now a list, one item per line, with a guard that
+    every backticked span in the vocabulary section reaches the parser.
+    
+    * feat(guides): make the experience-design journey walkable
+    
+    T3 of pack-guidebook-walkability. Five steps under guides/experience-design/,
+    order 1 to 5, one per journey stage, each satisfying every obligation in the
+    guidebook step contract. All 20 of the pack's published skills are reachable,
+    each with its own utterance, artifact path and expected outline in its own
+    block — 4, 4, 3, 8 and 1 across the five steps.
+    
+    The pack could not teach its own use before this: 2 guides for 20 skills,
+    neither showing a prompt or an output, 10 skills named nowhere in the journey,
+    and 0 of 20 naming what to run next.
+    
+    The step-to-skill mapping comes from the pack's own craft sequence in DESIGN.md.
+    Step 4 carries the six genre-direct skills because that document is explicit
+    they replace the information-architecture step only, and step 1 says
+    service-blueprint and process-mapping run parallel rather than as gates.
+    
+    Two contract corrections the build forced:
+    
+    A skill that writes nothing could not satisfy artifact_location.
+    experience-status orients and leaves no file, so the contract now admits an
+    explicit "Writes no artifact." for location and outline, mirroring how decision
+    already admits "No decision gate at this step." Both are explicit for the same
+    reason: silence means both "does not apply" and "nobody recorded it", and only a
+    declaration distinguishes them.
+    
+    Admitting that alternative then broke prerequisite_cost, because a label cell
+    expresses two different relationships the same way — decision offers an
+    alternative, prerequisite_cost names a required companion. Treating the
+    companion as an alternative let a missing "You need:" pass by matching
+    "Skipping costs:". The AC-0003 omission fixture caught it; the parser now reads
+    only what follows " or " as alternative.
+    
+    Verified: lint exit 0 over the guidebook, 24 contract cases pass, order matches
+    the journey's stage order, all 20 skills named with no phantoms, no prohibited
+    term present, three guide validators exit 0.
+    
+    * fix(guides): close the cold read's mechanical findings in the lint
+    
+    T4 of pack-guidebook-walkability. A cold reader given only the five rendered
+    pages found eleven things it called execution defects. Three were mechanically
+    decidable and are now lint checks; the rest are judgement about prose and are
+    recorded as authoring guidance for the later waves.
+    
+    Only a decidable finding blocks a wave. AC-0021 and T4 said otherwise — every
+    finding the reader labelled an execution defect was a blocker, which handed the
+    gate to a model's severity label. Amended.
+    
+    The three, each a gap in the lint rather than a page defect, so closing them
+    covers the four remaining packs:
+    
+    next_step accepted a prose promise. Step 5 said "continue with the build
+    workflow" and named nothing clickable; it now requires a resolving link, and
+    points at guides/README.md P3.
+    
+    A templated path segment had no enforced form, so a reader could not tell
+    whether [/screen] was literal, an argument or a placeholder.
+    
+    And 168 provenance markers were published to readers, who asked what "Rung"
+    meant. That one is mine: the contract said record the rung and never said
+    where. It now says an HTML comment — still checkable for AC-0006, invisible on
+    the page.
+    
+    I also misclassified a fourth. experience-reviewer is described as required but
+    is a subagent with nothing to type; the runnable check I added fires only on the
+    Run `x` form, which these pages never use for it. That is prose adequacy, not a
+    mechanical defect, and it is recorded as such.
+    
+    Each new check proved by reverting the fix and observing the red, restored by
+    editing and confirmed byte-identical.
+    
+    * docs(specs): drop stray escapes from the verification ledger
+    
+    * feat(guides): rebuild the guidebook step contract around reader questions
+    
+    Harvests a reference guide set into a methodology we own, then re-authors
+    wave 1 against it.
+    
+    docs/product/guidebook-methodology.md is the new home for the half no lint can
+    decide: why each section exists and which reader failure it prevents. Living
+    document, iterated when a reader hits something we did not expect. Every rule
+    carries that reason, and a rule cannot be added without one.
+    
+    The step now answers the same questions in the same order, in reader language
+    rather than obligation ids: where you are, what changes, what you need first,
+    how it goes, where you decide, how to tell it worked, what it writes, watch out
+    for, what you run next, go deeper.
+    
+    Three obligations are new.
+    
+    correction — "You push back:" — one turn per skill where the reader rejects
+    something and the agent adjusts. A step showing only a clean response teaches a
+    reader to accept the first draft, which is the halo effect the survey records.
+    
+    what_changes states what the step makes different and what skipping costs,
+    factually; the guides hub forbids persuasion register on that surface.
+    
+    go_deeper closes with a path to the authoritative source, because the pack's
+    own files stay the truth and each step is a projection.
+    
+    failure_path becomes "Watch out for:" — diagnosis before routing. Name the
+    failure and how a reader notices it, then the move.
+    
+    Five defects in my own checks, each found by running them rather than reading
+    them:
+    
+    The contract told authors to put the rung comment on the line after the label
+    while the lint required the blockquote to be the next non-blank line. The lint
+    now skips comments.
+    
+    _source_path returned a deliberately unresolvable path when no source was
+    declared, so an outline the contract permits to be authored was reported as
+    broken. Provenance is now one mechanism — the rung comment — not two.
+    
+    The path discriminator rejected any rung without a slash, so a sibling filename
+    was read as prose; then it accepted any rung ending in .md, so
+    "analytical-design SKILL.md" was read as a path. It now requires a path-shaped
+    token.
+    
+    The outline comparison was raw text, so a reflowed double space diverged. It
+    compares heading names, discarding annotations after the first parenthesis or
+    em-dash. A renamed or dropped heading still fires; both proved.
+    
+    The runnable check reported every named skill as unpublished when the skill set
+    was empty, despite a docstring promising it would be inert.
+    
+    Also: the test fixture looked obligations up by label text, so every rename
+    broke twenty cases at once. It now builds from obligation ids, and the helper
+    that invited the mistake is gone.
+    
+    Verified: lint exit 0 over the guidebook, 27 contract cases, three validators
+    clean, 244 pages built, provenance 0 visible and 43 in HTML source.
+    
+    * feat(guides): give each step a navigable page skeleton
+    
+    Steps were built from a single `#` and a run of `####` blocks. The docs site
+    builds its in-page table of contents from `h2`-`h3` only, so a step running
+    eight skills published a table of contents with one entry, "Overview", and a
+    reader on a long page had no way to reach the skill they wanted. Eye-tracking
+    work on scanning also finds a skimming reader takes in the `h2` and `h3`
+    headings and little else, which those pages gave them none of.
+    
+    Every step now carries the same three-part skeleton: `## What you will run`,
+    one `## Run <skill>` per skill named with what it produces, and
+    `## Where this leads`. The contract states it, and a new skeleton check
+    enforces the level, the order, and that the closing section is not empty.
+    
+    `step_map` is a new obligation and answers what the per-skill blocks
+    structurally cannot: which of these must I actually run? Four skills in the
+    same imperative `Run` form, with the optional ones separated only by a
+    sentence of prose, read as four obligations. The table says so per skill, is
+    sourced from the pack's own journey thread, and is checked against the
+    headings both ways.
+    
+    Utterances are fenced rather than inline, because the site attaches its copy
+    button to fenced blocks and to nothing else -- the one value a reader must
+    transfer verbatim was the one value they had to retype.
+    
+    Verified on the built site: the table of contents for the four-skill step goes
+    from 1 entry to 7, and for the eight-skill step from 1 to 11.
+    
+    The suite had no test asserting the complete fixture is clean, and the fixture
+    built its run block at `#### Run` after the contract moved to `##`. Nine
+    per-skill obligations were reporting "no block declares it" -- the right
+    obligation name for the wrong reason -- and every omission case still passed.
+    The heading form is now one constant both sides read, and a green-baseline
+    test plus a scope test guard it.
+    
+    * feat(guides): show the artifact, and scope navigation to the walk
+    
+    Three reader-reported gaps, all versions of the same thing: the guidebook
+    described a walk it never let you see.
+    
+    **You could not see the output.** Every skill block listed the headings its
+    artifact would contain. A heading list says what sections exist; it does not
+    say what the artifact *is* -- whether a stage is a paragraph or a table,
+    whether the frontmatter matters, how much you will be reading. A reader who has
+    never seen the output cannot judge whether what came back is right, which is
+    exactly what the judgement check asks of them. `artifact_outline` is now
+    `artifact_preview`: a fenced excerpt of the artifact itself, copied verbatim
+    from the template the skill writes from, with the lint looking for it there.
+    Excerpting rather than authoring is the point -- an invented example that
+    drifts teaches the wrong shape and nothing fails.
+    
+    This also surfaced a real gap in the pack: only 8 of the 20 skills ship a
+    template that defines their output. The other 12 write a file whose shape
+    nothing declares, which is why the old outline check was silently inert on all
+    twelve. Those previews are shape-only and say so on the page rather than
+    inventing content.
+    
+    **The left nav did not show the walk.** The steps were there, flat and in
+    order, but nothing marked them as a sequence -- five siblings among two hundred
+    entries. They are now numbered from the page's own "Step N of M" declaration,
+    so the sidebar and the page cannot disagree. Numbering keys on that
+    declaration, not on `order:`, because `order:` also carries a cross-kind
+    reading thread whose members are not steps; Atlassian's is unchanged and its
+    regression test proves it.
+    
+    **The right rail wasted its one piece of fixed chrome.** "On this page" told
+    the reader nothing. A step page now leads that rail with its own guidebook --
+    every step, in order, current one marked, headed "Step 4 of 5" -- because the
+    global sidebar answers "where am I in the documentation" and structurally
+    cannot answer "where am I in this walk". Scoped by directory, so a pack with
+    two guidebooks keeps them apart. Non-step pages render Starlight's component
+    alone, unchanged.
+    
+    Two defects in my own checks, both found by the checks firing:
+    - The skeleton check read `##` inside fenced blocks, so every previewed heading
+      in an artifact became a page-structure finding.
+    - The preview check required a prefix of the source. The screen-brief template
+      opens with a page of rationale and carries the artifact in a nested block
+      partway down, so a prefix rule would have shown the reader the rationale.
+      Now a contiguous verbatim run, which still catches every rename and reword.
+    
+    * feat(site): make the guidebooks reachable
+    
+    A reader could not find a walk. Three independent surfaces all failed to
+    point at one, so the five steps I had just made navigable were still only
+    reachable by knowing they existed.
+    
+    **The pack page sent readers off-site.** Its only guides link was labelled
+    "experience-design guides" and resolved to a GitHub directory listing. Its
+    "Start here" told you which skill to type, which helps only if you already
+    know a guided sequence exists -- nothing on the page said one did. Pack pages
+    now lead with a pointer to their guidebook's first step, generated from the
+    guide inventory so it cannot drift from the walk it names, and kept out of the
+    pack sources because a site route means nothing outside this site.
+    
+    **There was no primary anchor.** The guides tree is one group of two hundred
+    entries nested among the packs, so a guidebook's steps were reachable only by
+    scrolling to the right pack and recognising consecutive titles as a sequence.
+    A `Guidebooks` group now sits above the pack catalogue, one entry per walk,
+    pointing at step one. Its test asserts each anchor resolves to a page that is
+    actually step 1 of a real walk -- an anchor that pointed anywhere else would
+    restate the failure rather than fix it.
+    
+    **The right rail did not name what it was showing.** It now leads with the
+    guidebook's name above the position, so a reader who arrived from search knows
+    which walk they are in, not just that they are four-fifths through something.
+    
+    **The position vanished on a narrow window.** The right rail is hidden below
+    Starlight's `lg` breakpoint, and the mobile table of contents is a separate
+    component the desktop override never reached -- so a reader on a narrow window
+    lost every signal of where they were. It now carries the position and the next
+    step. Deliberately not the whole walk: that bar is one fixed row above the
+    content.
+    
+    The walk itself is now one module both components read, so the two surfaces
+    cannot disagree about what the walk is.
+    
+    `make site-build` clean at 244 pages; 199 tool tests pass. The two docs-site
+    vitest suites fail with "No test suite found" both with and without this
+    change -- they are node:test files being collected by vitest, and pre-existing.
+    
+    * test(guides): sweep every step against every surface that names it
+    
+    You should not have been my QA. Three navigation defects reached you in a row
+    because I checked one page and one surface at a time.
+    
+    A step states its position on five surfaces -- the page body, the frontmatter
+    the site projects, the right-hand rail, the mobile bar, and the sidebar entry.
+    Each is generated from the one before it, so any single one can drift alone and
+    the page still builds and still renders. Spot-checking a page cannot see that.
+    
+    `tools/check-guidebook-walk.py` walks the cross-product instead: every step of
+    every guidebook against every surface that names it. Per guidebook it requires
+    the walk to be contiguous 1..M with no gap or repeat, every page to agree on M,
+    every rail to list the same steps in the same order, exactly one entry marked
+    current and it the current page, every rail link to resolve to a built page,
+    and the onward link to resolve.
+    
+    It found nothing in the source -- and two defects in itself, which is the point
+    of the mutation suite. It compared build-relative paths against base-prefixed
+    hrefs and called every real link unbuilt; the fix reads the base from the
+    pages' own canonical URL, and reading it needed `urlsplit` rather than a
+    pattern, because a non-greedy match from the first "/" starts inside "https://"
+    and yields a base carrying the host.
+    
+    The suite asserts the green baseline first and separately. Without that, a
+    mutation case passes because the fixture was already dirty -- which is how a
+    sweep stops checking anything with no case going red, and is exactly what had
+    just happened in the step-contract fixture.
+    
+    Twelve mutations, one per surface, including the two that actually shipped: a
+    rail present but disagreeing with the body, and a mobile bar missing entirely
+    because the desktop override did not reach that component.
+    
+    Wired into `.github/workflows/docs.yml` as its own job, running the source lint
+    and then the rendered sweep, because the source lint structurally cannot see a
+    projection defect.
+    
+    Also: the rail's accessible name was "Step 4 of 5", so a screen-reader user was
+    told their position in something unnamed. It now names the guidebook.
+    
+    * fix(guides): walk the experience-design guidebook and repair what it found
+    
+    Walked all five steps and all twenty skills as a first-time reader, against the
+    rendered pages, along seven dimensions: starting point, human vs agent, chat
+    display, artifact, result, handover, orientation. Twelve findings, routed to an
+    owner before anything was fixed.
+    
+    **Two run-order defects, both of which contradicted the pack's own sources.**
+    Step 4 ran `information-architecture` first, but that skill's procedure says to
+    read the genre skill's output *before* designing hierarchy. Step 2 ran
+    `copy-direction` before `tone-of-voice`, while `copy-boundary.md` -- a page in
+    the same guidebook -- declares the opposite chain. No lint could see either:
+    each page was internally consistent and wrong only against another file.
+    
+    **Their shared root cause is in the journey contract, not the guide.**
+    `skills[]` carries `name`, `description`, `humanTouches` and nothing else, so a
+    pack cannot declare run order or a dependency. The sequence exists only in a
+    prose paragraph, which is why the guide had to infer it and inferred it wrong
+    twice. Recorded rather than fixed here: it is a schema change across every
+    published pack, and a journey field needs five declarations, two of which fail
+    silently.
+    
+    **The chat display showed a label, not an exchange.** Every agent turn was a
+    noun phrase -- "A journey map with stages, actions, emotions..." -- which no
+    agent says. They now read as replies and name where the file landed, which is
+    the first thing a reader needs and the response never gave them. The reader's
+    push-back carried no speaker while the agent's did, and ran the quote together
+    with third-person narration; both turns are now attributed and in first person.
+    
+    **Seven skills claimed a decision gate; the pack declares three.**
+    `service-blueprint`, `process-mapping` and `experience-status` invented one --
+    `experience-status` is read-only and has no decision at all. Retiring them left
+    four markers against three gates, because the second gate's trigger spans two
+    skills, so every marker now names its gate id.
+    
+    Also: each skill states what it needs and who produced it, each step closes with
+    its own gate and its place in the pack, and each step says what follows.
+    
+    The walk is persisted as an instrument, not a one-off: `docs/product/pack-walks/`
+    carries the seven dimensions, the owner routing, and one record per pack. Every
+    remaining pack follows it.
+    
+    Rewalk clean on all dimensions. Two findings stay open, both routed out of the
+    guide: 12 of 20 skills ship no template defining their output, and
+    `experience-reviewer` is not runnable. Neither is fixable in a projection.
+    
+    * fix(site): wrap prompts, distinguish speakers, restyle the step header
+    
+    Four reader-reported defects, and one of my own fixes that did nothing.
+    
+    **Prompts ran off the side of the block a reader must copy from.** Measured
+    before the fix: overflow on every step, worst 1,775px on a 1440x900 viewport.
+    The end of the sentence the guide asks you to type verbatim was off screen, in
+    the one place it asks for verbatim.
+    
+    **The fix I first shipped for that was a no-op.** Expressive Code's
+    `defaultProps: { wrap: true }` emitted byte-identical markup with and without
+    it in this configuration, which a mutation caught: removing it changed nothing
+    and every assertion still passed. It is replaced by an explicit rule, and
+    mutating that one now fails 15 of 17 assertions. A setting that silently does
+    nothing is worse than no setting, because it reads as covered.
+    
+    **The two speakers in an exchange were indistinguishable.** Both turns were
+    blockquotes behind one left rule, so the turn boundary -- the only thing making
+    the block a conversation rather than a quotation -- was invisible.
+    `rehype-chat-turns` tags each turn from the `**You:**` / `**Agent:**` lead the
+    step contract already requires; the source stays plain Markdown because
+    `guides/` also renders on GitHub. Separated by indent and rule colour, not
+    colour alone.
+    
+    **The guidebook name scrolled away.** The rail is a fixed 100vh scroll
+    container, so viewport *height* decides whether it overflows: the eight-skill
+    step overflowed by 145px at 1280x600 and by nothing at 1440x900, which is why
+    checking one window size missed it. The orientation is now pinned and the step
+    list scrolls under it.
+    
+    **The step header is now the walk's anchor**, not a line of text: the numeral
+    reads first, with the position, the step's own title and the guidebook name
+    beside it, in a bordered block. The numeral is hidden from assistive technology
+    because the text beside it already says "Step 3 of 5".
+    
+    **`Go deeper` pointed at one arbitrarily chosen skill.** A step running eight
+    skills closed by naming one of their `SKILL.md` files -- arbitrary, and a
+    `SKILL.md` is an instruction file written for an agent, not reference written
+    for an adopter. It now links the pack's own skill reference, which covers every
+    skill the step runs, and the lint requires a resolving link rather than
+    accepting a repository path a reader cannot open.
+    
+    `web/src/test/e2e/guidebook-walk.spec.ts` sweeps the cross-product that would
+    have caught all four: every step, three viewports including a short one, top
+    and scrolled. Each assertion names the reader-visible failure it prevents.
+    
+    * feat(guides): add the desk-research guidebook, and fix what CI caught
+    
+    **The `desk-research` guidebook.** Four steps, eleven skills: scope the
+    question, run the research, challenge the result, and — for a question that
+    outlasts one session — run it as a project. Seven of the eleven previews are
+    excerpted verbatim from the output schema the skill declares in its own
+    `SKILL.md`, so they cannot drift from what the skill writes.
+    
+    `decision-archaeology` is deliberately not in the walk: it reconstructs the
+    rationale for a past decision, which is a different job from answering a
+    research question, and the step map has no honest way to say so in a
+    `Needed?` column.
+    
+    **Four CI failures, all real.**
+    
+    *The lint held a pack to a contract it never opted into.* It treated any page
+    with `order:` as a guidebook step, and `order:` also carries a cross-kind
+    reading thread — a tutorial, a how-to, a reference, an explanation — whose
+    members are not steps and have no skill to run. Four findings were reported
+    against `atlassian`, which had done nothing wrong. A guidebook is now a
+    directory where some page declares itself a step.
+    
+    The discriminator sits at directory level rather than page level for a reason:
+    `position` is one of the obligations, so keying on the page's own declaration
+    meant a page that dropped it stopped being a step and its omission went
+    unreported — the check disappearing exactly when it was needed. The suite's
+    fixture gained a sibling step, because with a single page the same hole
+    reopened.
+    
+    *`guides/AGENTS.md` was 257 lines against an 80-line cap.* I had tripled a
+    scoped rules file. The contract now lives in
+    `docs/guides/guidebook-step-contract.md` — maintainer material, which is what
+    it is — and `guides/AGENTS.md` is back to 45 lines with a pointer. Moving it
+    surfaced that the section parser stopped at the first `##`, which would have
+    hidden the judgement kinds and the prohibited vocabulary from every parser that
+    read the file. The suite had its own copy of the section heading, so three
+    cases went red for the wrong reason; it now reads the module's.
+    
+    *A test could not be parsed on the version CI runs.* A backslash inside an
+    f-string expression is valid from Python 3.12 and a syntax error before it, and
+    the gate refuses to skip a file it cannot inspect.
+    
+    *The new e2e spec was in no gate.* The repo requires every spec to be named in
+    `test:e2e:gate` or excluded with a reason; an unregistered spec is a suite that
+    never runs. Added to the gate.
+    
+    Also fixed: an unquoted `summary:` containing a colon parses as a YAML mapping
+    and fails the site build, while `validate_guides` only warns. The generator
+    quotes them.
+    
+    `make site-build` clean · docs lint passes · `check-guidebook-walk` OK across
+    2 guidebooks and 9 steps · guide validators 0 errors 0 warnings.
+    
+    * test(web): register the two guidebook-walk Starlight overrides
+    
+    The AC9 seam contract pins which Starlight components the docs site may
+    override, and the Pages gate caught two unregistered ones.
+    
+    Both are additive wrappers rather than replacements: each renders Starlight's
+    own component and prepends the guidebook walk above it. That is why the same
+    test still asserts `starlight-toc` and `mobile-starlight-toc` are present and
+    singular -- a real replacement would fail those assertions before reaching the
+    override set. Registered with that reason rather than widened silently.
+    
+    * feat(guides): add the product-strategy guidebook
+    
+    Three steps, nine skills: read the situation, set the direction, route it to
+    work. The three human gates the pack declares land on the three steps, so the
+    walk and the journey agree on where a decision is made.
+    
+    **The previews are grounded in named conventions, not invented.** This pack
+    ships no output templates, so every preview here is shape-only — and a
+    shape-only preview is exactly where a guide can quietly teach the wrong thing.
+    Each one now names the convention it follows (Porter 1979, Henderson 1970,
+    Amazon's Working Backwards PR/FAQ, the TOWS pairing) so a reader who wants the
+    real thing has a source, and so an invented section would be visible as one.
+    
+    Two are deliberately *not* presented as conventions, because checking found
+    they are not:
+    
+    - The UX strategy's four tenets are Levy's **definition** of UX strategy, not a
+      document structure. They appear as a quality check, and the preview says so.
+    - The content strategy's four sections match neither published quad.
+    
+    **That second one was a defect in the pack, not the guide.**
+    `define-content-strategy/SKILL.md` claimed its sections were "the Halvorson
+    content strategy quad (Brain Traffic, 2018 revision): Purpose + Process +
+    Structure + Governance". The 2018 revision is Editorial / Experience /
+    Structure / Process; the 2012 original is Substance / Structure / Workflow /
+    Governance. Neither names those four. Corrected to describe them as the pack's
+    own composite, with both real quads named — the sections it produces are
+    unchanged, only the citation was wrong. A false citation sends a reader to a
+    source that contradicts the artifact in front of them.
+    
+    This is the walk's owner routing working as intended: a guide cannot be more
+    correct than its source, and authoring it is the first time anyone reads the
+    pack in run order.
+    
+    `check-guidebook-walk` OK across 3 guidebooks and 12 steps · validate-guides 0
+    errors 0 warnings, 215 checked · skill-spec lint passes.
+    
+    * ci(docs): give the guidebook sweep a Node toolchain
+    
+    The job builds the site so the rendered sweep has something to read, and had
+    no `setup-node`. `make site-build` exited 127 -- command not found -- which
+    reads in the log as a build failure rather than as a missing toolchain.
+    
+    * feat(guides): add the product-engineering guidebook
+    
+    Four steps, fifteen skills, mapped to the pack's four declared gates: frame the
+    intent, find the opportunities, commit and de-risk, hand it to build. Six of the
+    fifteen previews are excerpted verbatim from the skill's own asset template.
+    
+    Those templates open with a "this is a template, not a schema" blockquote, which
+    is guidance about the file rather than the shape of the artifact. Excerpting from
+    the top would have shown a reader the disclaimer instead of the thing, so the
+    excerpt starts after it -- which the contract's contiguous-run rule allows and a
+    prefix rule would not have.
+    
+    * feat(guides): show real artifacts where a skill ships no template
+    
+    A shape-only preview is where a guide most easily teaches the wrong thing. A
+    reader cannot tell from a list of section names whether a stage is a paragraph
+    or a table, how long the artifact runs, or what a strong entry looks like beside
+    a weak one — which is exactly the judgement the step then asks them to make.
+    
+    So the skill is run. Its procedure is followed step by step against one
+    scenario, and the artifact is kept in
+    `docs/product/pack-walks/samples/`. The guidebook excerpts from the result and
+    the lint compares the excerpt against that file exactly as it does against a
+    real template, so a sample and a template are equally protected from drift.
+    
+    Three so far, all `product-strategy`, which ships no templates at all:
+    `run-swot`, `write-prfaq`, `run-okr-cascade`. One scenario across all three, so
+    they read as one thread rather than three unrelated demos.
+    
+    The samples are labelled as worked examples, not specifications: if a sample and
+    its skill disagree, the skill is right and the sample is stale. The scenario is
+    fictional throughout — the first draft named a real company as a competitive
+    reference point and a real regulator as evidence, both of which invite a reader
+    to check a claim that was never meant to be true.
+    
+    Writing them surfaced a real constraint in the preview check: the provenance
+    comment sat between the frontmatter and the body, so the excerpt was not a
+    contiguous run of its source and the lint refused it. Correctly — provenance now
+    sits at the end of each sample and the artifact reads as the artifact from its
+    first line.
+    
+    * feat(guides): add the core guidebook — all five packs now walkable
+    
+    Four steps, ten skills, on the pack's two declared gates: start the work, write
+    the contract, run the loop, close it out.
+    
+    **This pack forced the scoping rule to get right what the last fix only
+    half-solved.** `guides/core/` already contained a cross-kind reading thread at
+    orders 9–12 — a how-to, a reference and an explanation read in sequence, whose
+    members are not steps and have no skill to run. Adding a guidebook to the same
+    directory made the whole directory a guidebook under the previous
+    directory-level rule, and ninety findings were reported against pages that had
+    done nothing wrong.
+    
+    A page is now a step if it carries `order:` **and** either declares
+    `**Step N of M**` or holds a `## Run` block. Two signals, because each covers
+    the other's blind spot: `order:` alone cannot tell a guidebook from a reading
+    thread, and the step declaration alone cannot either — `position` is one of the
+    obligations, so a step that dropped it would stop being a step and its omission
+    would go unreported, the check disappearing exactly when it is needed. A `## Run`
+    block is the other half of the step shape, so such a page stays in scope and is
+    told what it is missing. Verified by removing `position` from a real step: still
+    reported.
+    
+    Five guidebooks, twenty steps, all clean across both sweeps.
+    
+    * feat(guides): make the pack handovers explicit in both directions
+    
+    Each guidebook ended by pointing at the guides hub and saying the work "is
+    picked up by" the next pack. That is the pinball documentation the methodology
+    exists to prevent: it names no page, so a reader arriving at the end of one pack
+    has to go and find the next one.
+    
+    Three exits now name the guidebook and the step inside it, and say what carries
+    across:
+    
+    - `product-strategy` → `product-engineering` § Frame the intent. The gap slug
+      becomes the intent slug.
+    - `product-engineering` → `core` § Write the contract. Each slice becomes one
+      spec, and the slice's slug names the spec directory.
+    - `core` § Close it out → back to the front door, or to `product-engineering`
+      when the work exposed a new outcome rather than finishing one.
+    
+    And two arrivals, because a handover only works if both ends know about it. A
+    reader landing at the top of `core` is told that work often arrives already
+    shaped and they may be able to skip to the contract; a reader landing at the top
+    of `product-engineering` is told to reuse the queued gap's slug rather than mint
+    a new one, because that is where the thread breaks at a pack boundary.
+    
+    Also: `test:e2e:gate` is pinned by exact equality, and the subset test requires
+    every spec to be registered or excluded. The two disagreed once the new spec
+    existed. The pin's own rationale admits read-only specs by deliberate edit --
+    which is what the new one is, navigating built pages and measuring geometry --
+    so the allowlist was extended rather than the spec excluded. Self-test still
+    reports 38 mutations caught across 23 assertion families.
+    
+    All 20 onward links across 5 guidebooks resolve in the built site.
+    
+    * feat(guides): wire every declared cross-pack handover, both directions
+    
+    Ten edges across the five guidebooks, all resolving. Every one is taken from a
+    pack's own declaration, not inferred from what looks adjacent — a handover the
+    packs do not claim is not added here.
+    
+    | From | To | Declared in |
+    | --- | --- | --- |
+    | `product-strategy` | `product-engineering` | JOURNEY: OKR routing to the PE shaping queue |
+    | `product-strategy` | `experience-design` | JOURNEY: `ux-strategy` upstream of `journey-mapping`, `content-strategy` upstream of `content-design` |
+    | `product-engineering` | `core` | JOURNEY: "this is the discovery-to-delivery handoff" |
+    | `product-engineering` | `desk-research` | `frame-domain/SKILL.md`: it wraps `desk-research` applied mode |
+    | `experience-design` | `core` | JOURNEY: "before design feeds the build loop" |
+    | `desk-research` | both upstream packs | evidence is an input to a decision, not a decision |
+    
+    Each edge is stated at both ends, because a handover only works if the arriving
+    reader knows about it. The arrival side carries the thing that actually breaks:
+    reuse the queued gap's slug rather than minting a new one; `ux-strategy.md` may
+    already exist, so read it rather than deriving a second vision; a slice arriving
+    from discovery can skip straight to the contract.
+    
+    Before this, four guidebooks ended by pointing at the guides hub and saying the
+    work "is picked up by" the next pack — naming no page, which is the pinball
+    documentation the methodology exists to prevent.
+    
+    * fix(guides): walk the four new guidebooks and close what they found
+    
+    15 steps, 45 skills, against the rendered site. Most of what the first walk
+    found was designed out rather than rediscovered, because these were authored
+    after the method existed. Four findings remained.
+    
+    **A declared gate had no decision point.** `product-engineering` declares four
+    human gates; the guidebook carried three. The step prose said "the pack's third
+    gate", so reading the page left the impression it was covered — only counting
+    `You decide` markers against the journey's gate list showed that no skill
+    carried `approve-decision-brief`. It now sits on `place-bet`. A walk that reads
+    for sense would have missed this; the count is what found it.
+    
+    **A shared gate read as two decisions.** `desk-research` shows
+    `set-research-scope-and-depth` on two steps. They are alternative routes — a
+    single session or a standing project — so the second now says you pass the gate
+    once, not twice.
+    
+    **Walks that omit skills said so nowhere.** `core` walks 10 of its 18 skills and
+    `desk-research` 11 of 12. A reader who knows the pack ships eighteen assumes the
+    walk lost eight. Both entry pages now name what is off the path and why, with
+    `work-intake` given as the reason you do not have to choose.
+    
+    Putting that table inside a step first made its rows read as step-map rows and
+    the lint refused them — correctly, since pack-level scope is not step-level
+    information. It belongs on the entry page.
+    
+    Recorded in `docs/product/pack-walks/waves-2-and-3.md`, with two findings left
+    open and routed out of the guide: 18 of 45 skills still ship no output template,
+    and the journey contract still cannot express run order.
+    
+    * feat(guides): give the hub a way into the five guidebooks
+    
+    The hub opened with a linear walkthrough and mentioned the word guidebook
+    nowhere. A reader arriving at `guides/` had no route to any of the five walks
+    except by recognising a pack name in a 200-entry sidebar.
+    
+    It now leads with the five, each with the situation that selects it and its
+    step count, and says plainly that they hand to each other and are a network
+    rather than a queue -- which is what the ten cross-pack edges actually
+    describe. The install-to-ship walkthrough stays; it answers a different
+    question, which is what one whole pass costs.
+    
+    Also dropped 'five steps' from the opening line: it counted the walkthrough's
+    stages immediately above an enumeration of them.
+    
+    * fix(ci): repair the two gates my own changes broke
+    
+    **`ruff` had 38 findings across the new tools.** Wrapped, with two that were
+    not merely style: a lambda default called `guidebooks.get` at definition time
+    rather than at call time (B008), and a test imported `sys` below a
+    path-based module load (E402). Neither changed behaviour, both are the kind of
+    thing the linter exists to stop becoming habit.
+    
+    **The guidebook CI job still exited 127 after gaining a Node toolchain.**
+    `make site-build` builds `web/` *and* `docs-site/`, and the job installed only
+    one, so `npm run build --prefix web` found no binary. Both lock files are now
+    installed and cached, which is what `pages.yml` does and says in a comment that
+    both must stay listed.
+    
+    * fix(site): style the step header, and stop saying the position three times
+    
+    **The body's position line was unstyled.** `**Step 3 of 5 — Establish design
+    intent**` is the first thing on the page and a reader's only in-body
+    orientation, and it rendered as an ordinary bold paragraph -- indistinguishable
+    from the fifteen other bold labels below it, in exactly the place someone
+    arriving from search needs to know where they have landed. It is now split into
+    an eyebrow and a heading by `rehype-step-position`, from the same declaration
+    the sidebar numbering and the rail read, so all three agree by construction and
+    it stays a plain bold line on GitHub.
+    
+    **Three surfaces were saying the same thing.** The right rail carried a
+    numeral, a "Step 4 of 5" line, and a list with the current entry marked -- three
+    renderings of one fact in the panel with the least room for any of them. The
+    rail now names the guidebook, which is what a reader arriving from search
+    actually lacks, and the marked entry carries the position.
+    
+    **The left nav counted steps in its labels.** Removed: the count restated what
+    the target page shows, in a sidebar already dense with two hundred entries.
+    
+    The sweep was retargeted rather than relaxed. It asserted "the rail names a
+    position", which after this change was checking for something deliberately
+    removed. The rail is now checked for naming its guidebook, the mobile bar -- one
+    fixed row, no list -- keeps the position check, and the current-entry assertions
+    were already there and unchanged. A new case proves the guidebook-name
+    assertion can fail.
+    
+    * fix(site): the right rail was covered by the header at the top of every page
+    
+    The long-standing one. The sticky header is the product orientation band plus
+    the nav, and it translates up by exactly the band's height as the page scrolls:
+    101px tall at rest, 65px once moved. Starlight pads the right sidebar by
+    `--sl-nav-height` alone — the condensed height — so at page-scroll 0 the header
+    covered the rail's first 36px. That is the state every reader arrives in, and
+    it affected Starlight's own "On this page" heading too, not just the guidebook
+    panel.
+    
+    Measured before and after rather than reasoned about: at 1440x900 and scroll 0,
+    the header's bottom edge was 101 while the rail's first content spanned 89–107,
+    with `elementFromPoint` at its centre returning the header. Across 3 viewports ×
+    3 page positions × 2 rail positions, 18 of 18 states now render it uncovered.
+    
+    **The first fix looked right and did nothing.** `--docs-orientation-band-height`
+    was declared on `.header`, so the rail could not read it — and an unreadable
+    `var()` makes the whole `calc()` invalid, which meant `padding-top` silently
+    became `0` rather than erroring. Worse than the original. It is now declared on
+    `:root` in the stylesheet the docs site actually loads, since `tokens.css` is
+    the marketing site's and is not in this chain.
+    
+    **And the test I wrote for it could not fail.** Reverting either half of the fix
+    left all 17 e2e assertions green, because the rail only overflows at one of the
+    three viewports — so scrolling it is a no-op elsewhere and a wrong sticky offset
+    never engages. The occlusion sweep stays, but the rule is now asserted
+    structurally as well: the rail's top padding must be at least the header's
+    height at rest. That one fails when the padding is reverted, which is the check
+    this needed all along.
+    
+    * fix(site): clear the header's rule too, not just its height
+    
+    One pixel short. The orientation band's bottom rule sits outside its declared
+    height, so a clearance built from `--sl-nav-height` plus the band height came to
+    100px against a header whose bottom edge is at 101 — and one pixel of the rail
+    stayed covered.
+    
+    It looked right locally and CI caught it, which is the useful part: the
+    structural assertion added in the previous commit is what failed, with the two
+    numbers in its message. The occlusion sweep passed in both states, because the
+    rail only overflows at one of the three viewports it covers.
+    
+    The rule is now its own token beside the band height, so the two are read
+    together wherever the header has to be cleared.
+    
+    Verified across 128 states — 4 viewports x 4 guidebooks x 4 page-scroll
+    positions x 2 rail-scroll positions: 0 hidden.
+    
+    * fix(site): the rail header was floating over its own list
+    
+    You photographed it: the "experience-design guidebook" box sitting across the
+    middle of the walk, hiding steps 2 and 3 behind an opaque panel.
+    
+    I pinned that header so it would survive the rail overflowing. Pinning is what
+    broke it — the header stayed at the top of the scrollport while the list scrolled
+    underneath a box with a background. It was solving a problem the reader did not
+    have. The problem they did have was the site header covering the rail's first
+    content, and the rail's own geometry fixes that.
+    
+    The rail is now **inset below the header** rather than padded away from it:
+    `top` and `height` account for the header, so the scrollport starts where the
+    header ends. Padding only moved the *first* content clear; everything after it
+    still scrolled up underneath, which at 1280x600 on the eight-skill step put four
+    of five entries behind the header. The header is no longer sticky at all.
+    
+    **My test asserted only one direction.** It checked that the guidebook name was
+    not covered, and said nothing about what the name itself covered — so a header
+    pinned across its own list passed every assertion and was caught by a person
+    looking at the page. It now checks both, scoped to the rail's own box, because
+    an entry scrolled out of a scroll container is scrolled away rather than
+    covered, and counting those as failures made the first attempt useless.
+    
+    Reintroducing the pin now fails that test.
+    
+    Verified across 128 states — 4 viewports x 4 guidebooks x 4 page-scroll
+    positions x 2 rail-scroll positions: 0 overlaps.
+    
+    * fix(tools): read whole HTML comments, not one line of them
+    
+    CodeQL flagged `py/bad-tag-filter` as high severity on `<!--.*-->`: the pattern
+    cannot match a comment containing a newline. The rule is aimed at HTML
+    sanitisation and this lint reads trusted repository Markdown, so it is not the
+    security hole the severity implies — but it named a real defect, and one this
+    contract has now produced three times.
+    
+    Every structural rule here is "what follows this label". A wrapped provenance
+    comment read as content answers those wrongly: the blockquote after
+    `**Agent returns:**` would appear not to follow it, and a clean page would
+    report a finding it does not have.
+    
+    `_rung` had the same shape and the worse failure. It returns None when no rung
+    matches, which reads as "no source declared" — so a wrapped rung would silently
+    disable the preview comparison it exists to declare, leaving the page green
+    while showing an excerpt nothing verifies. Failing open, again.
+    
+    Both now track the open comment across lines. Three cases pin it: a wrapped
+    comment between a label and its blockquote, a wrapped rung followed by a
+    deliberately drifted excerpt, and a preview carrying its own HTML comment —
+    several real templates do, and the fence that closes the block has to win over
+    a comment inside it.
+    
+    The pattern worth remembering: this is the third time a token wrapped by an
+    editor stopped being a token in this contract, after a backticked prohibited
+    term and a label inside a docstring. Anything parsing these files has to assume
+    its author's editor reflows.
+
+diff --git a/guides/AGENTS.md b/guides/AGENTS.md
+index b0d9938f..439078ba 100644
+--- a/guides/AGENTS.md
++++ b/guides/AGENTS.md
+@@ -21,12 +21,21 @@ the same change. The nav-ineligible set is pinned by its inventory test.
+ - Prefer in-tree link targets: links out of `guides/` render as GitHub blob URLs
+   and send readers off-site.
+ 
++## The guidebook step contract
++
++A guidebook step is a guide page carrying `order:` frontmatter inside a pack's
++guidebook, and every step must carry every obligation the contract enumerates.
++The contract is [`docs/guides/guidebook-step-contract.md`](../docs/guides/guidebook-step-contract.md)
++and `tools/lint-guidebook-steps.py` enforces it, reading its identifiers and
++label forms out of that file.
++
+ ## Essential commands
+ 
+ ```bash
+ python3 tools/validate_guides.py
+ python3 tools/check-guide-index.py
+ python3 tools/lint-guide-titles.py
++python3 tools/lint-guidebook-steps.py guides/<pack>
+ python3 tools/build-site.py
+ ```
+ 
+
+commit 0e1c1b04b0f7b46d9edaee319f6f194569816709
+Author: Author 1 [d04620]
+Date:   2026-08-20 01:56:42 -0500
+
+    fix(agents): restore the remaining obligations the simplification deleted (#1065)
+    
+    PR #1049 compressed nineteen AGENTS.md surfaces from 1666 lines to 616. #1056
+    repaired the privacy section it emptied; the other ~1000 deleted lines were never
+    audited. A full audit of them found twenty-two obligations that no linter, test,
+    schema, canonical document, or same-commit relocation asserted, plus three
+    surviving instructions the deletion had falsified.
+    
+    The two most consequential are structural siblings of the known privacy loss.
+    packs/AGENTS.local.md lost the carve-out permitting illustrative examples in
+    shipped pack content, and the rule that the same ordinal may be internal in one
+    file and illustrative in another -- so the pre-commit scan that file still
+    documents returns 1650 hits, including the sample RFC output in
+    governance-extras/JOURNEY.md and core/JOURNEY.md's docs/specs/data-export/, with
+    nothing left to say they are legitimate. packages/AGENTS.local.md lost the
+    converse: its prohibition on internal-governance ordinals in comments,
+    docstrings, argparse help and runtime messages went while the IETF exception
+    stayed, and the heading was renamed from one that states the rule to one that
+    names the topic. lint-guides-no-repo-only-refs.py never covered it -- that
+    scanner reads guides/**, and CI invokes it with no override.
+    
+    Also restored: three pack-authoring security rules (realpath canonicalisation,
+    the instruction-vs-data boundary for user-controlled local files, cross-config
+    confirmation), the .apm/ UTF-8 stream rule as a general requirement rather than
+    six per-pack test assertions, eval-harness coupling, the manual allowScripts
+    review that compensates for the deferred npm-allowscripts-enforcement check, two
+    profile invariants, the .apm/ spec-AC comment ban, package test-isolation and
+    release procedures, and the push-back, trust-internal-callers and
+    extract-on-second-caller rules in both the live root and the adopter seed. The
+    seed also regains the new-top-level-directory check the live root had kept.
+    
+    Three falsified instructions now agree with the tree. The risk-triggers marker
+    comment still told maintainers to copy the block into three documents and keep
+    all four byte-identical; ADR-0088 had since made the skill its only home, and a
+    copy fails the lint -- so the comment instructed a CI-failing action. Check 10g's
+    comment in lint-agents-md.py described the retired four-document contract rather
+    than the three SKILL.md paths rt_files holds. And two shipped skills quote
+    AGENTS.md's rule by name; the phrase existed in no AGENTS.md, so both citations
+    dangled.
+    
+    Proving the risk-trigger fix surfaced a test that could not fail.
+    test_noncanonical_homes_fail asserted a drift diagnostic while its fixture never
+    created the canonical source, so the "source must carry one complete block"
+    branch emitted the same marker and the assertion held with the guard disabled.
+    The fixture now creates the source; disabling the guard fails three subtests.
+    
+    Nothing retired was restored. The RFC routing for new top-level directories, the
+    README-pypi current-release assertion, the package-wide Engine-Change-RFC scope,
+    and vendor projection paths in shipped seeds were each retired by a later
+    decision with a stated reason, and are recorded in the spec's Boundaries.
+    
+    Line caps are unchanged. The restoration is ~90 lines across nineteen files and
+    every surface stayed inside its existing class cap -- root 86/120, core seed
+    79/100, packs/AGENTS.md 50/80, root local 49/60 -- so the progressive-disclosure
+    discipline #1049 installed is preserved rather than traded away for headroom.
+    
+    core 2.9.5 -> 2.9.6 and monorepo-extras 0.1.6 -> 0.1.7 for their seeds/** and
+    .apm/** content; agentbundle 0.38.2 -> 0.38.3 because the bundled authoring
+    scaffold is package data. No new linter, schema constraint, or test enforces a
+    restored prose rule; converting them to machine checks, and the latent
+    _profile_lint_one duplicate-name false positive the audit surfaced, are recorded
+    as follow-ups.
+    
+    Two audit verdicts were wrong and only the release-coupling gates revealed it,
+    both recorded in the spec rather than dropped: Gate G's CHANGELOG requirement is
+    ENFORCED by tests/roster/test_workspace_status_projection.py, and README-pypi's
+    current-release assertion is retired only from test_guide_typed_asides.py's gated
+    set while tests/roster/test_okf_catalogue_discovery.py still asserts it. Neither
+    had an AC, so no prose was restored for either.
+    
+    make build and make build-check pass, SAST/SCA included. make test has one
+    failure, tools/test_marketplace_envelope_parity.py::
+    test_resolved_layer_fails_loudly_when_the_package_is_unimportable, which is
+    pre-existing and environmental: agentbundle 0.38.1 is installed into pyenv
+    site-packages and shadows the worktree, so the finder resolves
+    agentbundle.build.main outside the tree under audit. Verified identical at base
+    0b7e5340 in a clean worktree with none of this change applied. The repository's
+    own rule already forbids the install that causes it; clearing it is machine state,
+    not a repository change.
+    
+    Spec: docs/specs/agents-md-lost-obligations/
+    
+    Engine-Change-RFC: n/a -- instruction-surface restoration. No agentbundle engine
+    behaviour changes; the package data under _data/catalogue-scaffold/ moves only
+    because packs/AGENTS.md and profiles/AGENTS.md are its sources.
+
+diff --git a/guides/AGENTS.md b/guides/AGENTS.md
+index db069291..b0d9938f 100644
+--- a/guides/AGENTS.md
++++ b/guides/AGENTS.md
+@@ -18,6 +18,9 @@ frontmatter, so no H1 leaves adopters without a page heading.
+ When deleting or renaming a page, delete its `guide-nav-baseline.toml` entry in
+ the same change. The nav-ineligible set is pinned by its inventory test.
+ 
++- Prefer in-tree link targets: links out of `guides/` render as GitHub blob URLs
++  and send readers off-site.
++
+ ## Essential commands
+ 
+ ```bash
+
+commit db5a4ed088fba4150c0afd192232c3c6e30c417a
+Author: Author 1 [d04620]
+Date:   2026-08-19 17:51:05 -0500
+
+    docs(agents): simplify every AGENTS.md surface into a map (#1049)
+    
+    * docs(agents): simplify every AGENTS.md surface into a map
+    
+    Turn the AGENTS.md hierarchy into progressive disclosure: root files carry a
+    map plus universal invariants, scoped files carry only action-changing deltas
+    for their directory, the work-loop skill owns workflow procedure, and linters
+    own mechanically knowable facts. Nineteen hand-authored surfaces go from 1666
+    to 616 lines; the live root is 83 lines and the adopter seed 74.
+    
+    Removed content is either owned elsewhere or now enforced. The enumerated
+    risk-trigger set lives only in the work-loop skill and the seed names that
+    skill instead of carrying a copy -- mode selection is unchanged, the same
+    triggers select the same light and full behaviour. Reviewer descriptions,
+    light/full implementation detail and the excuses table move to the owning
+    skill or to CONVENTIONS. Dependency-version tables leave the site AGENTS files
+    to their manifests. The tools/ Python policy, which nothing enforced, moves to
+    a new tools/AGENTS.md rather than being dropped. Vendor-specific projection
+    paths leave the shipped seed conventions, because contracts/adapter.toml
+    projects into seven different roots.
+    
+    tools/lint-agents-md.py gains four class caps (root 120, core seed 100, scoped
+    and local 80, examples 35), a scope-and-inheritance declaration anchored to
+    each file's first content line, markdown fragment resolution, scaffold-copy
+    byte equality, a vendor-projection-path ban in shipped seeds derived from
+    contracts/adapter.toml rather than hardcoded, and conservative parent/child
+    exact-duplication detection including against the repo root. Directory walks
+    now exclude node_modules, .git, dist and build at any depth; the previous
+    top-level-only exclusion was linting a vendored dependency. Every new guard
+    has a test that fails when the guard is removed.
+    
+    Two operational learnings are promoted out of the knowledge bank into
+    mechanism: the Makefile exports PYTHONDONTWRITEBYTECODE so stale __pycache__
+    stops failing catalogue verify's fresh-output build mid-run, and the
+    per-worktree bootstrap rule now says never to install this repo's own packages,
+    because PYTHONPATH already covers every gate, test root and CLI path. Knowledge
+    entry K-0046 is retired as actioned; K-0007, K-0011, K-0020 and K-0045 stay
+    because they are only partly addressed.
+    
+    core 2.9.1 -> 2.9.2 and agentbundle 0.38.1 -> 0.38.2. The agentbundle release
+    also carries the JOURNEY.md decisionGateIds change that shipped after the
+    0.38.1 tag without a bump, so it reaches PyPI here for the first time.
+    
+    No RFC or ADR was authored, at the owner's explicit direction. The frozen
+    work-loop-light-mode spec's acceptance criterion requiring the risk-trigger
+    block in four byte-identical homes now contradicts the tree; recording that
+    supersession is a deferred follow-up.
+    
+    Engine-Change-RFC: n/a -- instruction-surface simplification plus repository
+    lint work. No agentbundle engine behaviour changes; the package data under
+    _data/catalogue-scaffold/ moves only because packs/AGENTS.md and
+    profiles/AGENTS.md are its sources.
+    
+    * fix(agents): restore the two required markdown links in the core seed
+    
+    The seed simplification turned both of its relative links into inert backticked
+    paths, and dropped the docs/CONVENTIONS.md reference entirely.
+    packs/core/tests/pack/test_work_intake_surface.py asserts the seed plus its
+    footer carry exactly two relative link targets -- docs/architecture/overview.md
+    and docs/CONVENTIONS.md -- so that an adopter's agent can follow the pointer in
+    its own installed tree. Both files ship with the seed, so these are real links,
+    not dangling ones.
+    
+    Caught by Gate A-packs on PR #1049; the pack suites are part of `make test`,
+    which was not run locally before pushing.
+    
+    Engine-Change-RFC: n/a -- restores two links in seed content; no agentbundle
+    engine behaviour change.
+
+diff --git a/guides/AGENTS.md b/guides/AGENTS.md
+index 263e418d..db069291 100644
+--- a/guides/AGENTS.md
++++ b/guides/AGENTS.md
+@@ -1,96 +1,33 @@
+-# AGENTS.md — `guides/` (adopter-facing guide tree)
++# AGENTS.md — `guides/`
+ 
+-Source for every adopter guide published to `/agent-ready-repo/docs/guides/`.
+-Not installed into adopter repos — packs ship seeds; adopters read this on the web.
++Applies to `guides/`. Inherits the root `AGENTS.md`. Scope-specific deltas only.
+ 
+-Write and restructure pages with the `author-product-docs` skill.
++## Audience and publication
+ 
+-## Audience
++`guides/` is adopter-facing; `docs/guides/` is maintainer material. This tree is
++published by `tools/build-site.py`: writing a valid file is all publication and
++navigation require. Use the `author-product-docs` skill for authoring work.
+ 
+-`guides/` is adopters. `docs/guides/` is repo maintainers (CI, seeds, adapters,
+-internal tooling). Maintainer guidance written here ships to the public site.
++## Content traps
+ 
+-## Publication
++[`contracts/guide.schema.json`](../contracts/guide.schema.json) owns frontmatter;
++`additionalProperties: false` means new fields belong there first. Keep `title`
++and the leading body H1 identical: `_shared` guides ship without rendered
++frontmatter, so no H1 leaves adopters without a page heading.
+ 
+-`tools/build-site.py` mirrors this tree into the Starlight site on every Pages
+-build — writing the file is all that publishing requires.
++When deleting or renaming a page, delete its `guide-nav-baseline.toml` entry in
++the same change. The nav-ineligible set is pinned by its inventory test.
+ 
+-- `guides/<pack>/<kind>/<slug>.md` → `/docs/guides/<pack>/<kind>/<slug>/`
+-- `README.md` → the directory's index
+-- `slug:` frontmatter overrides path placement entirely
+-
+-## Frontmatter
+-
+-Required: `title`, `summary`, `pack`, `kind`. Optional: `slug`, `order`,
+-`journey`, `aliases`, `status`. Schema is `contracts/guide.schema.json` with
+-`additionalProperties: false` — add a field there first, and teach
+-`build-site.py` to strip it, or it leaks into the rendered page.
+-
+-`kind` (`tutorial` | `how-to` | `reference` | `explanation`) is a page contract,
+-not a directory choice — it records what the page does for the reader.
+-
+-`summary` is published: `build-site.py` maps it onto Starlight's `description`,
+-which becomes the page's `<meta name="description">`, its search snippet, and
+-the deck rendered under the title. Write it for a reader who has not opened the
+-page.
+-
+-**`title` and the body H1 must agree.** Starlight renders `title:` as the page
+-`<h1>`, so `build-site.py` strips a *leading* body H1 to avoid a second one.
+-Keep the H1 and make it match — `guides/_shared/**` ships verbatim into adopter
+-catalogues and bundles where frontmatter never renders, so a page with no H1
+-opens with no heading there. `tools/lint-guide-titles.py` fails CI on a
+-divergence, and on a body H1 that is not the first block (the build cannot strip
+-that one, so it renders as a second `<h1>`).
+-
+-## Navigation is generated
+-
+-`tools/build-site.py` collates this tree into an inventory, then projects it
+-into the sidebar. Writing the file is all that navigation requires — there is
+-no config to edit.
+-
+-- **Group labels and order** are declared in `site.toml`'s `[[guide_groups]]`
+-  (`dir` + `label`). **An entry is required for every directory, and an entry
+-  with no directory fails the same test** — delete a pack's entry when you
+-  delete the pack. The title-cased fallback is a safety net, not a supported path:
+-  it would render `iac-terraform` as "Iac Terraform" rather than its curated
+-  label.
+-- **`order`** sorts a page within its pack group **across kinds** — that is how
+-  a tutorial, a how-to, and an explanation form one reading sequence. Pages
+-  without it fall into kind buckets below the ordered run.
+-- **Labels** resolve `guide-nav-baseline.toml` → `title:` frontmatter →
+-  filename. An index page falling through to derivation reads `Overview`. The
+-  baseline is transitional: it froze the pre-generation labels so none
+-  regressed. Add `title:` to a page and delete its baseline entry — that
+-  deletion is the deliberate act, and the registry shrinks.
+-
+-## Traps
+-
+-- **Starlight itself does not fail the build on broken internal links** — but
+-  the repository does check them, after both sites are built, with
+-  `tools/check-rendered-site-links.py`. Run `make site-link-check` locally; CI
+-  runs the same checker in `.github/workflows/pages.yml`. Verify targets exist
+-  before linking rather than waiting for the gate.
+-- Links out of `guides/` become GitHub blob URLs — they send the reader off the
+-  site. Prefer an in-tree target.
+-- `AGENTS.md`, and any `README.md` more than one directory below `guides/`,
+-  are mirrored but never enter navigation — today that is the four
+-  `_shared/<kind>/` authoring templates, which address guide *authors*, not
+-  adopters. They stay reachable by URL. Each prints a `note` at build time.
+-- **The nav-ineligible set is pinned by a test.** Adding a section index below
+-  kind level (`<pack>/how-to/README.md`) fails
+-  `test_nav_ineligible_set_is_exactly_the_declared_exceptions`; update it and
+-  the spec's § Intent carve-out in the same change.
+-- **Renaming or deleting a page requires deleting its
+-  `guide-nav-baseline.toml` entry** in the same change, or the no-regression
+-  test fails with `labels or pages regressed: {'…': ('Label', '<ABSENT>')}`.
+-
+-## Verify
++## Essential commands
+ 
+ ```bash
+-python3 tools/validate_guides.py     # frontmatter + duplicate slugs
+-python3 tools/check-guide-index.py   # index coverage
+-python3 tools/lint-guide-titles.py   # title vs body H1
+-python3 tools/build-site.py          # mirror; inspect reported paths
++python3 tools/validate_guides.py
++python3 tools/check-guide-index.py
++python3 tools/lint-guide-titles.py
++python3 tools/build-site.py
+ ```
+ 
+-Build order for rendered checks: [`docs-site/AGENTS.md`](../docs-site/AGENTS.md) § Build.
++## Deeper pointers
++
++`site.toml` and `tools/build-site.py` own navigation and projection details. For
++rendered checks, follow [`docs-site/AGENTS.md` § Build](../docs-site/AGENTS.md#build).
+
+commit f5a2145b86f95704841d246be1a269d113b3b506
+Author: Author 1 [d04620]
+Date:   2026-08-17 16:48:36 -0500
+
+    docs(site): reconcile frozen site decisions, guidance, and provenance (#993)
+    
+    * docs(site): reconcile frozen site decisions, guidance, and provenance
+    
+    Implements docs/specs/site-contract-provenance-cleanup/spec.md.
+    
+    Frozen documents are annotated through their Status line only — one changed
+    line each, which is what the byte-level invariant asserts:
+    
+    - The Phase 4b spec records that its `/guides/<pack>/` docsUrl direction was
+      corrected by spec/marketing-docs-link-repair. ADR-0055 was already Accepted
+      when that spec shipped, so the annotation says plainly this is a correction of
+      an instruction contrary to the ADR, NOT a supersession of a decision made
+      there — the supersession carrier's own rationale ("the earlier document still
+      describes what was true when it shipped") does not hold here.
+    - ADR-0055 points forward to ADR-0085 for the palette and design-token
+      sub-decision only, in the ADR `partially amended` house form. ADR-0085 already
+      carried the backward pointer, so the pair is now two-way.
+    - The frozen starlight-migration spec points to ADR-0085 for its token-derivation
+      assertions, and records that its `starlight-migration-rfc` register anchor was
+      satisfied by RFC-0089.
+    
+    Living guidance stops making two false claims. Four surfaces carried them, not
+    two: guides/AGENTS.md and docs-site/AGENTS.md § Broken links each said the
+    repository has no link checker, while docs-site/AGENTS.md § Build and the
+    Makefile each claimed the local build order matches the workflow. CI actually
+    runs five steps with two build-site.py passes. All four now name
+    tools/check-rendered-site-links.py and distinguish the CI order from the local
+    `make site-link-check` sequence, with pages.yml canonical for CI.
+    
+    Register dispositions are verifications, not re-closures: commit 0455eea1 had
+    already closed web-docs-link-check-gate and orphaned its comment block, and that
+    block itself records that canonical closure verification belongs here. Its
+    pointer is normalised to the repository-relative spec path, and it now states
+    that it carries no {slug = ...} object and is not open membership.
+    `starlight-migration-rfc` is recorded as satisfied by RFC-0089 and deliberately
+    RETAINED: removing it would red lint-spec-status.py invariant (iv), whose
+    `(deferred:)` anchor lives in a frozen body this spec may not edit, and
+    [backlog].closed admits only kind = "defect". AC7's wording now describes that
+    disposition instead of asserting a removal that did not happen.
+    
+    Verification: full generation in order (generator, 47 marketing pages, 222 docs
+    pages) then the combined checker — 57833 links across 269 pages, clean. Docs
+    contrast passes in both themes. Reconciliation captured before the transaction
+    and after shows no new Type 1/2/3 inconsistency. No dependency added; npm ci
+    from lockfiles left no drift.
+    
+    Deferred: lint-build-docs-site-rfc-attribution — tools/lint-build.py still
+    credits the docs-site directory to ADR-0055 rather than RFC-0089. Outside every
+    task's Touches and covered by no acceptance criterion.
+    
+    Spec: docs/specs/site-contract-provenance-cleanup/spec.md
+    
+    * fix(site): correct AC9's route argument and widen the frozen scope
+    
+    Third review round. The AC9 fix reported in the previous round was never
+    actually applied — the plan still argued that the diff touches no generation
+    input, which is false: `guides/**` IS a generation input, mirrored by
+    build-site.py into docs-site/src/content/docs/, so editing guides/AGENTS.md does
+    change an emitted page (build/docs/guides/agents/index.html). The old wording
+    would also have passed for a guides/** change that ADDS a route.
+    
+    The argument is now the narrower true one: only a nav-ineligible mirrored page's
+    body changed, and no emitted path was added, removed, or renamed — evidenced by
+    the 269-route capture and the clean combined checker run, not inferred from the
+    file list.
+    
+    Also from review:
+    - The Starlight annotation scoped the supersession to AC5 and the token-import
+      description, omitting the § Boundaries Never-do entry at line 116 ("Fork
+      tokens.css — it is the canonical source in web/src/styles/"), which is exactly
+      an assertion ADR-0085 reverses. The `(…)` list reads as exhaustive, so the
+      omission understated the scope. Extended, and the two carriers split into
+      adjacent parentheticals per the ADR-0017 house pattern — still one changed line.
+    - The brief edit is required living-doc sync, not a bundled ride-along: moving
+      the queue entry falsified its Spec map preamble. Declared in T4's Touches.
+    - The CONVENTIONS third-shape gap is registered in
+      docs/product/findings/rfc-candidates.md rather than left in PR prose, which
+      rots. It records that this PR shipped the accurate annotation unlicensed
+      rather than amend a governance contract without an RFC.
+    
+    Spec: docs/specs/site-contract-provenance-cleanup/spec.md
+    
+    * fix(site): make the AC9 argument sound and drop an unlicensed pointer
+    
+    Fourth review round.
+    
+    The AC9 evidence was rename-blind. It rested on a post-change route count (269)
+    plus a clean link-checker run, but a rename preserves the count and a renamed
+    page nothing links to still passes the checker — so the artifact could not fail
+    for one of the three modes the criterion names. The argument is now path-level:
+    every generation-input entry in `git diff --name-status` is an `M`, with no `A`,
+    `D`, or `R`, so no mirrored source path moved. The route capture and checker run
+    are corroboration, not the argument.
+    
+    The generation-input list also read as an inventory while omitting
+    packs/*/README.md, docs/product/changelog.md, CONTRIBUTING.md, and site.toml. It
+    is now scoped as "the set this diff could plausibly touch", with
+    tools/build-site.py named as the authority.
+    
+    The RFC-0089 anchor pointer added to the frozen starlight-migration Status line
+    in the previous round is withdrawn. It cited a section (§ Intent) that does not
+    exist in that spec, and it matched neither licensed carrier: CONVENTIONS licenses
+    the non-supersession pointer for a slug that was DELETED leaving prose dangling,
+    whereas AC7 deliberately RETAINS this slug, so the trigger never fired — and it
+    named an RFC where the form names a closing spec. No acceptance criterion asked
+    for it. The palette supersession pointer, which AC2 does require, stands.
+    
+    AC8's baseline record named one pre-existing Type 2 finding; there are two. The
+    second, ci-gate-parallelization (ini-002), arrived with main 823cd174 after the
+    baseline capture and sits Shipped in the same ["ini-002".work].queue this change
+    edits, so it would otherwise be misattributed here.
+    
+    Also: the Makefile no longer restates CI's four-stage generation order — it
+    points at docs-site/AGENTS.md § Build, which owns that comparison, matching the
+    house pattern web/AGENTS.md already follows. The plan's changelog records the
+    implementation-stage corrections.
+    
+    Spec: docs/specs/site-contract-provenance-cleanup/spec.md
+
+diff --git a/guides/AGENTS.md b/guides/AGENTS.md
+index c62aae32..263e418d 100644
+--- a/guides/AGENTS.md
++++ b/guides/AGENTS.md
+@@ -65,8 +65,11 @@ no config to edit.
+ 
+ ## Traps
+ 
+-- **No link checker.** Starlight does not fail the build on broken internal
+-  links. Verify targets exist before linking.
++- **Starlight itself does not fail the build on broken internal links** — but
++  the repository does check them, after both sites are built, with
++  `tools/check-rendered-site-links.py`. Run `make site-link-check` locally; CI
++  runs the same checker in `.github/workflows/pages.yml`. Verify targets exist
++  before linking rather than waiting for the gate.
+ - Links out of `guides/` become GitHub blob URLs — they send the reader off the
+   site. Prefer an in-tree target.
+ - `AGENTS.md`, and any `README.md` more than one directory below `guides/`,
+
+commit 5b556ecd546a09b0e250182811b1073d67811da3
+Author: Author 1 [d04620]
+Date:   2026-08-14 22:37:39 -0500
+
+    fix(site): close measured rendering defects on both site surfaces (#942)
+    
+    * fix(site): close measured rendering defects on both site surfaces
+    
+    An in-session design review rendered the marketing site and the docs site at
+    1440x900 and 360/375/390/414 px in light and dark, and measured the output
+    rather than reading the source. It found 2 blockers, 7 majors and 8 minors;
+    this lands the mechanical subset — the items needing no new IA, no new
+    convention and no design direction.
+    
+    Three were floor breaches with observable failure:
+    
+    - 38 of 216 generated docs pages rendered two <h1> elements, usually with
+      divergent text ("Run an Audit" over "How-to: Run a frontend-engineering
+      audit"). build-site.py stripped the body H1 only on the frontmatter-injection
+      path; _strip_guide_metadata's docstring made keeping both the author's
+      problem. It now strips a *leading* H1 whenever frontmatter carries a title.
+    - Wide markdown tables scrolled horizontally but could not be reached by
+      keyboard (axe scrollable-region-focusable, serious). A rehype plugin wraps
+      each in a focusable region named after its section.
+    - The marketing home page scrolled sideways 114 px at 375 px, breaching the
+      invariant web/AGENTS.md sets. Root cause: .visually-hidden is
+      position:absolute with no positioned ancestor, so inside the 520 px adapter
+      table its box escaped the scroller's clip and laid out against the initial
+      containing block.
+    
+    The rest are visual-hierarchy defects of the same character — the intent was
+    already in the design system, the rendered page did not honour it: the hero
+    pushed its primary CTA ~450 px below the fold on a phone and offered two
+    equally-weighted CTAs; inline code was accent-tinted, turning reference prose
+    into a field of coloured chips; the footer carried three links; drawer rows
+    were 17 px tall; and the summary every guide author writes reached no rendered
+    page at all.
+    
+    Two defects surfaced while measuring rather than from the review: the
+    InstallTerminal copy button had been wearing the light-zone palette on the dark
+    terminal at 3.43:1 because its override block was inert (Astro scopes component
+    styles, so a parent's selector never matched the child's root element), and the
+    adapter table's scroll region took no focus.
+    
+    Guarding the fixes:
+    
+    - tools/lint-guide-titles.py fails CI when a guide's title and body H1 diverge,
+      or when a body H1 is not the first block (the build cannot strip that one).
+      It imports build-site.py's leading_h1 rather than re-deriving it, so the gate
+      and the generator cannot disagree about what a title is.
+    - tools/test_lint_guide_titles.py covers the lint and the generator transforms
+      that rewrite all 216 pages (33 assertions).
+    - web/src/test/rendered-output.test.ts asserts the invariants against built
+      output; pages.yml runs it after both builds.
+    
+    Nine guides had a title/H1 divergence. The H1s are reconciled to the title
+    rather than deleted: guides/_shared/** ships verbatim into adopter catalogues
+    and bundles where frontmatter never renders, so a deleted heading leaves those
+    files opening with nothing. Which of the two strings is the better title is an
+    editorial call, queued as guide-title-wording-review.
+    
+    Anchoring both the strip and the lint to a leading H1 is load-bearing: 42 `#`
+    lines across 14 guides are shell comments inside bash samples, and a free
+    search would promote one to a page title and silently delete it from the
+    sample.
+    
+    Measured after (baseline -> now): multi-h1 pages 38 -> 0; guide pages with
+    their own meta description 0 -> 46; hero primary CTA at 390x844 top ~1290 ->
+    bottom 499; scrollable-region-focusable on the wide-table guide 1-3 -> 0 at
+    four widths; drawer targets 17x49-87 px -> 44x335 px. Across both surfaces at
+    four phone widths: 1 px total body overflow (pre-existing sub-pixel), 0
+    serious/critical axe.
+    
+    Bundled fixes:
+    
+    - The InstallTerminal copy-button override block was inert; CopyButton now
+      exposes themable custom properties with the old values as fallbacks.
+    - tools/check-docs-contrast.py gained the two pairs this change creates.
+    - unist-util-visit was load-bearing but undeclared in docs-site/package.json.
+    
+    Deferred:
+    
+    - Ten follow-ups in workspace.toml [backlog].open under the dated header —
+      docs landing hub, sidebar tree, breadcrumbs, typed asides, summary backfill,
+      shared chrome, title wording, rehype unit tests, tap-target audit, design
+      principles.
+    - AC10 (body overflow + axe sweep) is verified manually; jsdom cannot measure
+      layout, so the committed harness does not assert it.
+    
+    Spec: docs/specs/tech-site-polish-batch/
+    
+    * fix(site): close review findings on the polish batch
+    
+    Second adversarial pass on the batch. Six blockers; five were real, and the
+    pattern behind them is worth naming: the records drifted from reality, and
+    rebasing onto #940 widened the gap.
+    
+    Code:
+    
+    - The lint checked for a stray (non-leading) body H1 only when there was no
+      leading one, and skipped frontmatterless guides entirely. Both cases still
+      produced a double <h1>: `# Alpha` followed later by `# A Second Real H1`
+      passed, as did a frontmatterless guide whose H1 followed a paragraph. The
+      stray scan now runs unconditionally, on both paths.
+    - tools/test_lint_guide_titles.py reported "3 passed" under pytest with a
+      deliberately falsified assertion — check() records failures without raising,
+      and the entry points were named test_*. Renamed to _run_*, and the docstring
+      no longer claims `make test` runs it (it doesn't; the docs workflow does).
+    - Setext detection fired on any `====` run, so an ASCII divider under a table
+      row would have failed CI on a file that renders correctly.
+    - The build's transform counters printed after the guide mirror but before the
+      changelog copies and after the pack-README copies, so 20 pack strips were
+      reported under a line labelled "guides" and later strips were not counted at
+      all. Moved to a whole-build total; dry-run now says so.
+    - web/src/test/rendered-output.test.ts had the early `return` its own header
+      forbids. Now `it.skipIf`.
+    
+    Four new lint cases cover the two closed holes and the divider.
+    
+    Records — every one of these said something that was not true:
+    
+    - The counts were measured before the rebase and never re-measured. #940 added
+      a guide, so 46 summary-declaring guides is 47, 216 built pages is 217, and
+      46/37 frontmatter/leading-H1 guides is 47/38.
+    - plan.md said two guides declare an explicit `description:`. None do; both
+      grep hits were body lines. The branch exists for a future one.
+    - The backlog register said the nine H1s "were deleted". They were reconciled
+      to match `title:` — deletion was explicitly rejected because guides/_shared/**
+      ships verbatim to adopters. A cold-start session would have read the opposite
+      of what shipped.
+    - AC10 was ticked against "0 overflow" while the recorded sweep found 1 px. The
+      measured residual is now stated with its page, viewport, and provenance
+      (pre-existing on one tutorial page at 375 px only).
+    - The spec claimed vitest 61/61; it is 60.
+    - The spec said reconciliation "always meant adopting the shorter of the two
+      strings". Two of the nine took the longer one.
+    - Stale pointers to astro.config.ts for a plugin that now lives in
+      src/plugins/, and a "red stub written before implementation" claim for tests
+      that were written after the lint in response to a review finding.
+    
+    Attribution correction to c9c4fc0b's message: CopyButton.astro is listed there
+    under `Bundled fixes:`. It does not meet the carve-out — it changes user-visible
+    rendering and adds a theming API to a shared primitive. It is in scope as AC10
+    work; its 3.43:1 pair was one of the two serious axe violations in AC10's
+    baseline.
+    
+    One reported blocker was not real: the spec and plan statuses were already
+    Shipped/Done in c9c4fc0b.
+    
+    Gates: vitest 60/60, lint-guide-titles tests 33 -> 37 assertions, lint 0,
+    check-rendered-site-links 0 (54,865 links across 264 pages), check-docs-contrast
+    0, lint-ruff 0, lint-spec-status 0. All ten ACs re-measured on the rebased tree.
+    
+    * fix(site): give the rendered-output and axe tests CI-sized timeouts
+    
+    Two timeout problems, both exposed the same way: nothing invoked
+    `npm test --prefix web` until this branch wired it into pages.yml, so no
+    budget in that suite had ever been measured against a GitHub runner.
+    
+    - `fixture-axe.test.ts`'s getting-started assertion carried 20s, set against a
+      developer machine. Its first CI run took 23.1s and timed out.
+    - The three whole-site scans added by this branch carried NO explicit budget,
+      so they ran on vitest's 5s default. They passed CI at 2.9s / 4.4s / 3.0s —
+      by luck. They parse all ~217 built pages, and on a loaded developer machine
+      AC1 alone took 18.5s. The first contended runner would have flaked them.
+    
+    Both now use 60s. That is ~2.5x the slowest observed CI figure and ~3x the
+    slowest local one: headroom for a cold or contended runner, still short enough
+    to fail fast on a real hang. No assertion changes.
+    
+    Worth stating plainly: the CI pass on the previous commit was not evidence
+    these budgets were sound. A green run at 2.9s against a 5s ceiling is a latent
+    flake, not a result.
+
+diff --git a/guides/AGENTS.md b/guides/AGENTS.md
+index 3a6b9402..c62aae32 100644
+--- a/guides/AGENTS.md
++++ b/guides/AGENTS.md
+@@ -29,6 +29,19 @@ Required: `title`, `summary`, `pack`, `kind`. Optional: `slug`, `order`,
+ `kind` (`tutorial` | `how-to` | `reference` | `explanation`) is a page contract,
+ not a directory choice — it records what the page does for the reader.
+ 
++`summary` is published: `build-site.py` maps it onto Starlight's `description`,
++which becomes the page's `<meta name="description">`, its search snippet, and
++the deck rendered under the title. Write it for a reader who has not opened the
++page.
++
++**`title` and the body H1 must agree.** Starlight renders `title:` as the page
++`<h1>`, so `build-site.py` strips a *leading* body H1 to avoid a second one.
++Keep the H1 and make it match — `guides/_shared/**` ships verbatim into adopter
++catalogues and bundles where frontmatter never renders, so a page with no H1
++opens with no heading there. `tools/lint-guide-titles.py` fails CI on a
++divergence, and on a body H1 that is not the first block (the build cannot strip
++that one, so it renders as a second `<h1>`).
++
+ ## Navigation is generated
+ 
+ `tools/build-site.py` collates this tree into an inventory, then projects it
+@@ -73,6 +86,7 @@ no config to edit.
+ ```bash
+ python3 tools/validate_guides.py     # frontmatter + duplicate slugs
+ python3 tools/check-guide-index.py   # index coverage
++python3 tools/lint-guide-titles.py   # title vs body H1
+ python3 tools/build-site.py          # mirror; inspect reported paths
+ ```
+ 
+
+commit 6426816e9e42887e72d7d29b9cb8e20ebfdd6b33
+Author: Author 1 [d04620]
+Date:   2026-08-07 10:51:34 -0500
+
+    feat(docs-site): generate the guides sidebar from the guides tree (#886)
+    
+    The sidebar was a hand-maintained 459-line list in docs-site/astro.config.ts
+    carrying 119 entries against 177 navigable files, so 58 published guide pages
+    were unreachable in navigation, and reading order could not be expressed.
+    
+    It is now generated in two layers: a collate pass emits one inventory record
+    per file with every awkward fact as a declared field, and a projection pass
+    turns records into Starlight groups. Group labels come from a new
+    [[guide_groups]] table in site.toml; the pre-generation labels are frozen in
+    guide-nav-baseline.toml so none regressed.
+    
+    A page's `order` frontmatter now sorts it within its pack group across
+    Diataxis kinds, so a tutorial, a how-to and an explanation can form one
+    reading path. Ships the first: three iac-terraform explanation pages on how
+    infrastructure work runs through the release loop, citing the-release-loop
+    rather than restating it.
+    
+    Also visible: kind buckets render in a consistent Tutorials/How-to/Reference/
+    Explanation order, moving buckets in 11 of 17 groups; and the four
+    _shared/<kind>/README.md authoring templates stay out of adopter navigation,
+    as they were before generation. Both remain reachable by URL.
+    
+    Implements: docs/specs/guides-sidebar-generation/spec.md
+
+diff --git a/guides/AGENTS.md b/guides/AGENTS.md
+new file mode 100644
+index 00000000..3a6b9402
+--- /dev/null
++++ b/guides/AGENTS.md
+@@ -0,0 +1,79 @@
++# AGENTS.md — `guides/` (adopter-facing guide tree)
++
++Source for every adopter guide published to `/agent-ready-repo/docs/guides/`.
++Not installed into adopter repos — packs ship seeds; adopters read this on the web.
++
++Write and restructure pages with the `author-product-docs` skill.
++
++## Audience
++
++`guides/` is adopters. `docs/guides/` is repo maintainers (CI, seeds, adapters,
++internal tooling). Maintainer guidance written here ships to the public site.
++
++## Publication
++
++`tools/build-site.py` mirrors this tree into the Starlight site on every Pages
++build — writing the file is all that publishing requires.
++
++- `guides/<pack>/<kind>/<slug>.md` → `/docs/guides/<pack>/<kind>/<slug>/`
++- `README.md` → the directory's index
++- `slug:` frontmatter overrides path placement entirely
++
++## Frontmatter
++
++Required: `title`, `summary`, `pack`, `kind`. Optional: `slug`, `order`,
++`journey`, `aliases`, `status`. Schema is `contracts/guide.schema.json` with
++`additionalProperties: false` — add a field there first, and teach
++`build-site.py` to strip it, or it leaks into the rendered page.
++
++`kind` (`tutorial` | `how-to` | `reference` | `explanation`) is a page contract,
++not a directory choice — it records what the page does for the reader.
++
++## Navigation is generated
++
++`tools/build-site.py` collates this tree into an inventory, then projects it
++into the sidebar. Writing the file is all that navigation requires — there is
++no config to edit.
++
++- **Group labels and order** are declared in `site.toml`'s `[[guide_groups]]`
++  (`dir` + `label`). **An entry is required for every directory, and an entry
++  with no directory fails the same test** — delete a pack's entry when you
++  delete the pack. The title-cased fallback is a safety net, not a supported path:
++  it would render `iac-terraform` as "Iac Terraform" rather than its curated
++  label.
++- **`order`** sorts a page within its pack group **across kinds** — that is how
++  a tutorial, a how-to, and an explanation form one reading sequence. Pages
++  without it fall into kind buckets below the ordered run.
++- **Labels** resolve `guide-nav-baseline.toml` → `title:` frontmatter →
++  filename. An index page falling through to derivation reads `Overview`. The
++  baseline is transitional: it froze the pre-generation labels so none
++  regressed. Add `title:` to a page and delete its baseline entry — that
++  deletion is the deliberate act, and the registry shrinks.
++
++## Traps
++
++- **No link checker.** Starlight does not fail the build on broken internal
++  links. Verify targets exist before linking.
++- Links out of `guides/` become GitHub blob URLs — they send the reader off the
++  site. Prefer an in-tree target.
++- `AGENTS.md`, and any `README.md` more than one directory below `guides/`,
++  are mirrored but never enter navigation — today that is the four
++  `_shared/<kind>/` authoring templates, which address guide *authors*, not
++  adopters. They stay reachable by URL. Each prints a `note` at build time.
++- **The nav-ineligible set is pinned by a test.** Adding a section index below
++  kind level (`<pack>/how-to/README.md`) fails
++  `test_nav_ineligible_set_is_exactly_the_declared_exceptions`; update it and
++  the spec's § Intent carve-out in the same change.
++- **Renaming or deleting a page requires deleting its
++  `guide-nav-baseline.toml` entry** in the same change, or the no-regression
++  test fails with `labels or pages regressed: {'…': ('Label', '<ABSENT>')}`.
++
++## Verify
++
++```bash
++python3 tools/validate_guides.py     # frontmatter + duplicate slugs
++python3 tools/check-guide-index.py   # index coverage
++python3 tools/build-site.py          # mirror; inspect reported paths
++```
++
++Build order for rendered checks: [`docs-site/AGENTS.md`](../docs-site/AGENTS.md) § Build.

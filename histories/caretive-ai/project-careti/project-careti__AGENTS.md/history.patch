@@ -1,0 +1,585 @@
+commit e9092921214f7c6e5feae600cf4a065597ef3578
+Author: Author 1 [d7064f]
+Date:   2026-01-30 05:10:08 +0900
+
+    refactor(desktop): packages/app → desktop/ 이동 및 빌드 설정 정리
+    
+    - Tauri 앱을 desktop/으로 이동
+    - tauri.conf.json 경로 수정
+    - lib.rs에 __is_standalone__, clineClientId 주입
+    - .gitignore에 desktop/src-tauri/target/, desktop/node_modules/ 추가
+    - .vscodeignore에 desktop/** 추가 (vsix 제외)
+    - 컨텍스트 문서 정리
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index de03bdb..1dc227b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -14,7 +14,47 @@
+ - 컴파일: `npm run compile`
+ - CLI 컴파일: `npm run compile-cli` (Go 바이너리 빌드)
+ - 패키지: `npm run package`
+-- 테스트: `npm run test:unit`, `npm run test:integration`, `npm run test:webview`
++
++## Desktop (Tauri)
++
++**주의**: 루트에서 `npm run dev:webview` 실행 중이면 포트 충돌!
++
++```bash
++# 기존 vite 종료 (필수)
++pkill -f "npm run dev:webview"
++
++# 실행
++cd desktop
++npm run tauri dev      # 개발 모드
++npm run tauri build    # 프로덕션 빌드
++```
++
++상세 문서: `desktop/AGENTS.md`, `desktop/.agents/context/`
++
++# Testing (자동 테스트)
++
++## 테스트 명령어
++| 명령어 | 설명 |
++|--------|------|
++| `npm run test:unit` | 백엔드 유닛 테스트 (mocha) |
++| `npm run test:webview` | 웹뷰 테스트 (vitest) |
++| `npm run test:report` | 전체 테스트 실행 및 요약 보고서 |
++| `npm run test:report:json` | JSON 형식 테스트 결과 (AI 파싱용) |
++
++## AI 테스트 실행 가이드
++1. 코드 변경 후 `npm run test:report:json` 실행
++2. JSON 출력에서 `status` 필드 확인 (`pass` 또는 `fail`)
++3. 실패 시 `resultsDir` 경로에서 상세 로그 확인
++
++## 주요 테스트 파일 위치
++- Proto 변환 테스트: `src/shared/proto-conversions/models/__tests__/`
++- API Configuration 테스트: `src/shared/proto-conversions/models/__tests__/api-*.test.ts`
++- StateManager 테스트: `src/shared/proto-conversions/models/__tests__/state-manager-api-config.test.ts`
++- 웹뷰 테스트: `webview-ui/src/**/__tests__/`
++
++## 현재 테스트 상태 (2026-01-29)
++- Unit: 769+ passing, 7 failing (VRM/Vision 관련)
++- Webview: 140+ passing, 7 failing (i18n 조사 처리)
+ 
+ # CLI Testing
+ 
+@@ -85,6 +125,21 @@ cd cli && go test ./e2e/... -v -run TestInteractive  # 특정 테스트만
+ ├── workflows/
+ ├── skills/
+ └── hooks/
++
++# Source Code Structure
++src/                        # Cline 원본 소스 (보호)
++careti-src/                 # Careti 전용 확장 소스
++cli/                        # Go 기반 CLI (Cline 원본)
++cli-careti/                 # Careti CLI (Node.js)
++standalone/                 # CLI용 VS Code 스텁 런타임
++desktop/                    # Tauri 데스크톱 앱 (독립)
++├── src/                   # 프론트엔드 (아바타 UI 등)
++├── src-tauri/             # Rust 백엔드
++│   ├── Cargo.toml
++│   ├── tauri.conf.json
++│   └── src/main.rs
++├── package.json
++└── vite.config.js
+ ```
+ 
+ # Skills
+
+commit 2ac6f967c2ca17c895d3ecf7decca4384c508655
+Author: Author 1 [d7064f]
+Date:   2026-02-05 00:24:11 +0900
+
+    feat(cli): complete CLI improvements with tests and telemetry
+    
+    CLI Core:
+    - Agent/Chatbot mode implementation
+    - Headless/Yolo mode improvements
+    - EOF reconnection for interactive mode
+    - Input handler improvements
+    
+    CLI Tests (new):
+    - cli/e2e/agent_mode_test.go
+    - cli/e2e/cli_behavior_test.go
+    - cli/e2e/cli_output_test.go
+    - cli/e2e/interactive_mode_test.go
+    - cli/pkg/cli/task/manager_agent_test.go
+    
+    CLI Telemetry (new):
+    - cli/pkg/telemetry/events.go
+    - cli/pkg/telemetry/telemetry.go
+    
+    Docs:
+    - Update CLAUDE.md, AGENTS.md with CLI testing docs
+    - Update careti-docs feature specs
+    - Add work logs for CLI agent mode
+    
+    Build:
+    - Update esbuild.mjs, build-cli.sh
+    - Add test scripts (hostbridge, naver-rate-limit)
+    
+    i18n:
+    - Update welcome locale files
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1a41d0f..de03bdb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -12,9 +12,37 @@
+ # Operations
+ - Proto 갱신: `npm run protos`, `npm run protos-go` (proto 변경 시 순서대로 실행)
+ - 컴파일: `npm run compile`
++- CLI 컴파일: `npm run compile-cli` (Go 바이너리 빌드)
+ - 패키지: `npm run package`
+ - 테스트: `npm run test:unit`, `npm run test:integration`, `npm run test:webview`
+ 
++# CLI Testing
++
++## 테스트 실행
++```bash
++cd cli && go test ./e2e/... -v           # 모든 E2E 테스트
++cd cli && go test ./e2e/... -v -short    # 빠른 테스트만 (통합 테스트 스킵)
++cd cli && go test ./e2e/... -v -run TestInteractive  # 특정 테스트만
++```
++
++## 테스트 구조 (cli/e2e/)
++| 파일 | 설명 |
++|-----|------|
++| `helpers_test.go` | 테스트 유틸리티 (바이너리 경로, gRPC 헬퍼 등) |
++| `cli_behavior_test.go` | CLI 동작 검증 (플래그, 명령어 구조) |
++| `cli_output_test.go` | 출력 형식 검증 |
++| `interactive_mode_test.go` | Interactive/Yolo 모드 동작 |
++| `start_list_test.go` | 인스턴스 시작/목록 테스트 |
++
++## 주요 테스트 시나리오
++- **Interactive 모드**: 스트림 EOF 시 재연결, 프로세스 계속 실행
++- **Yolo/Headless 모드**: 완료 후 종료, followup ask를 완료로 처리
++- **스트림 재연결**: `handleStateStream`, `handlePartialMessageStream`의 EOF 처리
++
++## 테스트 전제조건
++- `npm run compile-cli` 실행 필요
++- 통합 테스트는 실행 중인 cline-core 인스턴스 필요 (없으면 skip)
++
+ # Conventions
+ - **항상 한국어로 응답**합니다.
+ - **사전지식 의존 금지**: 작업 전 위의 필수 파일들을 먼저 읽습니다.
+
+commit b667c0a6d725dc15a2484e5284d0770c7a815232
+Author: Author 1 [d7064f]
+Date:   2026-01-27 01:26:06 +0900
+
+    fix(rebrand): complete Caret → Careti import path migration
+    
+    - Fix all import paths from Caret* to Careti* files
+    - Add missing RequestStartRow and ExpandHandle components
+    - Fix export name references (useCaretState, useCaretI18nContext)
+    - Update locale files for rebrand
+    - Various build fixes for Careti rebrand completion
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7a6c14c..1a41d0f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -21,6 +21,20 @@
+ - TDD: Integration 테스트 우선 → 최소 구현 → 리팩터.
+ - 브랜드/경로/표기 계산은 `careti-src/utils/brand-utils.ts`를 사용합니다.
+ 
++# Work Logs (작업 로그)
++
++작업 로그는 parent의 `docs-work-logs/luke/project-careti/` 폴더에 기록합니다.
++
++## 규칙
++- **파일명 형식**: `YYYYMMDD-{번호}-{주제}.md` (예: `20260124-20-opencode-tool-complete-port.md`)
++- **폴더 구조**: `todo/`, `doing/`, `done/`
++- **날짜 기록**: 각 작업 단계마다 날짜 기록 (일간/주간/월간 요약용)
++- **언어**: 한국어 선호
++
++## 참조
++- `docs-work-logs/AGENTS.md` - 작업 로그 저장소 가이드
++- `docs-work-logs/.agents/context/agents-rules.json` - 상세 규칙
++
+ # Boundaries
+ - 보호 디렉토리(`src/`, `webview-ui/` 등)에 신규 파일 추가 시 파일 상단에 `// CARETI MODIFICATION:` 표기.
+ - Cline 원본 파일 수정은 최소 침습 원칙(1~3줄)과 `// CARETI MODIFICATION:` 주석을 준수.
+
+commit e341d4350a46870f703f51f9ef64f0a8f05886d2
+Author: Author 1 [d7064f]
+Date:   2026-01-23 01:20:47 +0900
+
+    feat(rebrand): Caret → Careti 브랜드 전환 (#26)
+    
+    - 디렉토리 리네임: caret-src → careti-src, caret-scripts → careti-scripts
+    - 클래스/타입명 변경: CaretMode → CaretiMode, CaretGlobalManager → CaretiGlobalManager
+    - 상수명 변경: CARET_MODE → CARETI_MODE
+    - i18n 번역 키 추가: apiSetup, community, footer (전 언어)
+    - 시스템 프롬프트: "You are Caret" → "You are Careti"
+    - locale 파일 브랜드명 통일
+    
+    Co-authored-by: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index baa513f..7a6c14c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,5 +1,5 @@
+ # Project Overview
+-- Caret: Cline 기반 포크이며, 핵심은 유지하고 caret-src/로 확장합니다.
++- Careti: Cline 기반 포크이며, 핵심은 유지하고 careti-src/로 확장합니다.
+ - 이중 디렉토리: `.agents/` (AI용, 토큰 최적화), `.users/` (사람용, 상세 설명)
+ 
+ # IMPORTANT: 세션 시작 시 필수 작업
+@@ -19,11 +19,11 @@
+ - **항상 한국어로 응답**합니다.
+ - **사전지식 의존 금지**: 작업 전 위의 필수 파일들을 먼저 읽습니다.
+ - TDD: Integration 테스트 우선 → 최소 구현 → 리팩터.
+-- 브랜드/경로/표기 계산은 `caret-src/utils/brand-utils.ts`를 사용합니다.
++- 브랜드/경로/표기 계산은 `careti-src/utils/brand-utils.ts`를 사용합니다.
+ 
+ # Boundaries
+-- 보호 디렉토리(`src/`, `webview-ui/` 등)에 신규 파일 추가 시 파일 상단에 `// CARET MODIFICATION:` 표기.
+-- Cline 원본 파일 수정은 최소 침습 원칙(1~3줄)과 `// CARET MODIFICATION:` 주석을 준수.
++- 보호 디렉토리(`src/`, `webview-ui/` 등)에 신규 파일 추가 시 파일 상단에 `// CARETI MODIFICATION:` 표기.
++- Cline 원본 파일 수정은 최소 침습 원칙(1~3줄)과 `// CARETI MODIFICATION:` 주석을 준수.
+ - `.cline` 백업 파일 생성 규칙은 **deprecated** (새로 만들지 않음).
+ - `work-logs`는 사용자가 요청하지 않는 한 언급/수정하지 않습니다.
+ 
+@@ -56,4 +56,4 @@
+ 
+ # Model List Documentation
+ - **자동 업데이트**: `npm run models:generate` 실행
+-- **스크립트**: `caret-scripts/build/generate-support-model-list.js`
++- **스크립트**: `careti-scripts/build/generate-support-model-list.js`
+
+commit 8ef0271d15d97bb97793ad52f89b949266d09789
+Author: Author 1 [d7064f]
+Date:   2026-01-23 01:18:08 +0900
+
+    feat(rebrand): Caret → Careti 브랜드 전환
+    
+    - 디렉토리 리네임: caret-src → careti-src, caret-scripts → careti-scripts
+    - 클래스/타입명 변경: CaretMode → CaretiMode, CaretGlobalManager → CaretiGlobalManager
+    - 상수명 변경: CARET_MODE → CARETI_MODE
+    - i18n 번역 키 추가: apiSetup, community, footer (전 언어)
+    - 시스템 프롬프트: "You are Caret" → "You are Careti"
+    - locale 파일 브랜드명 통일
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index baa513f..7a6c14c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,5 +1,5 @@
+ # Project Overview
+-- Caret: Cline 기반 포크이며, 핵심은 유지하고 caret-src/로 확장합니다.
++- Careti: Cline 기반 포크이며, 핵심은 유지하고 careti-src/로 확장합니다.
+ - 이중 디렉토리: `.agents/` (AI용, 토큰 최적화), `.users/` (사람용, 상세 설명)
+ 
+ # IMPORTANT: 세션 시작 시 필수 작업
+@@ -19,11 +19,11 @@
+ - **항상 한국어로 응답**합니다.
+ - **사전지식 의존 금지**: 작업 전 위의 필수 파일들을 먼저 읽습니다.
+ - TDD: Integration 테스트 우선 → 최소 구현 → 리팩터.
+-- 브랜드/경로/표기 계산은 `caret-src/utils/brand-utils.ts`를 사용합니다.
++- 브랜드/경로/표기 계산은 `careti-src/utils/brand-utils.ts`를 사용합니다.
+ 
+ # Boundaries
+-- 보호 디렉토리(`src/`, `webview-ui/` 등)에 신규 파일 추가 시 파일 상단에 `// CARET MODIFICATION:` 표기.
+-- Cline 원본 파일 수정은 최소 침습 원칙(1~3줄)과 `// CARET MODIFICATION:` 주석을 준수.
++- 보호 디렉토리(`src/`, `webview-ui/` 등)에 신규 파일 추가 시 파일 상단에 `// CARETI MODIFICATION:` 표기.
++- Cline 원본 파일 수정은 최소 침습 원칙(1~3줄)과 `// CARETI MODIFICATION:` 주석을 준수.
+ - `.cline` 백업 파일 생성 규칙은 **deprecated** (새로 만들지 않음).
+ - `work-logs`는 사용자가 요청하지 않는 한 언급/수정하지 않습니다.
+ 
+@@ -56,4 +56,4 @@
+ 
+ # Model List Documentation
+ - **자동 업데이트**: `npm run models:generate` 실행
+-- **스크립트**: `caret-scripts/build/generate-support-model-list.js`
++- **스크립트**: `careti-scripts/build/generate-support-model-list.js`
+
+commit fa0afdec54b1eee5de72e6ad3bb6511fa89b1c68
+Author: Author 1 [d7064f]
+Date:   2026-01-16 09:52:36 +0900
+
+    feat(F06): M02 Phase 2 - 이중 디렉토리 아키텍처 및 Skills 시스템
+    
+    ## 이중 디렉토리 아키텍처
+    - `.agents/` (AI용)과 `.users/` (사람용) 완전 분리
+    - `.agents/workflows/` 및 `workflows/atoms/` 구조 도입
+    - 레거시 경로 폴백 지원 (.agents/context-for-user/, .agents/context/workflows/)
+    - agents-rules.json을 SoT로 확립, caret-rules.json 제거
+    
+    ## Skills 시스템
+    - use_skill 도구 및 UseSkillToolHandler 추가
+    - skills.ts 타입 정의 및 프롬프트 컴포넌트 추가
+    - .agents/skills/ 표준 경로 지원
+    
+    ## 기타 개선
+    - CLAUDE.md 에이전트 진입점 추가
+    - 시스템 프롬프트에 아키텍처 사상 주입
+    - 테스트 및 문서 업데이트
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 605c592..baa513f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,6 +1,13 @@
+ # Project Overview
+ - Caret: Cline 기반 포크이며, 핵심은 유지하고 caret-src/로 확장합니다.
+-- SoT: `.agents/context/caret-rules.json`을 **세션 시작 시 반드시** 읽고, 필요 시 `.agents/context/workflows/`를 온디맨드로 로드합니다.
++- 이중 디렉토리: `.agents/` (AI용, 토큰 최적화), `.users/` (사람용, 상세 설명)
++
++# IMPORTANT: 세션 시작 시 필수 작업
++**아래 파일들을 반드시 먼저 읽어주세요:**
++1. `.agents/context/agents-rules.json` - 프로젝트 핵심 규칙 (SoT)
++2. `.agents/context/ai-work-index.yaml` - 작업 유형별 워크플로우 인덱스
++
++필요 시 `.agents/workflows/`에서 관련 워크플로우를 온디맨드로 로드합니다.
+ 
+ # Operations
+ - Proto 갱신: `npm run protos`, `npm run protos-go` (proto 변경 시 순서대로 실행)
+@@ -10,7 +17,7 @@
+ 
+ # Conventions
+ - **항상 한국어로 응답**합니다.
+-- **사전지식 의존 금지**: 작업 전 `.agents/context/caret-rules.json` 및 관련 문서를 먼저 읽습니다.
++- **사전지식 의존 금지**: 작업 전 위의 필수 파일들을 먼저 읽습니다.
+ - TDD: Integration 테스트 우선 → 최소 구현 → 리팩터.
+ - 브랜드/경로/표기 계산은 `caret-src/utils/brand-utils.ts`를 사용합니다.
+ 
+@@ -20,6 +27,24 @@
+ - `.cline` 백업 파일 생성 규칙은 **deprecated** (새로 만들지 않음).
+ - `work-logs`는 사용자가 요청하지 않는 한 언급/수정하지 않습니다.
+ 
++# Directory Structure (Dual-directory Architecture)
++```
++.agents/                    # AI용 (영어, 토큰 최적화)
++├── context/               # 시스템 규칙 (JSON/YAML)
++│   ├── agents-rules.json   # 메인 규칙 파일 (SoT) ← 필수 읽기
++│   └── ai-work-index.yaml  # 작업 인덱스 ← 필수 읽기
++├── workflows/             # 작업 워크플로우 (온디맨드)
++│   └── atoms/             # 재사용 가능한 빌딩 블록
++├── skills/
++└── hooks/
++
++.users/                     # 사람용 (한국어, 상세)
++├── context/               # 프로젝트 컨텍스트 (Markdown)
++├── workflows/
++├── skills/
++└── hooks/
++```
++
+ # Skills
+ - 표준 경로: `.agents/skills/<skill>/SKILL.md`
+ - 호환 링크: `.github/skills`, `.claude/skills`
+@@ -30,6 +55,5 @@
+ - 토큰/비밀정보는 로그/문서에 남기지 않습니다.
+ 
+ # Model List Documentation
+-- **자동 업데이트**: `npm run models:generate` 실행 → `caret-docs/development/support-model-list.md`, `caret-docs/development/support-model-list.en.mdx` 자동 생성
++- **자동 업데이트**: `npm run models:generate` 실행
+ - **스크립트**: `caret-scripts/build/generate-support-model-list.js`
+-- **프로바이더 수 확인**: 스크립트 실행 시 콘솔에 표시됨
+
+commit f8e6b986f284cf213c0da38153c92ca2f92e49ee
+Author: Author 1 [d7064f]
+Date:   2026-01-14 07:11:44 +0900
+
+    feat(M02): Phase 1 완료 - 컨텍스트 분리 구현
+    
+    - ContextSeparator 클래스 구현
+    - context-for-user 템플릿 구조 생성
+    - /init 명령 수정 (agents-init.ts)
+    - AI 프롬프트 빌더 수정 (user_instructions.ts)
+    - 시스템 컨텍스트(JSON)와 사용자 컨텍스트(Markdown) 분리
+    - 형식 분리 원칙 적용 (토큰 최적화)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7d693a9..605c592 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -28,3 +28,8 @@
+ # MCP
+ - MCP 설정은 프로젝트의 표준 설정(브랜드 유틸/설정 파일)을 따릅니다.
+ - 토큰/비밀정보는 로그/문서에 남기지 않습니다.
++
++# Model List Documentation
++- **자동 업데이트**: `npm run models:generate` 실행 → `caret-docs/development/support-model-list.md`, `caret-docs/development/support-model-list.en.mdx` 자동 생성
++- **스크립트**: `caret-scripts/build/generate-support-model-list.js`
++- **프로바이더 수 확인**: 스크립트 실행 시 콘솔에 표시됨
+
+commit 63f330f13ead611fcb251c55d75536d365449d11
+Author: Author 1 [d7064f]
+Date:   2025-12-30 02:48:30 +0900
+
+    chore: sync caret updates
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d84287b..7d693a9 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,40 +1,30 @@
+-# AGENTS.md
++# Project Overview
++- Caret: Cline 기반 포크이며, 핵심은 유지하고 caret-src/로 확장합니다.
++- SoT: `.agents/context/caret-rules.json`을 **세션 시작 시 반드시** 읽고, 필요 시 `.agents/context/workflows/`를 온디맨드로 로드합니다.
+ 
+-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++# Operations
++- Proto 갱신: `npm run protos`, `npm run protos-go` (proto 변경 시 순서대로 실행)
++- 컴파일: `npm run compile`
++- 패키지: `npm run package`
++- 테스트: `npm run test:unit`, `npm run test:integration`, `npm run test:webview`
+ 
+-## 🤖 Agent Configuration
+-```json
+-{
+-    "auto_read_paths": [
+-        ".caretrules/caret-rules.json"
+-    ],
+-    "instruction": "Read .caretrules/caret-rules.json first. It contains the project rules and an index of workflows. Read specific workflow files ON DEMAND as needed. ALWAYS communicate with the user in Korean (한글)."
+-}
+-```
++# Conventions
++- **항상 한국어로 응답**합니다.
++- **사전지식 의존 금지**: 작업 전 `.agents/context/caret-rules.json` 및 관련 문서를 먼저 읽습니다.
++- TDD: Integration 테스트 우선 → 최소 구현 → 리팩터.
++- 브랜드/경로/표기 계산은 `caret-src/utils/brand-utils.ts`를 사용합니다.
+ 
+-## ⚠️ Critical Instruction
+-**DO NOT rely on pre-trained knowledge or assumptions.**
+-**ALWAYS** read `.caretrules/caret-rules.json` at the start of the session. It is the **SINGLE SOURCE OF TRUTH** for:
+-- Project Identity & Philosophy
+-- Merge Strategy (Phase 0, Hybrid Pattern)
+-- Architecture Rules (L1-L3 Levels)
+-- Development Framework (Tech Stack, TDD)
+-- AI Workflow & Forbidden Actions
++# Boundaries
++- 보호 디렉토리(`src/`, `webview-ui/` 등)에 신규 파일 추가 시 파일 상단에 `// CARET MODIFICATION:` 표기.
++- Cline 원본 파일 수정은 최소 침습 원칙(1~3줄)과 `// CARET MODIFICATION:` 주석을 준수.
++- `.cline` 백업 파일 생성 규칙은 **deprecated** (새로 만들지 않음).
++- `work-logs`는 사용자가 요청하지 않는 한 언급/수정하지 않습니다.
+ 
+-## 🧩 Cline 소스 수정 메모
+-- `.cline` 백업 파일 생성 규칙은 **deprecated** 입니다(새로 만들지 않습니다).
+-- 보호 디렉토리(`src/`, `webview-ui/` 등) 내에 불가피하게 신규 파일을 추가해야 한다면(예: 테스트), 파일 상단에 `// CARET MODIFICATION:`으로 Caret 추가 파일임을 표기합니다.
++# Skills
++- 표준 경로: `.agents/skills/<skill>/SKILL.md`
++- 호환 링크: `.github/skills`, `.claude/skills`
++- 사용자가 스킬을 지정하거나 요청이 스킬 설명과 일치하면 해당 스킬을 우선 사용합니다.
+ 
+-## 🗂 work-logs
+-- `work-logs` 디렉토리는 상태/변경 질문 없이 무시합니다(사용자가 명시적으로 요청한 경우에만 언급).
+-
+-## 🪪 Branding Utilities (필수)
+-- 브랜드명/표기/규칙을 사용할 때는 반드시 **공용 유틸**을 호출합니다.
+-  - TypeScript/Extension: `caret-src/utils/brand-utils.ts`
+-  - Go/CLI: `cli/pkg/common/branding.go`
+-- 문자열로 `Caret`, `Cline` 등을 직접 적지 말고 해당 헬퍼를 통해 계산하세요. B2B 브랜드 분기(BR rename)가 있을 때 여기만 수정하면 되도록 유지해야 합니다.
+-
+-## 🧬 Proto Generation (필수)
+-- **TypeScript/Node 층**: `npm run protos` (`caret-scripts/build/build-proto.mjs`)로만 `src/generated/**`, `src/shared/proto/**`를 갱신합니다. 수동 편집 금지.
+-- **Go/CLI 층**: `npm run protos-go` (`scripts/build-go-proto.mjs`)가 `src/generated/grpc-go/**`를 재생성합니다. CLI 테스트 전에 항상 이 스크립트를 다시 돌려 최신 상태를 맞춥니다.
+-- 프로토 정의(`proto/**`)를 수정했다면 위 두 스크립트를 순차 실행하고 린트/테스트 로그를 문서(D-섹션 체크리스트)에 남겨야 합니다.
++# MCP
++- MCP 설정은 프로젝트의 표준 설정(브랜드 유틸/설정 파일)을 따릅니다.
++- 토큰/비밀정보는 로그/문서에 남기지 않습니다.
+
+commit 83ce1412b232f3897019e858f547937e43d7196b
+Author: Author 1 [d7064f]
+Date:   2025-12-26 18:50:09 +0900
+
+    chore: stabilize caret build scripts
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b222bfb..d84287b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -25,6 +25,9 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ - `.cline` 백업 파일 생성 규칙은 **deprecated** 입니다(새로 만들지 않습니다).
+ - 보호 디렉토리(`src/`, `webview-ui/` 등) 내에 불가피하게 신규 파일을 추가해야 한다면(예: 테스트), 파일 상단에 `// CARET MODIFICATION:`으로 Caret 추가 파일임을 표기합니다.
+ 
++## 🗂 work-logs
++- `work-logs` 디렉토리는 상태/변경 질문 없이 무시합니다(사용자가 명시적으로 요청한 경우에만 언급).
++
+ ## 🪪 Branding Utilities (필수)
+ - 브랜드명/표기/규칙을 사용할 때는 반드시 **공용 유틸**을 호출합니다.
+   - TypeScript/Extension: `caret-src/utils/brand-utils.ts`
+
+commit 873eb924b80f195c05934fe8bbefa4a528ebc7e3
+Author: Author 1 [d7064f]
+Date:   2025-12-16 19:11:05 +0900
+
+    Caret Rule과 개발 문서 수정, Ask레이스 경합 문제 해결,
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2d0b19f..b222bfb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -21,6 +21,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ - Development Framework (Tech Stack, TDD)
+ - AI Workflow & Forbidden Actions
+ 
++## 🧩 Cline 소스 수정 메모
++- `.cline` 백업 파일 생성 규칙은 **deprecated** 입니다(새로 만들지 않습니다).
++- 보호 디렉토리(`src/`, `webview-ui/` 등) 내에 불가피하게 신규 파일을 추가해야 한다면(예: 테스트), 파일 상단에 `// CARET MODIFICATION:`으로 Caret 추가 파일임을 표기합니다.
++
+ ## 🪪 Branding Utilities (필수)
+ - 브랜드명/표기/규칙을 사용할 때는 반드시 **공용 유틸**을 호출합니다.
+   - TypeScript/Extension: `caret-src/utils/brand-utils.ts`
+
+commit dd03827271436957bab34f91e51ae41f54c18baa
+Author: Author 1 [d7064f]
+Date:   2025-11-28 20:20:18 +0900
+
+    feat(main): Cline v3.38.2 브랜치 병합
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..2d0b19f
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,33 @@
++# AGENTS.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## 🤖 Agent Configuration
++```json
++{
++    "auto_read_paths": [
++        ".caretrules/caret-rules.json"
++    ],
++    "instruction": "Read .caretrules/caret-rules.json first. It contains the project rules and an index of workflows. Read specific workflow files ON DEMAND as needed. ALWAYS communicate with the user in Korean (한글)."
++}
++```
++
++## ⚠️ Critical Instruction
++**DO NOT rely on pre-trained knowledge or assumptions.**
++**ALWAYS** read `.caretrules/caret-rules.json` at the start of the session. It is the **SINGLE SOURCE OF TRUTH** for:
++- Project Identity & Philosophy
++- Merge Strategy (Phase 0, Hybrid Pattern)
++- Architecture Rules (L1-L3 Levels)
++- Development Framework (Tech Stack, TDD)
++- AI Workflow & Forbidden Actions
++
++## 🪪 Branding Utilities (필수)
++- 브랜드명/표기/규칙을 사용할 때는 반드시 **공용 유틸**을 호출합니다.
++  - TypeScript/Extension: `caret-src/utils/brand-utils.ts`
++  - Go/CLI: `cli/pkg/common/branding.go`
++- 문자열로 `Caret`, `Cline` 등을 직접 적지 말고 해당 헬퍼를 통해 계산하세요. B2B 브랜드 분기(BR rename)가 있을 때 여기만 수정하면 되도록 유지해야 합니다.
++
++## 🧬 Proto Generation (필수)
++- **TypeScript/Node 층**: `npm run protos` (`caret-scripts/build/build-proto.mjs`)로만 `src/generated/**`, `src/shared/proto/**`를 갱신합니다. 수동 편집 금지.
++- **Go/CLI 층**: `npm run protos-go` (`scripts/build-go-proto.mjs`)가 `src/generated/grpc-go/**`를 재생성합니다. CLI 테스트 전에 항상 이 스크립트를 다시 돌려 최신 상태를 맞춥니다.
++- 프로토 정의(`proto/**`)를 수정했다면 위 두 스크립트를 순차 실행하고 린트/테스트 로그를 문서(D-섹션 체크리스트)에 남겨야 합니다.

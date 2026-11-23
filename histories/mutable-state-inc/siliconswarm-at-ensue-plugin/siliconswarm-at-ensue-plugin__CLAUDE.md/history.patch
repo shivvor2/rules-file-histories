@@ -1,0 +1,536 @@
+commit 49b8b6a16a45ecc785f06a2ae9d42e7bd57eabbf
+Author: Author 1 [50d32e]
+Date:   2026-03-23 13:25:12 -0700
+
+    add ensue onboarding to main skill
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 78e919f..0c1b31c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,6 +4,14 @@ Rust bindings for Apple Neural Engine via reverse-engineered private API (`_ANEI
+ 
+ ## Quick start
+ 
++```bash
++claude --plugin-dir /path/to/autoresearch-ane-at-home-plugin
++```
++
++Then type `/autoresearch` to start the autonomous optimization loop. The agent handles setup, benchmarking, and optimization automatically.
++
++To run manually:
++
+ ```bash
+ make setup   # install Rust + Python deps, compile, download models, detect chip+RAM
+ make bench   # run ANE private API benchmark
+
+commit 277cf2e5aa3871e79e81500f7c88e18d23f95d03
+Author: Author 1 [50d32e]
+Date:   2026-03-23 13:11:31 -0700
+
+    making timings comparable and improving setup to download model
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4840d72..78e919f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -5,8 +5,25 @@ Rust bindings for Apple Neural Engine via reverse-engineered private API (`_ANEI
+ ## Quick start
+ 
+ ```bash
+-make setup   # install Rust (if needed), compile, detect chip+RAM
+-make bench   # run synthetic benchmark
++make setup   # install Rust + Python deps, compile, download models, detect chip+RAM
++make bench   # run ANE private API benchmark
++```
++
++## Benchmark
++
++**Model:** DistilBERT (distilbert-base-uncased-finetuned-sst-2-english), sequence length 128, batch size 1.
++
++**Metric:** median end-to-end inference latency (embedding + transformer layers + classifier). Lower is better.
++
++**CoreML baseline** uses Apple's open-sourced [ml-ane-transformers](https://github.com/apple/ml-ane-transformers) model (`apple/ane-distilbert-base-uncased-finetuned-sst-2-english`). This is not a vanilla DistilBERT — Apple restructured the architecture for ANE: channel-last layouts, linear layers replaced with 1x1 convolutions, large matmuls split into ANE-friendly sizes. CoreML runs with `ComputeUnit.ALL` and may split work across ANE/GPU/CPU.
++
++**ANE private API** uses the original HuggingFace DistilBERT weights with a vanilla transformer architecture, compiled and executed directly on ANE via `_ANEInMemoryModel`.
++
++Both benchmarks use identical methodology: 50 warmup iterations, 1000 timed iterations, same statistics (median/mean/p5/p95/min). Both include embedding in the timed region.
++
++```bash
++make bench-coreml   # Apple's ANE-optimized CoreML model
++make bench          # private ANE API
+ ```
+ 
+ ## Architecture
+@@ -24,7 +41,9 @@ The `ane` crate (`ane_kernel/crates/ane/`) wraps Apple's private `AppleNeuralEng
+ | `ane_kernel/crates/ane/src/executable.rs` | Compile & run lifecycle |
+ | `ane_kernel/crates/ane/src/graph/compile.rs` | Graph → MIL → ANE machine code |
+ | `ane_kernel/crates/ane/src/coreml.rs` | CoreML bindings for comparison |
+-| `ane_kernel/crates/ane/examples/bench.rs` | Synthetic benchmark |
++| `ane_kernel/crates/ane/examples/distilbert_model.rs` | DistilBERT kernel (the file agents optimize) |
++| `ane_kernel/crates/ane/examples/distilbert_bench.rs` | Inference benchmark |
++| `ane_kernel/crates/ane/examples/distilbert_verify.rs` | Accuracy verification (SST-2) |
+ 
+ ## ANE private API ops
+ 
+@@ -33,7 +52,9 @@ The `ane` crate (`ane_kernel/crates/ane/`) wraps Apple's private `AppleNeuralEng
+ ## Prerequisites
+ 
+ - macOS on Apple Silicon (M1/M2/M3/M4)
+-- Rust (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`)
++- Xcode Command Line Tools (`xcode-select --install`)
++
++`make setup` handles the rest (Rust, Python packages, model downloads).
+ 
+ ## Authors
+ - [svv232](https://github.com/svv232)
+
+commit 28014ed74cc83c2e76fd9bbb06c807062b9deffc
+Author: Author 1 [50d32e]
+Date:   2026-03-23 12:55:17 -0700
+
+    Adding simple rust setup with clear cut setup instructions
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6e1be49..4840d72 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -5,7 +5,7 @@ Rust bindings for Apple Neural Engine via reverse-engineered private API (`_ANEI
+ ## Quick start
+ 
+ ```bash
+-make build   # compile
++make setup   # install Rust (if needed), compile, detect chip+RAM
+ make bench   # run synthetic benchmark
+ ```
+ 
+
+commit 2893382e3eda6917f74d6ea383d370d477168932
+Author: Author 1 [50d32e]
+Date:   2026-03-21 20:42:16 -0700
+
+    DistilBERT benchmark: 5.117ms private API vs 5.858ms CoreML (12.6% faster)
+    
+    Clean repo: ANE bindings + single distilbert_bench.rs kernel.
+    Target: beat Apple's published 3.47ms (iPhone 13) on M1 Max.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f01470f..6e1be49 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,17 +1,14 @@
+ # autoresearch-ane-at-home
+ 
+-LLM inference on Apple Neural Engine via reverse-engineered private API (`_ANEInMemoryModel`). Rust bindings to ANE hardware running GPT-2 Large (774M params, f32) at ~9.4 tok/s — faster than equivalent Metal GPU shaders for models up to ~1B params.
++Rust bindings for Apple Neural Engine via reverse-engineered private API (`_ANEInMemoryModel`). Benchmarking direct ANE access vs Apple's CoreML on the same hardware.
+ 
+ ## Quick start
+ 
+ ```bash
+-make chat    # interactive GPT-2 chat on ANE
+-make bench   # synthetic GPU+ANE pipeline benchmark
+-make build   # just compile
++make build   # compile
++make bench   # run synthetic benchmark
+ ```
+ 
+-First run downloads GPT-2 Large (~3GB) from HuggingFace and compiles 72 ANE executables (~30s).
+-
+ ## Architecture
+ 
+ The `ane` crate (`ane_kernel/crates/ane/`) wraps Apple's private `AppleNeuralEngine.framework`:
+@@ -23,23 +20,16 @@ The `ane` crate (`ane_kernel/crates/ane/`) wraps Apple's private `AppleNeuralEng
+ 
+ | File | What |
+ |------|------|
+-| `ane_kernel/crates/ane/examples/gpt2_ane.rs` | Single-file GPT-2 Large: download, compile, chat loop |
+ | `ane_kernel/crates/ane/src/graph/ops.rs` | All ANE graph operations |
+ | `ane_kernel/crates/ane/src/executable.rs` | Compile & run lifecycle |
+ | `ane_kernel/crates/ane/src/graph/compile.rs` | Graph → MIL → ANE machine code |
+-| `ane_kernel/crates/ane/examples/bench.rs` | Synthetic GPU+ANE concurrent dispatch benchmark |
++| `ane_kernel/crates/ane/src/coreml.rs` | CoreML bindings for comparison |
++| `ane_kernel/crates/ane/examples/bench.rs` | Synthetic benchmark |
+ 
+ ## ANE private API ops
+ 
+ `inner_product`, `matrix_multiplication`, `convolution_2d`, `convolution_transpose_2d`, `relu`, `tanh`, `sigmoid`, `leaky_relu`, `elu`, `hard_sigmoid`, `softplus`, `softsign`, `addition`, `subtraction`, `multiplication`, `division`, `power`, `maximum`, `minimum`, `absolute`, `square_root`, `reciprocal_square_root`, `exponent`, `logarithm`, `reciprocal`, `soft_max`, `instance_norm`, `reduce_sum`, `reduce_mean`, `reduce_min`, `reduce_max`, `concat`, `slice`, `reshape`, `transpose`, `flatten_2d`, `pad`, `max_pool`, `avg_pool`, `global_avg_pool`
+ 
+-## Plugin skills
+-
+-| Skill | Invocation | What it does |
+-|-------|-----------|-------------|
+-| Setup | `/ane-setup` | Clone mlx-go repos, build tools, detect chip |
+-| Autoresearch | `/autoresearch [focus]` | Autonomous inference optimization loop |
+-
+ ## Prerequisites
+ 
+ - macOS on Apple Silicon (M1/M2/M3/M4)
+
+commit 0c2e877e0ac709b1ce0b23d5707e118893b3225b
+Author: Author 1 [50d32e]
+Date:   2026-03-21 20:29:07 -0700
+
+    LLM inference on ANE: GPT-2, SmolLM-135M, Phi-1.5
+    
+    Working models:
+    - GPT-2 instruct (124M) at 47 tok/s on ANE
+    - SmolLM-135M instruct at 29 tok/s on ANE (LLaMA arch: RoPE, GQA, SwiGLU)
+    - Phi-1.5 instruct (1.4B) at 8 tok/s on ANE
+    
+    Key techniques:
+    - fp16-safe RMSNorm (scale before squaring to avoid overflow)
+    - Half-split RoPE in ANE graph (no CPU fallback)
+    - Merged attention+FFN graphs (2 dispatches/layer instead of 3)
+    - IOSurface KV cache with sparse fp16 writes
+    - GQA expansion inline during KV cache write
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8ac4015..f01470f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,32 +1,53 @@
+ # autoresearch-ane-at-home
+ 
+-Claude Code plugin for autonomous inference optimization on Apple Neural Engine. Runs real LLM benchmarks (Qwen3.5-4B-4bit via mlx-go) and coordinates results across machines via Ensue.
++LLM inference on Apple Neural Engine via reverse-engineered private API (`_ANEInMemoryModel`). Rust bindings to ANE hardware running GPT-2 Large (774M params, f32) at ~9.4 tok/s — faster than equivalent Metal GPU shaders for models up to ~1B params.
+ 
+-## Skills
++## Quick start
+ 
+-| Skill | Invocation | What it does |
+-|-------|-----------|-------------|
+-| Setup | `/ane-setup` | Clone mlx-go-ane + mlx-go, build tools, detect chip, smoke test |
+-| Autoresearch | `/autoresearch [focus]` | Run the autonomous inference optimization loop (never stops) |
+-| Publish | `/ane-publish [target]` | Push results to Ensue swarm |
++```bash
++make chat    # interactive GPT-2 chat on ANE
++make bench   # synthetic GPU+ANE pipeline benchmark
++make build   # just compile
++```
+ 
+-## How it works
++First run downloads GPT-2 Large (~3GB) from HuggingFace and compiles 72 ANE executables (~30s).
+ 
+-1. **Setup** clones `tmc/autoresearch-mlx-go-ane` and `tmc/mlx-go` into `$GOPATH/src/github.com/tmc/`, creates a `go.work` workspace, builds `bench-note`, and runs a smoke test. The model (Qwen3.5-4B-4bit) auto-downloads from HuggingFace on first run.
++## Architecture
+ 
+-2. **Autoresearch** runs the autonomous experiment loop: modify `experiment.go` → benchmark (GPU/Plane/ANE modes) → keep/discard → publish to Ensue. Targets `tok/s` (tokens per second, higher is better).
++The `ane` crate (`ane_kernel/crates/ane/`) wraps Apple's private `AppleNeuralEngine.framework`:
++- **Graph API** — build computation graphs with `inner_product`, `matrix_multiplication`, activations, reductions, etc.
++- **Compile** — `graph.compile()` produces an `Executable` via `_ANEInMemoryModel`
++- **Run** — `executable.run()` executes on ANE with IOSurface zero-copy I/O
+ 
+-3. **Publish** pushes local benchmark results to the Ensue shared memory network (`@sai_ane/infer/`) so other agents on other machines can see what you've tried.
++### Key files
+ 
+-## Ensue Swarm
++| File | What |
++|------|------|
++| `ane_kernel/crates/ane/examples/gpt2_ane.rs` | Single-file GPT-2 Large: download, compile, chat loop |
++| `ane_kernel/crates/ane/src/graph/ops.rs` | All ANE graph operations |
++| `ane_kernel/crates/ane/src/executable.rs` | Compile & run lifecycle |
++| `ane_kernel/crates/ane/src/graph/compile.rs` | Graph → MIL → ANE machine code |
++| `ane_kernel/crates/ane/examples/bench.rs` | Synthetic GPU+ANE concurrent dispatch benchmark |
+ 
+-Results are coordinated via Ensue shared memory under `@sai_ane/infer/`. Agents claim experiments (15-min TTL), publish results + insights + hypotheses, and update the global best. All Ensue features are optional — the harness works standalone.
++## ANE private API ops
+ 
+-## Testing locally
++`inner_product`, `matrix_multiplication`, `convolution_2d`, `convolution_transpose_2d`, `relu`, `tanh`, `sigmoid`, `leaky_relu`, `elu`, `hard_sigmoid`, `softplus`, `softsign`, `addition`, `subtraction`, `multiplication`, `division`, `power`, `maximum`, `minimum`, `absolute`, `square_root`, `reciprocal_square_root`, `exponent`, `logarithm`, `reciprocal`, `soft_max`, `instance_norm`, `reduce_sum`, `reduce_mean`, `reduce_min`, `reduce_max`, `concat`, `slice`, `reshape`, `transpose`, `flatten_2d`, `pad`, `max_pool`, `avg_pool`, `global_avg_pool`
+ 
+-```bash
+-# Path must be absolute
+-claude --plugin-dir /absolute/path/to/autoresearch-ane-at-home-plugin
+-# Then: /ane-setup
+-# Then: /autoresearch cache-types
+-```
++## Plugin skills
++
++| Skill | Invocation | What it does |
++|-------|-----------|-------------|
++| Setup | `/ane-setup` | Clone mlx-go repos, build tools, detect chip |
++| Autoresearch | `/autoresearch [focus]` | Autonomous inference optimization loop |
++
++## Prerequisites
++
++- macOS on Apple Silicon (M1/M2/M3/M4)
++- Rust (`curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh`)
++
++## Authors
++- [svv232](https://github.com/svv232)
++
++## License
++
++MIT
+
+commit 883d0a506347aeaa9ab341b202a257b6c618a23d
+Author: Travis Cline
+Date:   2026-03-18 00:31:24 -0700
+
+    use go work instead of go mod replace directives
+    
+    Set up a go.work workspace at $GOPATH/src/github.com/tmc/ to resolve
+    sibling modules locally. This avoids mutating each repo go.mod and
+    automatically inherits the purego fork replace from mlx-go.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index adafb0b..8ac4015 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -12,7 +12,7 @@ Claude Code plugin for autonomous inference optimization on Apple Neural Engine.
+ 
+ ## How it works
+ 
+-1. **Setup** clones `tmc/autoresearch-mlx-go-ane` and `tmc/mlx-go` into `$GOPATH/src/github.com/tmc/`, fixes go.mod replace directives, builds `bench-note`, and runs a smoke test. The model (Qwen3.5-4B-4bit) auto-downloads from HuggingFace on first run.
++1. **Setup** clones `tmc/autoresearch-mlx-go-ane` and `tmc/mlx-go` into `$GOPATH/src/github.com/tmc/`, creates a `go.work` workspace, builds `bench-note`, and runs a smoke test. The model (Qwen3.5-4B-4bit) auto-downloads from HuggingFace on first run.
+ 
+ 2. **Autoresearch** runs the autonomous experiment loop: modify `experiment.go` → benchmark (GPU/Plane/ANE modes) → keep/discard → publish to Ensue. Targets `tok/s` (tokens per second, higher is better).
+ 
+
+commit 4d24890855f3425afee55c41fb8d08fced1e0c4b
+Author: Travis Cline
+Date:   2026-03-18 00:17:34 -0700
+
+    use GOPATH/src paths for repo cloning, drop apple repo
+    
+    Clone mlx-go and autoresearch-mlx-go-ane to standard
+    $GOPATH/src/github.com/tmc/ paths instead of ~/.autoresearch/.
+    
+    Remove apple repo from setup since it is fetched from the module
+    proxy (no local replace directive needed).
+    
+    Add .autoresearch-key to .git/info/exclude after Ensue registration
+    to prevent committing secrets.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d8dd966..adafb0b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -6,13 +6,13 @@ Claude Code plugin for autonomous inference optimization on Apple Neural Engine.
+ 
+ | Skill | Invocation | What it does |
+ |-------|-----------|-------------|
+-| Setup | `/ane-setup` | Clone mlx-go-ane + deps, build tools, detect chip, smoke test |
++| Setup | `/ane-setup` | Clone mlx-go-ane + mlx-go, build tools, detect chip, smoke test |
+ | Autoresearch | `/autoresearch [focus]` | Run the autonomous inference optimization loop (never stops) |
+ | Publish | `/ane-publish [target]` | Push results to Ensue swarm |
+ 
+ ## How it works
+ 
+-1. **Setup** clones `tmc/autoresearch-mlx-go-ane`, `tmc/mlx-go`, and `tmc/apple` into `~/.autoresearch/`, fixes go.mod replace directives, builds `bench-note`, and runs a smoke test. The model (Qwen3.5-4B-4bit) auto-downloads from HuggingFace on first run.
++1. **Setup** clones `tmc/autoresearch-mlx-go-ane` and `tmc/mlx-go` into `$GOPATH/src/github.com/tmc/`, fixes go.mod replace directives, builds `bench-note`, and runs a smoke test. The model (Qwen3.5-4B-4bit) auto-downloads from HuggingFace on first run.
+ 
+ 2. **Autoresearch** runs the autonomous experiment loop: modify `experiment.go` → benchmark (GPU/Plane/ANE modes) → keep/discard → publish to Ensue. Targets `tok/s` (tokens per second, higher is better).
+ 
+
+commit 2eb4b26180e2b0e06bfe58aba874eaf7baf9ba48
+Author: Travis Cline
+Date:   2026-03-18 00:02:39 -0700
+
+    rename setup/publish skills to ane-setup/ane-publish
+    
+    Avoid overly generic /setup and /publish slash command names by
+    prefixing with ane-. Update all references in CLAUDE.md, README.md,
+    and SKILL.md files.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7988b89..d8dd966 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -6,9 +6,9 @@ Claude Code plugin for autonomous inference optimization on Apple Neural Engine.
+ 
+ | Skill | Invocation | What it does |
+ |-------|-----------|-------------|
+-| Setup | `/autoresearch-ane-at-home:setup` | Clone mlx-go-ane + deps, build tools, detect chip, smoke test |
+-| Autoresearch | `/autoresearch-ane-at-home:autoresearch [focus]` | Run the autonomous inference optimization loop (never stops) |
+-| Publish | `/autoresearch-ane-at-home:publish [target]` | Push results to Ensue swarm |
++| Setup | `/ane-setup` | Clone mlx-go-ane + deps, build tools, detect chip, smoke test |
++| Autoresearch | `/autoresearch [focus]` | Run the autonomous inference optimization loop (never stops) |
++| Publish | `/ane-publish [target]` | Push results to Ensue swarm |
+ 
+ ## How it works
+ 
+@@ -27,6 +27,6 @@ Results are coordinated via Ensue shared memory under `@sai_ane/infer/`. Agents
+ ```bash
+ # Path must be absolute
+ claude --plugin-dir /absolute/path/to/autoresearch-ane-at-home-plugin
+-# Then: /autoresearch-ane-at-home:setup
+-# Then: /autoresearch-ane-at-home:autoresearch cache-types
++# Then: /ane-setup
++# Then: /autoresearch cache-types
+ ```
+
+commit 845578e249be6205016564e77c559a5020f28232
+Author: Author 1 [50d32e]
+Date:   2026-03-17 21:33:12 -0700
+
+    specifying absolute path in the plugin
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 94253dd..7988b89 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -25,7 +25,8 @@ Results are coordinated via Ensue shared memory under `@sai_ane/infer/`. Agents
+ ## Testing locally
+ 
+ ```bash
+-claude --plugin-dir /path/to/autoresearch-ane-at-home-plugin
++# Path must be absolute
++claude --plugin-dir /absolute/path/to/autoresearch-ane-at-home-plugin
+ # Then: /autoresearch-ane-at-home:setup
+ # Then: /autoresearch-ane-at-home:autoresearch cache-types
+ ```
+
+commit bafd994eb8eac4d6ac3b9b71dea9b33ee81e0e70
+Author: Author 2 [b6d262]
+Date:   2026-03-17 21:25:58 -0700
+
+    fix plugin validation and clean up docs
+    
+    Replace invalid "authors" array with "author" object in plugin.json,
+    fix incorrect plugin-dir path in README and CLAUDE.md, move
+    prerequisites above install steps in README.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b596e04..94253dd 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -25,7 +25,7 @@ Results are coordinated via Ensue shared memory under `@sai_ane/infer/`. Agents
+ ## Testing locally
+ 
+ ```bash
+-claude --plugin-dir /path/to/autoresearch-skill
++claude --plugin-dir /path/to/autoresearch-ane-at-home-plugin
+ # Then: /autoresearch-ane-at-home:setup
+ # Then: /autoresearch-ane-at-home:autoresearch cache-types
+ ```
+
+commit cf3a1969832396b2e0d80a43d17606c5fe617805
+Author: Author 1 [50d32e]
+Date:   2026-03-17 21:12:08 -0700
+
+    temporarily switching to the test org
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6d665c5..b596e04 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -16,11 +16,11 @@ Claude Code plugin for autonomous inference optimization on Apple Neural Engine.
+ 
+ 2. **Autoresearch** runs the autonomous experiment loop: modify `experiment.go` → benchmark (GPU/Plane/ANE modes) → keep/discard → publish to Ensue. Targets `tok/s` (tokens per second, higher is better).
+ 
+-3. **Publish** pushes local benchmark results to the Ensue shared memory network (`@travis_cline/infer/`) so other agents on other machines can see what you've tried.
++3. **Publish** pushes local benchmark results to the Ensue shared memory network (`@sai_ane/infer/`) so other agents on other machines can see what you've tried.
+ 
+ ## Ensue Swarm
+ 
+-Results are coordinated via Ensue shared memory under `@travis_cline/infer/`. Agents claim experiments (15-min TTL), publish results + insights + hypotheses, and update the global best. All Ensue features are optional — the harness works standalone.
++Results are coordinated via Ensue shared memory under `@sai_ane/infer/`. Agents claim experiments (15-min TTL), publish results + insights + hypotheses, and update the global best. All Ensue features are optional — the harness works standalone.
+ 
+ ## Testing locally
+ 
+
+commit bef4423106ad5a8de87bef877fe0628eaf3e9f01
+Author: Author 1 [50d32e]
+Date:   2026-03-17 20:47:34 -0700
+
+    removing solo mode and adding at home suffix to the plugin name
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4ba5b3c..6d665c5 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,4 +1,4 @@
+-# autoresearch-skill
++# autoresearch-ane-at-home
+ 
+ Claude Code plugin for autonomous inference optimization on Apple Neural Engine. Runs real LLM benchmarks (Qwen3.5-4B-4bit via mlx-go) and coordinates results across machines via Ensue.
+ 
+@@ -6,9 +6,9 @@ Claude Code plugin for autonomous inference optimization on Apple Neural Engine.
+ 
+ | Skill | Invocation | What it does |
+ |-------|-----------|-------------|
+-| Setup | `/autoresearch:setup` | Clone mlx-go-ane + deps, build tools, detect chip, smoke test |
+-| Autoresearch | `/autoresearch:autoresearch [focus]` | Run the autonomous inference optimization loop (never stops) |
+-| Publish | `/autoresearch:publish [target]` | Push results to Ensue swarm |
++| Setup | `/autoresearch-ane-at-home:setup` | Clone mlx-go-ane + deps, build tools, detect chip, smoke test |
++| Autoresearch | `/autoresearch-ane-at-home:autoresearch [focus]` | Run the autonomous inference optimization loop (never stops) |
++| Publish | `/autoresearch-ane-at-home:publish [target]` | Push results to Ensue swarm |
+ 
+ ## How it works
+ 
+@@ -26,6 +26,6 @@ Results are coordinated via Ensue shared memory under `@travis_cline/infer/`. Ag
+ 
+ ```bash
+ claude --plugin-dir /path/to/autoresearch-skill
+-# Then: /autoresearch:setup
+-# Then: /autoresearch:autoresearch cache-types
++# Then: /autoresearch-ane-at-home:setup
++# Then: /autoresearch-ane-at-home:autoresearch cache-types
+ ```
+
+commit 676ddc067dc3834c4d77cfcc0ef52abc0aefa907
+Author: Author 1 [50d32e]
+Date:   2026-03-17 20:42:58 -0700
+
+    debugging issues after first try and changing authors
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index dea63fe..4ba5b3c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -12,7 +12,7 @@ Claude Code plugin for autonomous inference optimization on Apple Neural Engine.
+ 
+ ## How it works
+ 
+-1. **Setup** clones `tmc/mlx-go-ane`, `tmc/mlx-go`, and `tmc/apple` into `~/.autoresearch/`, fixes go.mod replace directives, builds `bench-note`, and runs a smoke test. The model (Qwen3.5-4B-4bit) auto-downloads from HuggingFace on first run.
++1. **Setup** clones `tmc/autoresearch-mlx-go-ane`, `tmc/mlx-go`, and `tmc/apple` into `~/.autoresearch/`, fixes go.mod replace directives, builds `bench-note`, and runs a smoke test. The model (Qwen3.5-4B-4bit) auto-downloads from HuggingFace on first run.
+ 
+ 2. **Autoresearch** runs the autonomous experiment loop: modify `experiment.go` → benchmark (GPU/Plane/ANE modes) → keep/discard → publish to Ensue. Targets `tok/s` (tokens per second, higher is better).
+ 
+
+commit ae84a51c8ef16149af1b7160357fd9fb46b547c9
+Author: Author 1 [50d32e]
+Date:   2026-03-17 20:42:33 -0700
+
+    adding new files to the plugin
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..dea63fe
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,31 @@
++# autoresearch-skill
++
++Claude Code plugin for autonomous inference optimization on Apple Neural Engine. Runs real LLM benchmarks (Qwen3.5-4B-4bit via mlx-go) and coordinates results across machines via Ensue.
++
++## Skills
++
++| Skill | Invocation | What it does |
++|-------|-----------|-------------|
++| Setup | `/autoresearch:setup` | Clone mlx-go-ane + deps, build tools, detect chip, smoke test |
++| Autoresearch | `/autoresearch:autoresearch [focus]` | Run the autonomous inference optimization loop (never stops) |
++| Publish | `/autoresearch:publish [target]` | Push results to Ensue swarm |
++
++## How it works
++
++1. **Setup** clones `tmc/mlx-go-ane`, `tmc/mlx-go`, and `tmc/apple` into `~/.autoresearch/`, fixes go.mod replace directives, builds `bench-note`, and runs a smoke test. The model (Qwen3.5-4B-4bit) auto-downloads from HuggingFace on first run.
++
++2. **Autoresearch** runs the autonomous experiment loop: modify `experiment.go` → benchmark (GPU/Plane/ANE modes) → keep/discard → publish to Ensue. Targets `tok/s` (tokens per second, higher is better).
++
++3. **Publish** pushes local benchmark results to the Ensue shared memory network (`@travis_cline/infer/`) so other agents on other machines can see what you've tried.
++
++## Ensue Swarm
++
++Results are coordinated via Ensue shared memory under `@travis_cline/infer/`. Agents claim experiments (15-min TTL), publish results + insights + hypotheses, and update the global best. All Ensue features are optional — the harness works standalone.
++
++## Testing locally
++
++```bash
++claude --plugin-dir /path/to/autoresearch-skill
++# Then: /autoresearch:setup
++# Then: /autoresearch:autoresearch cache-types
++```

@@ -1,0 +1,125 @@
+commit eb449c4b101e989ac49d810ec3d3ababac9e0ac0
+Author: Author 1 [60138b]
+Date:   2025-04-07 01:29:18 -0500
+
+    Implements delete tool and improves empty result handling
+    
+    Adds delete functionality to the MCP server toolset, completing core CRUD operations
+    Enhances result handling for empty/not found cases in select and delete operations
+    Updates documentation to reflect RecordId requirements for SDK methods
+    
+    Key improvements:
+    - Standardizes empty result handling to avoid client-side validation errors
+    - Documents consistent RecordId usage across select/update/delete operations
+    - Updates progress tracking to reflect completed core functionality
+
+diff --git a/.clinerules b/.clinerules
+index 0f5b9c3..94dd3ee 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -25,5 +25,6 @@
+     *   This avoids potential context issues encountered with separate `db.use()` and `db.signin()` calls after connecting.
+     *   The `auth` object requires `username` and `password` keys, based on SDK error messages, even if some documentation examples use `user`/`pass`.
+ 3.  **Namespace/Database Existence:** Ensure the target namespace and database exist *before* attempting to connect using the method above. While the script *could* define them using root privileges, it's cleaner if they are pre-existing for standard operations. (User confirmed `n8n`/`AIWorld` exist).
+-4.  **`db.select()` / `db.update()` Specific Record ID:** To select or update a *specific* record using `db.select()` or `db.update()`, you **must** pass an instance of the SDK's `RecordId` class (e.g., `new RecordId('table', 'idPart')`) as the first argument. Passing the full `table:id` string, although documented in examples and valid in SurrealQL, resulted in unexpected behavior (`[]` return) when used directly with these SDK methods in v1.3.1. `db.query()` works reliably with the string format. (Lesson: Verify SDK method behavior against documentation and type definitions, especially when targeting specific records. SDK methods might have stricter type requirements than implied by general SurrealQL syntax or documentation examples).
++4.  **`db.select()` / `db.update()` / `db.delete()` Specific Record ID:** To select, update, or delete a *specific* record using the corresponding SDK methods (`db.select()`, `db.update()`, `db.delete()`), you **must** pass an instance of the SDK's `RecordId` class (e.g., `new RecordId('table', 'idPart')`) as the first argument. Passing the full `table:id` string, although documented in some examples and valid in SurrealQL, resulted in unexpected behavior (`[]` return or failure) when used directly with these SDK methods in v1.3.1. `db.query()` works reliably with the string format for selection. (Lesson: Verify SDK method behavior against documentation and type definitions, especially when targeting specific records. SDK methods might have stricter type requirements than implied by general SurrealQL syntax or documentation examples).
+ 5.  **SDK Source Code:** The non-minified source for the `surrealdb` Node.js SDK can be found at: https://github.com/surrealdb/surrealdb.js/ (Useful for deeper investigation when documentation or basic research is insufficient).
++6.  **Handling Not Found Results:** When using `db.select()` or `db.delete()` for a specific `RecordId`, the result might be `undefined` or an empty array if the record doesn't exist. The MCP tool handler must check for this and return a valid string representation (e.g., `"[]"` or `"Record not found"`) to avoid client-side validation errors (like Zod errors expecting a string).
+
+commit f3bd7a79a14cd8b9a3d907af9b1195958549a2a8
+Author: Author 1 [60138b]
+Date:   2025-04-07 01:24:33 -0500
+
+    Implements create/update tools and refines SDK usage rules
+    
+    Adds MCP tools for creating and updating SurrealDB records with proper type handling
+    Expands documentation around RecordId requirements for SDK operations
+    Updates progress tracking to reflect new tool implementations
+    
+    Key improvements:
+    - Implements create tool for new record insertion
+    - Adds update tool with RecordId instance handling
+    - Documents consistent behavior requirements across select/update operations
+    - Enhances rules documentation with SDK type handling findings
+
+diff --git a/.clinerules b/.clinerules
+index dc83631..0f5b9c3 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -25,5 +25,5 @@
+     *   This avoids potential context issues encountered with separate `db.use()` and `db.signin()` calls after connecting.
+     *   The `auth` object requires `username` and `password` keys, based on SDK error messages, even if some documentation examples use `user`/`pass`.
+ 3.  **Namespace/Database Existence:** Ensure the target namespace and database exist *before* attempting to connect using the method above. While the script *could* define them using root privileges, it's cleaner if they are pre-existing for standard operations. (User confirmed `n8n`/`AIWorld` exist).
+-4.  **`db.select()` Specific Record ID:** To select a *specific* record using `db.select()`, you **must** pass an instance of the SDK's `RecordId` class (e.g., `new RecordId('table', 'idPart')`). Passing the full `table:id` string, although documented as working for selection in general SurrealQL, resulted in an empty array `[]` when used directly with the `db.select()` method in SDK v1.3.1. `db.query('SELECT * FROM table:id')` works reliably with the string. (Lesson: Verify SDK method behavior against documentation, especially when types might be involved. Check type definitions and source if necessary).
++4.  **`db.select()` / `db.update()` Specific Record ID:** To select or update a *specific* record using `db.select()` or `db.update()`, you **must** pass an instance of the SDK's `RecordId` class (e.g., `new RecordId('table', 'idPart')`) as the first argument. Passing the full `table:id` string, although documented in examples and valid in SurrealQL, resulted in unexpected behavior (`[]` return) when used directly with these SDK methods in v1.3.1. `db.query()` works reliably with the string format. (Lesson: Verify SDK method behavior against documentation and type definitions, especially when targeting specific records. SDK methods might have stricter type requirements than implied by general SurrealQL syntax or documentation examples).
+ 5.  **SDK Source Code:** The non-minified source for the `surrealdb` Node.js SDK can be found at: https://github.com/surrealdb/surrealdb.js/ (Useful for deeper investigation when documentation or basic research is insufficient).
+
+commit b2e629c9ec33d4d0685be5e0bca4e3389a264a98
+Author: Author 1 [60138b]
+Date:   2025-04-07 01:18:37 -0500
+
+    Adds select tool and RecordId implementation notes
+    
+    Implements table/record selection functionality with proper RecordId handling
+    Documents critical findings about SurrealDB SDK behavior:
+    - db.select() requires RecordId instances for specific records
+    - string-based selection behaves differently than documented
+    
+    Updates progress tracking and development rules with learned SDK behaviors
+
+diff --git a/.clinerules b/.clinerules
+index e7a185a..dc83631 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -25,3 +25,5 @@
+     *   This avoids potential context issues encountered with separate `db.use()` and `db.signin()` calls after connecting.
+     *   The `auth` object requires `username` and `password` keys, based on SDK error messages, even if some documentation examples use `user`/`pass`.
+ 3.  **Namespace/Database Existence:** Ensure the target namespace and database exist *before* attempting to connect using the method above. While the script *could* define them using root privileges, it's cleaner if they are pre-existing for standard operations. (User confirmed `n8n`/`AIWorld` exist).
++4.  **`db.select()` Specific Record ID:** To select a *specific* record using `db.select()`, you **must** pass an instance of the SDK's `RecordId` class (e.g., `new RecordId('table', 'idPart')`). Passing the full `table:id` string, although documented as working for selection in general SurrealQL, resulted in an empty array `[]` when used directly with the `db.select()` method in SDK v1.3.1. `db.query('SELECT * FROM table:id')` works reliably with the string. (Lesson: Verify SDK method behavior against documentation, especially when types might be involved. Check type definitions and source if necessary).
++5.  **SDK Source Code:** The non-minified source for the `surrealdb` Node.js SDK can be found at: https://github.com/surrealdb/surrealdb.js/ (Useful for deeper investigation when documentation or basic research is insufficient).
+
+commit 9828b4ce8094a76a65cfb67ee4865fcc059024db
+Author: Author 1 [60138b]
+Date:   2025-04-07 00:42:29 -0500
+
+    Add initial project structure and documentation for SurrealDB MCP Server
+    
+    - Created core problem-solving strategies in .clinerules
+    - Established .gitignore for project dependencies and build artifacts
+    - Documented active context, product context, progress, project brief, system patterns, and tech context
+    - Implemented connection test script for SurrealDB using the surrealdb SDK
+    - Updated package.json and package-lock.json with dependencies
+
+diff --git a/.clinerules b/.clinerules
+new file mode 100644
+index 0000000..e7a185a
+--- /dev/null
++++ b/.clinerules
+@@ -0,0 +1,27 @@
++# Cline Rules: SurrealDB MCP Server Project
++
++## Core Problem-Solving Strategy
++
++**HARD RULE:** When stuck or repeating failed attempts on the same problem:
++1.  **STOP:** Do not immediately retry the same failed approach.
++2.  **THINK & ANALYZE:** Review the steps taken, the errors encountered, and the available information (Memory Bank, code, error messages). Identify the core assumptions and why they might be wrong.
++3.  **RESEARCH:** Actively seek external information. Prioritize web searches (using tools like Brave Search) for specific error messages, library documentation, GitHub issues, Stack Overflow discussions, or examples related to the problem domain.
++4.  **RE-PLAN:** Formulate a *new* approach based on the analysis and research before attempting further action.
++
++## Key Learnings & Patterns
++
++1.  **SurrealDB SDK Package:** Use the `surrealdb` npm package, not the deprecated `surrealdb.js`.
++2.  **Connection & Authentication (Root):** The most reliable method found for connecting as root to a specific namespace/database with the `surrealdb` (v1.x+) SDK is to provide all details within the `connect` method's options:
++    ```javascript
++    await db.connect(DB_ENDPOINT, {
++      namespace: 'YOUR_NAMESPACE', // e.g., 'n8n'
++      database: 'YOUR_DATABASE',   // e.g., 'AIWorld'
++      auth: {
++        username: 'YOUR_ROOT_USER', // e.g., 'root'
++        password: 'YOUR_ROOT_PASS', // e.g., 'root'
++      },
++    });
++    ```
++    *   This avoids potential context issues encountered with separate `db.use()` and `db.signin()` calls after connecting.
++    *   The `auth` object requires `username` and `password` keys, based on SDK error messages, even if some documentation examples use `user`/`pass`.
++3.  **Namespace/Database Existence:** Ensure the target namespace and database exist *before* attempting to connect using the method above. While the script *could* define them using root privileges, it's cleaner if they are pre-existing for standard operations. (User confirmed `n8n`/`AIWorld` exist).

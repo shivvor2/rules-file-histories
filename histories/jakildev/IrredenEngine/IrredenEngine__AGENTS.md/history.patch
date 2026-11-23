@@ -1,0 +1,1819 @@
+commit 164628cfb81ff68731cabb8ae31b0d807b7e911c
+Author: Author 1 [c23991]
+Date:   2026-09-10 21:55:40 -0700
+
+    fleet: retire committed plan files; the ## Plan comment is the only plan (#3223)
+    
+    * fleet: retire committed plan files; the ## Plan comment is the only plan
+    
+    The queue gate, scout epic projection, epic-status, and rereview
+    classifier stop looking for .fleet/plans/ or ~/.fleet/plans/. The epic
+    steward keeps its ledger as one umbrella comment edited in place and
+    amends child plans with ## Plan corrections comments, so it never opens
+    a PR. docs/agents/VALIDATION.md indexes every validator; acceptance
+    criteria name the validator that proves them.
+    
+    Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_017iSKNERzUDVx2i7ox2AfEh
+    
+    * fleet: sweep the last plan-file references out of active instructions
+    
+    Review on #3223 found four active filing/steward instructions that still
+    named a plan-file path or plan files as durable state, contradicting the
+    comment-only contract the PR establishes:
+    
+    - file-epic step 8 reported "the umbrella plan-file path"; the umbrella's
+      plan and ledger are both comments now (steps 6.5 / 5.5).
+    - epic-steward membership listed plan files as a healing input — they were
+      never one of the three the heal algorithm actually unions.
+    - epic-steward "Loop behavior" claimed durable state lives in
+      repo-committed plan files, directly contradicting its own step 3
+      ("Write nothing to the repo").
+    - fleet-up.conf.sample described the steward as writing "docs artifacts
+      (plan files, ...)".
+    
+    Two more of the same class the review did not cite, found by a tree-wide
+    sweep with a positive control:
+    
+    - role-sharing.md offered the steward's `ledger-branch-prefix` as the
+      example role-specific delta key; this PR retires that key.
+    - test_epic_steward_projection's legacy-epic case still justified itself
+      by "neither checklist nor plan file" after `managed` became the
+      `## Children` heading alone.
+    
+    Deliberately untouched: the dormant tier-0 `fleet-rebase` plan-file
+    auto-merge lane (FLEET.md, role-merger, fleet-rebase, fleet-state-scout)
+    retires in the follow-up PR this one names; file-epic's "architect plans
+    dir" precondition, which is the architect's own draft and stays; and
+    CLAUDE-BASELINE.md's `.fleet/plans/T-*.md` mention, whose whole block
+    #3220 deletes.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    
+    * fleet-epic-status: hermetic plan-comment test; drop the dead repo-root helper
+    
+    Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_017iSKNERzUDVx2i7ox2AfEh
+    
+    ---------
+    
+    Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 635039a1..a2039863 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -9,7 +9,9 @@ automatically load descendant instructions. A nested project's own
+ instructions apply in its scope.
+ 
+ Use [the architecture reference](docs/agents/AGENTS-ARCHITECTURE.md) for
+-engine structure and [BUILD.md](docs/agents/BUILD.md) for validation.
++engine structure, [BUILD.md](docs/agents/BUILD.md) for build setup, and
++[VALIDATION.md](docs/agents/VALIDATION.md) for the validators that prove a
++change.
+ Fleet sessions also read [FLEET-RUNTIME.md](docs/agents/FLEET-RUNTIME.md)
+ and [the Codex adapter](docs/agents/CODEX.md). Follow the assigned role
+ and target; an interactive conversation does not imply autonomous queue pickup.
+
+commit ada2f0fe832338699fcb0810d7163ec57abfb360
+Author: Author 1 [c23991]
+Date:   2026-09-07 17:08:33 -0700
+
+    fleet: add assigned Codex workers and opposite-provider review (#3098)
+    
+    * fleet: add assigned Codex workers and cross-provider review
+    
+    Add provider routing, Codex transport, scoped command policies and an Astra architect entry point. Preserve assignment-before-launch and provider-specific recovery. Share existing conventions through AGENTS.md and record implementation provenance for opposite-provider review.
+    
+    Co-authored-by: Codex <noreply@openai.com>
+    
+    * fleet: fix eager Path.home() defaults and native-Windows test hazards in Codex integration
+    
+    Addresses review feedback on PR #3098:
+    - fleet_codex.py: os.environ.get(key, str(Path.home() / ...)) evaluates
+      the fallback eagerly even when the env var is set, crashing on hosts
+      where Path.home() can't resolve. Short-circuit with `or` instead.
+    - test_fleet_runtime.py: isolate os.environ around stamp() so the test
+      doesn't inherit an ambient FLEET_ROLE from the running pane.
+    - Route the two direct wrapper-exec tests through an explicitly
+      resolved bash (shutil.which) rather than executing the shebang
+      script directly or trusting a bare "bash" — Windows' CreateProcess
+      searches System32 (the legacy WSL bash.exe stub) before PATH, so a
+      bare "bash" can silently resolve to the wrong interpreter.
+    
+    * fleet: fix policy-bricking, cross-provider-review default drift, and gate-block logging (#3098 Opus recheck)
+    
+    Addresses the Opus recheck on PR #3098, scoped to its four needs-fix items:
+    
+    - fleet_codex_policy.prepare() compared the on-disk file against a freshly
+      regenerated snapshot for the current settings.json, so any allow-list
+      change (a routine action, and one this PR itself performs) read every
+      already-prepared worktree's policy as hand-authored and bricked its
+      Codex dispatch. Key the check on the file's structural shape (HEADER +
+      only prefix_rule lines) instead, so regeneration survives upstream
+      rule/settings changes and still catches a genuine hand edit.
+    - fleet-dispatcher's routing gate and fleet_runtime.choose_runtime
+      disagreed on FLEET_CROSS_PROVIDER_REVIEW's default (0 vs 1), so leaving
+      it unset while FLEET_RUNTIMES was set silently enforced review policy
+      the dispatcher's own gate believed was off. FLEET_RUNTIMES is now the
+      sole gate for whether routing runs; the review-policy default lives in
+      exactly the one place that reads it.
+    - The four causes folded into one indistinguishable "claim budget spent"
+      log line (route failure, Codex unavailable, Codex cooldown, Claude quota
+      closed, plus a couple of resume-route paths) now tag a reason and route
+      through note_gate_block/clear_gate_block, which names the cause and
+      keeps a standing alert file once the same reason persists 3 ticks.
+    - CODEX.md's writable-roots description said the main checkout is not an
+      additional writable source directory; writable_roots() actually grants
+      its shared .git (hooks/, config/, refs/heads/master) for worktree
+      operation. Documented the actual scope so the human accepting this
+      posture knows what they're accepting.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+    
+    * fleet: name the changed dispatch-gate cause, and lock the cycle with a test
+    
+    The Opus recheck's item 3 asked that the four block causes stop reporting as
+    one indistinguishable "claim budget spent" line. e447195f added
+    note_gate_block/clear_gate_block for that, but quieted per ROLE rather than
+    per CAUSE: CAP_DEFER_LOGGED[<role>-claimbudget] was cleared only by
+    clear_gate_block, i.e. only when the lane recovered. So a lane that blocked on
+    codex-cooldown and then flipped to claude-quota-closed kept reporting
+    codex-cooldown for as long as it stayed blocked -- the misreport the item was
+    filed about, reinstated one layer down. The function's own comment already
+    claimed "a changed reason restarts the streak -- it is news again"; only the
+    streak counter did, the log did not.
+    
+    A changed reason now re-arms the log line and drops the standing alert, which
+    until then still named the cause that had stopped being true. The alert is
+    rewritten from the new cause's own 3-tick streak, so it never advertises a
+    stale reason as live.
+    
+    Adds tests/test_dispatcher_gate_block.sh (26 assertions) over the whole
+    escalate-then-quiet cycle scripts/fleet/CLAUDE.md prescribes: cause reaches the
+    log, one line per cause then quiet, alert only at 3 consecutive identical
+    causes, alert rewritten every tick past the threshold, changed cause re-arms
+    and drops the stale alert, healthy pass clears all three. The pair had no
+    coverage at all before this. Driven through a new --gate-block-check hook,
+    since the streak lives in a process-local associative array and the whole
+    sequence has to run in one invocation; it counts real log() emissions rather
+    than probing the quiet marker, which note_gate_block re-arms internally.
+    
+    Positive control against the reverted re-arm: 4 assertions red, 26/26 green
+    with it. Suites green on this native-Windows host: gate_block 26/26,
+    arg_catchall 12/12, class_dispatch 93/93, smoke_host_gate 15/15, usage_gate
+    18/18, claimable_cap 20/20, rearm 23/23, empty_exit_backoff 49/49, completion
+    46/46, suites_are_executable 104/104, workflow_paths 16/16, test_fleet_codex
+    10/10, test_fleet_runtime 10/10. bash -n clean.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Codex <noreply@openai.com>
+    Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 796e20c7..635039a1 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1 +1,22 @@
+-See [docs/agents/AGENTS-ARCHITECTURE.md](docs/agents/AGENTS-ARCHITECTURE.md) for the architecture reference.
++# Irreden Engine — agent entry point
++
++Read [CLAUDE.md](CLAUDE.md) and its linked
++[baseline](docs/agents/CLAUDE-BASELINE.md) before working. They remain the
++canonical project conventions during the shared-instructions migration.
++Before editing a path, read every applicable ancestor `CLAUDE.md` and
++the matching path rules under `.claude/rules/`; root startup does not
++automatically load descendant instructions. A nested project's own
++instructions apply in its scope.
++
++Use [the architecture reference](docs/agents/AGENTS-ARCHITECTURE.md) for
++engine structure and [BUILD.md](docs/agents/BUILD.md) for validation.
++Fleet sessions also read [FLEET-RUNTIME.md](docs/agents/FLEET-RUNTIME.md)
++and [the Codex adapter](docs/agents/CODEX.md). Follow the assigned role
++and target; an interactive conversation does not imply autonomous queue pickup.
++
++Shared workflow implementations remain in `docs/agents/skills/` and
++`.claude/skills/`. Read the named skill and its referenced procedures when
++using it. Claude tool names mean the equivalent available Codex tools;
++Claude permission settings are not Codex permissions. Attribute work to
++the actual runtime/model, never copy a Claude co-author or generated-by
++trailer into Codex-authored work.
+
+commit 86ad5900058b1cd377121132cdbcd94503ed489f
+Author: Author 1 [c23991]
+Date:   2026-05-06 23:56:31 -0700
+
+    docs: migrate AGENTS.md to docs/agents/AGENTS-ARCHITECTURE.md (#475)
+    
+    * docs: migrate AGENTS.md to docs/agents/AGENTS-ARCHITECTURE.md
+    
+    Anthropic's published guidance is explicit: Claude Code reads CLAUDE.md,
+    not AGENTS.md. The repo-root AGENTS.md was 451 lines but never actually
+    loaded by Claude Code — only referenced by prose pointers from CLAUDE.md.
+    
+    Move the unique architecture content (ECS internals, prefabs layout,
+    coordinate systems, Lua integration, creations workflow, architectural
+    notes) to docs/agents/AGENTS-ARCHITECTURE.md alongside CLAUDE-BASELINE.md
+    and FLEET.md. The file becomes the canonical "long-form architecture
+    reference" home.
+    
+    Sections dropped during migration (already covered elsewhere):
+    
+    - ECS Philosophy intro paragraph + getComponent footgun rule (~10 lines)
+      — duplicated CLAUDE-BASELINE.md "ECS — the single biggest footgun" and
+      the new .claude/rules/cpp-ecs.md.
+    - Style and Naming section (~27 lines) — duplicated CLAUDE-BASELINE.md
+      "Naming" and "Style" sections.
+    - Build and Quality section (~9 lines) — superseded by docs/agents/BUILD.md.
+    
+    Top-level CLAUDE.md updated:
+    - Intro paragraph now points to docs/agents/AGENTS-ARCHITECTURE.md.
+    - "Where to find things" table row updated.
+    
+    Net result: one less repo-root .md file, one more file in the
+    discoverable docs/agents/ pile, ~110 lines of duplication removed.
+    
+    Part of the agent docs overhaul plan at
+    ~/.claude/plans/i-think-we-really-merry-hejlsberg.md.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * docs: add AGENTS.md redirect stub for non-Claude AI tools
+    
+    Cursor, Copilot, and other AI coding tools read AGENTS.md by
+    convention. Deleting it outright (PR #475 parent commit) would break
+    their context loading on this repo. A one-line pointer preserves the
+    convention at zero maintenance cost.
+    
+    Addresses fleet:has-nits feedback on PR #475.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7d61b3ed..796e20c7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,451 +1 @@
+-# Irreden Engine – AI Agent Guide
+-
+-Irreden is an isometric "pixelatable" voxel content and game engine built around an archetype-based ECS. Game logic lives in components and systems; Lua is used for configuration and high-level creation logic. C++ handles systems, pipelines, and engine bindings.
+-
+----
+-
+-## Project Structure
+-
+-```
+-IrredenEngine/
+-├── cmake/                  # CMake utility scripts (ir_functions, ir_quality_tools, etc.)
+-├── creations/              # Applications and demos
+-│   ├── demos/              # default, midi_keyboard, shape_debug, metal_clear_test
+-│   ├── editors/            # font_maker
+-│   └── game/               # Conventional private game path (gitignored)
+-├── docs/                   # Style, dependencies, contributing
+-├── engine/                 # Core engine (static libs)
+-│   ├── asset/              # IrredenEngineAsset
+-│   ├── audio/              # IrredenEngineAudio (MIDI, RtMidi, RtAudio)
+-│   ├── command/            # IrredenEngineCommand (input-triggered actions)
+-│   ├── common/             # IrredenEngineCommon (shared types, Color, constants)
+-│   ├── data/               # Default configs and images (copied to build at POST_BUILD)
+-│   ├── entity/             # IrredenEngineEntity (IRECS – archetype ECS)
+-│   ├── include/irreden/    # Top-level entry point: ir_engine.hpp only
+-│   ├── input/              # IrredenEngineInput (GLFW, keyboard, mouse, gamepad)
+-│   ├── math/               # IrredenEngineMath (GLM, easing, color, nav grid, pathfinding)
+-│   ├── prefabs/            # Header-only components, systems, commands, entities
+-│   ├── profile/            # IrredenEngineProfile (easy_profiler)
+-│   ├── render/             # IrredenEngineRendering (OpenGL, trixel pipeline, shaders, text)
+-│   ├── script/             # IrredenEngineScripting (Lua 5.4, sol2)
+-│   ├── system/             # IrredenEngineSystem (pipeline scheduling)
+-│   ├── time/               # IrredenEngineTime (fixed-step timing)
+-│   ├── video/              # IrredenEngineVideo (video capture, screenshots)
+-│   ├── window/             # IrredenEngineWindow (GLFW window)
+-│   └── world/              # World class (game loop, owns all managers)
+-└── test/
+-```
+-
+----
+-
+-## Engine Entry Point and Module Includes
+-
+-**`engine/include/irreden/ir_engine.hpp`** is the single top-level entry point. It creates the `World`, sets `cwd` to the exe directory, and derives the scripts directory from the exe stem name (e.g. `IRMidiPolyrhythm/`).
+-
+-Each module also exposes its own `ir_*.hpp` header within its own include tree:
+-
+-```
+-engine/system/include/irreden/ir_system.hpp
+-engine/entity/include/irreden/ir_entity.hpp
+-engine/math/include/irreden/ir_math.hpp
+-engine/audio/include/irreden/ir_audio.hpp
+-engine/script/include/irreden/ir_script.hpp
+-...
+-```
+-
+-Creations include these directly. Do not include internal module headers — use the `ir_*.hpp` entry points.
+-
+----
+-
+-## The `World` Class
+-
+-`engine/world/include/irreden/world.hpp` defines `class World`, the true runtime root. It owns:
+-
+-- `EntityManager`, `SystemManager`, `InputManager`, `CommandManager`
+-- `RenderManager`, `RenderingResourceManager`
+-- `AudioManager`, `TimeManager`, `VideoManager`
+-- `IRGLFWWindow`, `LuaScript`
+-
+-`IREngine::init()` constructs the `unique_ptr<World>`. All subsystem access flows through `World`.
+-
+----
+-
+-## ECS Philosophy: Logic in Components and Systems
+-
+-**Game logic belongs in the ECS, not scattered in scripts or one-off code.**
+-
+-1. **Components** – Plain data structs (`C_` prefix). No logic.
+-2. **Systems** – Lambda-based logic operating on entities with a matching component set.
+-3. **Entities** – Created with component bundles; `createEntity` implicitly adds `C_PositionGlobal3D` and `C_PositionOffset3D`.
+-
+-`SystemId` is an alias for `EntityId` — systems are themselves entities stored in the ECS.
+-
+-### Component Conventions
+-
+-- **Namespace:** `IRComponents`
+-- **Naming:** `C_` prefix (e.g. `C_MoveOrder`, `C_Velocity3D`, `C_VoxelSetNew`).
+-- **Members:** Public members use trailing `_` (e.g. `targetCell_`, `velocity_`).
+-- **Location:** `engine/prefabs/irreden/<domain>/components/component_*.hpp`.
+-
+-```cpp
+-namespace IRComponents {
+-struct C_MoveOrder {
+-    IRMath::ivec3 targetCell_;
+-    C_MoveOrder() : targetCell_{0, 0, 0} {}
+-    C_MoveOrder(IRMath::ivec3 targetCell) : targetCell_{targetCell} {}
+-};
+-}
+-```
+-
+-### System Conventions
+-
+-Prefab systems use `IRSystem::System<SYSTEM_NAME>` template specialization with a static `create()` returning `SystemId`. **Before adding a new prefab system, add its name to the `SystemName` enum in `ir_system_types.hpp`.**
+-
+-- **Location:** `engine/prefabs/irreden/<domain>/systems/system_*.hpp`.
+-
+-There are three valid tick-function signatures for `createSystem<>`:
+-
+-**Per-component** (most common):
+-```cpp
+-template <> struct System<VELOCITY_DRAG> {
+-    static SystemId create() {
+-        return createSystem<C_Velocity3D, C_VelocityDrag>(
+-            "VelocityDrag",
+-            [](C_Velocity3D& velocity, C_VelocityDrag& drag) {
+-                // uses IRTime::deltaTime(IRTime::UPDATE)
+-            }
+-        );
+-    }
+-};
+-```
+-
+-**Per-entity-id** (when you need to query other components by entity):
+-```cpp
+-createSystem<C_NavAgent, C_MoveOrder>(
+-    "GridPathfind",
+-    [](EntityId id, C_NavAgent& agent, C_MoveOrder& order) { ... }
+-);
+-```
+-
+-**Per-archetype-node / batch** (bulk or SIMD-style processing):
+-```cpp
+-createSystem<C_NavAgent>(
+-    "GridBake",
+-    [](const Archetype& arch, std::vector<EntityId>& ids, std::vector<C_NavAgent>& agents) { ... }
+-);
+-```
+-
+-### Avoid Per-Entity Component Queries Inside System Ticks
+-
+-**Never call `getComponent` or `getComponentOptional` on individual entities inside a system's per-entity tick function.** Each call performs a hash-map lookup, a linear scan of the entity's archetype set, and another hash-map lookup into the component storage -- all with profiler overhead. At scale this dominates the frame.
+-
+-**Alternatives (preferred → acceptable):**
+-
+-1. **Include the component in the system's template parameters** so it's iterated directly from the archetype's dense column storage. This is the primary fix -- the data is accessed via contiguous array index, not random lookup.
+-2. **Store the data in an existing component at creation time** if it's known upfront (e.g. store a canvas entity ID in `C_VoxelSetNew` during allocation rather than looking it up every frame).
+-3. **Use `beginTick` / `endTick`** for lookups that only need to happen once per frame, not per entity.
+-4. **Use `relationTick`** for per-parent-group lookups -- fires once per unique parent entity when using `CHILD_OF` or other relation queries.
+-5. **Future:** Use relation-based archetype grouping (e.g. a `RENDERS_ON` relation) to partition entities by group at the archetype level, eliminating per-entity branching entirely.
+-
+-### Entity Creation
+-
+-- **Single:** `IREntity::createEntity(C_VoxelSetNew{...}, ...)`.
+-- **Batch:** `createEntityBatch(n, ...)` or `createEntityBatchWithFunctions(...)` for per-index init.
+-- Entities always receive position components automatically.
+-
+-### Relations
+-
+-ECS supports `CHILD_OF`, `PARENT_TO`, `SIBLING_OF` for hierarchy. Pass a `RelationParams<>` struct to `createSystem` to create relation-aware systems.
+-
+----
+-
+-## Prefabs Layout
+-
+-| Type        | Path pattern                            | Example                         |
+-|-------------|------------------------------------------|---------------------------------|
+-| Components  | `*/components/component_*.hpp`          | `component_move_order.hpp`      |
+-| Systems     | `*/systems/system_*.hpp`                | `system_velocity_drag.hpp`      |
+-| Commands    | `*/commands/command_*.hpp`              | `command_zoom_in.hpp`           |
+-| Entities    | `*/entities/entity_*.hpp`              | `entity_trixel_canvas.hpp`      |
+-
+-Prefabs are grouped by domain under `engine/prefabs/irreden/`:
+-
+-| Domain     | Contents                                                         |
+-|------------|------------------------------------------------------------------|
+-| `common/`  | Position, transform, name, player, tags                         |
+-| `update/`  | Physics, movement, collision, animation, particles, navigation  |
+-| `voxel/`   | Voxel rendering, voxel set management                           |
+-| `input/`   | Hover detection, keyboard/mouse/gamepad input                   |
+-| `render/`  | Trixel canvases, framebuffer, camera, text                      |
+-| `audio/`   | MIDI notes, sequences, messages, channels                       |
+-| `video/`   | Screenshot and recording commands                               |
+-
+-**Note:** `engine/prefabs/irreden/update/nav_query.hpp` lives directly in the `update/` folder (not in `components/` or `systems/`). It contains free functions implementing the chunked A\* pathfinding query API.
+-
+----
+-
+-## Commands
+-
+-Commands are input-triggered actions defined via template specialization, similar to systems:
+-
+-```cpp
+-IRCommand::createCommand<IRCommand::ZOOM_IN>(
+-    InputTypes::KEY_MOUSE, ButtonStatuses::PRESSED, KeyMouseButtons::kKeyButtonEqual
+-);
+-```
+-
+-Command definitions live in `engine/prefabs/irreden/<domain>/commands/command_*.hpp`. Input modifiers (Shift, Ctrl) are supported as additional arguments.
+-
+----
+-
+-## Pipelines and Execution Order
+-
+-- Pipelines are per-event: `IRTime::Events::UPDATE`, `INPUT`, `RENDER`.
+-- Creations register systems with `IRSystem::registerPipeline(event, {systemIds...})`.
+-- Order in the list defines execution order within each event.
+-- Systems run only on entities that have all required components.
+-- The loop runs: **input → update → render** (fixed-step update, variable render).
+-
+----
+-
+-## Render Pipeline
+-
+-**Voxels → Trixel Stage 1 → Trixel Stage 2 → Trixel-to-Framebuffer → Framebuffer-to-Screen**
+-
+-- `TRIXEL_TO_TRIXEL` allows compositing multiple trixel canvases.
+-- `TEXT_TO_TRIXEL` is a separate stage for text rendering via `TrixelFont`.
+-- GLSL shaders live in `engine/render/src/shaders/` and are named with `c_`, `v_`, `f_`, `g_` prefixes.
+-- The view is orthographic isometric.
+-
+----
+-
+-## Coordinate Systems and Math
+-
+-All vector/matrix types are GLM aliases defined in the `IRMath` namespace (`ir_math_types.hpp`): `vec2`, `vec3`, `ivec3`, `mat4`, etc.
+-
+-### 3D Voxel Space
+-
+-- **X axis** — points to the lower-left in the isometric view.
+-- **Y axis** — points to the lower-right in the isometric view.
+-- **Z axis** — vertical axis. **+Z points downward** in the rendered
+-  view (gravity direction). Lower Z values render higher on screen.
+-
+-The ground plane is XY. Entities at the same Z level sit on the same horizontal plane.
+-
+-> **Why "+Z down"?** Empirically: a cone defined with `sdfCone` has its
+-> narrow point at `+halfHeight` along Z, and that narrow point renders
+-> at the *bottom* of the iso view; voxel-pool shapes anchored to the
+-> floor place their `+halfExtent.z` face touching the floor's
+-> `-halfExtent.z` face, with both at smaller Z than the floor's center.
+-> Sun direction (`vec3 toward sun`) therefore always has `z <= 0`;
+-> `IRRender::setSunDirection` asserts this. `Z_FACE` is the voxel's top
+-> face visually, and its outward normal in face-shading code is
+-> `(0, 0, -1)`.
+-
+-### Isometric Projection
+-
+-3D positions map to 2D isometric (trixel canvas) coordinates via `IRMath::pos3DtoPos2DIso`:
+-
+-```
+-iso.x = -x + y
+-iso.y = -x - y + 2z
+-```
+-
+-`pos3DtoPos2DScreen` scales the iso result by `triangleStepSizeScreen`
+-and applies a backend-specific X / Y sign (`IRPlatform::kGfx.screenYDirection_`);
+-the net result is the "+Z down" rendered view described above.
+-
+-### Depth / Distance
+-
+-Isometric depth is `distance = x + y + z` (`IRMath::pos3DtoDistance`). The depth axis is the (1,1,1) direction — objects with the same `x+y+z` project to the same depth layer. Higher distance = further from camera. `IRMath::isoDepthShift(pos, d)` shifts a position by `(d, d, d)`, changing depth without altering the 2D iso projection.
+-
+-### Face Types
+-
+-Each voxel exposes up to three visible faces in the isometric view:
+-
+-| FaceType   | Perpendicular to | Visible side |
+-|------------|-------------------|--------------|
+-| `X_FACE`   | X axis            | Right face   |
+-| `Y_FACE`   | Y axis            | Left face    |
+-| `Z_FACE`   | Z axis            | Top face     |
+-
+-Face assignment and per-face trixel placement are handled in the voxel-to-trixel compute shader (`c_voxel_to_trixel_stage_1.glsl`).
+-
+-### Position Components
+-
+-| Component             | Type    | Purpose                                            |
+-|-----------------------|---------|----------------------------------------------------|
+-| `C_PositionGlobal3D`  | `vec3`  | World-space 3D position (auto-added to entities)   |
+-| `C_PositionOffset3D`  | `vec3`  | Temporary additive offset (auto-added to entities) |
+-| `C_Position3D`        | `vec3`  | General-purpose 3D position                        |
+-| `C_PositionInt3D`     | `ivec3` | Integer 3D position (cell/grid coordinates)        |
+-| `C_Position2DIso`     | `vec2`  | 2D isometric grid position                         |
+-| `C_Position2D`        | `vec2`  | 2D screen / game-resolution position               |
+-
+-`C_PositionGlobal3D` and `C_PositionOffset3D` are implicitly added by `createEntity`. The rendered position is `global + offset`.
+-
+-### Isometric Planes and Axes
+-
+-```cpp
+-enum class PlaneIso { XY = 0, XZ = 1, YZ = 2 };
+-enum class CoordinateAxis { XAxis = 0, YAxis = 1, ZAxis = 2 };
+-```
+-
+-`PlaneIso` selects a 2D plane in isometric space: `XY` places entities in the horizontal ground plane (depth along Z), `XZ` uses depth along Y, `YZ` uses depth along X. Used by layout helpers (`layoutGridCentered`, `layoutCircle`, etc.).
+-
+-### 2D Grid-to-Screen (Isometric Tiles)
+-
+-For tile/object-based 2D isometric layouts, the basis vectors are:
+-
+-```
+-iHat = ( 1.0,  0.5) * (objectSize / 2)
+-jHat = (-1.0,  0.5) * (objectSize / 2)
+-```
+-
+-This is the standard 2:1 isometric diamond pattern (`kIHatGridToScreenIso` / `kJHatGridToScreenIso`).
+-
+-### Navigation Grid Coordinates
+-
+-The navigation system adds a chunked spatial layer on top of voxel space:
+-
+-- **World cell** (`ivec3`) — integer grid coordinates in world space.
+-- **Chunk coordinate** (`ChunkCoord` = `ivec2`) — identifies which chunk a cell belongs to (XY only; Z is not chunked).
+-- **Local cell** (`ivec3`) — position within a chunk, relative to the chunk origin.
+-- Conversions: `worldCellToChunkCoord`, `worldCellToLocalCell`, `localCellToWorldCell` (in `nav_types.hpp`).
+-
+-### Velocity
+-
+-`C_Velocity3D` stores velocity in **blocks per second** as a `vec3`. Systems that integrate velocity use `IRTime::deltaTime(IRTime::UPDATE)` for fixed-step advancement.
+-
+----
+-
+-## Lua Integration
+-
+-Lua 5.4 + sol2. C++ sets up all systems and pipelines; Lua drives entity creation, configuration, and runtime game logic.
+-
+-### File Layout for a Lua Creation
+-
+-```
+-creations/demos/your_demo/
+-├── CMakeLists.txt
+-├── main_lua.cpp          # C++ entry: registerLuaBindings, IREngine::init, loop
+-├── lua_bindings.hpp      # Declares registerLuaBindings()
+-├── lua_bindings.cpp      # Registers enums, types, and components with sol2
+-├── lua_component_pack.hpp# Lists components to bulk-register; includes *_lua.hpp variants
+-├── config.lua            # Window, video, MIDI config (parsed at startup)
+-├── main.lua              # Main Lua entry; dofile() sub-scripts
+-├── scripts/              # Sub-scripts loaded by main.lua
+-└── lua_defs/
+-    └── irreden_api.lua   # Type definitions for Lua LSP (not loaded at runtime)
+-```
+-
+-### Binding Pattern
+-
+-1. **`config.lua`** – Defines a `config = { ... }` table. Parsed at startup for window size, resolution, fit mode, MIDI device, video capture, etc.
+-
+-2. **`lua_component_pack.hpp`** – Lists which components to bulk-register. Include the `*_lua.hpp` variant of each component:
+-   ```cpp
+-   #include <irreden/audio/components/component_rhythmic_launch_lua.hpp>
+-   // ...
+-   using LuaComponentPack = std::tuple<C_RhythmicLaunch, ...>;
+-   ```
+-
+-3. **`*_lua.hpp` component variants** – Opt a component into Lua by:
+-   - Specializing `kHasLuaBinding<T> = true`
+-   - Implementing `bindLuaType<T>(LuaScript&)` to register fields with sol2
+-
+-4. **`lua_bindings.cpp`** – Calls `IREngine::registerLuaBindings(lambda)` before `IREngine::init`. Inside the lambda:
+-   - Register enums: `luaScript.registerEnum<>()`
+-   - Register plain types: `luaScript.registerType<T, Constructors...>(name, key, &T::member, ...)`
+-   - Bulk-register components: `luaScript.registerTypesFromTraits<C_A, C_B, ...>()`
+-
+-5. **`main.lua`** – Uses `dofile(SCRIPT_DIR .. "name.lua")` to load sub-scripts. `SCRIPT_DIR` resolves to `ExeDir/ExeStem/scripts/`.
+-
+-### Lua Namespaces Exposed to Scripts
+-
+-`IREntity.*`, `IRAudio.*`, `IRInput.*`, `IRPhysics.*` — registered in `lua_bindings.cpp` via calls like `luaScript.registerCreateEntityFunction(...)`.
+-
+-### Script Path Resolution
+-
+-`IREngine::resolveScriptPath(filename)`: bare filenames resolve from `ExeDir/ExeStem/` (e.g. `IRMidiPolyrhythm/`); paths with a directory component resolve from cwd.
+-
+----
+-
+-## Creations
+-
+-1. Add a folder under `creations/demos/your_demo` (or `editors/`, etc.).
+-2. Add `CMakeLists.txt` with `add_executable(...)` and `target_link_libraries(... PUBLIC IrredenEngine)`.
+-3. Add the subdirectory to the parent `CMakeLists.txt`.
+-4. For C++-only creations: use `main.cpp`.
+-5. For Lua-driven creations: use `main_lua.cpp` + `lua_bindings.*` + `lua_component_pack.hpp` + Lua scripts. See `creations/demos/default/` as the reference.
+-6. Register pipelines in `IREngine::init`. Include only the components/systems your creation needs.
+-
+-### Private Project Workflow
+-
+-- Keep engine-owned creations in `creations/demos/`, `creations/editors/`, etc.
+-- For a private or user-specific game, prefer the conventional `creations/game/` path. The root `CMakeLists.txt` auto-adds it when `creations/game/CMakeLists.txt` exists, so the game shows up in the same root build graph as the engine demos.
+-- Treat `creations/game/` like a demo-style integration:
+-  - Put shared game code in a library target such as `IRGameLib`
+-  - Put the runnable creation in a target such as `IRGame`
+-  - Add helper targets such as `IRGameAssets` and `IRGameRun` when the game needs synced scripts or data
+-- Use root configure for day-to-day engine iteration:
+-  - macOS: `cmake --preset macos-debug`, then `cmake --build --preset macos-build-all --target IRGame`
+-  - Linux: `cmake --preset linux-debug`, then `cmake --build --preset linux-build-all --target IRGame` (run `scripts/bootstrap_linux.sh` first on Debian/Ubuntu)
+-  - Windows (MinGW/MSYS2): `cmake --preset windows-debug`, then `cmake --build --preset windows-build-all --target IRGame`
+-- `IRREDEN_USER_PROJECTS` still exists for advanced setups where you want to attach additional external CMake projects without using `creations/game/`.
+-
+----
+-
+-## Style and Naming
+-
+-| Context           | Convention                    |
+-|-------------------|-------------------------------|
+-| Private members   | `m_` prefix only; no trailing `_` |
+-| Public members    | trailing `_`                  |
+-| Components        | `C_` prefix                   |
+-| Enum values       | `SCREAMING_SNAKE_CASE`        |
+-| Compute shaders   | `c_` prefix                   |
+-| Vertex shaders    | `v_` prefix                   |
+-| Fragment shaders  | `f_` prefix                   |
+-| Geometry shaders  | `g_` prefix                   |
+-
+-**Naming style:**
+-- Prefer descriptive variable names over abbreviations. A longer name that reads clearly is better than a short one that requires context to decode. For example, prefer `viewCenterIso` over `vcIso`, `minimapCenter` over `mmC`, `isCullingFrozen` over `frozen`.
+-- For non-public helper code that must live in headers, prefer a nested lowercase `detail` namespace under the owning API namespace (`IRSystem::detail`, `IRRender::detail`, `IRCommand::detail`).
+-- Treat `detail` as a convention marker for implementation helpers, not as part of the intended public API surface.
+-- Avoid feature-specific helper namespaces such as `MinimapDetail` unless the helper group is intentionally shared across multiple files as a small named submodule.
+-- Do not use anonymous namespaces in headers except for generated or explicitly documented special cases. Use `detail` for header-only helpers, and keep anonymous namespaces in `.cpp` files when possible.
+-- If a helper is part of the intentional surface of a header, keep it in the owning namespace instead of moving it into `detail`.
+-
+-**Logical style:**
+-- Prefer early return over nested logic.
+-- Prefer C++ standard library types such as `std::string` over raw C-style buffers when they express the intent clearly. Use fixed C buffers only when a low-level API or measured performance need justifies them.
+-- Prefer `unique_ptr` over `shared_ptr`. Use `unique_ptr` for the single owner and pass raw pointers to non-owning consumers (e.g. lambda captures, observers). Avoid `shared_ptr` unless true shared ownership is required.
+-- Raw pointers indicate non-ownership.
+-
+----
+-
+-## Build and Quality
+-
+-- **Configure:** `cmake --preset linux-debug` (or `macos-debug` / `windows-debug`)
+-- **Build:** `cmake --build build --target IRShapeDebug` (or `cmake --build --preset linux-build-all`)
+-- **Format check:** `cmake --build build --target format-check`
+-- **Format:** `cmake --build build --target format`
+-- **Lint:** `cmake --build build --target lint` (includes naming checks)
+-
+-Requires clang-format and clang-tidy.
+-
+----
+-
+-## Architectural Notes
+-
+-- **Header-only prefabs** – No separate compilation; prefabs compile when included by a creation.
+-- **Creation-specific systems** – Creations choose which systems to include and register. There is no global system list.
+-- **Systems are ECS entities** – `SystemId` is an `EntityId`. Systems have components like `C_SystemEvent` and live in the ECS.
+-- **Implicit position** – `createEntity` always adds `C_PositionGlobal3D` and `C_PositionOffset3D`.
+-- **Event-driven loop** – Fixed-step update, variable render; pipelines run in input → update → render order.
+-- **Relations** – ECS supports `CHILD_OF`, `PARENT_TO`, `SIBLING_OF` for hierarchy.
+-- **Voxel pipeline** – Voxels → Trixel stage 1/2 → Framebuffer; orthographic isometric view.
+-- **Navigation/pathfinding** – Chunked A\* lives in `engine/math/` (types) and `engine/prefabs/irreden/update/` (query functions, components, systems).
+-- **Profiling** – `IrredenEngineProfile` wraps easy_profiler.
+-- **Video capture** – `IrredenEngineVideo` provides `command_take_screenshot` and `command_toggle_recording`.
++See [docs/agents/AGENTS-ARCHITECTURE.md](docs/agents/AGENTS-ARCHITECTURE.md) for the architecture reference.
+
+commit ff89cf72908dd339e4286fb51de58023959eed53
+Author: Author 1 [c23991]
+Date:   2026-04-29 21:55:49 -0700
+
+    render: lighting fidelity polish — global sun, unified shadows, demos (#368)
+    
+    * render: lighting fidelity polish — global sun, unified shadows, demos
+    
+    Replaces the engine's hardcoded per-face brightness multipliers with a
+    real Lambert + ambient shading model driven by a single global
+    directional sun (RenderManager). Every voxel and SDF surface now reads
+    the same `FrameDataSun` UBO each frame, so per-face shading order
+    (Z > X > Y) is recovered via a tuned default sun direction
+    (0.3, 0.2, -0.93) instead of baked color shifts.
+    
+    Lighting types are unified end-to-end. `C_LightSource{POINT, SPOT,
+    DIRECTIONAL}` are wired through `COMPUTE_LIGHT_VOLUME` and
+    `LIGHTING_TO_TRIXEL`; previously only EMISSIVE was implemented.
+    DIRECTIONAL entities override the global sun for that canvas, with
+    defaults that match the global so creations that don't customize see
+    no visible change.
+    
+    Shadows handle voxel-pool and SDF surfaces consistently:
+    
+    - Voxel pool: occupancy-grid ray march in `c_compute_sun_shadow.glsl`,
+      rebuilt each frame from `C_VoxelPool` only (shape descriptors no
+      longer pollute the grid).
+    - SDF: analytic shadow march against `shapeCasters[]`, fed by a CPU
+      collector that frustum-culls + sun-cone-culls casters and reuses
+      scratch vectors alloc-free.
+    - Both paths share the same `pos3D` reconstruction, with a 0.5-voxel
+      shift along the face's outward normal so subdivision-mode
+      sub-pixel offsets on X / Y faces don't self-shadow against the
+      surface voxel itself (the bug that made voxel-pool tops dark at
+      zoom ≥ 4).
+    
+    Adds nine `IRLighting*` demos sharing one `lighting_demo_scene.hpp`
+    scaffold (AO, sun shading, sun shadow, emissive, point, spot,
+    directional, combined, debug overlays). Each demo renders a row of
+    voxel-pool shapes and a row of matching SDF shapes anchored to the
+    floor, so the two paths can be compared visually side-by-side at
+    every zoom level.
+    
+    Reconciles `AGENTS.md`'s +Z convention with code reality: +Z is
+    **down** (gravity / iso-screen-down), not up. Validated empirically
+    against `sdfCone` orientation, voxel-pool floor anchoring, and
+    `Z_FACE` outward-normal `(0, 0, -1)` in the lighting shader.
+    
+    Codifies a "no CPU-side dirty flags" preference in
+    `docs/agents/CLAUDE-BASELINE.md`: prefer culling, alloc-free reuse,
+    and GPU-side computation over per-frame dirty bookkeeping. The new
+    shadow-caster collector and occupancy-grid build follow this rule.
+    
+    Tests: 347/347 green. Adds `frame_data_sun_layout_test`,
+    `light_volume_test`, `sun_direction_test`, `sun_lighting_test`,
+    `sdf_test`. Extracts SDF helpers into `engine/math/.../math/sdf.hpp`
+    so demos and the shadow shader's CPU-side caster collection share
+    one canonical evaluation path.
+    
+    Follow-up captured: `docs/design/screen-space-sun-shadow-map.md`
+    proposes an O(1) screen-space shadow map that would replace both the
+    occupancy grid + the analytic SDF march with a single sun-aligned
+    depth bake. Filed as the lead follow-up issue (#358) along with the
+    companion lighting work (#360–#366).
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+    Made-with: Cursor
+    
+    * render: fix voxel-pool self-shadow via per-entity bbox exclusion
+    
+    Voxel-pool entities populate the occupancy grid with their own voxels,
+    so the sun-shadow occupancy march was treating the surface voxel as
+    its own occluder — top and side faces of a voxel-pool cube ended up
+    self-shadowed at higher zoom levels, while the SDF cube next to it
+    rendered cleanly. Earlier face-aware origin shifts patched the most
+    common case but rounded back into the surface voxel for some sun
+    directions, so the fix is to mirror the analytic path's
+    selfEntityId-based exclusion instead of fighting the rounding.
+    
+    `system_build_occupancy_grid` now reads each contributing voxel's
+    owner entity from `C_VoxelPool::getEntityIds()` (already populated by
+    `system_update_voxel_set_children`) and accumulates a per-entity
+    bbox in world-cell space. The packed list is uploaded to a new
+    `OccupancyEntityBoundsBuffer` SSBO at slot 4, and the count is
+    forwarded to the shadow shader through `FrameDataSun`. The shader
+    linear-scans the (small) list to find the surface entity's bbox and
+    skips occupancy hits that fall inside it during the march. The
+    analytic SDF path is unchanged.
+    
+    Removed the now-unused face-derived `pos3D` shift in both the GLSL
+    and MSL shaders so SDF and voxel-pool surfaces use the same ray
+    origin (the reconstructed pos3D plus one sun-direction step).
+    
+    Layout test for `FrameDataSun` updated for the new
+    `occupancyBoundsCount_` slot, and a new layout test pins
+    `GPUOccupancyEntityBounds` at 48 bytes / std430 packing. All 348
+    tests pass.
+    
+    Verified visually with `IRLightingSunShadow --auto-screenshot` at
+    zoom 2 and 4: the voxel-pool cube (left) and the SDF cube (right)
+    now have matching face shading and matching floor shadows. See
+    `docs/pr-screenshots/claude-lighting-fidelity-polish/voxel-sdf-parity/`.
+    
+    Made-with: Cursor
+    
+    * render: irmath round-half-up + sdf cascade/sun-orbit demos
+    
+    Adds `IRMath::roundHalfUp` / `roundVec3HalfUp` (and GLSL/Metal mirrors
+    in `ir_iso_common`) so every CPU↔GPU voxel-cell handshake — occupancy
+    grid, AO surface voxel, sun-shadow ray-march cell — uses
+    `floor(x + 0.5)` instead of `std::lround` (round-away-from-zero) or
+    GLSL's implementation-defined `round()`. The previous mismatch was
+    the root cause of the floor-shadow seam visible in the lighting
+    demos at half-integer Z.
+    
+    Audits the touched render systems and shaders against the new
+    "all math primitives flow through IRMath" baseline rule (codified in
+    `docs/agents/CLAUDE-BASELINE.md`): replaces direct `glm::*` /
+    `std::min/max/clamp/abs/cos/lround/sin` calls in
+    `system_compute_light_volume`, `system_compute_sun_shadow`, and
+    `system_shapes_to_trixel` with `IRMath` wrappers, and extends
+    `IRMath` with `cos` / `sqrt` shims to cover the remaining gap.
+    `IRMath::SDF::ShapeType` is now the canonical engine enum;
+    `IRRender::ShapeType` becomes a `using` alias so the math-side SDF
+    helpers and the renderer can never drift apart.
+    
+    Pulls SDF primitive evaluators (`sdfBox`, `sdfSphere`,
+    `sdfCylinder`, `sdfEllipsoid`, `sdfTaperedBox`, `sdfCone`,
+    `sdfTorus`, `sdfWedge`, `sdfCurvedPanel`) and the `evaluateSDF`
+    dispatcher into shared `ir_sdf_common.{glsl,metal}` headers so the
+    shape rasterizer and the sun-shadow analytic march compute byte-
+    identical distances. Net delete: ~210 lines of duplicated shader
+    math.
+    
+    Adds two new lighting demos that exercise the SDF-only path which
+    the in-flight follow-up tickets will iterate on:
+    - `IRLightingSdfCascade`: a 5x5 grid of varied SDF primitives plus
+      pillars, all on an SDF floor — gives a single scene to validate
+      SDF-on-SDF shadow casting density and self-shadow behavior.
+    - `IRLightingSunOrbit`: animates the global sun direction so the
+      shadows sweep through every quadrant continuously, useful for
+      catching direction-dependent regressions.
+    
+    Both demos go through the same `lighting_demo_scene` config,
+    extended with optional `geometryFn_` / `tickFn_` callbacks so future
+    demos can plug in custom geometry or per-frame logic without
+    duplicating the scaffold.
+    
+    Files four user-supplied artifact screenshots (#370–#374 capture the
+    remaining lighting issues those tickets target) under
+    `docs/pr-screenshots/claude-lighting-fidelity-polish/` so the PR
+    trail keeps the visual context after the local screenshot dirs are
+    cleaned.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    Made-with: Cursor
+    
+    * render: AO toggle, AO parity with SDFs, elevation-orbit demo
+    
+    Adds a toggleable Ambient Occlusion path so AO can be isolated when
+    diagnosing other lighting bugs and brings AO into parity between
+    voxel-pool and SDF entities. Previously AO read only voxel-pool cells
+    out of the occupancy grid, so SDF cubes / spheres / cones never
+    darkened crease cells against neighbors and looked like they were
+    floating compared to the voxel-pool row.
+    
+    - `IRRender::setAOEnabled` / `getAOEnabled` API (+ render-manager state).
+    - `FrameDataSun::aoEnabled_` field repurposes one of the existing
+      std140 padding ints, so the UBO size and offsets are unchanged
+      (offsetof check added to frame_data_sun_layout_test).
+    - `c_compute_voxel_ao.{glsl,metal}` short-circuit to a constant 1.0
+      (no darkening) when the flag is 0; lighting then treats AO as a
+      no-op without rebinding textures.
+    - `system_build_occupancy_grid` rasterizes `C_ShapeDescriptor` SDFs
+      into the same 256³ bitfield voxel-pool entities populate, using the
+      same alpha / visibility / `C_LightBlocker.castsShadow_` filter the
+      analytic shadow caster collection uses, so AO and the DDA shadow
+      march see one unified set of occluders.
+    - Lighting demos pick the flag up via `--no-ao` / `--ao-off` CLI args;
+      default scene config flips it through `IRRender::setAOEnabled`.
+    
+    Also adds `IRLightingSunElevationOrbit` — the azimuth-orbit demo holds
+    elevation fixed and only validates XY-face shading and shadow azimuth,
+    so the Z-face lambert dot and vertical-shadow-projection regressions
+    went unnoticed. The elevation-orbit demo holds azimuth fixed and
+    animates elevation between ~5° and ~85° so Z-face brightness and
+    shadow length both vary continuously.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    Made-with: Cursor
+    
+    * render: nit cleanup — add overflow warn log + clarify AO partial-write comment
+    
+    `system_build_occupancy_grid`: add `IRE_LOG_WARN` before the
+    `IR_ASSERT(false)` overflow guard so the truncation is visible in debug
+    builds before the assert fires (both macros are no-ops in release).
+    
+    `system_compute_voxel_ao`: expand the beginTick comment to make the
+    partial-write contract explicit — AO writes only `aoEnabled_`, all other
+    `FrameDataSun` fields are stale-from-last-frame and must not be read by
+    AO. COMPUTE_SUN_SHADOW's beginTick is the authoritative writer.
+    
+    Follow-up issues filed: #380 (single-canvas timing assumption in
+    COMPUTE_SUN_SHADOW), #381 (per-light allocator churn in
+    COMPUTE_LIGHT_VOLUME).
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 14cb2c71..7d61b3ed 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -227,10 +227,21 @@ All vector/matrix types are GLM aliases defined in the `IRMath` namespace (`ir_m
+ 
+ - **X axis** — points to the lower-left in the isometric view.
+ - **Y axis** — points to the lower-right in the isometric view.
+-- **Z axis** — points upward (vertical axis).
++- **Z axis** — vertical axis. **+Z points downward** in the rendered
++  view (gravity direction). Lower Z values render higher on screen.
+ 
+ The ground plane is XY. Entities at the same Z level sit on the same horizontal plane.
+ 
++> **Why "+Z down"?** Empirically: a cone defined with `sdfCone` has its
++> narrow point at `+halfHeight` along Z, and that narrow point renders
++> at the *bottom* of the iso view; voxel-pool shapes anchored to the
++> floor place their `+halfExtent.z` face touching the floor's
++> `-halfExtent.z` face, with both at smaller Z than the floor's center.
++> Sun direction (`vec3 toward sun`) therefore always has `z <= 0`;
++> `IRRender::setSunDirection` asserts this. `Z_FACE` is the voxel's top
++> face visually, and its outward normal in face-shading code is
++> `(0, 0, -1)`.
++
+ ### Isometric Projection
+ 
+ 3D positions map to 2D isometric (trixel canvas) coordinates via `IRMath::pos3DtoPos2DIso`:
+@@ -240,7 +251,9 @@ iso.x = -x + y
+ iso.y = -x - y + 2z
+ ```
+ 
+-Screen coordinates are derived by scaling and negating the iso coordinates (`IRMath::pos3DtoPos2DScreen`).
++`pos3DtoPos2DScreen` scales the iso result by `triangleStepSizeScreen`
++and applies a backend-specific X / Y sign (`IRPlatform::kGfx.screenYDirection_`);
++the net result is the "+Z down" rendered view described above.
+ 
+ ### Depth / Distance
+ 
+
+commit 0c042bf04542cb5f058143028d4756ff4d8c0a48
+Author: Author 1 [c23991]
+Date:   2026-04-23 19:32:53 -0700
+
+    T-032: Remove engine-side midi_polyrhythm demo after game port lands (#274)
+    
+    * claim: Remove engine-side midi_polyrhythm demo after game port lands
+    
+    * build: remove midi_polyrhythm demo from engine repo
+    
+    The midi_polyrhythm creation has been ported to the game repo. Keeping
+    the engine copy would leave a duplicate IRMidiPolyrhythm target in the
+    engine build after the game port landed.
+    
+    Removed the full creations/demos/midi_polyrhythm/ directory, the
+    add_subdirectory entry from creations/CMakeLists.txt, and the stale
+    workspace.library path from .luarc.json. Updated creations/demos/CLAUDE.md
+    to point to default/ as the Lua-driven demo reference instead.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * docs: fix stale midi_polyrhythm references after demo removal
+    
+    Update all skill files and docs that pointed to the now-deleted
+    creations/demos/midi_polyrhythm/ as a reference. Three skill files
+    (.claude/skills/ and .cursor/skills/ mirrors) are updated: create-
+    creation points to default/ for the full-Lua CMakeLists pattern,
+    lua-creation-setup notes MIDI bindings moved to the game repo, and
+    midi-scene-creator's Reference Creation section is rewritten. AGENTS.md
+    directory tree and Lua-creation guidance updated. docs/AGENT_FLEET_SETUP.md
+    MIDI hardware note trimmed to only list midi_keyboard.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1d23dc33..14cb2c71 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -10,7 +10,7 @@ Irreden is an isometric "pixelatable" voxel content and game engine built around
+ IrredenEngine/
+ ├── cmake/                  # CMake utility scripts (ir_functions, ir_quality_tools, etc.)
+ ├── creations/              # Applications and demos
+-│   ├── demos/              # default, midi_polyrhythm, midi_keyboard, shape_debug, metal_clear_test
++│   ├── demos/              # default, midi_keyboard, shape_debug, metal_clear_test
+ │   ├── editors/            # font_maker
+ │   └── game/               # Conventional private game path (gitignored)
+ ├── docs/                   # Style, dependencies, contributing
+@@ -364,7 +364,7 @@ creations/demos/your_demo/
+ 2. Add `CMakeLists.txt` with `add_executable(...)` and `target_link_libraries(... PUBLIC IrredenEngine)`.
+ 3. Add the subdirectory to the parent `CMakeLists.txt`.
+ 4. For C++-only creations: use `main.cpp`.
+-5. For Lua-driven creations: use `main_lua.cpp` + `lua_bindings.*` + `lua_component_pack.hpp` + Lua scripts. See `creations/demos/midi_polyrhythm/` as the reference.
++5. For Lua-driven creations: use `main_lua.cpp` + `lua_bindings.*` + `lua_component_pack.hpp` + Lua scripts. See `creations/demos/default/` as the reference.
+ 6. Register pipelines in `IREngine::init`. Include only the components/systems your creation needs.
+ 
+ ### Private Project Workflow
+
+commit dbe44a2a32a48a171368790d594066d1d1034382
+Author: Author 1 [c23991]
+Date:   2026-04-12 14:44:45 -0700
+
+    docs: fix stale creations listing and preset names in AGENTS.md
+    
+    The project structure tree listed demos that no longer exist
+    (unit_movement), editors that don't exist (voxel_set_maker), and
+    subdirectories that were never created (hana_class_projects, template).
+    Updated the tree to match the actual filesystem: demos now lists
+    default, midi_polyrhythm, midi_keyboard, shape_debug, metal_clear_test;
+    editors lists only font_maker.
+    
+    Removed the stale sentence referencing creations/template/ and the
+    hana_class_projects mention in the Creations section step list.
+    
+    The Build and Quality section named non-existent presets (default,
+    build-all). Replaced with the actual configure presets (linux-debug,
+    macos-debug, windows-debug) and a concrete build example using
+    IRShapeDebug, matching the preset names in CMakePresets.json.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 16a7f113..1d23dc33 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -10,11 +10,9 @@ Irreden is an isometric "pixelatable" voxel content and game engine built around
+ IrredenEngine/
+ ├── cmake/                  # CMake utility scripts (ir_functions, ir_quality_tools, etc.)
+ ├── creations/              # Applications and demos
+-│   ├── demos/              # default, midi_polyrhythm, unit_movement, midi_keyboard
+-│   ├── editors/            # font_maker, voxel_set_maker
+-│   ├── hana_class_projects/# Personal/educational projects
+-│   ├── game/               # Conventional private game path (gitignored)
+-│   └── template/           # Reference template for new creations
++│   ├── demos/              # default, midi_polyrhythm, midi_keyboard, shape_debug, metal_clear_test
++│   ├── editors/            # font_maker
++│   └── game/               # Conventional private game path (gitignored)
+ ├── docs/                   # Style, dependencies, contributing
+ ├── engine/                 # Core engine (static libs)
+ │   ├── asset/              # IrredenEngineAsset
+@@ -362,15 +360,13 @@ creations/demos/your_demo/
+ 
+ ## Creations
+ 
+-1. Add a folder under `creations/demos/your_demo` (or `editors/`, `hana_class_projects/`, etc.).
++1. Add a folder under `creations/demos/your_demo` (or `editors/`, etc.).
+ 2. Add `CMakeLists.txt` with `add_executable(...)` and `target_link_libraries(... PUBLIC IrredenEngine)`.
+ 3. Add the subdirectory to the parent `CMakeLists.txt`.
+ 4. For C++-only creations: use `main.cpp`.
+ 5. For Lua-driven creations: use `main_lua.cpp` + `lua_bindings.*` + `lua_component_pack.hpp` + Lua scripts. See `creations/demos/midi_polyrhythm/` as the reference.
+ 6. Register pipelines in `IREngine::init`. Include only the components/systems your creation needs.
+ 
+-The `creations/template/` folder contains a minimal reference structure for new creations.
+-
+ ### Private Project Workflow
+ 
+ - Keep engine-owned creations in `creations/demos/`, `creations/editors/`, etc.
+@@ -418,8 +414,8 @@ The `creations/template/` folder contains a minimal reference structure for new
+ 
+ ## Build and Quality
+ 
+-- **Configure:** `cmake -S . -B build` or `cmake --preset default`
+-- **Build:** `cmake --build build` or `cmake --build --preset build-all`
++- **Configure:** `cmake --preset linux-debug` (or `macos-debug` / `windows-debug`)
++- **Build:** `cmake --build build --target IRShapeDebug` (or `cmake --build --preset linux-build-all`)
+ - **Format check:** `cmake --build build --target format-check`
+ - **Format:** `cmake --build build --target format`
+ - **Lint:** `cmake --build build --target lint` (includes naming checks)
+
+commit e42eefd563f2da508c1ca73ff8c282562156bdea
+Author: Claude
+Date:   2026-04-11 04:50:20 +0000
+
+    engine: add Linux build support alongside Windows/macOS
+    
+    Linux joins Windows (MinGW/MSYS2) and macOS as a first-class host for the
+    engine. The Linux target uses the existing OpenGL renderer path via GLFW +
+    glad, mirroring how Windows opts into OPENGL while macOS takes the METAL
+    branch. No C++ source changes were needed — ir_platform.hpp already maps
+    __linux__ to OperatingSystem::LINUX and the engine was already defaulting
+    to OPENGL on non-Darwin/non-Windows hosts.
+    
+    What changed:
+    
+    - CMakePresets.json: add linux-debug configure preset plus matching
+      linux-build-all / linux-format / linux-format-check / linux-lint /
+      linux-tests build presets and a linux-default-tests test preset so the
+      three platforms each expose the same preset surface.
+    - CMakeLists.txt (root): default BUILD_SHARED_LIBS to OFF on Linux before
+      any subdirectory is added, so fmt/spdlog/easy_profiler/etc. stay static
+      and creation executables do not need LD_LIBRARY_PATH tweaks or an
+      $ORIGIN rpath. Windows/macOS defaults are unchanged.
+    - engine/render/CMakeLists.txt: fold Linux into the OR branch that picks
+      OPENGL_SRC, and link OpenGL::GL + CMAKE_DL_LIBS on Linux so the glad
+      loader resolves against system mesa.
+    - engine/video/CMakeLists.txt: pick VIDEO_OPENGL_SRC on Linux (the Metal
+      backend is macOS-only) and add /usr and /usr/local as FFmpeg root hints
+      so the distro-installed libav* is picked up by find_library.
+    - engine/audio/CMakeLists.txt: enable RtAudio and RtMidi ALSA backends by
+      default on Linux, with Pulse/Jack/OSS left off to keep the bootstrap
+      footprint small. Flip these on explicitly if your distro needs them.
+    - engine/profile/CMakeLists.txt: add typical Linux Qt5 install prefixes
+      (/usr/lib/x86_64-linux-gnu/qt5, /usr/lib/qt5, /usr/lib64/qt5) to
+      CMAKE_PREFIX_PATH so the optional easy_profiler GUI picks up qtbase5-dev
+      without extra flags.
+    - scripts/bootstrap_linux.sh: new bootstrap script paralleling
+      bootstrap_macos.sh. Installs the compiler toolchain, cmake, ninja,
+      pkg-config, mesa/X11/xkbcommon/wayland dev headers for GLFW, ALSA for
+      RtAudio/RtMidi, FFmpeg dev libs for IrredenEngineVideo, and clang-format
+      + clang-tidy for the quality targets. Qt5 is installed on a best-effort
+      basis so the easy_profiler GUI is optional.
+    - AGENTS.md: document the three-platform preset surface in one place.
+    
+    Existing IR_isWindows / IR_copyDLL paths are already no-ops on Linux, and
+    the creation POST_BUILD DLL copy step in shape_debug is guarded by WIN32,
+    so no creation-level changes are needed.
+    
+    https://claude.ai/code/session_011qWx4P8TigrHh6ZR2hn53h
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 17f48827..16a7f113 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -380,8 +380,9 @@ The `creations/template/` folder contains a minimal reference structure for new
+   - Put the runnable creation in a target such as `IRGame`
+   - Add helper targets such as `IRGameAssets` and `IRGameRun` when the game needs synced scripts or data
+ - Use root configure for day-to-day engine iteration:
+-  - `cmake --preset macos-debug`
+-  - `cmake --build --preset macos-build-all --target IRGame`
++  - macOS: `cmake --preset macos-debug`, then `cmake --build --preset macos-build-all --target IRGame`
++  - Linux: `cmake --preset linux-debug`, then `cmake --build --preset linux-build-all --target IRGame` (run `scripts/bootstrap_linux.sh` first on Debian/Ubuntu)
++  - Windows (MinGW/MSYS2): `cmake --preset windows-debug`, then `cmake --build --preset windows-build-all --target IRGame`
+ - `IRREDEN_USER_PROJECTS` still exists for advanced setups where you want to attach additional external CMake projects without using `creations/game/`.
+ 
+ ---
+
+commit 69a8fe43455cd1909040b2d93f2109e9361bcfec
+Author: Claude
+Date:   2026-04-11 04:05:13 +0000
+
+    engine: triage and clean up TODOs across the engine
+    
+    Pass over the engine TODO surface. Three categories of change:
+    
+    1. Delete five dead, unused stub files whose only content was a bare
+       `// TODO:` marker (and in one case, broken syntax that would not have
+       compiled if anyone tried to include it):
+       - prefabs/.../audio/components/component_audio_file.hpp
+       - prefabs/.../render/components/component_light_source.hpp
+       - prefabs/.../render/entities/entity_camera.hpp
+       - prefabs/.../update/components/component_world_boundry.hpp
+       - prefabs/.../wip/components/component_axis_aligned_bounding_box.hpp
+       None of these were referenced by any creation, system, or include.
+       AGENTS.md updated to use a still-existing entity as its example.
+    
+    2. Strip stale TODOs that were either already done or based on
+       misconceptions about an external API:
+       - world.cpp: \"replace init constants with config file\" -- the
+         constructor already pulls every constant out of WorldConfig.
+       - logger_spd.hpp: \"make unique_ptr\" -- spdlog::register_logger
+         requires shared_ptr; replaced with a comment explaining why.
+       - rendering_rm.hpp: \"does this have to be unique_ptr\" -- yes, it
+         stores polymorphic ResourceDataImpl<T>; replaced with a comment.
+       - ir_profile.hpp: \"make these unsigned\" on hex color macros that
+         are already unsigned; \"disable in release mode\" duplicate of
+         the existing IR_RELEASE conditional just below it.
+       - ir_profile.tpp: same stale \"disable in release mode\" duplicate.
+       - ir_glfw_window.hpp: setWindowMonitor() marked TODO but already
+         fully implemented in ir_glfw_window.cpp.
+       - render_manager.hpp: TODO + commented-out dead getters.
+       - system_audio_midi_message_out.hpp: ~30 lines of commented-out dead
+         code with a stale TODO header.
+       - world/config.hpp: stale chatgpt link replaced with the actual
+         design intent (compile-time config).
+    
+    3. Tighten up two ambiguous TODO comments into actionable notes:
+       - ir_math.hpp pos2DIsoToPos3DAtZLevelAlt: clarify what the variant
+         does instead of \"remove above\".
+       - component_triangle_canvas_background.hpp: replace empty `// TODO`
+         in the gradient branch with a `FUTURE:` note describing the
+         intended behaviour.
+       - entity_midi_sequence_animated.hpp: replace bare `// TODO` with a
+         STATUS comment so the relationship between the prefab enum and
+         the empty stub is clear.
+    
+    Substantive design TODOs (archetype graph, batch entity ops, GPU
+    buffer sizing, voxel pool, render barriers, LOD/joint/animation
+    stubs that already have structured plans) are left in place -- they
+    represent real future work and are well-described where they live.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7377171a..17f48827 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -168,7 +168,7 @@ ECS supports `CHILD_OF`, `PARENT_TO`, `SIBLING_OF` for hierarchy. Pass a `Relati
+ | Components  | `*/components/component_*.hpp`          | `component_move_order.hpp`      |
+ | Systems     | `*/systems/system_*.hpp`                | `system_velocity_drag.hpp`      |
+ | Commands    | `*/commands/command_*.hpp`              | `command_zoom_in.hpp`           |
+-| Entities    | `*/entities/entity_*.hpp`              | `entity_camera.hpp`             |
++| Entities    | `*/entities/entity_*.hpp`              | `entity_trixel_canvas.hpp`      |
+ 
+ Prefabs are grouped by domain under `engine/prefabs/irreden/`:
+ 
+
+commit 16c983cf9bf0de335d2dbfa2fb493b97f88adbfb
+Author: Author 1 [c23991]
+Date:   2026-04-10 13:44:01 -0700
+
+    lots and lots, mostly rendering stuff
+
+diff --git a/AGENTS.md b/AGENTS.md
+index eaf27c1d..7377171a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -399,9 +399,18 @@ The `creations/template/` folder contains a minimal reference structure for new
+ | Fragment shaders  | `f_` prefix                   |
+ | Geometry shaders  | `g_` prefix                   |
+ 
++**Naming style:**
++- Prefer descriptive variable names over abbreviations. A longer name that reads clearly is better than a short one that requires context to decode. For example, prefer `viewCenterIso` over `vcIso`, `minimapCenter` over `mmC`, `isCullingFrozen` over `frozen`.
++- For non-public helper code that must live in headers, prefer a nested lowercase `detail` namespace under the owning API namespace (`IRSystem::detail`, `IRRender::detail`, `IRCommand::detail`).
++- Treat `detail` as a convention marker for implementation helpers, not as part of the intended public API surface.
++- Avoid feature-specific helper namespaces such as `MinimapDetail` unless the helper group is intentionally shared across multiple files as a small named submodule.
++- Do not use anonymous namespaces in headers except for generated or explicitly documented special cases. Use `detail` for header-only helpers, and keep anonymous namespaces in `.cpp` files when possible.
++- If a helper is part of the intentional surface of a header, keep it in the owning namespace instead of moving it into `detail`.
++
+ **Logical style:**
+ - Prefer early return over nested logic.
+-- Prefer `unique_ptr` over `shared_ptr`.
++- Prefer C++ standard library types such as `std::string` over raw C-style buffers when they express the intent clearly. Use fixed C buffers only when a low-level API or measured performance need justifies them.
++- Prefer `unique_ptr` over `shared_ptr`. Use `unique_ptr` for the single owner and pass raw pointers to non-owning consumers (e.g. lambda captures, observers). Avoid `shared_ptr` unless true shared ownership is required.
+ - Raw pointers indicate non-ownership.
+ 
+ ---
+
+commit a69cb33659398a0206a94f9b07d20666c7d72659
+Author: Author 1 [c23991]
+Date:   2026-03-26 12:58:43 -0700
+
+    working on rendering optimizations and shape renderer
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d5bbd3b6..eaf27c1d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -137,6 +137,18 @@ createSystem<C_NavAgent>(
+ );
+ ```
+ 
++### Avoid Per-Entity Component Queries Inside System Ticks
++
++**Never call `getComponent` or `getComponentOptional` on individual entities inside a system's per-entity tick function.** Each call performs a hash-map lookup, a linear scan of the entity's archetype set, and another hash-map lookup into the component storage -- all with profiler overhead. At scale this dominates the frame.
++
++**Alternatives (preferred → acceptable):**
++
++1. **Include the component in the system's template parameters** so it's iterated directly from the archetype's dense column storage. This is the primary fix -- the data is accessed via contiguous array index, not random lookup.
++2. **Store the data in an existing component at creation time** if it's known upfront (e.g. store a canvas entity ID in `C_VoxelSetNew` during allocation rather than looking it up every frame).
++3. **Use `beginTick` / `endTick`** for lookups that only need to happen once per frame, not per entity.
++4. **Use `relationTick`** for per-parent-group lookups -- fires once per unique parent entity when using `CHILD_OF` or other relation queries.
++5. **Future:** Use relation-based archetype grouping (e.g. a `RENDERS_ON` relation) to partition entities by group at the archetype level, eliminating per-entity branching entirely.
++
+ ### Entity Creation
+ 
+ - **Single:** `IREntity::createEntity(C_VoxelSetNew{...}, ...)`.
+
+commit 5836f49839c6204e1185ea2203ef59964ec0ba3d
+Author: Author 1 [c23991]
+Date:   2026-03-20 13:48:16 -0700
+
+    build on windows again
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4554b9d5..d5bbd3b6 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -13,7 +13,7 @@ IrredenEngine/
+ │   ├── demos/              # default, midi_polyrhythm, unit_movement, midi_keyboard
+ │   ├── editors/            # font_maker, voxel_set_maker
+ │   ├── hana_class_projects/# Personal/educational projects
+-│   ├── irreden/            # In-progress game (stub)
++│   ├── game/               # Conventional private game path (gitignored)
+ │   └── template/           # Reference template for new creations
+ ├── docs/                   # Style, dependencies, contributing
+ ├── engine/                 # Core engine (static libs)
+@@ -362,14 +362,15 @@ The `creations/template/` folder contains a minimal reference structure for new
+ ### Private Project Workflow
+ 
+ - Keep engine-owned creations in `creations/demos/`, `creations/editors/`, etc.
+-- For private or user-specific projects, prefer a separate CMake project that can build in two modes:
+-  - **Standalone:** the project pulls in `IrredenEngine` via its own `CMakeLists.txt`.
+-  - **Integrated:** the engine root adds the project through `IRREDEN_USER_PROJECTS`, so engine and game targets appear in one root build.
+-- Define private integrations in a local `CMakeUserPresets.json` at the engine root. This file is gitignored and can set `IRREDEN_USER_PROJECTS` to a semicolon-separated list of relative or absolute project paths.
+-- Use root configure for day-to-day engine iteration when you want one target graph in the IDE:
+-  - `cmake --preset my-macos-debug`
+-  - `cmake --build --preset my-macos-build --target IRIrreden`
+-- A private project can still be configured directly from its own source tree when you want it to remain fully standalone.
++- For a private or user-specific game, prefer the conventional `creations/game/` path. The root `CMakeLists.txt` auto-adds it when `creations/game/CMakeLists.txt` exists, so the game shows up in the same root build graph as the engine demos.
++- Treat `creations/game/` like a demo-style integration:
++  - Put shared game code in a library target such as `IRGameLib`
++  - Put the runnable creation in a target such as `IRGame`
++  - Add helper targets such as `IRGameAssets` and `IRGameRun` when the game needs synced scripts or data
++- Use root configure for day-to-day engine iteration:
++  - `cmake --preset macos-debug`
++  - `cmake --build --preset macos-build-all --target IRGame`
++- `IRREDEN_USER_PROJECTS` still exists for advanced setups where you want to attach additional external CMake projects without using `creations/game/`.
+ 
+ ---
+ 
+
+commit 4d9f28c59d5ec8a9126e26ad1bdae13d895ea813
+Author: Author 1 [c23991]
+Date:   2026-03-19 17:08:26 -0700
+
+    project configuration changes
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 378beb72..4554b9d5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -359,6 +359,18 @@ creations/demos/your_demo/
+ 
+ The `creations/template/` folder contains a minimal reference structure for new creations.
+ 
++### Private Project Workflow
++
++- Keep engine-owned creations in `creations/demos/`, `creations/editors/`, etc.
++- For private or user-specific projects, prefer a separate CMake project that can build in two modes:
++  - **Standalone:** the project pulls in `IrredenEngine` via its own `CMakeLists.txt`.
++  - **Integrated:** the engine root adds the project through `IRREDEN_USER_PROJECTS`, so engine and game targets appear in one root build.
++- Define private integrations in a local `CMakeUserPresets.json` at the engine root. This file is gitignored and can set `IRREDEN_USER_PROJECTS` to a semicolon-separated list of relative or absolute project paths.
++- Use root configure for day-to-day engine iteration when you want one target graph in the IDE:
++  - `cmake --preset my-macos-debug`
++  - `cmake --build --preset my-macos-build --target IRIrreden`
++- A private project can still be configured directly from its own source tree when you want it to remain fully standalone.
++
+ ---
+ 
+ ## Style and Naming
+
+commit 55e468f158f5af6bab846343b3434bb97f219b60
+Author: Author 1 [c23991]
+Date:   2026-03-17 22:46:08 -0700
+
+    MACOS BUILDSgit status! Need to verify no regressions with opengl/windows, and need to optimize metal render pipeline
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5e5dbd7d..378beb72 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -365,13 +365,14 @@ The `creations/template/` folder contains a minimal reference structure for new
+ 
+ | Context           | Convention                    |
+ |-------------------|-------------------------------|
+-| Private members   | `m_` prefix                  |
++| Private members   | `m_` prefix only; no trailing `_` |
+ | Public members    | trailing `_`                  |
+-| Components        | `C_` prefix                  |
+-| Compute shaders   | `c_` prefix                  |
+-| Vertex shaders    | `v_` prefix                  |
+-| Fragment shaders  | `f_` prefix                  |
+-| Geometry shaders  | `g_` prefix                  |
++| Components        | `C_` prefix                   |
++| Enum values       | `SCREAMING_SNAKE_CASE`        |
++| Compute shaders   | `c_` prefix                   |
++| Vertex shaders    | `v_` prefix                   |
++| Fragment shaders  | `f_` prefix                   |
++| Geometry shaders  | `g_` prefix                   |
+ 
+ **Logical style:**
+ - Prefer early return over nested logic.
+
+commit 46271eabfa061ad3496148f8084e4ff649730d9a
+Author: Author 1 [c23991]
+Date:   2026-03-12 00:20:41 -0700
+
+    pretty nice working flow fields. Def need to review the code a lot and make improvements. Will be forthcoming...
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 00000000..5e5dbd7d
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,406 @@
++# Irreden Engine – AI Agent Guide
++
++Irreden is an isometric "pixelatable" voxel content and game engine built around an archetype-based ECS. Game logic lives in components and systems; Lua is used for configuration and high-level creation logic. C++ handles systems, pipelines, and engine bindings.
++
++---
++
++## Project Structure
++
++```
++IrredenEngine/
++├── cmake/                  # CMake utility scripts (ir_functions, ir_quality_tools, etc.)
++├── creations/              # Applications and demos
++│   ├── demos/              # default, midi_polyrhythm, unit_movement, midi_keyboard
++│   ├── editors/            # font_maker, voxel_set_maker
++│   ├── hana_class_projects/# Personal/educational projects
++│   ├── irreden/            # In-progress game (stub)
++│   └── template/           # Reference template for new creations
++├── docs/                   # Style, dependencies, contributing
++├── engine/                 # Core engine (static libs)
++│   ├── asset/              # IrredenEngineAsset
++│   ├── audio/              # IrredenEngineAudio (MIDI, RtMidi, RtAudio)
++│   ├── command/            # IrredenEngineCommand (input-triggered actions)
++│   ├── common/             # IrredenEngineCommon (shared types, Color, constants)
++│   ├── data/               # Default configs and images (copied to build at POST_BUILD)
++│   ├── entity/             # IrredenEngineEntity (IRECS – archetype ECS)
++│   ├── include/irreden/    # Top-level entry point: ir_engine.hpp only
++│   ├── input/              # IrredenEngineInput (GLFW, keyboard, mouse, gamepad)
++│   ├── math/               # IrredenEngineMath (GLM, easing, color, nav grid, pathfinding)
++│   ├── prefabs/            # Header-only components, systems, commands, entities
++│   ├── profile/            # IrredenEngineProfile (easy_profiler)
++│   ├── render/             # IrredenEngineRendering (OpenGL, trixel pipeline, shaders, text)
++│   ├── script/             # IrredenEngineScripting (Lua 5.4, sol2)
++│   ├── system/             # IrredenEngineSystem (pipeline scheduling)
++│   ├── time/               # IrredenEngineTime (fixed-step timing)
++│   ├── video/              # IrredenEngineVideo (video capture, screenshots)
++│   ├── window/             # IrredenEngineWindow (GLFW window)
++│   └── world/              # World class (game loop, owns all managers)
++└── test/
++```
++
++---
++
++## Engine Entry Point and Module Includes
++
++**`engine/include/irreden/ir_engine.hpp`** is the single top-level entry point. It creates the `World`, sets `cwd` to the exe directory, and derives the scripts directory from the exe stem name (e.g. `IRMidiPolyrhythm/`).
++
++Each module also exposes its own `ir_*.hpp` header within its own include tree:
++
++```
++engine/system/include/irreden/ir_system.hpp
++engine/entity/include/irreden/ir_entity.hpp
++engine/math/include/irreden/ir_math.hpp
++engine/audio/include/irreden/ir_audio.hpp
++engine/script/include/irreden/ir_script.hpp
++...
++```
++
++Creations include these directly. Do not include internal module headers — use the `ir_*.hpp` entry points.
++
++---
++
++## The `World` Class
++
++`engine/world/include/irreden/world.hpp` defines `class World`, the true runtime root. It owns:
++
++- `EntityManager`, `SystemManager`, `InputManager`, `CommandManager`
++- `RenderManager`, `RenderingResourceManager`
++- `AudioManager`, `TimeManager`, `VideoManager`
++- `IRGLFWWindow`, `LuaScript`
++
++`IREngine::init()` constructs the `unique_ptr<World>`. All subsystem access flows through `World`.
++
++---
++
++## ECS Philosophy: Logic in Components and Systems
++
++**Game logic belongs in the ECS, not scattered in scripts or one-off code.**
++
++1. **Components** – Plain data structs (`C_` prefix). No logic.
++2. **Systems** – Lambda-based logic operating on entities with a matching component set.
++3. **Entities** – Created with component bundles; `createEntity` implicitly adds `C_PositionGlobal3D` and `C_PositionOffset3D`.
++
++`SystemId` is an alias for `EntityId` — systems are themselves entities stored in the ECS.
++
++### Component Conventions
++
++- **Namespace:** `IRComponents`
++- **Naming:** `C_` prefix (e.g. `C_MoveOrder`, `C_Velocity3D`, `C_VoxelSetNew`).
++- **Members:** Public members use trailing `_` (e.g. `targetCell_`, `velocity_`).
++- **Location:** `engine/prefabs/irreden/<domain>/components/component_*.hpp`.
++
++```cpp
++namespace IRComponents {
++struct C_MoveOrder {
++    IRMath::ivec3 targetCell_;
++    C_MoveOrder() : targetCell_{0, 0, 0} {}
++    C_MoveOrder(IRMath::ivec3 targetCell) : targetCell_{targetCell} {}
++};
++}
++```
++
++### System Conventions
++
++Prefab systems use `IRSystem::System<SYSTEM_NAME>` template specialization with a static `create()` returning `SystemId`. **Before adding a new prefab system, add its name to the `SystemName` enum in `ir_system_types.hpp`.**
++
++- **Location:** `engine/prefabs/irreden/<domain>/systems/system_*.hpp`.
++
++There are three valid tick-function signatures for `createSystem<>`:
++
++**Per-component** (most common):
++```cpp
++template <> struct System<VELOCITY_DRAG> {
++    static SystemId create() {
++        return createSystem<C_Velocity3D, C_VelocityDrag>(
++            "VelocityDrag",
++            [](C_Velocity3D& velocity, C_VelocityDrag& drag) {
++                // uses IRTime::deltaTime(IRTime::UPDATE)
++            }
++        );
++    }
++};
++```
++
++**Per-entity-id** (when you need to query other components by entity):
++```cpp
++createSystem<C_NavAgent, C_MoveOrder>(
++    "GridPathfind",
++    [](EntityId id, C_NavAgent& agent, C_MoveOrder& order) { ... }
++);
++```
++
++**Per-archetype-node / batch** (bulk or SIMD-style processing):
++```cpp
++createSystem<C_NavAgent>(
++    "GridBake",
++    [](const Archetype& arch, std::vector<EntityId>& ids, std::vector<C_NavAgent>& agents) { ... }
++);
++```
++
++### Entity Creation
++
++- **Single:** `IREntity::createEntity(C_VoxelSetNew{...}, ...)`.
++- **Batch:** `createEntityBatch(n, ...)` or `createEntityBatchWithFunctions(...)` for per-index init.
++- Entities always receive position components automatically.
++
++### Relations
++
++ECS supports `CHILD_OF`, `PARENT_TO`, `SIBLING_OF` for hierarchy. Pass a `RelationParams<>` struct to `createSystem` to create relation-aware systems.
++
++---
++
++## Prefabs Layout
++
++| Type        | Path pattern                            | Example                         |
++|-------------|------------------------------------------|---------------------------------|
++| Components  | `*/components/component_*.hpp`          | `component_move_order.hpp`      |
++| Systems     | `*/systems/system_*.hpp`                | `system_velocity_drag.hpp`      |
++| Commands    | `*/commands/command_*.hpp`              | `command_zoom_in.hpp`           |
++| Entities    | `*/entities/entity_*.hpp`              | `entity_camera.hpp`             |
++
++Prefabs are grouped by domain under `engine/prefabs/irreden/`:
++
++| Domain     | Contents                                                         |
++|------------|------------------------------------------------------------------|
++| `common/`  | Position, transform, name, player, tags                         |
++| `update/`  | Physics, movement, collision, animation, particles, navigation  |
++| `voxel/`   | Voxel rendering, voxel set management                           |
++| `input/`   | Hover detection, keyboard/mouse/gamepad input                   |
++| `render/`  | Trixel canvases, framebuffer, camera, text                      |
++| `audio/`   | MIDI notes, sequences, messages, channels                       |
++| `video/`   | Screenshot and recording commands                               |
++
++**Note:** `engine/prefabs/irreden/update/nav_query.hpp` lives directly in the `update/` folder (not in `components/` or `systems/`). It contains free functions implementing the chunked A\* pathfinding query API.
++
++---
++
++## Commands
++
++Commands are input-triggered actions defined via template specialization, similar to systems:
++
++```cpp
++IRCommand::createCommand<IRCommand::ZOOM_IN>(
++    InputTypes::KEY_MOUSE, ButtonStatuses::PRESSED, KeyMouseButtons::kKeyButtonEqual
++);
++```
++
++Command definitions live in `engine/prefabs/irreden/<domain>/commands/command_*.hpp`. Input modifiers (Shift, Ctrl) are supported as additional arguments.
++
++---
++
++## Pipelines and Execution Order
++
++- Pipelines are per-event: `IRTime::Events::UPDATE`, `INPUT`, `RENDER`.
++- Creations register systems with `IRSystem::registerPipeline(event, {systemIds...})`.
++- Order in the list defines execution order within each event.
++- Systems run only on entities that have all required components.
++- The loop runs: **input → update → render** (fixed-step update, variable render).
++
++---
++
++## Render Pipeline
++
++**Voxels → Trixel Stage 1 → Trixel Stage 2 → Trixel-to-Framebuffer → Framebuffer-to-Screen**
++
++- `TRIXEL_TO_TRIXEL` allows compositing multiple trixel canvases.
++- `TEXT_TO_TRIXEL` is a separate stage for text rendering via `TrixelFont`.
++- GLSL shaders live in `engine/render/src/shaders/` and are named with `c_`, `v_`, `f_`, `g_` prefixes.
++- The view is orthographic isometric.
++
++---
++
++## Coordinate Systems and Math
++
++All vector/matrix types are GLM aliases defined in the `IRMath` namespace (`ir_math_types.hpp`): `vec2`, `vec3`, `ivec3`, `mat4`, etc.
++
++### 3D Voxel Space
++
++- **X axis** — points to the lower-left in the isometric view.
++- **Y axis** — points to the lower-right in the isometric view.
++- **Z axis** — points upward (vertical axis).
++
++The ground plane is XY. Entities at the same Z level sit on the same horizontal plane.
++
++### Isometric Projection
++
++3D positions map to 2D isometric (trixel canvas) coordinates via `IRMath::pos3DtoPos2DIso`:
++
++```
++iso.x = -x + y
++iso.y = -x - y + 2z
++```
++
++Screen coordinates are derived by scaling and negating the iso coordinates (`IRMath::pos3DtoPos2DScreen`).
++
++### Depth / Distance
++
++Isometric depth is `distance = x + y + z` (`IRMath::pos3DtoDistance`). The depth axis is the (1,1,1) direction — objects with the same `x+y+z` project to the same depth layer. Higher distance = further from camera. `IRMath::isoDepthShift(pos, d)` shifts a position by `(d, d, d)`, changing depth without altering the 2D iso projection.
++
++### Face Types
++
++Each voxel exposes up to three visible faces in the isometric view:
++
++| FaceType   | Perpendicular to | Visible side |
++|------------|-------------------|--------------|
++| `X_FACE`   | X axis            | Right face   |
++| `Y_FACE`   | Y axis            | Left face    |
++| `Z_FACE`   | Z axis            | Top face     |
++
++Face assignment and per-face trixel placement are handled in the voxel-to-trixel compute shader (`c_voxel_to_trixel_stage_1.glsl`).
++
++### Position Components
++
++| Component             | Type    | Purpose                                            |
++|-----------------------|---------|----------------------------------------------------|
++| `C_PositionGlobal3D`  | `vec3`  | World-space 3D position (auto-added to entities)   |
++| `C_PositionOffset3D`  | `vec3`  | Temporary additive offset (auto-added to entities) |
++| `C_Position3D`        | `vec3`  | General-purpose 3D position                        |
++| `C_PositionInt3D`     | `ivec3` | Integer 3D position (cell/grid coordinates)        |
++| `C_Position2DIso`     | `vec2`  | 2D isometric grid position                         |
++| `C_Position2D`        | `vec2`  | 2D screen / game-resolution position               |
++
++`C_PositionGlobal3D` and `C_PositionOffset3D` are implicitly added by `createEntity`. The rendered position is `global + offset`.
++
++### Isometric Planes and Axes
++
++```cpp
++enum class PlaneIso { XY = 0, XZ = 1, YZ = 2 };
++enum class CoordinateAxis { XAxis = 0, YAxis = 1, ZAxis = 2 };
++```
++
++`PlaneIso` selects a 2D plane in isometric space: `XY` places entities in the horizontal ground plane (depth along Z), `XZ` uses depth along Y, `YZ` uses depth along X. Used by layout helpers (`layoutGridCentered`, `layoutCircle`, etc.).
++
++### 2D Grid-to-Screen (Isometric Tiles)
++
++For tile/object-based 2D isometric layouts, the basis vectors are:
++
++```
++iHat = ( 1.0,  0.5) * (objectSize / 2)
++jHat = (-1.0,  0.5) * (objectSize / 2)
++```
++
++This is the standard 2:1 isometric diamond pattern (`kIHatGridToScreenIso` / `kJHatGridToScreenIso`).
++
++### Navigation Grid Coordinates
++
++The navigation system adds a chunked spatial layer on top of voxel space:
++
++- **World cell** (`ivec3`) — integer grid coordinates in world space.
++- **Chunk coordinate** (`ChunkCoord` = `ivec2`) — identifies which chunk a cell belongs to (XY only; Z is not chunked).
++- **Local cell** (`ivec3`) — position within a chunk, relative to the chunk origin.
++- Conversions: `worldCellToChunkCoord`, `worldCellToLocalCell`, `localCellToWorldCell` (in `nav_types.hpp`).
++
++### Velocity
++
++`C_Velocity3D` stores velocity in **blocks per second** as a `vec3`. Systems that integrate velocity use `IRTime::deltaTime(IRTime::UPDATE)` for fixed-step advancement.
++
++---
++
++## Lua Integration
++
++Lua 5.4 + sol2. C++ sets up all systems and pipelines; Lua drives entity creation, configuration, and runtime game logic.
++
++### File Layout for a Lua Creation
++
++```
++creations/demos/your_demo/
++├── CMakeLists.txt
++├── main_lua.cpp          # C++ entry: registerLuaBindings, IREngine::init, loop
++├── lua_bindings.hpp      # Declares registerLuaBindings()
++├── lua_bindings.cpp      # Registers enums, types, and components with sol2
++├── lua_component_pack.hpp# Lists components to bulk-register; includes *_lua.hpp variants
++├── config.lua            # Window, video, MIDI config (parsed at startup)
++├── main.lua              # Main Lua entry; dofile() sub-scripts
++├── scripts/              # Sub-scripts loaded by main.lua
++└── lua_defs/
++    └── irreden_api.lua   # Type definitions for Lua LSP (not loaded at runtime)
++```
++
++### Binding Pattern
++
++1. **`config.lua`** – Defines a `config = { ... }` table. Parsed at startup for window size, resolution, fit mode, MIDI device, video capture, etc.
++
++2. **`lua_component_pack.hpp`** – Lists which components to bulk-register. Include the `*_lua.hpp` variant of each component:
++   ```cpp
++   #include <irreden/audio/components/component_rhythmic_launch_lua.hpp>
++   // ...
++   using LuaComponentPack = std::tuple<C_RhythmicLaunch, ...>;
++   ```
++
++3. **`*_lua.hpp` component variants** – Opt a component into Lua by:
++   - Specializing `kHasLuaBinding<T> = true`
++   - Implementing `bindLuaType<T>(LuaScript&)` to register fields with sol2
++
++4. **`lua_bindings.cpp`** – Calls `IREngine::registerLuaBindings(lambda)` before `IREngine::init`. Inside the lambda:
++   - Register enums: `luaScript.registerEnum<>()`
++   - Register plain types: `luaScript.registerType<T, Constructors...>(name, key, &T::member, ...)`
++   - Bulk-register components: `luaScript.registerTypesFromTraits<C_A, C_B, ...>()`
++
++5. **`main.lua`** – Uses `dofile(SCRIPT_DIR .. "name.lua")` to load sub-scripts. `SCRIPT_DIR` resolves to `ExeDir/ExeStem/scripts/`.
++
++### Lua Namespaces Exposed to Scripts
++
++`IREntity.*`, `IRAudio.*`, `IRInput.*`, `IRPhysics.*` — registered in `lua_bindings.cpp` via calls like `luaScript.registerCreateEntityFunction(...)`.
++
++### Script Path Resolution
++
++`IREngine::resolveScriptPath(filename)`: bare filenames resolve from `ExeDir/ExeStem/` (e.g. `IRMidiPolyrhythm/`); paths with a directory component resolve from cwd.
++
++---
++
++## Creations
++
++1. Add a folder under `creations/demos/your_demo` (or `editors/`, `hana_class_projects/`, etc.).
++2. Add `CMakeLists.txt` with `add_executable(...)` and `target_link_libraries(... PUBLIC IrredenEngine)`.
++3. Add the subdirectory to the parent `CMakeLists.txt`.
++4. For C++-only creations: use `main.cpp`.
++5. For Lua-driven creations: use `main_lua.cpp` + `lua_bindings.*` + `lua_component_pack.hpp` + Lua scripts. See `creations/demos/midi_polyrhythm/` as the reference.
++6. Register pipelines in `IREngine::init`. Include only the components/systems your creation needs.
++
++The `creations/template/` folder contains a minimal reference structure for new creations.
++
++---
++
++## Style and Naming
++
++| Context           | Convention                    |
++|-------------------|-------------------------------|
++| Private members   | `m_` prefix                  |
++| Public members    | trailing `_`                  |
++| Components        | `C_` prefix                  |
++| Compute shaders   | `c_` prefix                  |
++| Vertex shaders    | `v_` prefix                  |
++| Fragment shaders  | `f_` prefix                  |
++| Geometry shaders  | `g_` prefix                  |
++
++**Logical style:**
++- Prefer early return over nested logic.
++- Prefer `unique_ptr` over `shared_ptr`.
++- Raw pointers indicate non-ownership.
++
++---
++
++## Build and Quality
++
++- **Configure:** `cmake -S . -B build` or `cmake --preset default`
++- **Build:** `cmake --build build` or `cmake --build --preset build-all`
++- **Format check:** `cmake --build build --target format-check`
++- **Format:** `cmake --build build --target format`
++- **Lint:** `cmake --build build --target lint` (includes naming checks)
++
++Requires clang-format and clang-tidy.
++
++---
++
++## Architectural Notes
++
++- **Header-only prefabs** – No separate compilation; prefabs compile when included by a creation.
++- **Creation-specific systems** – Creations choose which systems to include and register. There is no global system list.
++- **Systems are ECS entities** – `SystemId` is an `EntityId`. Systems have components like `C_SystemEvent` and live in the ECS.
++- **Implicit position** – `createEntity` always adds `C_PositionGlobal3D` and `C_PositionOffset3D`.
++- **Event-driven loop** – Fixed-step update, variable render; pipelines run in input → update → render order.
++- **Relations** – ECS supports `CHILD_OF`, `PARENT_TO`, `SIBLING_OF` for hierarchy.
++- **Voxel pipeline** – Voxels → Trixel stage 1/2 → Framebuffer; orthographic isometric view.
++- **Navigation/pathfinding** – Chunked A\* lives in `engine/math/` (types) and `engine/prefabs/irreden/update/` (query functions, components, systems).
++- **Profiling** – `IrredenEngineProfile` wraps easy_profiler.
++- **Video capture** – `IrredenEngineVideo` provides `command_take_screenshot` and `command_toggle_recording`.

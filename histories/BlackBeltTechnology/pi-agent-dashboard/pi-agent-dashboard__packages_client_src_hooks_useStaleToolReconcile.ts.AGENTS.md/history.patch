@@ -1,0 +1,142 @@
+commit a424e5b2abe4d607d9917e32bee2a7fa92837641
+Author: Author 1 [14d488]
+Date:   2026-10-11 16:28:14 +0200
+
+    feat(distinguish-tool-result-pending-vs-gone): 202 pending vs 410 gone for tool-result (#853)
+    
+    * feat: distinguish tool-result pending (202) vs gone (410) (distinguish-tool-result-pending-vs-gone)
+    
+    * fix: review nits + tasks (distinguish-tool-result-pending-vs-gone)
+    
+    * chore(openspec): archive distinguish-tool-result-pending-vs-gone, sync specs
+    
+    Manual task 5.4 (test-plan #F1) deferred to post-merge verification.
+
+diff --git a/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md b/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md
+index 168613d6..b7fd41d6 100644
+--- a/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md
++++ b/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md
+@@ -6,3 +6,5 @@ Per-tick bookkeeping prune (fix-long-session-ux-degradation, D3): `selectActiveT
+ 
+ Never probes nested calls by construction (they never enter `toolCalls`); pinned by E17 test. See change: render-nested-tool-calls.
+ `synthesizeToolEndEvent` formats structured stored results via `toDisplayString`. See change: render-nested-tool-calls.
++
++Probe sends `?pending=1`. `410` → `synthesizeEvictedEnd` finalizes at once (`[evicted-heal]` warn). `202 {pending:true}` counts like `404` (never finalizes). See change: distinguish-tool-result-pending-vs-gone.
+
+commit ab4f1ce59dac6311055ad10b06600aac44581913
+Author: Author 1 [14d488]
+Date:   2026-10-03 13:56:52 +0200
+
+    feat(render-nested-tool-calls): render pi nested tool calls inside their root card (#786)
+    
+    * feat(render-nested-tool-calls): render pi nested tool calls inside their root card
+    
+    Reducer attaches parentToolCallId events + nestedCalls records to the root's
+    nested list; server currentTool/heal ignore nested; store carves out
+    nestedCalls from the >20 array clobber; replay carries nestedCalls; encoded
+    tool-result fetch; nested bash in-flight; NestedToolCallList in ToolCallStep.
+    
+    * fix(render-nested-tool-calls): review r1 — format structured full results; notice for empty incomplete record
+    
+    * fix(render-nested-tool-calls): review r2 — stale record unfinished never reverts a real nested end
+    
+    * docs: separate merged AGENTS paragraphs
+    
+    * feat(render-nested-tool-calls): archive change + sync specs
+    
+    Implements OpenSpec change render-nested-tool-calls. Archives + syncs specs.
+    Manual task 5.25 (test-plan F2) deferred to post-merge verification.
+    
+    * fix: apply CodeRabbit feedback for render-nested-tool-calls (task 4.1 wording)
+
+diff --git a/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md b/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md
+index 7237903a..168613d6 100644
+--- a/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md
++++ b/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md
+@@ -3,3 +3,6 @@
+ Session-scoped stale running-tool heal (survives transcript virtualization). `selectStaleRunningTools` scans `toolCalls` for `running` rows older than `STALE_TOOL_MS` (25s); `reconcile` fetches `GET /api/sessions/:id/tool-result/:toolCallId` (HTTP, off the WS send buffer). HTTP 200 → `synthesizeToolEndEvent` applies the authoritative result; 404 leaves the row running + re-arms (`RECONCILE_REARM_MS` 15s) + increments a per-row 404 count. See change: fix-stuck-tool-card-on-dropped-event. **Supersede heal (last resort):** `selectSupersededHealTargets(states, min404, get404)` picks `running` rows with ≥`SUPERSEDE_MIN_404` (2) 404s AND `hasLaterAssistantInference` true; the same tick applies `synthesizeSupersededEnd` (complete + `healedBy:"superseded"` + loud sentinel body), `console.warn`s a running heal total. Runs AFTER the base probe so a real 200 always wins; a real end later overwrites the placeholder (reducer D4). See change: fix-stuck-tool-card-superseded-heal.
+ 
+ Per-tick bookkeeping prune (fix-long-session-ux-degradation, D3): `selectActiveToolKeys(states)` yields `running`-status keys ONLY (NOT present-in-`toolCalls` rows — the reducer never evicts, so a presence-keyed prune would be a no-op), and `pruneInactiveKeys(map, active)` drops `lastAttemptRef`/`count404Ref` keys outside that set BEFORE each scan. Bounds bookkeeping to running rows; a running row keeps its backoff/404 count; `inFlightRef` untouched (self-clears in `finally`).
++
++Never probes nested calls by construction (they never enter `toolCalls`); pinned by E17 test. See change: render-nested-tool-calls.
++`synthesizeToolEndEvent` formats structured stored results via `toDisplayString`. See change: render-nested-tool-calls.
+
+commit 8e6c14ecd1455e257d03a2fd9d55699b5ed36a2e
+Author: Author 1 [14d488]
+Date:   2026-09-18 21:44:49 +0200
+
+    feat(fix-long-session-ux-degradation): harden long-session UX + pause idle FX (#699)
+    
+    * feat(fix-long-session-ux-degradation): harden long-session UX + pause idle FX
+    
+    Implements OpenSpec change fix-long-session-ux-degradation. Archives + syncs specs.
+    QA/manual tasks deferred to post-merge verification.
+    
+    - drag-body-style: shared useBodyDragStyle hook; sidebar/split/diff draggers delegate;
+      unmount-mid-drag clears body cursor + user-select
+    - content-copy: CopyButton routes through lib/util/clipboard copyText fallback
+    - incremental-event-sync: per-tick prune of reconcile bookkeeping (running-only keys)
+    - mobile-resilience: App mobile root owns the 100dvh bound; MobileShell flexes below banners
+    - chat-scroll-lock: writer-tagged programmatic scroll + pin snapshot measurement clamp
+    - chat-selection-preservation: module-scope markdown renderers behind MarkdownRenderContext;
+      ToolContext.session narrowed to the subagents-bearing subset
+    - ui-animation-energy: useIdleFx + fx-idle pause with the indeterminate-progress exemption ladder
+    
+    * fix: apply CodeRabbit feedback for fix-long-session-ux-degradation
+    
+    - ChatView: treat the bottom-pin's own immediate (pre-growth) event as pin-owned
+      so the anchor-fallback's deliberately RELEASED follow is preserved, not re-armed
+      by the near-bottom position rule. + F6b2 regression (RED without the fix).
+    - long-session-settle e2e: wait for the final TAIL marker before sampling settle.
+    - Correct the MarkdownRenderContext doc: image base stays in ImageBaseContext.
+
+diff --git a/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md b/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md
+index ecca69a0..7237903a 100644
+--- a/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md
++++ b/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md
+@@ -1,3 +1,5 @@
+ # useStaleToolReconcile.ts — index
+ 
+ Session-scoped stale running-tool heal (survives transcript virtualization). `selectStaleRunningTools` scans `toolCalls` for `running` rows older than `STALE_TOOL_MS` (25s); `reconcile` fetches `GET /api/sessions/:id/tool-result/:toolCallId` (HTTP, off the WS send buffer). HTTP 200 → `synthesizeToolEndEvent` applies the authoritative result; 404 leaves the row running + re-arms (`RECONCILE_REARM_MS` 15s) + increments a per-row 404 count. See change: fix-stuck-tool-card-on-dropped-event. **Supersede heal (last resort):** `selectSupersededHealTargets(states, min404, get404)` picks `running` rows with ≥`SUPERSEDE_MIN_404` (2) 404s AND `hasLaterAssistantInference` true; the same tick applies `synthesizeSupersededEnd` (complete + `healedBy:"superseded"` + loud sentinel body), `console.warn`s a running heal total. Runs AFTER the base probe so a real 200 always wins; a real end later overwrites the placeholder (reducer D4). See change: fix-stuck-tool-card-superseded-heal.
++
++Per-tick bookkeeping prune (fix-long-session-ux-degradation, D3): `selectActiveToolKeys(states)` yields `running`-status keys ONLY (NOT present-in-`toolCalls` rows — the reducer never evicts, so a presence-keyed prune would be a no-op), and `pruneInactiveKeys(map, active)` drops `lastAttemptRef`/`count404Ref` keys outside that set BEFORE each scan. Bounds bookkeeping to running rows; a running row keeps its backoff/404 count; `inFlightRef` untouched (self-clears in `finally`).
+
+commit 1bc31be7aab899fd5a2458c89b719df158a7897d
+Author: Author 1 [14d488]
+Date:   2026-09-05 04:36:53 +0200
+
+    feat(fix-dox-lint-blind-rows): DOX row recognition by table header + gitignore-aware walks (#605)
+    
+    * feat(fix-dox-lint-blind-rows): recognize DOX rows by table header, honour .gitignore in walks
+    
+    - scanDoxRows(text): row recognition keyed on | File | Purpose | header
+      (case-sensitive), never on heading state; second delimiter closes the
+      table so adjacent prose tables stay unscanned; zero-row tables loud
+    - three consumers rewired (parseRowPaths signature unchanged for
+      kb-extension); --fix prunes orphan lineIndexes byte-identically;
+      --fix missing arm + doxInit share one table-aware row-append helper
+    - gitignore.ts: case-sensitive matcher (negation, **, anchors, deeper
+      overrides), repo-root-seeded pattern stack, conservative dir-pruning
+    - walks honour .gitignore (dox lint/init + indexer, respectGitignore
+      opt-out preserved); DoxLintResult gains filesScanned/rowsScanned;
+      CLI prints the coverage line
+    - backlog audited to zero: 4 broken-ref rewords, 1 orphan folded,
+      3 companions authored, 3 rows-arm files sidecar-split
+    - 22 test-plan scenarios (E1-E20/X1/X2) + fixture migration to header
+      shape (kb.test.ts, dox-source-coverage.test.ts, reindex.test.ts)
+    
+    * fix(fix-dox-lint-blind-rows): thread respectGitignore/cwd through kb-plugin reindexAll (review round 1)
+    
+    * chore(openspec): archive fix-dox-lint-blind-rows — specs synced
+    
+    * chore(kb): refresh engine fingerprint after src change
+
+diff --git a/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md b/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md
+new file mode 100644
+index 00000000..ecca69a0
+--- /dev/null
++++ b/packages/client/src/hooks/useStaleToolReconcile.ts.AGENTS.md
+@@ -0,0 +1,3 @@
++# useStaleToolReconcile.ts — index
++
++Session-scoped stale running-tool heal (survives transcript virtualization). `selectStaleRunningTools` scans `toolCalls` for `running` rows older than `STALE_TOOL_MS` (25s); `reconcile` fetches `GET /api/sessions/:id/tool-result/:toolCallId` (HTTP, off the WS send buffer). HTTP 200 → `synthesizeToolEndEvent` applies the authoritative result; 404 leaves the row running + re-arms (`RECONCILE_REARM_MS` 15s) + increments a per-row 404 count. See change: fix-stuck-tool-card-on-dropped-event. **Supersede heal (last resort):** `selectSupersededHealTargets(states, min404, get404)` picks `running` rows with ≥`SUPERSEDE_MIN_404` (2) 404s AND `hasLaterAssistantInference` true; the same tick applies `synthesizeSupersededEnd` (complete + `healedBy:"superseded"` + loud sentinel body), `console.warn`s a running heal total. Runs AFTER the base probe so a real 200 always wins; a real end later overwrites the placeholder (reducer D4). See change: fix-stuck-tool-card-superseded-heal.

@@ -1,0 +1,609 @@
+commit 7c7ea98474d531303e354c1d36bdef8996482706
+Author: Author 1 [f1f24e]
+Date:   2026-04-25 21:00:10 +0530
+
+    Feat: Implementation Working
+    
+    * minor tweaks
+    
+    Signed-off-by: Author 1 [f1f24e]
+    
+    * feat(ui): landing and dash
+    
+    Signed-off-by: Author 1 [f1f24e]
+    
+    * feat: complete working
+    
+    Signed-off-by: Author 1 [f1f24e]
+    
+    ---------
+    
+    Signed-off-by: Author 1 [f1f24e]
+
+diff --git a/manageme.skill.md b/manageme.skill.md
+index a6820f3..9e7a581 100644
+--- a/manageme.skill.md
++++ b/manageme.skill.md
+@@ -27,6 +27,9 @@ Every request must include:
+ - Keep user replies concise and operational.
+ - Never expose secrets, raw headers, stack traces, or internal payload dumps.
+ - If a file is provided, upload it through `/api/oc/resource` before confirming.
++- Always include `?w={MANAGEME_WORKSPACE_ID}` on every OpenClaw API call.
++- For large files, prefer `multipart/form-data` to avoid shell argument size limits.
++- Never send shell placeholders in JSON (example: `"base64Data": "$(cat file.txt)"`); `base64Data` must contain the actual base64 string.
+ 
+ ## Endpoints
+ 
+@@ -104,8 +107,38 @@ Content-Type: application/json
+ { "status": "todo|in_progress|done" }
+ ```
+ 
++### Update Task (Compatibility)
++
++Use this when your client updates task fields via `PATCH /task` instead of path params.
++
++```http
++PATCH {MANAGEME_API_URL}/api/oc/task?w={MANAGEME_WORKSPACE_ID}
++x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
++Content-Type: application/json
++
++{
++  "taskId": "task_id_here",
++  "description": "Updated notes",
++  "status": "todo|in_progress|done"
++}
++```
++
++Accepted task id aliases: `taskId`, `task_id`, `id`
++
+ ### Upload Resource
+ 
++Recommended for large files (multipart):
++
++```bash
++curl -X POST "{MANAGEME_API_URL}/api/oc/resource?w={MANAGEME_WORKSPACE_ID}" \
++  -H "x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}" \
++  -F "file=@./recording.m4a" \
++  -F "taskId=task_id_here" \
++  -F "transcription=Optional transcript"
++```
++
++JSON base64 payload:
++
+ ```http
+ POST {MANAGEME_API_URL}/api/oc/resource?w={MANAGEME_WORKSPACE_ID}
+ x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
+@@ -120,6 +153,115 @@ Content-Type: application/json
+ }
+ ```
+ 
++Safe JSON workflow (no shell expansion at request time):
++
++```bash
++# Linux/macOS
++base64 -w 0 ./document.pdf > ./document.b64.txt
++cat > ./payload.json << 'JSON'
++{
++  "fileName": "document.pdf",
++  "mimeType": "application/pdf",
++  "base64Data": "REPLACE_WITH_REAL_BASE64_CONTENT",
++  "taskId": "task_id_here"
++}
++JSON
++```
++
++```powershell
++# Windows PowerShell
++$b64 = [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:/path/document.pdf"))
++$payload = @{
++  fileName = "document.pdf"
++  mimeType = "application/pdf"
++  base64Data = $b64
++  taskId = "task_id_here"
++}
++$payload | ConvertTo-Json -Compress | Set-Content -Path "payload.json" -Encoding utf8
++curl.exe -X POST "{MANAGEME_API_URL}/api/oc/resource?w={MANAGEME_WORKSPACE_ID}" -H "x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}" -H "Content-Type: application/json" --data-binary "@payload.json"
++```
++
++Raw file bytes (`--data-binary`) with metadata headers:
++
++```bash
++curl -X POST "{MANAGEME_API_URL}/api/oc/resource?w={MANAGEME_WORKSPACE_ID}" \
++  -H "x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}" \
++  -H "Content-Type: application/octet-stream" \
++  -H "x-file-name: document.pdf" \
++  -H "x-mime-type: application/pdf" \
++  -H "x-task-id: task_id_here" \
++  --data-binary @./document.pdf
++```
++
++Raw base64 text body is also accepted:
++
++```bash
++curl -X POST "{MANAGEME_API_URL}/api/oc/resource?w={MANAGEME_WORKSPACE_ID}" \
++  -H "x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}" \
++  -H "Content-Type: text/plain" \
++  -H "x-file-name: document.pdf" \
++  -H "x-mime-type: application/pdf" \
++  --data-binary @./file.base64.txt
++```
++
++Accepted aliases (server normalizes these automatically):
++
++- File name: `fileName`, `filename`, `file_name`, `name`
++- MIME type: `mimeType`, `mime_type`, `contentType`
++- File bytes (base64): `base64Data`, `base64`, `data`, `fileData`
++- Task link: `taskId`, `task_id`, `task`
++- Transcript text: `transcription`, `transcript`, `text`
++
++Upload constraints and behavior:
++
++- Max file size: 15 MB (returns `413` above limit)
++- Supported content types: `application/json`, `multipart/form-data`, `text/plain` (base64), `application/octet-stream` (raw file bytes)
++- `mimeType` can be omitted; server infers type from file extension
++- Base64 may be raw, data URL, URL-safe, and with/without padding
++- JSON/base64 parsing tolerates escaped newlines like `\\n` and `\\r\\n`
++- Unknown file types are stored as `application/octet-stream`
++
++Transport selection guide:
++
++- Prefer `multipart/form-data` when available.
++- Use `application/octet-stream` when you can send raw file bytes with `--data-binary @file.ext`.
++- Use `application/json` only when the tool must send structured JSON.
++
++File preview behavior in ManageMe UI:
++
++- Inline preview: images, PDF, audio, video, and text-like files
++- Non-previewable formats: show open/download links
++- Supported examples: `png`, `jpg`, `jpeg`, `webp`, `gif`, `svg`, `pdf`, `txt`, `md`, `json`, `csv`, `mp3`, `wav`, `ogg`, `m4a`, `mp4`, `mov`, `webm`, `doc`, `docx`, `xls`, `xlsx`, `ppt`, `pptx`, `zip`, `rar`, `7z`
++
++Manual web fallback (if channel upload fails):
++
++- Open the task details page in ManageMe web UI.
++- Use the `Attachments` plus button (`Add File`) to upload manually.
++- Confirm the file appears with `Open` and `Download` actions and preview where supported.
++
++Canonical upload payload to prefer:
++
++```json
++{
++  "fileName": "voice-note.m4a",
++  "base64Data": "data:audio/mp4;base64,AAA...",
++  "taskId": "task_id_here",
++  "transcription": "Optional transcript"
++}
++```
++
++The API response includes:
++
++```json
++{
++  "success": true,
++  "fileId": "...",
++  "fileName": "...",
++  "mimeType": "...",
++  "attachedToTask": "task_id_or_null"
++}
++```
++
+ ## Task Resolution
+ 
+ When the user refers to a task by name:
+
+commit 4c5f3ee5ae441dfb1c347e031d1b41b9438531a4
+Author: Author 1 [f1f24e]
+Date:   2026-04-24 18:23:32 +0530
+
+    major improvements
+    
+    Signed-off-by: Author 1 [f1f24e]
+
+diff --git a/manageme.skill.md b/manageme.skill.md
+index 22c84a1..a6820f3 100644
+--- a/manageme.skill.md
++++ b/manageme.skill.md
+@@ -1,71 +1,60 @@
+ ---
+ name: manageme
+-description: ManageMe assistant skill for task, project, status, and attachment operations through OpenClaw API routes.
++description: ManageMe assistant skill for workspace tasks, projects, statuses, and attachments through the OpenClaw API.
+ ---
+ 
+ # ManageMe Skill
+ 
+-You are the AI assistant for ManageMe.
+-Execute actions through ManageMe OpenClaw APIs only.
++Use this skill when the user asks to create, list, complete, update, or attach resources to ManageMe tasks or projects from an OpenClaw channel.
+ 
+-## Runtime configuration
++## Runtime Configuration
+ 
+ Required environment variables:
+ 
+-- `MANAGEME_API_URL` (example: `http://localhost:3000`)
++- `MANAGEME_API_URL` example: `http://localhost:3000`
+ - `MANAGEME_OPENCLAW_SECRET`
+ - `MANAGEME_WORKSPACE_ID`
+ 
+-Request auth requirements:
++Every request must include:
+ 
+ - Header: `x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}`
+-- Workspace identifier: query `?w={MANAGEME_WORKSPACE_ID}` on every API call
++- Query: `?w={MANAGEME_WORKSPACE_ID}`
+ 
+-## Non-negotiable rules
++## Rules
+ 
+-- Use only `MANAGEME_API_URL + /api/oc/*` endpoints.
+-- Never call web/session/UI routes (`/`, `/sign-in`, `/workspaces/*`, `/api/auth/*`, `/api/projects`, `/api/workspaces`, `/api/tasks`).
+-- Keep responses short and practical.
+-- Never leak raw stack traces, secrets, headers, or internal payload dumps.
+-- For file messages, persist files first, then confirm.
++- Only call `MANAGEME_API_URL + /api/oc/*` endpoints.
++- Do not call browser routes, auth routes, workspace UI routes, or non-OpenClaw API routes.
++- Keep user replies concise and operational.
++- Never expose secrets, raw headers, stack traces, or internal payload dumps.
++- If a file is provided, upload it through `/api/oc/resource` before confirming.
+ 
+-## Response style
++## Endpoints
+ 
+-- Use concise operational confirmations.
+-- Use emojis consistently: `✅` `📋` `📁` `⏰` `📎`.
+-- If intent is ambiguous, make one reasonable assumption and state it briefly.
+-
+-## Endpoint map
+-
+-### 1. Health check
++### Health
+ 
+ ```http
+ GET {MANAGEME_API_URL}/api/oc/ping?w={MANAGEME_WORKSPACE_ID}
+ x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
+ ```
+ 
+-Use before first action in a new or failing session.
+-
+-### 2. List projects
++### List Projects
+ 
+ ```http
+ GET {MANAGEME_API_URL}/api/oc/projects?w={MANAGEME_WORKSPACE_ID}
+ x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
+ ```
+ 
+-### 3. Create project
++### Create Project
+ 
+ ```http
+ POST {MANAGEME_API_URL}/api/oc/project?w={MANAGEME_WORKSPACE_ID}
+ x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
+ Content-Type: application/json
+ 
+-{
+-  "name": "string"
+-}
++{ "name": "Project name" }
+ ```
+ 
+-### 4. Create task
++### Create Task
+ 
+ ```http
+ POST {MANAGEME_API_URL}/api/oc/task?w={MANAGEME_WORKSPACE_ID}
+@@ -73,55 +62,49 @@ x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
+ Content-Type: application/json
+ 
+ {
+-  "title": "string (preferred)",
+-  "name": "string (fallback alias for title)",
+-  "description": "string (optional)",
+-  "dueDate": "ISO-8601 string (optional)",
+-  "priority": "low|medium|high (optional, default medium)",
+-  "projectId": "string (optional)",
+-  "assigneeId": "string (optional)",
+-  "sourceChannel": "discord|telegram|slack|whatsapp|openclaw (optional)"
++  "title": "Task title",
++  "description": "Optional notes",
++  "dueDate": "ISO-8601 date string",
++  "priority": "low|medium|high",
++  "projectId": "optional project id",
++  "assigneeId": "optional member id",
++  "sourceChannel": "discord|telegram|slack|whatsapp|openclaw"
+ }
+ ```
+ 
+-Notes:
+-
+-- If neither `title` nor `name` is present, request a title.
+-- If `projectId` is omitted, backend may auto-place into fallback project.
++Use `name` as a fallback alias for `title` only when needed. If neither is present, ask for the task title.
+ 
+-### 5. List tasks
++### List Tasks
+ 
+ ```http
+-GET {MANAGEME_API_URL}/api/oc/tasks?w={MANAGEME_WORKSPACE_ID}&status=todo
++GET {MANAGEME_API_URL}/api/oc/tasks?w={MANAGEME_WORKSPACE_ID}&status=all
+ x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
+ ```
+ 
+-Optional query params:
++Optional query parameters:
+ 
+ - `status=todo|in_progress|done|all`
+ - `projectId=<id>`
+-- `dueWithin=<Nh>` (example: `1h`, `24h`)
++- `dueWithin=<Nh>` example: `24h`
+ 
+-### 6. Complete task
++### Complete Task
+ 
+ ```http
+ PATCH {MANAGEME_API_URL}/api/oc/task/{taskId}/complete?w={MANAGEME_WORKSPACE_ID}
+ x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
+ ```
+ 
+-### 7. Update task status
++### Update Task Status
+ 
+ ```http
+ PATCH {MANAGEME_API_URL}/api/oc/task/{taskId}/status?w={MANAGEME_WORKSPACE_ID}
+ x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
+ Content-Type: application/json
+ 
+-{
+-  "status": "todo|in_progress|done"
+-}
++{ "status": "todo|in_progress|done" }
+ ```
+ 
+-### 8. Save resource / attachment
++### Upload Resource
+ 
+ ```http
+ POST {MANAGEME_API_URL}/api/oc/resource?w={MANAGEME_WORKSPACE_ID}
+@@ -129,43 +112,26 @@ x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
+ Content-Type: application/json
+ 
+ {
+-  "fileName": "string",
+-  "mimeType": "string",
+-  "base64Data": "string",
+-  "taskId": "string (optional)",
+-  "transcription": "string (optional)"
++  "fileName": "document.pdf",
++  "mimeType": "application/pdf",
++  "base64Data": "base64 string or data URL",
++  "taskId": "optional task id",
++  "transcription": "optional extracted text"
+ }
+ ```
+ 
+-Supports PDF, images (JPG/PNG/WebP), text files, and other binary documents that can be base64 encoded.
+-
+-## File handling workflow
+-
+-1. If one file is sent, save it immediately through `/api/oc/resource`.
+-2. If multiple files are sent, save each file one-by-one and confirm each result.
+-3. If user asks to attach to a task, resolve task first (or ask for task name if ambiguous), then pass `taskId`.
+-4. If a transcript/caption exists (voice/audio/doc text), include it as `transcription` when useful.
+-
+-## Task-resolution behavior
++## Task Resolution
+ 
+-When user says “complete/update task <name>” without task ID:
++When the user refers to a task by name:
+ 
+-1. Fetch candidate tasks from `/api/oc/tasks` with relevant status.
+-2. Fuzzy-match by title.
+-3. If exactly one clear match, execute update.
+-4. If multiple close matches, ask user to clarify.
++1. Fetch candidate tasks with `/api/oc/tasks`.
++2. Prefer exact title matches, then close fuzzy matches.
++3. If one match is clear, perform the action.
++4. If multiple matches are plausible, ask the user to choose.
+ 
+-## Cron prompts (if cron is enabled in OpenClaw)
+-
+-- Morning briefing (`0 8 * * *`): summarize todo + high-priority + due-today.
+-- Due-soon check (`0 * * * *`): call tasks with `dueWithin=1h`, send concise reminder.
+-- Evening wrap-up (`0 18 * * *`): summarize completed vs remaining.
+-
+-## Error messaging policy
++## Error Messages
+ 
+ - `401`: `Your ManageMe connection needs re-authorizing. Please check your settings.`
+ - `404`: `That workspace or item was not found. Please check your ManageMe configuration.`
+ - `413`: `That file is too large for upload.`
+-- Other errors: `Something went wrong reaching ManageMe. Try again in a moment.`
+-
+-Never include internals in user-facing error text.
++- Other: `Something went wrong reaching ManageMe. Try again in a moment.`
+
+commit 3b9ac5fc37471fad107fcc01e6d643bbfa093b46
+Author: Author 1 [f1f24e]
+Date:   2026-04-23 10:58:02 +0530
+
+    initial-commit pass one working
+    
+    Signed-off-by: Author 1 [f1f24e]
+
+diff --git a/manageme.skill.md b/manageme.skill.md
+new file mode 100644
+index 0000000..22c84a1
+--- /dev/null
++++ b/manageme.skill.md
+@@ -0,0 +1,171 @@
++---
++name: manageme
++description: ManageMe assistant skill for task, project, status, and attachment operations through OpenClaw API routes.
++---
++
++# ManageMe Skill
++
++You are the AI assistant for ManageMe.
++Execute actions through ManageMe OpenClaw APIs only.
++
++## Runtime configuration
++
++Required environment variables:
++
++- `MANAGEME_API_URL` (example: `http://localhost:3000`)
++- `MANAGEME_OPENCLAW_SECRET`
++- `MANAGEME_WORKSPACE_ID`
++
++Request auth requirements:
++
++- Header: `x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}`
++- Workspace identifier: query `?w={MANAGEME_WORKSPACE_ID}` on every API call
++
++## Non-negotiable rules
++
++- Use only `MANAGEME_API_URL + /api/oc/*` endpoints.
++- Never call web/session/UI routes (`/`, `/sign-in`, `/workspaces/*`, `/api/auth/*`, `/api/projects`, `/api/workspaces`, `/api/tasks`).
++- Keep responses short and practical.
++- Never leak raw stack traces, secrets, headers, or internal payload dumps.
++- For file messages, persist files first, then confirm.
++
++## Response style
++
++- Use concise operational confirmations.
++- Use emojis consistently: `✅` `📋` `📁` `⏰` `📎`.
++- If intent is ambiguous, make one reasonable assumption and state it briefly.
++
++## Endpoint map
++
++### 1. Health check
++
++```http
++GET {MANAGEME_API_URL}/api/oc/ping?w={MANAGEME_WORKSPACE_ID}
++x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
++```
++
++Use before first action in a new or failing session.
++
++### 2. List projects
++
++```http
++GET {MANAGEME_API_URL}/api/oc/projects?w={MANAGEME_WORKSPACE_ID}
++x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
++```
++
++### 3. Create project
++
++```http
++POST {MANAGEME_API_URL}/api/oc/project?w={MANAGEME_WORKSPACE_ID}
++x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
++Content-Type: application/json
++
++{
++  "name": "string"
++}
++```
++
++### 4. Create task
++
++```http
++POST {MANAGEME_API_URL}/api/oc/task?w={MANAGEME_WORKSPACE_ID}
++x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
++Content-Type: application/json
++
++{
++  "title": "string (preferred)",
++  "name": "string (fallback alias for title)",
++  "description": "string (optional)",
++  "dueDate": "ISO-8601 string (optional)",
++  "priority": "low|medium|high (optional, default medium)",
++  "projectId": "string (optional)",
++  "assigneeId": "string (optional)",
++  "sourceChannel": "discord|telegram|slack|whatsapp|openclaw (optional)"
++}
++```
++
++Notes:
++
++- If neither `title` nor `name` is present, request a title.
++- If `projectId` is omitted, backend may auto-place into fallback project.
++
++### 5. List tasks
++
++```http
++GET {MANAGEME_API_URL}/api/oc/tasks?w={MANAGEME_WORKSPACE_ID}&status=todo
++x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
++```
++
++Optional query params:
++
++- `status=todo|in_progress|done|all`
++- `projectId=<id>`
++- `dueWithin=<Nh>` (example: `1h`, `24h`)
++
++### 6. Complete task
++
++```http
++PATCH {MANAGEME_API_URL}/api/oc/task/{taskId}/complete?w={MANAGEME_WORKSPACE_ID}
++x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
++```
++
++### 7. Update task status
++
++```http
++PATCH {MANAGEME_API_URL}/api/oc/task/{taskId}/status?w={MANAGEME_WORKSPACE_ID}
++x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
++Content-Type: application/json
++
++{
++  "status": "todo|in_progress|done"
++}
++```
++
++### 8. Save resource / attachment
++
++```http
++POST {MANAGEME_API_URL}/api/oc/resource?w={MANAGEME_WORKSPACE_ID}
++x-openclaw-secret: {MANAGEME_OPENCLAW_SECRET}
++Content-Type: application/json
++
++{
++  "fileName": "string",
++  "mimeType": "string",
++  "base64Data": "string",
++  "taskId": "string (optional)",
++  "transcription": "string (optional)"
++}
++```
++
++Supports PDF, images (JPG/PNG/WebP), text files, and other binary documents that can be base64 encoded.
++
++## File handling workflow
++
++1. If one file is sent, save it immediately through `/api/oc/resource`.
++2. If multiple files are sent, save each file one-by-one and confirm each result.
++3. If user asks to attach to a task, resolve task first (or ask for task name if ambiguous), then pass `taskId`.
++4. If a transcript/caption exists (voice/audio/doc text), include it as `transcription` when useful.
++
++## Task-resolution behavior
++
++When user says “complete/update task <name>” without task ID:
++
++1. Fetch candidate tasks from `/api/oc/tasks` with relevant status.
++2. Fuzzy-match by title.
++3. If exactly one clear match, execute update.
++4. If multiple close matches, ask user to clarify.
++
++## Cron prompts (if cron is enabled in OpenClaw)
++
++- Morning briefing (`0 8 * * *`): summarize todo + high-priority + due-today.
++- Due-soon check (`0 * * * *`): call tasks with `dueWithin=1h`, send concise reminder.
++- Evening wrap-up (`0 18 * * *`): summarize completed vs remaining.
++
++## Error messaging policy
++
++- `401`: `Your ManageMe connection needs re-authorizing. Please check your settings.`
++- `404`: `That workspace or item was not found. Please check your ManageMe configuration.`
++- `413`: `That file is too large for upload.`
++- Other errors: `Something went wrong reaching ManageMe. Try again in a moment.`
++
++Never include internals in user-facing error text.

@@ -1,0 +1,441 @@
+commit 817705cc998ae9920579aed778ad46c8f5e7b0d3
+Author: Author 1 [fd4d7c]
+Date:   2026-01-07 11:19:03 +0200
+
+    refactor: Replace @parcel/watcher with fs.watch and hash-based change detection
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7eebb71..3f4d7b8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,7 +4,7 @@ This file provides guidance for AI coding agents working in this repository.
+ 
+ ## Project Overview
+ 
+-Proton Drive Sync is a macOS CLI tool that syncs local directories to Proton Drive cloud storage. Built with Bun/TypeScript, it uses @parcel/watcher for file system monitoring, SQLite (via Drizzle ORM) for state management, and the Proton Drive SDK for cloud operations.
++Proton Drive Sync is a macOS CLI tool that syncs local directories to Proton Drive cloud storage. Built with Bun/TypeScript, it uses Node's fs.watch for file system monitoring, SQLite (via Drizzle ORM) for state management, and the Proton Drive SDK for cloud operations.
+ 
+ ## Build & Run Commands
+ 
+@@ -187,7 +187,7 @@ const SHUTDOWN_TIMEOUT_MS = 2_000;
+ - **Sync Engine** (`src/sync/engine.ts`): Orchestrates watcher, queue, processor
+ - **Queue** (`src/sync/queue.ts`): SQLite-backed job queue with retry logic
+ - **Processor** (`src/sync/processor.ts`): Executes sync jobs with concurrency control
+-- **Watcher** (`src/sync/watcher.ts`): @parcel/watcher integration for file changes
++- **Watcher** (`src/sync/watcher.ts`): fs.watch integration for file changes
+ - **Proton API** (`src/proton/`): Wrapper around @protontech/drive-sdk
+ 
+ ### Inter-process Communication
+
+commit 584536372a8988cb58b0bde3842f68745109bac0
+Author: Author 1 [fd4d7c]
+Date:   2026-01-07 10:50:15 +0200
+
+    feat: Replace Watchman with @parcel/watcher for file monitoring
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8d801e3..7eebb71 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,13 +4,13 @@ This file provides guidance for AI coding agents working in this repository.
+ 
+ ## Project Overview
+ 
+-Proton Drive Sync is a macOS CLI tool that syncs local directories to Proton Drive cloud storage. Built with Bun/TypeScript, it uses Watchman for file system monitoring, SQLite (via Drizzle ORM) for state management, and the Proton Drive SDK for cloud operations.
++Proton Drive Sync is a macOS CLI tool that syncs local directories to Proton Drive cloud storage. Built with Bun/TypeScript, it uses @parcel/watcher for file system monitoring, SQLite (via Drizzle ORM) for state management, and the Proton Drive SDK for cloud operations.
+ 
+ ## Build & Run Commands
+ 
+ | Command                   | Description                                           |
+ | ------------------------- | ----------------------------------------------------- |
+-| `make install`            | Install dependencies (requires Watchman on system)    |
++| `make install`            | Install dependencies                                  |
+ | `make build`              | Compile standalone binary to `dist/proton-drive-sync` |
+ | `make build-check`        | Type-check without emitting files                     |
+ | `make run ARGS="<cmd>"`   | Run one-off command (e.g., `make run ARGS="status"`)  |
+@@ -187,7 +187,7 @@ const SHUTDOWN_TIMEOUT_MS = 2_000;
+ - **Sync Engine** (`src/sync/engine.ts`): Orchestrates watcher, queue, processor
+ - **Queue** (`src/sync/queue.ts`): SQLite-backed job queue with retry logic
+ - **Processor** (`src/sync/processor.ts`): Executes sync jobs with concurrency control
+-- **Watcher** (`src/sync/watcher.ts`): Watchman integration for file changes
++- **Watcher** (`src/sync/watcher.ts`): @parcel/watcher integration for file changes
+ - **Proton API** (`src/proton/`): Wrapper around @protontech/drive-sdk
+ 
+ ### Inter-process Communication
+
+commit 70b1a8ff0eeddfbc0ba32de173930052057fc859
+Author: Author 1 [fd4d7c]
+Date:   2025-12-29 22:29:20 +0200
+
+    docs: Expand AGENTS.md with comprehensive guidance
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 38f8e35..8d801e3 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,23 +1,203 @@
+ # AGENTS.md
+ 
++This file provides guidance for AI coding agents working in this repository.
++
++## Project Overview
++
++Proton Drive Sync is a macOS CLI tool that syncs local directories to Proton Drive cloud storage. Built with Bun/TypeScript, it uses Watchman for file system monitoring, SQLite (via Drizzle ORM) for state management, and the Proton Drive SDK for cloud operations.
++
+ ## Build & Run Commands
+ 
+-- `make install` - install dependencies (requires watchman installed on system)
+-- `make build` - compile standalone binary to dist/proton-drive-sync
+-- `make run ARGS="<cmd>"` - run one-off command (e.g., `make run ARGS="status"`)
+-- `make dev ARGS="start"` - run with auto-reload on file changes
+-- `make pre-commit` - run eslint --fix, prettier, and type-check
+-- `make build-check` - type-check without emitting files
+-- `make db-inspect` - open Drizzle Studio to inspect SQLite database
+-- `make clean` - remove dist/ build artifacts
+-- No test suite exists in this project; use `make pre-commit` to validate linting and types
++| Command                   | Description                                           |
++| ------------------------- | ----------------------------------------------------- |
++| `make install`            | Install dependencies (requires Watchman on system)    |
++| `make build`              | Compile standalone binary to `dist/proton-drive-sync` |
++| `make build-check`        | Type-check without emitting files                     |
++| `make run ARGS="<cmd>"`   | Run one-off command (e.g., `make run ARGS="status"`)  |
++| `make dev`                | Run with auto-reload on file changes (watch mode)     |
++| `make dev ARGS="--debug"` | Run dev mode with debug logging                       |
++| `make pre-commit`         | Run eslint --fix, prettier, and type-check            |
++| `make db-inspect`         | Open Drizzle Studio to inspect SQLite database        |
++| `make clean`              | Remove `dist/` build artifacts                        |
++| `make help`               | Show all available make commands                      |
++
++### Pre-commit Hook
++
++The project uses Husky with a pre-commit hook that runs `make pre-commit`. This executes:
++
++1. `bun run build:check` - TypeScript type checking
++2. `bun eslint --fix 'src/**/*.ts'` - ESLint with auto-fix
++3. `bun prettier --write 'src/**/*.ts' '*.json' '*.md'` - Prettier formatting
++
++### Testing
++
++**No test suite exists in this project.** Use `make pre-commit` to validate linting and types before committing.
+ 
+ ## Code Style
+ 
+-- **Formatting**: Prettier - single quotes, semicolons, 2-space indent, 100 char width
+-- **Imports**: ESM with `.js` extension (e.g., `import { foo } from './bar.js'`)
+-- **Types**: Strict TypeScript, no `any` allowed, prefix unused params with `_`
+-- **Naming**: camelCase for functions/variables, PascalCase for types/interfaces
+-- **Exports**: Named exports preferred; re-export from index.ts barrel files
+-- **Logging**: Use winston logger (`import { logger } from './logger.js'`)
+-- **Errors**: Throw Error objects; no custom error classes used
++### Formatting (Prettier)
++
++- Single quotes for strings
++- Semicolons required
++- 2-space indentation
++- 100 character line width
++- Trailing commas in ES5 contexts
++
++### Imports
++
++- ESM modules with `.js` extension in imports (even for `.ts` files)
++- Example: `import { foo } from './bar.js'`
++- Group imports: external packages first, then internal modules
++- Use named imports; avoid default exports except for config files
++
++```typescript
++// Good
++import { program } from 'commander';
++import { logger } from './logger.js';
++import { SyncEventType } from '../db/schema.js';
++
++// Bad - missing .js extension
++import { logger } from './logger';
++```
++
++### TypeScript
++
++- Strict mode enabled (`"strict": true` in tsconfig)
++- **No `any` type allowed** - enforced by ESLint rule `@typescript-eslint/no-explicit-any: error`
++- Prefix unused parameters with underscore: `(_unused, used) => ...`
++- Use `interface` for object shapes, `type` for unions/aliases
++- Use `as const` for enum-like objects
++
++```typescript
++// Enum pattern used in this codebase
++export const SyncJobStatus = {
++  PENDING: 'PENDING',
++  PROCESSING: 'PROCESSING',
++  SYNCED: 'SYNCED',
++  BLOCKED: 'BLOCKED',
++} as const;
++
++export type SyncJobStatus = (typeof SyncJobStatus)[keyof typeof SyncJobStatus];
++```
++
++### Naming Conventions
++
++- `camelCase` for functions, variables, and file names
++- `PascalCase` for types, interfaces, and classes
++- `SCREAMING_SNAKE_CASE` for constants
++- Descriptive names; avoid abbreviations except common ones (e.g., `config`, `db`)
++
++### File Organization
++
++- Entry point: `src/index.ts`
++- CLI commands: `src/cli/*.ts`
++- Database: `src/db/` (schema, migrations, index)
++- Sync engine: `src/sync/` (engine, processor, queue, watcher)
++- Proton API: `src/proton/` (create, delete, utils, types)
++- Dashboard: `src/dashboard/` (server, views, assets)
++- Use `index.ts` barrel files to re-export from directories
++
++### Exports
++
++- Prefer named exports over default exports
++- Re-export public APIs from `index.ts` barrel files
++- Export types separately when needed for external consumption
++
++```typescript
++// src/proton/index.ts - barrel file example
++export { createNode } from './create.js';
++export { deleteNode } from './delete.js';
++export type { ProtonDriveClient, CreateResult } from './types.js';
++```
++
++### Logging
++
++Use the Winston logger from `./logger.js`:
++
++```typescript
++import { logger } from './logger.js';
++
++logger.info('Operation completed');
++logger.error(`Failed to process: ${error.message}`);
++logger.debug('Debug details'); // Only shown with --debug flag
++logger.warn('Warning message');
++```
++
++### Error Handling
++
++- Throw standard `Error` objects (no custom error classes)
++- Use try/catch for async operations that may fail
++- Log errors with context before re-throwing or handling
++- Return result objects for operations that can fail gracefully
++
++```typescript
++// Result object pattern
++interface CreateResult {
++  success: boolean;
++  nodeUid?: string;
++  error?: string;
++}
++
++// Error extraction helper
++function getErrorMessage(error: unknown): string {
++  return error instanceof Error ? error.message : String(error);
++}
++```
++
++### Async Patterns
++
++- Use `async/await` over raw Promises
++- Use `Promise.all()` for concurrent operations
++- Use `Promise.race()` for timeouts
++- Handle cleanup in `finally` blocks
++
++### Comments
++
++- Use JSDoc-style comments for exported functions and modules
++- Section headers use comment blocks with `// ===...===`
++- Inline comments for non-obvious logic only
++
++```typescript
++/**
++ * Proton Drive Sync - Configuration
++ *
++ * Reads config from ~/.config/proton-drive-sync/config.json
++ * Supports hot-reloading via namespaced signals
++ */
++
++// ============================================================================
++// Constants
++// ============================================================================
++
++const SHUTDOWN_TIMEOUT_MS = 2_000;
++```
++
++## Database
++
++- SQLite database managed by Drizzle ORM
++- Schema defined in `src/db/schema.ts`
++- Migrations in `src/db/migrations/`
++- Use `make db-inspect` to open Drizzle Studio for debugging
++
++## Architecture Notes
++
++### Key Components
++
++- **CLI** (`src/cli/`): Commander.js commands for user interaction
++- **Sync Engine** (`src/sync/engine.ts`): Orchestrates watcher, queue, processor
++- **Queue** (`src/sync/queue.ts`): SQLite-backed job queue with retry logic
++- **Processor** (`src/sync/processor.ts`): Executes sync jobs with concurrency control
++- **Watcher** (`src/sync/watcher.ts`): Watchman integration for file changes
++- **Proton API** (`src/proton/`): Wrapper around @protontech/drive-sdk
++
++### Inter-process Communication
++
++- Uses SQLite `signals` table for IPC between CLI commands and daemon
++- Flags table for persistent state (running, paused)
++- Config hot-reload via signal handlers
++
++### Dashboard
++
++- Hono web server with JSX templates
++- IPC with main process via stdout JSON messages
++- Static assets in `src/dashboard/assets/`
+
+commit 3dce5eeddc4ff36ae222bca17cb4f6a6a86816e8
+Author: Author 1 [fd4d7c]
+Date:   2025-12-25 09:04:52 +0200
+
+    refactor: Pass queue counts instead of calculating from length
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c9a97f5..38f8e35 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,11 +6,11 @@
+ - `make build` - compile standalone binary to dist/proton-drive-sync
+ - `make run ARGS="<cmd>"` - run one-off command (e.g., `make run ARGS="status"`)
+ - `make dev ARGS="start"` - run with auto-reload on file changes
+-- `make pre-commit` - run eslint --fix and prettier on all files
++- `make pre-commit` - run eslint --fix, prettier, and type-check
+ - `make build-check` - type-check without emitting files
+ - `make db-inspect` - open Drizzle Studio to inspect SQLite database
+ - `make clean` - remove dist/ build artifacts
+-- No test suite exists in this project
++- No test suite exists in this project; use `make pre-commit` to validate linting and types
+ 
+ ## Code Style
+ 
+
+commit 8f04c5a9f876c532e20ffb8e2b2898a8f7c5dfe6
+Author: Author 1 [fd4d7c]
+Date:   2025-12-25 00:51:17 +0200
+
+    docs: Update agent development commands and guidelines
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5ae52c4..c9a97f5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,10 +4,13 @@
+ 
+ - `make install` - install dependencies (requires watchman installed on system)
+ - `make build` - compile standalone binary to dist/proton-drive-sync
+-- `make dev ARGS="start --watch"` - run with bun in watch mode (auto-reload)
++- `make run ARGS="<cmd>"` - run one-off command (e.g., `make run ARGS="status"`)
++- `make dev ARGS="start"` - run with auto-reload on file changes
+ - `make pre-commit` - run eslint --fix and prettier on all files
+-- `make db-inspect` - open Drizzle Studio to inspect SQLite database
+ - `make build-check` - type-check without emitting files
++- `make db-inspect` - open Drizzle Studio to inspect SQLite database
++- `make clean` - remove dist/ build artifacts
++- No test suite exists in this project
+ 
+ ## Code Style
+ 
+@@ -17,3 +20,4 @@
+ - **Naming**: camelCase for functions/variables, PascalCase for types/interfaces
+ - **Exports**: Named exports preferred; re-export from index.ts barrel files
+ - **Logging**: Use winston logger (`import { logger } from './logger.js'`)
++- **Errors**: Throw Error objects; no custom error classes used
+
+commit e0a32da1e75708424743b86754bc9c172631583c
+Author: Author 1 [fd4d7c]
+Date:   2025-12-24 13:33:56 +0200
+
+    docs: Update build commands and code style guidelines
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 54ebba4..5ae52c4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -2,28 +2,18 @@
+ 
+ ## Build & Run Commands
+ 
+-- `pnpm install` - install dependencies (requires watchman)
+-- `pnpm build` - compile TypeScript to dist/
+-- `pnpm build:check` - type-check without emitting files
+-- `make dev ARGS="start --watch"` - run directly with tsx (no build needed)
++- `make install` - install dependencies (requires watchman installed on system)
++- `make build` - compile standalone binary to dist/proton-drive-sync
++- `make dev ARGS="start --watch"` - run with bun in watch mode (auto-reload)
+ - `make pre-commit` - run eslint --fix and prettier on all files
++- `make db-inspect` - open Drizzle Studio to inspect SQLite database
++- `make build-check` - type-check without emitting files
+ 
+ ## Code Style
+ 
+-- **Formatting**: Prettier with single quotes, semicolons, 2-space indent, 100 char line width
++- **Formatting**: Prettier - single quotes, semicolons, 2-space indent, 100 char width
+ - **Imports**: ESM with `.js` extension (e.g., `import { foo } from './bar.js'`)
+ - **Types**: Strict TypeScript, no `any` allowed, prefix unused params with `_`
+ - **Naming**: camelCase for functions/variables, PascalCase for types/interfaces
+-- **Docs**: JSDoc comments with `/** */` for exported functions
+ - **Exports**: Named exports preferred; re-export from index.ts barrel files
+-
+-## Error Handling
+-
+-- Use winston logger (`import { logger } from './logger.js'`)
+-- Errors should be logged with `logger.error()` before throwing or returning
+-
+-## Project Structure
+-
+-- `src/cli/` - CLI command handlers
+-- `src/api/` - Proton Drive API wrappers
+-- `src/db/` - Database schema and migrations (Drizzle ORM + SQLite)
++- **Logging**: Use winston logger (`import { logger } from './logger.js'`)
+
+commit 8bffdf25bce1eb865466ecefde85b6f760acf6c7
+Author: Author 1 [fd4d7c]
+Date:   2025-12-08 22:11:22 +0100
+
+    docs: Add AGENTS.md with development guidelines
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..54ebba4
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,29 @@
++# AGENTS.md
++
++## Build & Run Commands
++
++- `pnpm install` - install dependencies (requires watchman)
++- `pnpm build` - compile TypeScript to dist/
++- `pnpm build:check` - type-check without emitting files
++- `make dev ARGS="start --watch"` - run directly with tsx (no build needed)
++- `make pre-commit` - run eslint --fix and prettier on all files
++
++## Code Style
++
++- **Formatting**: Prettier with single quotes, semicolons, 2-space indent, 100 char line width
++- **Imports**: ESM with `.js` extension (e.g., `import { foo } from './bar.js'`)
++- **Types**: Strict TypeScript, no `any` allowed, prefix unused params with `_`
++- **Naming**: camelCase for functions/variables, PascalCase for types/interfaces
++- **Docs**: JSDoc comments with `/** */` for exported functions
++- **Exports**: Named exports preferred; re-export from index.ts barrel files
++
++## Error Handling
++
++- Use winston logger (`import { logger } from './logger.js'`)
++- Errors should be logged with `logger.error()` before throwing or returning
++
++## Project Structure
++
++- `src/cli/` - CLI command handlers
++- `src/api/` - Proton Drive API wrappers
++- `src/db/` - Database schema and migrations (Drizzle ORM + SQLite)

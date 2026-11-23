@@ -1,0 +1,4579 @@
+commit d32008d247565f3819851d9ffbe1ca34a6f61e2b
+Author: Author 1 [85dfc8]
+Date:   2025-05-19 20:37:27 -0700
+
+    docs(.clinerules): update and enhance developer cheat sheet
+    
+    - Clarified logger initialization details.
+    - Added new section (6.0) for the application entry point (src/index.ts).
+    - Updated Neo4j services description (section 6.3) to be more complete.
+    - Added fetch-openapi-spec.ts to script examples (section 6.5).
+    - Added new section (6.6) for Core Utilities (src/utils/) covering metrics, parsing, and additional security utilities.
+
+diff --git a/.clinerules b/.clinerules
+index a5265a2..ee45619 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -42,12 +42,15 @@ Our `logger` is a singleton instance of a Winston-based logger, adapted for MCP.
+ **Log Levels (RFC 5424):**
+ `emerg` (0), `alert` (1), `crit` (2), `error` (3), `warning` (4), `notice` (5), `info` (6), `debug` (7)
+ 
+-**Initialization (typically in `src/index.ts`):**
++**Initialization (in `src/index.ts`):**
++The logger is initialized within the `start` function in `src/index.ts`.
+ ```typescript
+-import { logger } from './src/utils/index.js'; // Or specific path
+-import { config } from './src/config/index.js';
++// In src/index.ts
++import { logger } from './src/utils/index.js';
++import { config } from './src/config/index.js'; // McpLogLevel is typically part of config types
+ 
+-async function main() {
++async function start() {
++  // ... other setup ...
+   await logger.initialize(config.logLevel); // config.logLevel is McpLogLevel
+   // ... rest of app initialization
+ }
+@@ -155,8 +158,8 @@ import { ErrorHandler } from './src/utils/internal/errorHandler.js';
+ 
+ async function getUser(userId: string) {
+   // ... logic to get user ...
+-  if (!user) throw new Error("User not found");
+-  return user;
++  // if (!user) throw new Error("User not found"); // Example error
++  return { id: userId, name: "Test User" }; // Example success
+ }
+ 
+ const safeGetUser = (userId: string) => ErrorHandler.tryCatch(
+@@ -168,13 +171,13 @@ try {
+   const user = await safeGetUser("123");
+ } catch (e) {
+   // e will be an McpError, logged by ErrorHandler.handleError
+-  console.error("Caught error:", (e as McpError).code, (e as McpError).message);
++  // console.error("Caught error:", (e as McpError).code, (e as McpError).message);
+ }
+ ```
+ 
+ ## 4. Sanitization (`src/utils/security/sanitization.ts`)
+ 
+-Input sanitization is CRITICAL for security. Use the `sanitization` service.
++Input sanitization is CRITICAL for security. Use the `sanitization` service (from `src/utils/index.js` or `src/utils/security/sanitization.js`).
+ 
+ **`sanitizeInputForLogging(input: unknown): unknown`:**
+ Automatically used by `ErrorHandler.handleError` for the `input` field. Manually use it if logging raw input elsewhere. Redacts sensitive fields like 'password', 'token', etc.
+@@ -211,9 +214,9 @@ Validates and cleans URLs.
+ import { sanitization } from './src/utils/index.js';
+ try {
+   const cleanUrl = sanitization.sanitizeUrl("https://example.com/path?query=value");
+-  const maliciousUrl = sanitization.sanitizeUrl("javascript:alert('evil')"); // Throws McpError
++  // const maliciousUrl = sanitization.sanitizeUrl("javascript:alert('evil')"); // Throws McpError
+ } catch (e) {
+-  logger.error("URL sanitization failed", e as Error);
++  // logger.error("URL sanitization failed", e as Error);
+ }
+ ```
+ 
+@@ -237,7 +240,7 @@ try {
+   // pathInfo4.sanitizedPath will be "/absolute/path/file.txt"
+ 
+ } catch (e) {
+-  logger.error("Path sanitization failed", e as Error);
++  // logger.error("Path sanitization failed", e as Error);
+ }
+ ```
+ 
+@@ -249,7 +252,7 @@ const jsonString = '{"name": "Test", "value": 123}';
+ try {
+   const jsonData = sanitization.sanitizeJson<{ name: string, value: number }>(jsonString);
+ } catch (e) {
+-  logger.error("JSON sanitization failed", e as Error);
++  // logger.error("JSON sanitization failed", e as Error);
+ }
+ ```
+ 
+@@ -262,7 +265,7 @@ const num2 = sanitization.sanitizeNumber("5", 10, 20); // 10 (clamped)
+ try {
+   const invalidNum = sanitization.sanitizeNumber("not-a-number"); // Throws McpError
+ } catch (e) {
+-  logger.error("Number sanitization failed", e as Error);
++  // logger.error("Number sanitization failed", e as Error);
+ }
+ ```
+ 
+@@ -280,14 +283,26 @@ try {
+ 
+ This section outlines other important directories and their roles within the Atlas MCP Server.
+ 
++### 6.0. Application Entry Point (`src/index.ts`)
++- **Purpose:** The main entry point for the Atlas MCP Server application. It orchestrates the startup sequence, including logger initialization, configuration loading, server transport initialization, and setting up graceful shutdown handlers.
++- **Key Responsibilities:**
++    - Initializes the `logger` (see Section 2).
++    - Loads application `config` and `environment` from `src/config/index.js` (see Section 6.1).
++    - Calls `initializeAndStartServer` from `src/mcp/server.js` to start the MCP server.
++    - Manages a global `serverInstance` for `stdio` transport to facilitate graceful shutdown.
++    - Implements a `shutdown` function that handles `SIGTERM`, `SIGINT`, `uncaughtException`, and `unhandledRejection` signals/events to ensure services like Neo4j connections (via `closeNeo4jConnection`) are closed properly before exiting.
++    - Uses `requestContextService` for creating context for startup and shutdown operations.
++- **Convention:** This file is critical for understanding the application lifecycle. Modifications here typically relate to fundamental startup or shutdown procedures.
++
+ ### 6.1. Configuration (`src/config/index.ts`)
+-- **Purpose:** Centralized application configuration. This file likely exports a configuration object loaded from environment variables, `.env` files, or default values.
+-- **Usage:** Import the `config` object from this module to access configuration settings throughout the application.
++- **Purpose:** Centralized application configuration. This file likely exports a configuration object (`config`) and an environment identifier (`environment`), loaded from environment variables, `.env` files, or default values.
++- **Usage:** Import the `config` and `environment` objects from this module to access configuration settings and environment context throughout the application.
+   ```typescript
+-  import { config } from './src/config/index.js';
++  import { config, environment } from './src/config/index.js';
+   
+   const apiKey = config.someApiServiceKey;
+   const port = config.serverPort;
++  const currentEnv = environment; // e.g., 'development', 'production'
+   ```
+ - **Convention:** Avoid hardcoding configuration values. Define them in `.env` (for local development, gitignored) or environment variables for production, and access them via the exported `config` object.
+ 
+@@ -295,15 +310,15 @@ This section outlines other important directories and their roles within the Atl
+ This directory contains the core logic for the Model Context Protocol (MCP) server.
+ 
+ #### 6.2.1. Resources (`src/mcp/resources/`)
+-- **Purpose:** Defines and manages the data entities (like knowledge, projects, tasks) that the MCP server exposes. Each subdirectory (e.g., `knowledge/`, `projects/`) typically handles CRUD-like operations or access logic for a specific resource type.
+-- `index.ts` in this directory likely aggregates and exports all resource handlers.
+-- `types.ts` probably defines common types or interfaces used across different resources.
+-- **Convention:** When adding a new data entity to be managed by MCP, create a new subdirectory here with its corresponding logic and types. Ensure it's exported via `src/mcp/resources/index.ts`.
++- **Purpose:** Defines and manages the data entities (like knowledge, projects, tasks) that the MCP server exposes. Each subdirectory (e.g., `knowledge/`, `projects/`, `tasks/`) typically handles CRUD-like operations or access logic for a specific resource type.
++- `index.ts` in this directory aggregates and exports all resource handlers.
++- `types.ts` defines common types or interfaces used across different resources.
++- **Convention:** When adding a new data entity to be managed by MCP, create a new subdirectory here with its corresponding logic (e.g., `*ResourceName*Resources.ts`) and types. Ensure it's exported via `src/mcp/resources/index.ts`.
+ 
+ #### 6.2.2. Tools (`src/mcp/tools/`)
+ - **Purpose:** Implements the specific tools that the MCP server offers (e.g., `atlas_deep_research`, `atlas_knowledge_add`). Each tool is usually in its own subdirectory.
+ - **Structure per tool:**
+-    - `*ToolName*.ts`: Contains the main execution logic for the tool.
++    - `*ToolName*.ts`: Contains the main execution logic for the tool (e.g., `addKnowledge.ts`).
+     - `index.ts`: Exports the tool's definition and handler.
+     - `responseFormat.ts`: Defines the structure of the tool's successful response.
+     - `types.ts`: Defines input/argument types and other specific types for the tool.
+@@ -315,14 +330,16 @@ This directory contains the core logic for the Model Context Protocol (MCP) serv
+ - **Convention:** Modifications to how the server receives requests or sends responses, or changes to authentication mechanisms, would be made here.
+ 
+ #### 6.2.4. Server (`src/mcp/server.ts`)
+-- **Purpose:** The main entry point or orchestrator for the MCP server. It likely initializes transports, registers tools and resources, and starts listening for incoming requests.
++- **Purpose:** The main entry point or orchestrator for the MCP server logic. It likely initializes transports, registers tools and resources, and starts listening for incoming requests. This is called by `src/index.ts`.
+ - **Convention:** This file ties together the different parts of the `src/mcp/` layer.
+ 
+ ### 6.3. Services (`src/services/neo4j/`)
+-- **Purpose:** Encapsulates all interactions with the Neo4j graph database. Logic is typically separated into service files based on the data entity they manage (e.g., `knowledgeService.ts`, `projectService.ts`, `taskService.ts`).
++- **Purpose:** Encapsulates all interactions with the Neo4j graph database. Logic is typically separated into service files based on the data entity they manage (e.g., `knowledgeService.ts`, `projectService.ts`, `taskService.ts`, `searchService.ts`) or specific functionalities (`backupRestoreService.ts`).
+ - `driver.ts`: Manages the Neo4j driver instance and database connection.
++- `events.ts`: May define or handle domain events related to database interactions.
+ - `helpers.ts`, `utils.ts`: Contain utility functions specific to Neo4j interactions.
+ - `types.ts`: Defines types and interfaces relevant to Neo4j data models and query results.
++- `index.ts`: Barrel file that exports key services and utilities for easy import.
+ - **Convention:** All database operations MUST go through these services. Avoid direct database calls from other parts of the application (e.g., from MCP tools). Services should handle query building, execution, and mapping results to application-defined types.
+ 
+ ### 6.4. Core Types (`src/types/`)
+@@ -337,9 +354,38 @@ This directory contains the core logic for the Model Context Protocol (MCP) serv
+ - Examples:
+     - `clean.ts`: Possibly for cleaning build artifacts or temporary files.
+     - `db-backup.ts`, `db-import.ts`: For backing up and restoring the Neo4j database.
++    - `fetch-openapi-spec.ts`: For fetching or updating OpenAPI specifications, potentially for tool schema generation or documentation.
+     - `make-executable.ts`: Might be used to set execute permissions on scripts.
+     - `tree.ts`: Generates the `docs/tree.md` file.
+ - **Convention:** Scripts should be well-documented regarding their purpose and usage. Use `npm run script-name` (after defining in `package.json` scripts section) or `npx tsx scripts/scriptName.ts` to execute them.
+ 
++### 6.6. Core Utilities (`src/utils/`)
++This directory houses various utility modules, organized by concern. Sections 1, 2, 3, and 4 of this document cover `requestContext.ts`, `logger.ts`, `errorHandler.ts` (all in `src/utils/internal/`) and `sanitization.ts` (in `src/utils/security/`) respectively. Other key subdirectories include:
++
++#### 6.6.1. Metrics (`src/utils/metrics/`)
++- **Purpose:** Provides utilities related to application metrics and monitoring.
++- `tokenCounter.ts`: Implements functionality for counting or tracking token usage, which can be essential for services interacting with token-based APIs (e.g., LLMs).
++- `index.ts`: Barrel file exporting metrics utilities.
++
++#### 6.6.2. Parsing (`src/utils/parsing/`)
++- **Purpose:** Contains modules for parsing various data formats safely and effectively.
++- `dateParser.ts`: Utilities for parsing and handling date strings or objects.
++- `jsonParser.ts`: Provides safe JSON parsing capabilities. Note: `sanitization.sanitizeJson` (Section 4) also offers JSON parsing with validation and should be preferred for external inputs. This module might offer alternative or supplementary JSON processing tools.
++- `index.ts`: Barrel file exporting parsing utilities.
++
++#### 6.6.3. Security (`src/utils/security/`)
++- **Purpose:** Centralizes security-related utilities beyond what's covered in Section 4 (Sanitization).
++- `sanitization.ts`: (Covered in detail in Section 4).
++- `idGenerator.ts`: Provides functions for generating various types of unique identifiers used within the application (e.g., UUIDs).
++- `rateLimiter.ts`: Implements mechanisms for rate limiting requests or operations to protect system resources and prevent abuse.
++- `index.ts`: Barrel file exporting security utilities.
++
++#### 6.6.4. General Utilities (`src/utils/index.ts`)
++- The `src/utils/index.ts` file serves as the primary barrel file for all utilities, re-exporting modules from `internal`, `metrics`, `parsing`, and `security` subdirectories, providing a single point of import for most utility functions.
++  ```typescript
++  // Example: Importing multiple utils
++  import { logger, requestContextService, sanitization, idGenerator } from './src/utils/index.js';
++  ```
++
+ ---
+ *This cheat sheet is a living document. Please contribute improvements and keep it up-to-date.*
+
+commit 4260b2f99c64113a03a995d212038c4ce2718064
+Author: Author 1 [85dfc8]
+Date:   2025-05-19 20:32:53 -0700
+
+    docs: update .clinerules for authMiddleware.ts description
+    
+    - Provides a more detailed explanation of the authMiddleware's role, including its handling of JWTs, extraction of clientId and scopes into AuthInfo, and integration with requestContextService.
+
+diff --git a/.clinerules b/.clinerules
+index e7cf389..a5265a2 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -311,7 +311,7 @@ This directory contains the core logic for the Model Context Protocol (MCP) serv
+ 
+ #### 6.2.3. Transports (`src/mcp/transports/`)
+ - **Purpose:** Handles the communication protocols for the MCP server, such as HTTP (`httpTransport.ts`) and standard I/O (`stdioTransport.ts`).
+-- `authentication/authMiddleware.ts`: Likely contains middleware for authenticating requests before they reach tool handlers or resource accessors, particularly for HTTP transport.
++- `authentication/authMiddleware.ts`: Handles JWT Bearer token authentication for HTTP transport. Verifies tokens, extracts `clientId` and `scopes` into an `AuthInfo` object (conforming to MCP SDK) on `req.auth`, and integrates `requestContextService` for logging.
+ - **Convention:** Modifications to how the server receives requests or sends responses, or changes to authentication mechanisms, would be made here.
+ 
+ #### 6.2.4. Server (`src/mcp/server.ts`)
+
+commit a43c311544de131c40c1814e42709537ec9f50eb
+Author: Author 1 [85dfc8]
+Date:   2025-05-11 17:15:32 -0700
+
+    docs: update .clinerules and regenerate tree.md
+    
+    Updates the developer cheat sheet (.clinerules) with comprehensive guidelines on request context, logging, error handling, sanitization, and an expanded repository structure overview.
+    
+    Regenerates docs/tree.md to reflect the latest timestamp.
+
+diff --git a/.clinerules b/.clinerules
+index 558129d..e7cf389 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -1,107 +1,345 @@
+-# ATLAS MCP Server Developer Cheat Sheet
+-
+-This cheat sheet provides essential information for developers working on the `atlas-mcp-server` codebase.
+-
+-## 1. Project Overview
+-
+-**Purpose**: A Model Context Protocol (MCP) server for ATLAS, a Neo4j-powered task management system for LLM Agents. It implements a three-tier architecture (Projects, Tasks, Knowledge) to manage complex workflows.
+-
+-**Core Technologies**: TypeScript, Node.js, Neo4j, Winston (logging), Zod (validation), `@modelcontextprotocol/sdk`.
+-
+-## 2. Key Scripts (`package.json`)
+-
+--   `npm run build`: Compile TypeScript to JavaScript (`dist/`).
+--   `npm run start`: Run the compiled server from `dist/`.
+--   `npm run dev`: Watch for changes and recompile TypeScript.
+--   `npm run docker:up`: Start Neo4j database using Docker Compose.
+--   `npm run docker:down`: Stop Neo4j database container.
+--   `npm run docker:logs`: View logs from the Neo4j container.
+--   `npm run db:backup`: Create a manual backup of the Neo4j database.
+--   `npm run db:import`: Import data into the Neo4j database from a backup.
+--   `npm run tree`: Generate a file tree representation (`docs/tree.md`).
+-
+-## 3. Configuration (`src/config/index.ts`)
+-
+--   Configuration is loaded from environment variables (`.env` file).
+--   Key Variables:
+-    -   `NEO4J_URI`: Neo4j connection string (default: `bolt://localhost:7687`).
+-    -   `NEO4J_USER`: Neo4j username (default: `neo4j`).
+-    -   `NEO4J_PASSWORD`: Neo4j password (default: `password`).
+-    -   `LOG_LEVEL`: Logging level (`debug`, `info`, `warn`, `error`, default: `info`).
+-    -   `BACKUP_FILE_DIR`: Directory for database backups (default: `./backups`).
+-    -   `BACKUP_MAX_COUNT`: Maximum number of backups to keep (default: `10`).
+-
+-## 4. Logging (`src/utils/logger.ts`)
+-
+--   Uses Winston for logging.
+--   Singleton logger instance available via `import { logger } from './utils/logger.js';`.
+--   Log Levels: `debug`, `info`, `warn`, `error`.
+--   Log files are stored in the `logs/` directory at the project root (`combined.log`, `error.log`, etc.).
+--   **Usage Example**:
+-    ```typescript
+-    import { logger } from './utils/logger.js';
+-
+-    logger.info('Processing request', { requestId: '123', userId: 'abc' });
+-    try {
+-      // ... some operation ...
+-    } catch (error) {
+-      logger.error('Operation failed', { error, inputData: { /* ... */ } });
+-    }
+-    ```
+-
+-## 5. Error Handling (`src/utils/errorHandler.ts` & `src/types/errors.ts`)
+-
+--   Uses custom `McpError` class extending standard Error.
+--   Standardized error codes defined in `BaseErrorCode`.
+--   `handleOperationError`: Utility to catch generic errors within tool operations, log them, and wrap them in an `McpError` with `BaseErrorCode.INTERNAL_ERROR`.
+-    ```typescript
+-    import { handleOperationError } from './utils/errorHandler.js';
+-    import { ToolContext } from './utils/security.js'; // Assuming ToolContext is defined here
+-
+-    async function someToolOperation(input: any, context: ToolContext) {
+-      try {
+-        // ... operation logic ...
+-      } catch (error) {
+-        handleOperationError(error, { context, operation: 'someToolOperation', input });
+-      }
++# Atlas MCP Server Developer Cheat Sheet
++
++This document provides essential guidelines and code snippets for developers working within the Atlas MCP Server repository. Adhering to these conventions ensures consistency, maintainability, and security.
++
++## 1. Request Context (`src/utils/internal/requestContext.ts`)
++
++All operations that handle requests or perform distinct units of work MUST utilize a `RequestContext`. This context provides a unique `requestId` for tracing and a `timestamp`.
++
++**Interface:**
++```typescript
++export interface RequestContext {
++  requestId: string;
++  timestamp: string;
++  [key: string]: unknown; // For additional context-specific data
++}
++```
++
++**Creating a Request Context:**
++Use the `requestContextService` to create new contexts.
++```typescript
++import { requestContextService } from './src/utils/index.js'; // Or specific path
++
++// Basic context
++const context = requestContextService.createRequestContext();
++// { requestId: "uuid-v4-string", timestamp: "iso-string" }
++
++// Context with additional data
++const userContext = requestContextService.createRequestContext({
++  userId: "user123",
++  operationName: "getUserProfile"
++});
++// { requestId: "uuid-v4-string", timestamp: "iso-string", userId: "user123", operationName: "getUserProfile" }
++```
++
++**Usage:**
++Pass the `RequestContext` object (or its `requestId`) to logging functions and through service layers to correlate operations.
++
++## 2. Logging (`src/utils/internal/logger.ts`)
++
++Our `logger` is a singleton instance of a Winston-based logger, adapted for MCP. It supports multiple log levels and can send MCP notifications.
++
++**Log Levels (RFC 5424):**
++`emerg` (0), `alert` (1), `crit` (2), `error` (3), `warning` (4), `notice` (5), `info` (6), `debug` (7)
++
++**Initialization (typically in `src/index.ts`):**
++```typescript
++import { logger } from './src/utils/index.js'; // Or specific path
++import { config } from './src/config/index.js';
++
++async function main() {
++  await logger.initialize(config.logLevel); // config.logLevel is McpLogLevel
++  // ... rest of app initialization
++}
++```
++
++**Using the Logger:**
++Always provide meaningful messages. For errors, include the `Error` object. Contextual information should be passed as the second argument (an object).
++```typescript
++import { logger } from './src/utils/index.js';
++import { requestContextService } from './src/utils/index.js';
++
++const requestContext = requestContextService.createRequestContext({ userId: 'user-abc' });
++
++// Debug log
++logger.debug('Processing user request', { requestId: requestContext.requestId, details: 'some detail' });
++
++// Info log
++logger.info('User authenticated successfully', { userId: requestContext.userId, requestId: requestContext.requestId });
++
++// Warning log
++logger.warning('User session nearing expiration', { userId: 'user-xyz', expiresIn: '5m', requestId: requestContext.requestId });
++
++// Error log
++try {
++  // ... some operation that might fail ...
++  throw new Error("Something went wrong");
++} catch (err) {
++  // The 'err' parameter in logger.error can be an Error instance or an object for additional context.
++  // If 'err' is an Error instance, its message and stack will be logged.
++  // The third parameter 'context' is for additional structured data.
++  logger.error('Failed to process payment', err as Error, { 
++    requestId: requestContext.requestId, 
++    paymentId: 'payment-123' 
++  });
++}
++
++// Critical error
++const criticalError = new Error("Database connection lost");
++logger.crit('Critical database failure', criticalError, { component: 'DatabaseService', requestId: requestContext.requestId });
++
++// Fatal error (alias for emerg)
++logger.fatal('System shutting down due to unrecoverable error', { reason: 'disk full' }, criticalError);
++```
++**Log Output:**
++- Logs are written to files in the `logs/` directory (e.g., `error.log`, `combined.log`).
++- Console logging is active if `logLevel` is `debug` AND `stdout` is a TTY.
++- Sensitive data in log context is automatically redacted (see Sanitization).
++
++## 3. Error Handling (`src/utils/internal/errorHandler.ts` & `src/types/errors.ts`)
++
++We use a standardized approach to error handling, centered around `McpError` and the `ErrorHandler` utility.
++
++**`McpError` (`src/types/errors.ts`):**
++Custom error class that includes an error `code` (from `BaseErrorCode` or feature-specific enums) and optional `details`.
++```typescript
++import { McpError, BaseErrorCode } from './src/types/errors.js';
++
++throw new McpError(
++  BaseErrorCode.VALIDATION_ERROR,
++  "User ID is missing.",
++  { field: "userId", inputReceived: { username: "test" } }
++);
++```
++
++**`ErrorHandler.handleError`:**
++Centralized function to log errors consistently and optionally rethrow them.
++```typescript
++import { ErrorHandler } from './src/utils/internal/errorHandler.js';
++import { BaseErrorCode } from './src/types/errors.js';
++import { requestContextService } from './src/utils/index.js';
++
++const requestContext = requestContextService.createRequestContext();
++
++async function someOperation(data: any) {
++  try {
++    if (!data.id) {
++      throw new Error("ID is required for this operation.");
+     }
+-    ```
+--   `handleDatabaseError`: Utility specifically for Neo4j errors, mapping common Neo4j error patterns to specific `McpError` instances.
+-
+-## 6. Services (`src/services/neo4j/`)
+-
+--   Encapsulates interaction logic with the Neo4j database.
+--   Core Services:
+-    -   `ProjectService`: Manages Project nodes and relationships.
+-    -   `TaskService`: Manages Task nodes and relationships.
+-    -   `KnowledgeService`: Manages Knowledge nodes and relationships.
+-    -   `SearchService`: Provides unified search capabilities across entities.
+-    -   `BackupRestoreService`: Handles database backup and restore operations.
+--   Services are typically used within MCP tool implementations.
+-
+-## 7. MCP Tools (`src/mcp/tools/`)
+-
+--   Each tool resides in its own directory (e.g., `src/mcp/tools/atlas_project_create/`).
+--   Common File Structure:
+-    -   `index.ts`: Exports the tool handler and schema.
+-    -   `types.ts`: Defines input/output types (often using Zod schemas).
+-    -   `responseFormat.ts`: Handles formatting the tool's response.
+-    -   `[toolName].ts`: Contains the core logic for the tool (e.g., `createProject.ts`).
+--   Tools interact with Neo4j via the services layer.
+-
+-## 8. Database (Neo4j)
+-
+--   Primary data store is Neo4j.
+--   Driver instance: `neo4jDriver` from `src/services/neo4j/driver.ts`.
+--   Key Management Functions (`src/services/neo4j/index.ts`):
+-    -   `initializeNeo4jSchema()`: Ensures constraints and indexes exist. Run on startup.
+-    -   `clearNeo4jDatabase()`: **Deletes all data**. Used by the `atlas_database_clean` tool.
+-    -   `closeNeo4jConnection()`: Closes the driver connection. Called during graceful shutdown.
+-
+-## 9. Startup & Shutdown (`src/index.ts`)
+-
+--   Entry point: `src/index.ts`.
+--   Initializes logger, creates the MCP server (`createMcpServer` from `src/mcp/server.ts`).
+--   Handles `SIGTERM` and `SIGINT` signals for graceful shutdown.
+--   Graceful shutdown closes the MCP server and the Neo4j connection.
+--   Catches `uncaughtException` and `unhandledRejection` to log errors and attempt shutdown.
++    // ... perform operation ...
++  } catch (error) {
++    // Handle and rethrow as McpError
++    throw ErrorHandler.handleError(error, {
++      operation: 'someOperation',
++      context: { requestId: requestContext.requestId, customInfo: 'some_value' },
++      input: data, // Will be sanitized for logging
++      errorCode: BaseErrorCode.VALIDATION_ERROR, // Optionally override determined code
++      rethrow: true, // Default is false
++      critical: false, // Default is false
++    });
++  }
++}
++```
++**Key `ErrorHandlerOptions`:**
++- `operation`: (string, required) Name of the operation (e.g., "UserLogin", "CreateTask").
++- `context`: (ErrorContext, optional) Includes `requestId` and other debug info.
++- `input`: (unknown, optional) Input data that caused the error (sanitized before logging).
++- `rethrow`: (boolean, optional, default: `false`) If `true`, rethrows the (potentially transformed) error.
++- `errorCode`: (BaseErrorCode, optional) Explicitly set the error code.
++- `critical`: (boolean, optional, default: `false`) Mark as critical for logging/alerting.
++
++**`ErrorHandler.tryCatch`:**
++A wrapper to simplify try-catch blocks for asynchronous or synchronous functions.
++```typescript
++import { ErrorHandler } from './src/utils/internal/errorHandler.js';
++
++async function getUser(userId: string) {
++  // ... logic to get user ...
++  if (!user) throw new Error("User not found");
++  return user;
++}
++
++const safeGetUser = (userId: string) => ErrorHandler.tryCatch(
++  () => getUser(userId),
++  { operation: 'getUser', input: { userId } } // rethrow is true by default in tryCatch
++);
++
++try {
++  const user = await safeGetUser("123");
++} catch (e) {
++  // e will be an McpError, logged by ErrorHandler.handleError
++  console.error("Caught error:", (e as McpError).code, (e as McpError).message);
++}
++```
++
++## 4. Sanitization (`src/utils/security/sanitization.ts`)
++
++Input sanitization is CRITICAL for security. Use the `sanitization` service.
++
++**`sanitizeInputForLogging(input: unknown): unknown`:**
++Automatically used by `ErrorHandler.handleError` for the `input` field. Manually use it if logging raw input elsewhere. Redacts sensitive fields like 'password', 'token', etc.
++```typescript
++import { sanitizeInputForLogging, logger } from './src/utils/index.js';
++
++const sensitiveData = { password: "supersecret", username: "admin" };
++logger.info("User login attempt", { data: sanitizeInputForLogging(sensitiveData) });
++// Log output for data.password will be "[REDACTED]"
++```
++
++**`sanitizeHtml(input: string, config?: HtmlSanitizeConfig): string`:**
++For cleaning HTML strings.
++```typescript
++import { sanitization } from './src/utils/index.js';
++const unsafeHtml = "<script>alert('xss')</script><p>Hello</p>";
++const safeHtml = sanitization.sanitizeHtml(unsafeHtml);
++// safeHtml will be "<p>Hello</p>"
++```
++
++**`sanitizeString(input: string, options?: SanitizeStringOptions): string`:**
++General string sanitization. Context can be 'text', 'html', 'attribute', 'url'.
++**NEVER use `context: 'javascript'`.**
++```typescript
++import { sanitization } from './src/utils/index.js';
++const userInput = " Test User <img src=x onerror=alert(1)> ";
++const safeText = sanitization.sanitizeString(userInput, { context: 'text' }); // "Test User <img src=x onerror=alert(1)>"
++const safeAttribute = sanitization.sanitizeString("javascript:alert(1)", { context: 'attribute' }); // ""
++```
++
++**`sanitizeUrl(input: string, allowedProtocols?: string[]): string`:**
++Validates and cleans URLs.
++```typescript
++import { sanitization } from './src/utils/index.js';
++try {
++  const cleanUrl = sanitization.sanitizeUrl("https://example.com/path?query=value");
++  const maliciousUrl = sanitization.sanitizeUrl("javascript:alert('evil')"); // Throws McpError
++} catch (e) {
++  logger.error("URL sanitization failed", e as Error);
++}
++```
++
++**`sanitizePath(input: string, options?: PathSanitizeOptions): SanitizedPathInfo`:**
++Crucial for handling file paths to prevent traversal.
++```typescript
++import { sanitization } from './src/utils/index.js';
++try {
++  // Basic relative path
++  const pathInfo1 = sanitization.sanitizePath("some/file.txt");
++  // pathInfo1.sanitizedPath will be "some/file.txt"
++
++  // Attempted traversal (throws McpError by default if not rooted and escapes CWD)
++  // const pathInfo2 = sanitization.sanitizePath("../../../etc/passwd"); 
++
++  // Rooted path
++  const pathInfo3 = sanitization.sanitizePath("user/uploads/image.jpg", { rootDir: "/var/www/app" });
++  // pathInfo3.sanitizedPath will be "user/uploads/image.jpg" (assuming it's within rootDir)
++
++  const pathInfo4 = sanitization.sanitizePath("/absolute/path/file.txt", { allowAbsolute: true });
++  // pathInfo4.sanitizedPath will be "/absolute/path/file.txt"
++
++} catch (e) {
++  logger.error("Path sanitization failed", e as Error);
++}
++```
++
++**`sanitizeJson<T = unknown>(input: string, maxSize?: number): T`:**
++Parses JSON string safely, with optional size validation.
++```typescript
++import { sanitization } from './src/utils/index.js';
++const jsonString = '{"name": "Test", "value": 123}';
++try {
++  const jsonData = sanitization.sanitizeJson<{ name: string, value: number }>(jsonString);
++} catch (e) {
++  logger.error("JSON sanitization failed", e as Error);
++}
++```
++
++**`sanitizeNumber(input: number | string, min?: number, max?: number): number`:**
++Validates and clamps numbers.
++```typescript
++import { sanitization } from './src/utils/index.js';
++const num1 = sanitization.sanitizeNumber("123.45"); // 123.45
++const num2 = sanitization.sanitizeNumber("5", 10, 20); // 10 (clamped)
++try {
++  const invalidNum = sanitization.sanitizeNumber("not-a-number"); // Throws McpError
++} catch (e) {
++  logger.error("Number sanitization failed", e as Error);
++}
++```
++
++## 5. General Best Practices
++
++- **Imports:** Use `.js` extension for local module imports (e.g., `import { logger } from './logger.js';`). Prefer importing from barrel files (`index.ts` or `index.js`) where available (e.g. `import { logger } from '../index.js'`).
++- **Async/Await:** Use `async/await` for all asynchronous operations.
++- **Type Safety:** Leverage TypeScript. Define clear interfaces and types. Avoid `any` where possible.
++- **Configuration:** Access application configuration via the `config` object from `src/config/index.js`.
++- **Immutability:** Prefer immutable data structures where practical.
++- **Testing:** Write unit tests for new logic, especially for utilities and services.
++- **Code Comments:** Document complex logic, non-obvious decisions, and public APIs with JSDoc.
++
++## 6. Key Repository Structure and Conventions
++
++This section outlines other important directories and their roles within the Atlas MCP Server.
++
++### 6.1. Configuration (`src/config/index.ts`)
++- **Purpose:** Centralized application configuration. This file likely exports a configuration object loaded from environment variables, `.env` files, or default values.
++- **Usage:** Import the `config` object from this module to access configuration settings throughout the application.
++  ```typescript
++  import { config } from './src/config/index.js';
++  
++  const apiKey = config.someApiServiceKey;
++  const port = config.serverPort;
++  ```
++- **Convention:** Avoid hardcoding configuration values. Define them in `.env` (for local development, gitignored) or environment variables for production, and access them via the exported `config` object.
++
++### 6.2. MCP Layer (`src/mcp/`)
++This directory contains the core logic for the Model Context Protocol (MCP) server.
++
++#### 6.2.1. Resources (`src/mcp/resources/`)
++- **Purpose:** Defines and manages the data entities (like knowledge, projects, tasks) that the MCP server exposes. Each subdirectory (e.g., `knowledge/`, `projects/`) typically handles CRUD-like operations or access logic for a specific resource type.
++- `index.ts` in this directory likely aggregates and exports all resource handlers.
++- `types.ts` probably defines common types or interfaces used across different resources.
++- **Convention:** When adding a new data entity to be managed by MCP, create a new subdirectory here with its corresponding logic and types. Ensure it's exported via `src/mcp/resources/index.ts`.
++
++#### 6.2.2. Tools (`src/mcp/tools/`)
++- **Purpose:** Implements the specific tools that the MCP server offers (e.g., `atlas_deep_research`, `atlas_knowledge_add`). Each tool is usually in its own subdirectory.
++- **Structure per tool:**
++    - `*ToolName*.ts`: Contains the main execution logic for the tool.
++    - `index.ts`: Exports the tool's definition and handler.
++    - `responseFormat.ts`: Defines the structure of the tool's successful response.
++    - `types.ts`: Defines input/argument types and other specific types for the tool.
++- **Convention:** New tools should follow this established directory structure. Ensure tools perform input validation (using types from `types.ts`) and return responses as defined in `responseFormat.ts` or an `McpError`.
++
++#### 6.2.3. Transports (`src/mcp/transports/`)
++- **Purpose:** Handles the communication protocols for the MCP server, such as HTTP (`httpTransport.ts`) and standard I/O (`stdioTransport.ts`).
++- `authentication/authMiddleware.ts`: Likely contains middleware for authenticating requests before they reach tool handlers or resource accessors, particularly for HTTP transport.
++- **Convention:** Modifications to how the server receives requests or sends responses, or changes to authentication mechanisms, would be made here.
++
++#### 6.2.4. Server (`src/mcp/server.ts`)
++- **Purpose:** The main entry point or orchestrator for the MCP server. It likely initializes transports, registers tools and resources, and starts listening for incoming requests.
++- **Convention:** This file ties together the different parts of the `src/mcp/` layer.
++
++### 6.3. Services (`src/services/neo4j/`)
++- **Purpose:** Encapsulates all interactions with the Neo4j graph database. Logic is typically separated into service files based on the data entity they manage (e.g., `knowledgeService.ts`, `projectService.ts`, `taskService.ts`).
++- `driver.ts`: Manages the Neo4j driver instance and database connection.
++- `helpers.ts`, `utils.ts`: Contain utility functions specific to Neo4j interactions.
++- `types.ts`: Defines types and interfaces relevant to Neo4j data models and query results.
++- **Convention:** All database operations MUST go through these services. Avoid direct database calls from other parts of the application (e.g., from MCP tools). Services should handle query building, execution, and mapping results to application-defined types.
++
++### 6.4. Core Types (`src/types/`)
++- **Purpose:** Defines global and core TypeScript types and interfaces used across the application.
++- `errors.ts`: (Covered in Section 3) Defines `McpError` and various error code enums.
++- `mcp.ts`: Likely defines core MCP structures, such as the shape of MCP requests and responses, content types, etc.
++- `tool.ts`: Probably defines the generic structure or interface for an MCP tool definition, including its input schema and handler function signature.
++- **Convention:** When defining types that are broadly applicable or fundamental to the MCP framework or tool interactions, place them here.
++
++### 6.5. Utility Scripts (`scripts/`)
++- **Purpose:** Contains various TypeScript-based utility scripts for development, maintenance, and operational tasks.
++- Examples:
++    - `clean.ts`: Possibly for cleaning build artifacts or temporary files.
++    - `db-backup.ts`, `db-import.ts`: For backing up and restoring the Neo4j database.
++    - `make-executable.ts`: Might be used to set execute permissions on scripts.
++    - `tree.ts`: Generates the `docs/tree.md` file.
++- **Convention:** Scripts should be well-documented regarding their purpose and usage. Use `npm run script-name` (after defining in `package.json` scripts section) or `npx tsx scripts/scriptName.ts` to execute them.
++
++---
++*This cheat sheet is a living document. Please contribute improvements and keep it up-to-date.*
+
+commit 6da2f37e66bf9bccec1561e59855718f5c926150
+Author: Author 1 [85dfc8]
+Date:   2025-04-08 17:16:35 -0700
+
+    refactor: Update docs, driver error handling, add ID generator
+    
+    - Refactor .clinerules developer cheat sheet for clarity.
+    
+    - Update docs/tree.md to reflect new idGenerator.ts.
+    
+    - Modify Neo4jDriver.closeConnection to re-throw errors.
+    
+    - Add src/utils/idGenerator.ts utility.
+
+diff --git a/.clinerules b/.clinerules
+index 03522e0..558129d 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -1,390 +1,107 @@
+-# ATLAS MCP Server Developer Cheatsheet
+-
+-This cheatsheet provides quick references for common patterns, utilities, and key modules within the `atlas-mcp-server` codebase.
+-
+-## Core Utilities Integration
+-
+-### 1. Logging (`src/utils/logger.ts`)
+-
+-- **Purpose**: Structured logging for debugging and monitoring server operations. Logs to files in the `logs/` directory.
+-- **Usage**: Import the singleton `logger` instance.
+-
+-```typescript
+-import { logger } from './src/utils/logger.js';
+-
+-// Inside a function or handler
+-logger.info("Processing MCP request");
+-logger.debug("Detailed request info", { requestId: '...', params: { ... } });
+-logger.warn("Potential issue detected during DB query");
+-logger.error("An error occurred", { error: err.message, stack: err.stack });
+-```
+-
+-- **Key Files**:
+-  - `src/utils/logger.ts`: Logger implementation (Winston).
+-  - `logs/`: Directory where log files are stored (`combined.log`, `error.log`, etc.).
+-
+-### 2. Error Handling (`src/types/errors.ts`, `src/utils/errorHandler.ts`)
+-
+-- **Purpose**: Standardized error objects (`McpError`, `Neo4jError`, etc.) and centralized handling. Ensures consistent error responses in the MCP protocol.
+-- **Usage**:
+-  - Throw specific error types (e.g., `McpError` with `ErrorCode`) for protocol-level errors.
+-  - Use `try...catch` blocks within tool/resource handlers to catch internal errors (like database errors) and potentially wrap them in `McpError` or log them appropriately.
+-  - Global error handlers in `src/index.ts` catch unhandled exceptions/rejections.
+-
+-```typescript
+-import { McpError, ErrorCode } from "@modelcontextprotocol/sdk"; // Assuming SDK provides base errors
+-import { logger } from "./src/utils/logger.js";
+-// Potentially custom error types from './src/types/errors.js'
+-
+-async function handleToolRequest(params: any) {
+-  try {
+-    if (!params.requiredField) {
+-      throw new McpError(
+-        ErrorCode.InvalidParams, // Use appropriate ErrorCode from SDK or custom
+-        "Missing required parameter: requiredField"
+-      );
++# ATLAS MCP Server Developer Cheat Sheet
++
++This cheat sheet provides essential information for developers working on the `atlas-mcp-server` codebase.
++
++## 1. Project Overview
++
++**Purpose**: A Model Context Protocol (MCP) server for ATLAS, a Neo4j-powered task management system for LLM Agents. It implements a three-tier architecture (Projects, Tasks, Knowledge) to manage complex workflows.
++
++**Core Technologies**: TypeScript, Node.js, Neo4j, Winston (logging), Zod (validation), `@modelcontextprotocol/sdk`.
++
++## 2. Key Scripts (`package.json`)
++
++-   `npm run build`: Compile TypeScript to JavaScript (`dist/`).
++-   `npm run start`: Run the compiled server from `dist/`.
++-   `npm run dev`: Watch for changes and recompile TypeScript.
++-   `npm run docker:up`: Start Neo4j database using Docker Compose.
++-   `npm run docker:down`: Stop Neo4j database container.
++-   `npm run docker:logs`: View logs from the Neo4j container.
++-   `npm run db:backup`: Create a manual backup of the Neo4j database.
++-   `npm run db:import`: Import data into the Neo4j database from a backup.
++-   `npm run tree`: Generate a file tree representation (`docs/tree.md`).
++
++## 3. Configuration (`src/config/index.ts`)
++
++-   Configuration is loaded from environment variables (`.env` file).
++-   Key Variables:
++    -   `NEO4J_URI`: Neo4j connection string (default: `bolt://localhost:7687`).
++    -   `NEO4J_USER`: Neo4j username (default: `neo4j`).
++    -   `NEO4J_PASSWORD`: Neo4j password (default: `password`).
++    -   `LOG_LEVEL`: Logging level (`debug`, `info`, `warn`, `error`, default: `info`).
++    -   `BACKUP_FILE_DIR`: Directory for database backups (default: `./backups`).
++    -   `BACKUP_MAX_COUNT`: Maximum number of backups to keep (default: `10`).
++
++## 4. Logging (`src/utils/logger.ts`)
++
++-   Uses Winston for logging.
++-   Singleton logger instance available via `import { logger } from './utils/logger.js';`.
++-   Log Levels: `debug`, `info`, `warn`, `error`.
++-   Log files are stored in the `logs/` directory at the project root (`combined.log`, `error.log`, etc.).
++-   **Usage Example**:
++    ```typescript
++    import { logger } from './utils/logger.js';
++
++    logger.info('Processing request', { requestId: '123', userId: 'abc' });
++    try {
++      // ... some operation ...
++    } catch (error) {
++      logger.error('Operation failed', { error, inputData: { /* ... */ } });
+     }
+-    // ... perform tool logic, potentially interacting with Neo4jService ...
+-    const result = await neo4jService.performQuery(params.query);
+-    return result;
+-  } catch (error) {
+-    logger.error("Error handling tool request", {
+-      error: error.message,
+-      params,
+-    });
+-    if (error instanceof McpError) {
+-      // Re-throw MCP specific errors to be handled by the server framework
+-      throw error;
+-    } else {
+-      // Wrap unexpected internal errors
+-      throw new McpError(
+-        ErrorCode.InternalError,
+-        `Internal server error: ${error.message}`
+-      );
++    ```
++
++## 5. Error Handling (`src/utils/errorHandler.ts` & `src/types/errors.ts`)
++
++-   Uses custom `McpError` class extending standard Error.
++-   Standardized error codes defined in `BaseErrorCode`.
++-   `handleOperationError`: Utility to catch generic errors within tool operations, log them, and wrap them in an `McpError` with `BaseErrorCode.INTERNAL_ERROR`.
++    ```typescript
++    import { handleOperationError } from './utils/errorHandler.js';
++    import { ToolContext } from './utils/security.js'; // Assuming ToolContext is defined here
++
++    async function someToolOperation(input: any, context: ToolContext) {
++      try {
++        // ... operation logic ...
++      } catch (error) {
++        handleOperationError(error, { context, operation: 'someToolOperation', input });
++      }
+     }
+-  }
+-}
+-```
+-
+-- **Key Files**:
+-  - `src/types/errors.ts`: Defines custom server-specific error types/codes (if any).
+-  - `src/utils/errorHandler.ts`: Contains utility functions for handling or formatting errors (if created, otherwise handled in `index.ts` and tool/resource logic).
+-  - `src/index.ts`: Global `uncaughtException` and `unhandledRejection` handlers.
+-
+-### 3. ID Generation (`src/services/neo4j/utils.ts` - potentially)
+-
+-- **Purpose**: Generate unique IDs for Neo4j nodes (Projects, Tasks, Knowledge). Uses `nanoid`.
+-- **Usage**: Likely used internally within the Neo4j service functions (`projectService.ts`, `taskService.ts`, `knowledgeService.ts`).
+-
+-```typescript
+-// Example (Conceptual - actual usage is within service files)
+-import { nanoid } from "nanoid";
+-
+-function generateNodeId(prefix: string = "node"): string {
+-  return `${prefix}_${nanoid(10)}`; // Example: prj_aBcDeFgHiJ
+-}
+-
+-// Inside projectService.createProject:
+-// const projectId = generateNodeId('prj');
+-// cypherQuery = `CREATE (p:Project {id: $projectId, ...}) ...`
+-```
+-
+-- **Key Files**:
+-  - `src/services/neo4j/utils.ts`: May contain helper functions for ID generation.
+-  - `src/services/neo4j/*.ts`: Service files where IDs are generated and used in Cypher queries.
+-
+-### 4. Sanitization / Security (`src/utils/security.ts`)
+-
+-- **Purpose**: Provides functions for security-related tasks, potentially including input sanitization if needed (though less common for server-internal operations unless handling external data).
+-- **Usage**: Import functions as needed.
+-
+-```typescript
+-// Example (Conceptual - if sanitization functions exist)
+-import { sanitizeInput } from "./src/utils/security.js";
+-
+-const userInput = "<script>alert('xss')</script>";
+-const sanitized = sanitizeInput(userInput); // Assuming a basic sanitizer
+-```
+-
+-- **Key Files**:
+-  - `src/utils/security.ts`: Contains security-related utility functions.
+-
+-### 5. Response Formatting (`src/utils/responseFormatter.ts`)
+-
+-- **Purpose**: Provides utilities (`createFormattedResponse`, `objectToMarkdownTable`, `arrayToMarkdownTables`) to format raw tool output (often JSON) into more readable formats like Markdown tables for display in the MCP client.
+-- **Usage**: Import `createFormattedResponse` and potentially a specific formatter implementation within tool handlers (`src/mcp/tools/[tool_name]/responseFormat.ts` or directly in the handler) to structure the final `McpToolResponse`.
+-
+-```typescript
+-// Example (Conceptual - actual usage is within tool response formatting logic)
+-import {
+-  createFormattedResponse,
+-  ResponseFormatter,
+-  arrayToMarkdownTables,
+-} from "./src/utils/responseFormatter.js";
+-import { McpToolResponse } from "./src/types/mcp.js"; // Adjust path as needed
+-
+-interface MyToolOutput {
+-  /* ... data structure ... */
+-}
+-
+-const myToolOutputFormatter: ResponseFormatter<MyToolOutput[]> = {
+-  format: (data: MyToolOutput[]): string => {
+-    if (!data || data.length === 0) return "No results found.";
+-    // Use arrayToMarkdownTables or custom logic
+-    return arrayToMarkdownTables(
+-      data.map((item) => ({
+-        /* transform item for table */
+-      }))
+-    );
+-  },
+-};
+-
+-function formatMyToolResponse(rawData: MyToolOutput[]): McpToolResponse {
+-  return createFormattedResponse(rawData, myToolOutputFormatter);
+-}
+-```
+-
+-- **Key Files**:
+-  - `src/utils/responseFormatter.ts`: Contains the core formatting functions and interfaces.
+-  - `src/mcp/tools/[tool_name]/responseFormat.ts`: (Optional convention) Specific formatters for individual tools.
+-
+-## Key Modules & Features
+-
+-### 1. MCP Server Core (`src/mcp/`)
+-
+-- **Purpose**: Implements the core Model Context Protocol server logic. Handles incoming requests, routes them to appropriate handlers, and sends responses.
+-- **Key Files**:
+-  - `src/mcp/server.ts`: Initializes the `@modelcontextprotocol/sdk` `Server` instance, registers all tool and resource handlers, sets up request/response logging.
+-  - `src/mcp/resources/`: Defines handlers for MCP resource requests (e.g., `ListResources`, `ReadResource`). Organized by entity type (projects, tasks, knowledge).
+-    - `index.ts`: Aggregates and exports resource handlers.
+-    - `types.ts`: Shared types for resources.
+-    - `*/[entity]Resources.ts`: Logic for handling resource requests for a specific entity.
+-  - `src/mcp/tools/`: Defines handlers for MCP tool calls (`CallTool`). Each tool has its own subdirectory.
+-    - `[tool_name]/index.ts`: Exports the main handler function for the tool.
+-    - `[tool_name]/[toolName].ts`: Contains the core business logic for executing the tool. Often calls Neo4j services.
+-    - `[tool_name]/types.ts`: Defines the Zod schema for input validation (`[ToolName]InputSchema`) and potentially output types.
+-    - `[tool_name]/responseFormat.ts`: (Optional) Helper functions to format the tool's response.
+-
+-### 2. Neo4j Service (`src/services/neo4j/`)
+-
+-- **Purpose**: Encapsulates all interactions with the Neo4j graph database. Provides a service layer for CRUD operations on Projects, Tasks, and Knowledge nodes and their relationships.
+-- **Key Files**:
+-  - `src/services/neo4j/index.ts`: Exports key functions and potentially initializes the schema/connection.
+-  - `src/services/neo4j/driver.ts`: Initializes and manages the Neo4j driver instance and session handling. Exports `getDriver` and `closeDriver`.
+-  - `src/services/neo4j/projectService.ts`: Contains functions for creating, reading, updating, deleting, and listing Project nodes.
+-  - `src/services/neo4j/taskService.ts`: Functions for managing Task nodes and their relationships to Projects.
+-  - `src/services/neo4j/knowledgeService.ts`: Functions for managing Knowledge nodes and their relationships to Projects.
+-  - `src/services/neo4j/searchService.ts`: Implements the logic for `atlas_unified_search`.
+-  - `src/services/neo4j/backupRestoreService.ts`: Logic for database backup and import (used by scripts).
+-  - `src/services/neo4j/helpers.ts`: Utility functions specifically for Neo4j interactions (e.g., formatting data for Cypher).
+-  - `src/services/neo4j/types.ts`: TypeScript interfaces representing the structure of nodes and relationships in the database.
+-  - `src/services/neo4j/utils.ts`: General utility functions used within the Neo4j service layer.
+-  - `src/services/neo4j/events.ts`: Defines event constants or types related to database operations.
+-
+-### 3. Configuration (`src/config/index.ts`)
+-
+-- **Purpose**: Loads and provides access to application configuration, primarily from environment variables (`.env` file). Uses `dotenv`.
+-- **Key Files**:
+-  - `src/config/index.ts`: Loads environment variables and exports a configuration object.
+-  - `.env.example`: Template for required environment variables (Neo4j URI, user, password).
+-
+-### 4. Shared Types (`src/types/`)
+-
+-- **Purpose**: Contains shared TypeScript interfaces and types used across different modules of the application.
+-- **Key Files**:
+-  - `src/types/mcp.ts`: Types related to MCP interactions.
+-  - `src/types/tool.ts`: General types related to MCP tools.
+-  - `src/types/errors.ts`: Custom error types/codes.
+-
+-### 5. Utility Scripts (`scripts/`)
+-
+-- **Purpose**: Provides command-line scripts for development and maintenance tasks.
+-- **Key Files**:
+-  - `scripts/db-backup.ts`: Backs up the Neo4j database.
+-  - `scripts/db-import.ts`: Imports data into the Neo4j database from backup files.
+-  - `scripts/clean.ts`: Potentially cleans build artifacts or logs.
+-  - `scripts/generate-tree.ts`: Generates `docs/tree.md`.
+-  - `scripts/make-executable.ts`: Makes built JS files executable.
+-  - `scripts/update-deps.ts`: Updates project dependencies.
+-
+-## Running the Server
+-
+-1.  **Install Dependencies**: `npm install`
+-2.  **Configure Environment**: Copy `.env.example` to `.env` and fill in Neo4j connection details.
+-3.  **Build**: `npm run rebuild` (Compiles TypeScript to JavaScript in `dist/`)
+-4.  **Run**: The server is automatically started by the MCP client environment after a successful build. For standalone testing: `node dist/index.js`.
+-
+-## Development Workflow
+-
+-- **Adding a New Tool**:
+-  1.  Create `src/mcp/tools/my_new_tool/`.
+-  2.  Implement `my_new_tool/types.ts` (with Zod input schema).
+-  3.  Implement `my_new_tool/myNewTool.ts` (core logic, likely calling Neo4j services).
+-  4.  Implement `my_new_tool/index.ts` (export handler, perform validation, call core logic).
+-  5.  Register the tool handler in `src/mcp/server.ts` within the `registerToolHandlers` method.
+-- **Database Changes**: Modify Cypher queries within the relevant `src/services/neo4j/*Service.ts` files. Ensure `src/services/neo4j/types.ts` reflects any node/relationship property changes.
+-- **Testing**: Run tests using `npm test` (if tests are configured).
+-
+-## Key Technologies
+-
+-- **TypeScript**: Primary language.
+-- **Node.js**: Runtime environment.
+-- **MCP SDK**: `@modelcontextprotocol/sdk` for server implementation.
+-- **Neo4j**: Graph database (`neo4j-driver`).
+-- **Winston**: Logging library.
+-- **Zod**: Schema declaration and validation (used heavily in tool types).
+-- **tsx**: For running TypeScript scripts directly (`scripts/`).
+-- **Docker/Docker Compose**: For running Neo4j locally during development.
+-
+-## Available MCP Tools Summary
+-
+-- **Projects**: `create`, `list`, `update`, `delete`
+-- **Tasks**: `create`, `list`, `update`, `delete`
+-- **Knowledge**: `add`, `list`, `delete`
+-- **Database**: `unified_search`, `database_clean`
+-
+-## Important Notes
+-
+-- Graceful shutdown logic in `src/index.ts` ensures Neo4j driver and MCP server connections are closed properly on `SIGINT`/`SIGTERM`.
+-- Centralized error handling via global handlers in `src/index.ts` and specific error handling within tool/resource handlers.
+-- Follow existing patterns in `src/services/neo4j/` for database interactions.
+-- Use `docker-compose up -d` to start a local Neo4j instance for development.
+-
+-# atlas-mcp-server - Directory Structure
+-
+-Generated on: 2025-03-31 14:01:54
+-
+-```
+-atlas-mcp-server
+-├── docs
+-    └── tree.md
+-├── examples
+-    ├── backup-example
+-    │   ├── knowledges.json
+-    │   ├── projects.json
+-    │   ├── relationships.json
+-    │   └── tasks.json
+-    └── README.md
+-├── scripts
+-    ├── clean.ts
+-    ├── db-backup.ts
+-    ├── db-import.ts
+-    ├── generate-tree.ts
+-    ├── make-executable.ts
+-    └── update-deps.ts
+-├── src
+-    ├── config
+-    │   └── index.ts
+-    ├── mcp
+-    │   ├── resources
+-    │   │   ├── knowledge
+-    │   │   │   └── knowledgeResources.ts
+-    │   │   ├── projects
+-    │   │   │   └── projectResources.ts
+-    │   │   ├── tasks
+-    │   │   │   └── taskResources.ts
+-    │   │   ├── index.ts
+-    │   │   └── types.ts
+-    │   ├── tools
+-    │   │   ├── atlas_database_clean
+-    │   │   │   ├── cleanDatabase.ts
+-    │   │   │   ├── index.ts
+-    │   │   │   ├── responseFormat.ts
+-    │   │   │   └── types.ts
+-    │   │   ├── atlas_knowledge_add
+-    │   │   │   ├── addKnowledge.ts
+-    │   │   │   ├── index.ts
+-    │   │   │   ├── responseFormat.ts
+-    │   │   │   └── types.ts
+-    │   │   ├── atlas_knowledge_delete
+-    │   │   │   ├── deleteKnowledge.ts
+-    │   │   │   ├── index.ts
+-    │   │   │   ├── responseFormat.ts
+-    │   │   │   └── types.ts
+-    │   │   ├── atlas_knowledge_list
+-    │   │   │   ├── index.ts
+-    │   │   │   ├── listKnowledge.ts
+-    │   │   │   ├── responseFormat.ts
+-    │   │   │   └── types.ts
+-    │   │   ├── atlas_project_create
+-    │   │   │   ├── createProject.ts
+-    │   │   │   ├── index.ts
+-    │   │   │   ├── responseFormat.ts
+-    │   │   │   └── types.ts
+-    │   │   ├── atlas_project_delete
+-    │   │   │   ├── deleteProject.ts
+-    │   │   │   ├── index.ts
+-    │   │   │   ├── responseFormat.ts
+-    │   │   │   └── types.ts
+-    │   │   ├── atlas_project_list
+-    │   │   │   ├── index.ts
+-    │   │   │   ├── listProjects.ts
+-    │   │   │   ├── responseFormat.ts
+-    │   │   │   └── types.ts
+-    │   │   ├── atlas_project_update
+-    │   │   │   ├── index.ts
+-    │   │   │   ├── responseFormat.ts
+-    │   │   │   ├── types.ts
+-    │   │   │   └── updateProject.ts
+-    │   │   ├── atlas_task_create
+-    │   │   │   ├── createTask.ts
+-    │   │   │   ├── index.ts
+-    │   │   │   ├── responseFormat.ts
+-    │   │   │   └── types.ts
+-    │   │   ├── atlas_task_delete
+-    │   │   │   ├── deleteTask.ts
+-    │   │   │   ├── index.ts
+-    │   │   │   ├── responseFormat.ts
+-    │   │   │   └── types.ts
+-    │   │   ├── atlas_task_list
+-    │   │   │   ├── index.ts
+-    │   │   │   ├── listTasks.ts
+-    │   │   │   ├── responseFormat.ts
+-    │   │   │   └── types.ts
+-    │   │   ├── atlas_task_update
+-    │   │   │   ├── index.ts
+-    │   │   │   ├── responseFormat.ts
+-    │   │   │   ├── types.ts
+-    │   │   │   └── updateTask.ts
+-    │   │   └── atlas_unified_search
+-    │   │   │   ├── index.ts
+-    │   │   │   ├── responseFormat.ts
+-    │   │   │   ├── types.ts
+-    │   │   │   └── unifiedSearch.ts
+-    │   └── server.ts
+-    ├── services
+-    │   └── neo4j
+-    │   │   ├── backupRestoreService.ts
+-    │   │   ├── driver.ts
+-    │   │   ├── events.ts
+-    │   │   ├── helpers.ts
+-    │   │   ├── index.ts
+-    │   │   ├── knowledgeService.ts
+-    │   │   ├── projectService.ts
+-    │   │   ├── searchService.ts
+-    │   │   ├── taskService.ts
+-    │   │   ├── types.ts
+-    │   │   └── utils.ts
+-    ├── types
+-    │   ├── errors.ts
+-    │   ├── mcp.ts
+-    │   └── tool.ts
+-    ├── utils
+-    │   ├── errorHandler.ts
+-    │   ├── logger.ts
+-    │   ├── responseFormatter.ts
+-    │   └── security.ts
+-    └── index.ts
+-├── .clinerules
+-├── .repomixignore
+-├── docker-compose.yml
+-├── LICENSE
+-├── package-lock.json
+-├── package.json
+-├── README.md
+-├── repomix.config.json
+-└── tsconfig.json
+-
+-```
+-
+-_Note: This tree excludes files and directories matched by .gitignore and common patterns like node_modules._
++    ```
++-   `handleDatabaseError`: Utility specifically for Neo4j errors, mapping common Neo4j error patterns to specific `McpError` instances.
++
++## 6. Services (`src/services/neo4j/`)
++
++-   Encapsulates interaction logic with the Neo4j database.
++-   Core Services:
++    -   `ProjectService`: Manages Project nodes and relationships.
++    -   `TaskService`: Manages Task nodes and relationships.
++    -   `KnowledgeService`: Manages Knowledge nodes and relationships.
++    -   `SearchService`: Provides unified search capabilities across entities.
++    -   `BackupRestoreService`: Handles database backup and restore operations.
++-   Services are typically used within MCP tool implementations.
++
++## 7. MCP Tools (`src/mcp/tools/`)
++
++-   Each tool resides in its own directory (e.g., `src/mcp/tools/atlas_project_create/`).
++-   Common File Structure:
++    -   `index.ts`: Exports the tool handler and schema.
++    -   `types.ts`: Defines input/output types (often using Zod schemas).
++    -   `responseFormat.ts`: Handles formatting the tool's response.
++    -   `[toolName].ts`: Contains the core logic for the tool (e.g., `createProject.ts`).
++-   Tools interact with Neo4j via the services layer.
++
++## 8. Database (Neo4j)
++
++-   Primary data store is Neo4j.
++-   Driver instance: `neo4jDriver` from `src/services/neo4j/driver.ts`.
++-   Key Management Functions (`src/services/neo4j/index.ts`):
++    -   `initializeNeo4jSchema()`: Ensures constraints and indexes exist. Run on startup.
++    -   `clearNeo4jDatabase()`: **Deletes all data**. Used by the `atlas_database_clean` tool.
++    -   `closeNeo4jConnection()`: Closes the driver connection. Called during graceful shutdown.
++
++## 9. Startup & Shutdown (`src/index.ts`)
++
++-   Entry point: `src/index.ts`.
++-   Initializes logger, creates the MCP server (`createMcpServer` from `src/mcp/server.ts`).
++-   Handles `SIGTERM` and `SIGINT` signals for graceful shutdown.
++-   Graceful shutdown closes the MCP server and the Neo4j connection.
++-   Catches `uncaughtException` and `unhandledRejection` to log errors and attempt shutdown.
+
+commit e8d9c99e669c460fc9456e1cc23e6f7727ddcdad
+Author: Author 1 [85dfc8]
+Date:   2025-03-31 07:02:29 -0700
+
+    feat: add responseFormat parameter to all Atlas tools
+    
+    Adds an optional 'responseFormat' parameter to all Atlas MCP tools (project, task, knowledge, database_clean, unified_search).
+    
+    This allows clients to request raw JSON output by specifying 'json', in addition to the default 'formatted' string output.
+
+diff --git a/.clinerules b/.clinerules
+index 3e9c620..03522e0 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -1,89 +1,390 @@
+-# ATLAS MCP Server Developer Cheat Sheet
+-
+-## 1. Project Overview
+-
+-This project implements an MCP (Model Context Protocol) server named atlas-mcp-server. It provides tools and resources for managing projects, tasks, and knowledge items stored in a Neo4j graph database.
+-
+-## 2. Key Directories
+-
+-- **`src/`**: Contains all source code.
+-  - **`index.ts`**: Main entry point. Initializes the MCP server and handles graceful shutdown.
+-  - **`config/`**: Handles application configuration, likely loading from environment variables (see `.env.example`).
+-  - **`mcp/`**: Core MCP server logic.
+-    - **`server.ts`**: Sets up the MCP server instance and registers handlers.
+-    - **`resources/`**: Defines MCP resources (e.g., `atlas://projects/{projectId}`). Organized by entity type (projects, tasks, knowledge).
+-    - **`tools/`**: Defines MCP tools (e.g., `atlas_project_create`). Each tool resides in its own subdirectory, typically containing:
+-      - `index.ts`: Exports the tool handler.
+-      - `[toolName].ts`: Core logic for the tool.
+-      - `types.ts`: Input/output types and validation schemas.
+-      - `responseFormat.ts`: (Optional) Helper for formatting tool responses.
+-  - **`services/`**: Business logic layer, primarily interacting with external services.
+-    - **`neo4j/`**: Handles all interactions with the Neo4j database. Includes the driver setup (`driver.ts`), specific services for each entity (`projectService.ts`, `taskService.ts`, `knowledgeService.ts`), helper functions, and types.
+-  - **`types/`**: Shared TypeScript interfaces and types used across the application (e.g., `mcp.ts`, `tool.ts`).
+-  - **`utils/`**: Common utility functions like logging (`logger.ts`), error handling (`errorHandler.ts`), ID generation (`idGenerator.ts`), etc.
+-- **`scripts/`**: Utility scripts for development tasks (e.g., database backup/restore, dependency updates).
+-- **`logs/`**: Directory where log files are stored.
+-- **`docs/`**: Project documentation.
+-
+-## 3. Running the Server
++# ATLAS MCP Server Developer Cheatsheet
++
++This cheatsheet provides quick references for common patterns, utilities, and key modules within the `atlas-mcp-server` codebase.
++
++## Core Utilities Integration
++
++### 1. Logging (`src/utils/logger.ts`)
++
++- **Purpose**: Structured logging for debugging and monitoring server operations. Logs to files in the `logs/` directory.
++- **Usage**: Import the singleton `logger` instance.
++
++```typescript
++import { logger } from './src/utils/logger.js';
++
++// Inside a function or handler
++logger.info("Processing MCP request");
++logger.debug("Detailed request info", { requestId: '...', params: { ... } });
++logger.warn("Potential issue detected during DB query");
++logger.error("An error occurred", { error: err.message, stack: err.stack });
++```
++
++- **Key Files**:
++  - `src/utils/logger.ts`: Logger implementation (Winston).
++  - `logs/`: Directory where log files are stored (`combined.log`, `error.log`, etc.).
++
++### 2. Error Handling (`src/types/errors.ts`, `src/utils/errorHandler.ts`)
++
++- **Purpose**: Standardized error objects (`McpError`, `Neo4jError`, etc.) and centralized handling. Ensures consistent error responses in the MCP protocol.
++- **Usage**:
++  - Throw specific error types (e.g., `McpError` with `ErrorCode`) for protocol-level errors.
++  - Use `try...catch` blocks within tool/resource handlers to catch internal errors (like database errors) and potentially wrap them in `McpError` or log them appropriately.
++  - Global error handlers in `src/index.ts` catch unhandled exceptions/rejections.
++
++```typescript
++import { McpError, ErrorCode } from "@modelcontextprotocol/sdk"; // Assuming SDK provides base errors
++import { logger } from "./src/utils/logger.js";
++// Potentially custom error types from './src/types/errors.js'
++
++async function handleToolRequest(params: any) {
++  try {
++    if (!params.requiredField) {
++      throw new McpError(
++        ErrorCode.InvalidParams, // Use appropriate ErrorCode from SDK or custom
++        "Missing required parameter: requiredField"
++      );
++    }
++    // ... perform tool logic, potentially interacting with Neo4jService ...
++    const result = await neo4jService.performQuery(params.query);
++    return result;
++  } catch (error) {
++    logger.error("Error handling tool request", {
++      error: error.message,
++      params,
++    });
++    if (error instanceof McpError) {
++      // Re-throw MCP specific errors to be handled by the server framework
++      throw error;
++    } else {
++      // Wrap unexpected internal errors
++      throw new McpError(
++        ErrorCode.InternalError,
++        `Internal server error: ${error.message}`
++      );
++    }
++  }
++}
++```
++
++- **Key Files**:
++  - `src/types/errors.ts`: Defines custom server-specific error types/codes (if any).
++  - `src/utils/errorHandler.ts`: Contains utility functions for handling or formatting errors (if created, otherwise handled in `index.ts` and tool/resource logic).
++  - `src/index.ts`: Global `uncaughtException` and `unhandledRejection` handlers.
++
++### 3. ID Generation (`src/services/neo4j/utils.ts` - potentially)
++
++- **Purpose**: Generate unique IDs for Neo4j nodes (Projects, Tasks, Knowledge). Uses `nanoid`.
++- **Usage**: Likely used internally within the Neo4j service functions (`projectService.ts`, `taskService.ts`, `knowledgeService.ts`).
++
++```typescript
++// Example (Conceptual - actual usage is within service files)
++import { nanoid } from "nanoid";
++
++function generateNodeId(prefix: string = "node"): string {
++  return `${prefix}_${nanoid(10)}`; // Example: prj_aBcDeFgHiJ
++}
++
++// Inside projectService.createProject:
++// const projectId = generateNodeId('prj');
++// cypherQuery = `CREATE (p:Project {id: $projectId, ...}) ...`
++```
++
++- **Key Files**:
++  - `src/services/neo4j/utils.ts`: May contain helper functions for ID generation.
++  - `src/services/neo4j/*.ts`: Service files where IDs are generated and used in Cypher queries.
++
++### 4. Sanitization / Security (`src/utils/security.ts`)
++
++- **Purpose**: Provides functions for security-related tasks, potentially including input sanitization if needed (though less common for server-internal operations unless handling external data).
++- **Usage**: Import functions as needed.
++
++```typescript
++// Example (Conceptual - if sanitization functions exist)
++import { sanitizeInput } from "./src/utils/security.js";
++
++const userInput = "<script>alert('xss')</script>";
++const sanitized = sanitizeInput(userInput); // Assuming a basic sanitizer
++```
++
++- **Key Files**:
++  - `src/utils/security.ts`: Contains security-related utility functions.
++
++### 5. Response Formatting (`src/utils/responseFormatter.ts`)
++
++- **Purpose**: Provides utilities (`createFormattedResponse`, `objectToMarkdownTable`, `arrayToMarkdownTables`) to format raw tool output (often JSON) into more readable formats like Markdown tables for display in the MCP client.
++- **Usage**: Import `createFormattedResponse` and potentially a specific formatter implementation within tool handlers (`src/mcp/tools/[tool_name]/responseFormat.ts` or directly in the handler) to structure the final `McpToolResponse`.
++
++```typescript
++// Example (Conceptual - actual usage is within tool response formatting logic)
++import {
++  createFormattedResponse,
++  ResponseFormatter,
++  arrayToMarkdownTables,
++} from "./src/utils/responseFormatter.js";
++import { McpToolResponse } from "./src/types/mcp.js"; // Adjust path as needed
++
++interface MyToolOutput {
++  /* ... data structure ... */
++}
++
++const myToolOutputFormatter: ResponseFormatter<MyToolOutput[]> = {
++  format: (data: MyToolOutput[]): string => {
++    if (!data || data.length === 0) return "No results found.";
++    // Use arrayToMarkdownTables or custom logic
++    return arrayToMarkdownTables(
++      data.map((item) => ({
++        /* transform item for table */
++      }))
++    );
++  },
++};
++
++function formatMyToolResponse(rawData: MyToolOutput[]): McpToolResponse {
++  return createFormattedResponse(rawData, myToolOutputFormatter);
++}
++```
++
++- **Key Files**:
++  - `src/utils/responseFormatter.ts`: Contains the core formatting functions and interfaces.
++  - `src/mcp/tools/[tool_name]/responseFormat.ts`: (Optional convention) Specific formatters for individual tools.
++
++## Key Modules & Features
++
++### 1. MCP Server Core (`src/mcp/`)
++
++- **Purpose**: Implements the core Model Context Protocol server logic. Handles incoming requests, routes them to appropriate handlers, and sends responses.
++- **Key Files**:
++  - `src/mcp/server.ts`: Initializes the `@modelcontextprotocol/sdk` `Server` instance, registers all tool and resource handlers, sets up request/response logging.
++  - `src/mcp/resources/`: Defines handlers for MCP resource requests (e.g., `ListResources`, `ReadResource`). Organized by entity type (projects, tasks, knowledge).
++    - `index.ts`: Aggregates and exports resource handlers.
++    - `types.ts`: Shared types for resources.
++    - `*/[entity]Resources.ts`: Logic for handling resource requests for a specific entity.
++  - `src/mcp/tools/`: Defines handlers for MCP tool calls (`CallTool`). Each tool has its own subdirectory.
++    - `[tool_name]/index.ts`: Exports the main handler function for the tool.
++    - `[tool_name]/[toolName].ts`: Contains the core business logic for executing the tool. Often calls Neo4j services.
++    - `[tool_name]/types.ts`: Defines the Zod schema for input validation (`[ToolName]InputSchema`) and potentially output types.
++    - `[tool_name]/responseFormat.ts`: (Optional) Helper functions to format the tool's response.
++
++### 2. Neo4j Service (`src/services/neo4j/`)
++
++- **Purpose**: Encapsulates all interactions with the Neo4j graph database. Provides a service layer for CRUD operations on Projects, Tasks, and Knowledge nodes and their relationships.
++- **Key Files**:
++  - `src/services/neo4j/index.ts`: Exports key functions and potentially initializes the schema/connection.
++  - `src/services/neo4j/driver.ts`: Initializes and manages the Neo4j driver instance and session handling. Exports `getDriver` and `closeDriver`.
++  - `src/services/neo4j/projectService.ts`: Contains functions for creating, reading, updating, deleting, and listing Project nodes.
++  - `src/services/neo4j/taskService.ts`: Functions for managing Task nodes and their relationships to Projects.
++  - `src/services/neo4j/knowledgeService.ts`: Functions for managing Knowledge nodes and their relationships to Projects.
++  - `src/services/neo4j/searchService.ts`: Implements the logic for `atlas_unified_search`.
++  - `src/services/neo4j/backupRestoreService.ts`: Logic for database backup and import (used by scripts).
++  - `src/services/neo4j/helpers.ts`: Utility functions specifically for Neo4j interactions (e.g., formatting data for Cypher).
++  - `src/services/neo4j/types.ts`: TypeScript interfaces representing the structure of nodes and relationships in the database.
++  - `src/services/neo4j/utils.ts`: General utility functions used within the Neo4j service layer.
++  - `src/services/neo4j/events.ts`: Defines event constants or types related to database operations.
++
++### 3. Configuration (`src/config/index.ts`)
++
++- **Purpose**: Loads and provides access to application configuration, primarily from environment variables (`.env` file). Uses `dotenv`.
++- **Key Files**:
++  - `src/config/index.ts`: Loads environment variables and exports a configuration object.
++  - `.env.example`: Template for required environment variables (Neo4j URI, user, password).
++
++### 4. Shared Types (`src/types/`)
++
++- **Purpose**: Contains shared TypeScript interfaces and types used across different modules of the application.
++- **Key Files**:
++  - `src/types/mcp.ts`: Types related to MCP interactions.
++  - `src/types/tool.ts`: General types related to MCP tools.
++  - `src/types/errors.ts`: Custom error types/codes.
++
++### 5. Utility Scripts (`scripts/`)
++
++- **Purpose**: Provides command-line scripts for development and maintenance tasks.
++- **Key Files**:
++  - `scripts/db-backup.ts`: Backs up the Neo4j database.
++  - `scripts/db-import.ts`: Imports data into the Neo4j database from backup files.
++  - `scripts/clean.ts`: Potentially cleans build artifacts or logs.
++  - `scripts/generate-tree.ts`: Generates `docs/tree.md`.
++  - `scripts/make-executable.ts`: Makes built JS files executable.
++  - `scripts/update-deps.ts`: Updates project dependencies.
++
++## Running the Server
+ 
+ 1.  **Install Dependencies**: `npm install`
+-2.  **Configure Environment**: Copy `.env.example` to `.env` and fill in necessary values (especially Neo4j connection details).
+-3.  **Build**: `npm run rebuild`
+-4.  **Run**: `The server is automatically started after you build it because you are operating within an MCP Client environment.`
++2.  **Configure Environment**: Copy `.env.example` to `.env` and fill in Neo4j connection details.
++3.  **Build**: `npm run rebuild` (Compiles TypeScript to JavaScript in `dist/`)
++4.  **Run**: The server is automatically started by the MCP client environment after a successful build. For standalone testing: `node dist/index.js`.
+ 
+-## 4. Development Workflow
++## Development Workflow
+ 
+ - **Adding a New Tool**:
+-  1.  Create a new directory under `src/mcp/tools/` (e.g., `src/mcp/tools/my_new_tool/`).
+-  2.  Implement the tool logic, types (including input schema), and export a handler function (see existing tools for structure).
+-  3.  Register the tool handler in `src/mcp/server.ts`.
+-- **Database Migrations**: This project uses Neo4j. Schema changes or data migrations might need manual Cypher queries or potentially a migration tool if integrated.
+-- **Logging**: Use the logger instance from `src/utils/logger.ts` for application logging. Check `logs/` for output.
+-- **Testing**: (Assuming tests exist or will be added) Run tests using `npm test`.
++  1.  Create `src/mcp/tools/my_new_tool/`.
++  2.  Implement `my_new_tool/types.ts` (with Zod input schema).
++  3.  Implement `my_new_tool/myNewTool.ts` (core logic, likely calling Neo4j services).
++  4.  Implement `my_new_tool/index.ts` (export handler, perform validation, call core logic).
++  5.  Register the tool handler in `src/mcp/server.ts` within the `registerToolHandlers` method.
++- **Database Changes**: Modify Cypher queries within the relevant `src/services/neo4j/*Service.ts` files. Ensure `src/services/neo4j/types.ts` reflects any node/relationship property changes.
++- **Testing**: Run tests using `npm test` (if tests are configured).
+ 
+-## 5. Key Technologies
++## Key Technologies
+ 
+ - **TypeScript**: Primary language.
+ - **Node.js**: Runtime environment.
+-- **MCP SDK**: `@modelcontextprotocol/sdk` for building the MCP server.
+-- **Neo4j**: Graph database for storing data. Uses the official `neo4j-driver`.
+-- **Winston**: Logging library (used in `logger.ts`).
+-- **Zod**: (Likely used for schema validation in tool types, based on common practice).
+-
+-## 6. Available MCP Tools
+-
+-The server exposes the following MCP tools:
++- **MCP SDK**: `@modelcontextprotocol/sdk` for server implementation.
++- **Neo4j**: Graph database (`neo4j-driver`).
++- **Winston**: Logging library.
++- **Zod**: Schema declaration and validation (used heavily in tool types).
++- **tsx**: For running TypeScript scripts directly (`scripts/`).
++- **Docker/Docker Compose**: For running Neo4j locally during development.
+ 
+-- **Project Management**:
++## Available MCP Tools Summary
+ 
+-  - `atlas_project_create`: Create new projects
+-  - `atlas_project_list`: List projects with filtering options
+-  - `atlas_project_update`: Update project details
+-  - `atlas_project_delete`: Remove projects
++- **Projects**: `create`, `list`, `update`, `delete`
++- **Tasks**: `create`, `list`, `update`, `delete`
++- **Knowledge**: `add`, `list`, `delete`
++- **Database**: `unified_search`, `database_clean`
+ 
+-- **Task Management**:
++## Important Notes
+ 
+-  - `atlas_task_create`: Create tasks associated with projects
+-  - `atlas_task_list`: List tasks with various filters
+-  - `atlas_task_update`: Update task details
+-  - `atlas_task_delete`: Remove tasks
++- Graceful shutdown logic in `src/index.ts` ensures Neo4j driver and MCP server connections are closed properly on `SIGINT`/`SIGTERM`.
++- Centralized error handling via global handlers in `src/index.ts` and specific error handling within tool/resource handlers.
++- Follow existing patterns in `src/services/neo4j/` for database interactions.
++- Use `docker-compose up -d` to start a local Neo4j instance for development.
+ 
+-- **Knowledge Management**:
++# atlas-mcp-server - Directory Structure
+ 
+-  - `atlas_knowledge_add`: Add knowledge items to projects
+-  - `atlas_knowledge_list`: List knowledge items
+-  - `atlas_knowledge_delete`: Remove knowledge items
++Generated on: 2025-03-31 14:01:54
+ 
+-- **Utilities**:
+-  - `atlas_unified_search`: Search across all entity types
+-  - `atlas_database_clean`: Reset the database (use with caution)
++```
++atlas-mcp-server
++├── docs
++    └── tree.md
++├── examples
++    ├── backup-example
++    │   ├── knowledges.json
++    │   ├── projects.json
++    │   ├── relationships.json
++    │   └── tasks.json
++    └── README.md
++├── scripts
++    ├── clean.ts
++    ├── db-backup.ts
++    ├── db-import.ts
++    ├── generate-tree.ts
++    ├── make-executable.ts
++    └── update-deps.ts
++├── src
++    ├── config
++    │   └── index.ts
++    ├── mcp
++    │   ├── resources
++    │   │   ├── knowledge
++    │   │   │   └── knowledgeResources.ts
++    │   │   ├── projects
++    │   │   │   └── projectResources.ts
++    │   │   ├── tasks
++    │   │   │   └── taskResources.ts
++    │   │   ├── index.ts
++    │   │   └── types.ts
++    │   ├── tools
++    │   │   ├── atlas_database_clean
++    │   │   │   ├── cleanDatabase.ts
++    │   │   │   ├── index.ts
++    │   │   │   ├── responseFormat.ts
++    │   │   │   └── types.ts
++    │   │   ├── atlas_knowledge_add
++    │   │   │   ├── addKnowledge.ts
++    │   │   │   ├── index.ts
++    │   │   │   ├── responseFormat.ts
++    │   │   │   └── types.ts
++    │   │   ├── atlas_knowledge_delete
++    │   │   │   ├── deleteKnowledge.ts
++    │   │   │   ├── index.ts
++    │   │   │   ├── responseFormat.ts
++    │   │   │   └── types.ts
++    │   │   ├── atlas_knowledge_list
++    │   │   │   ├── index.ts
++    │   │   │   ├── listKnowledge.ts
++    │   │   │   ├── responseFormat.ts
++    │   │   │   └── types.ts
++    │   │   ├── atlas_project_create
++    │   │   │   ├── createProject.ts
++    │   │   │   ├── index.ts
++    │   │   │   ├── responseFormat.ts
++    │   │   │   └── types.ts
++    │   │   ├── atlas_project_delete
++    │   │   │   ├── deleteProject.ts
++    │   │   │   ├── index.ts
++    │   │   │   ├── responseFormat.ts
++    │   │   │   └── types.ts
++    │   │   ├── atlas_project_list
++    │   │   │   ├── index.ts
++    │   │   │   ├── listProjects.ts
++    │   │   │   ├── responseFormat.ts
++    │   │   │   └── types.ts
++    │   │   ├── atlas_project_update
++    │   │   │   ├── index.ts
++    │   │   │   ├── responseFormat.ts
++    │   │   │   ├── types.ts
++    │   │   │   └── updateProject.ts
++    │   │   ├── atlas_task_create
++    │   │   │   ├── createTask.ts
++    │   │   │   ├── index.ts
++    │   │   │   ├── responseFormat.ts
++    │   │   │   └── types.ts
++    │   │   ├── atlas_task_delete
++    │   │   │   ├── deleteTask.ts
++    │   │   │   ├── index.ts
++    │   │   │   ├── responseFormat.ts
++    │   │   │   └── types.ts
++    │   │   ├── atlas_task_list
++    │   │   │   ├── index.ts
++    │   │   │   ├── listTasks.ts
++    │   │   │   ├── responseFormat.ts
++    │   │   │   └── types.ts
++    │   │   ├── atlas_task_update
++    │   │   │   ├── index.ts
++    │   │   │   ├── responseFormat.ts
++    │   │   │   ├── types.ts
++    │   │   │   └── updateTask.ts
++    │   │   └── atlas_unified_search
++    │   │   │   ├── index.ts
++    │   │   │   ├── responseFormat.ts
++    │   │   │   ├── types.ts
++    │   │   │   └── unifiedSearch.ts
++    │   └── server.ts
++    ├── services
++    │   └── neo4j
++    │   │   ├── backupRestoreService.ts
++    │   │   ├── driver.ts
++    │   │   ├── events.ts
++    │   │   ├── helpers.ts
++    │   │   ├── index.ts
++    │   │   ├── knowledgeService.ts
++    │   │   ├── projectService.ts
++    │   │   ├── searchService.ts
++    │   │   ├── taskService.ts
++    │   │   ├── types.ts
++    │   │   └── utils.ts
++    ├── types
++    │   ├── errors.ts
++    │   ├── mcp.ts
++    │   └── tool.ts
++    ├── utils
++    │   ├── errorHandler.ts
++    │   ├── logger.ts
++    │   ├── responseFormatter.ts
++    │   └── security.ts
++    └── index.ts
++├── .clinerules
++├── .repomixignore
++├── docker-compose.yml
++├── LICENSE
++├── package-lock.json
++├── package.json
++├── README.md
++├── repomix.config.json
++└── tsconfig.json
+ 
+-## 7. Important Notes
++```
+ 
+-- Graceful shutdown logic is implemented in `src/index.ts` to close the MCP server and Neo4j connections properly.
+-- Error handling is centralized via `src/utils/errorHandler.ts` and uncaught exception/rejection handlers in `src/index.ts`.
+-- Follow the established structure when adding new features (e.g., new tools, services).
+-- For database operations, check `src/services/neo4j/` for existing patterns.
+-- Docker Compose is available for development with Neo4j (`docker-compose.yml`).
+-- Utility scripts in the `scripts/` directory can help with database backups and maintenance.
++_Note: This tree excludes files and directories matched by .gitignore and common patterns like node_modules._
+
+commit 4f808aff81293b3c8f03f120848f66de59a919e3
+Author: Author 1 [85dfc8]
+Date:   2025-03-26 11:33:45 -0700
+
+    updated readme and clinerules
+
+diff --git a/.clinerules b/.clinerules
+index 318fed5..3e9c620 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -1,936 +1,89 @@
+-# Atlas Platform Reference Guide
+-
+-## System Overview
+-
+-### Core Components
+-
+-**Projects** are the highest-level organizational units in the Atlas Platform that represent complete initiatives with defined goals, timelines, and deliverables. Each project:
+-
+-- Provides context and structure for all related work
+-- Serves as a container for tasks and knowledge
+-- Has specific completion requirements
+-- Can depend on other projects, enabling complex workflow hierarchies
+-
+-**Tasks** are discrete units of work that contribute to project completion, representing specific actions, assignments, or deliverables. Tasks:
+-
+-- Are always associated with a parent project
+-- Follow a defined lifecycle from backlog to completion
+-- Can be assigned, prioritized, and categorized
+-- Can be linked to dependencies to create structured workflows
+-
+-**Knowledge** represents information assets associated with projects, including research findings, documentation, references, or any valuable information. Knowledge items:
+-
+-- Are tagged and categorized by domain
+-- Can include citations to external sources
+-- Create a searchable repository of project-related information
+-
+-### System Integration
+-
+-The Atlas Platform integrates these components into a cohesive system:
+-
+-- **Project-Task Relationship**: Projects contain tasks that represent actionable steps needed to achieve project goals. Tasks inherit context from their parent project while providing granular tracking of individual work items.
+-- **Knowledge Integration**: Both projects and tasks can be enriched with knowledge items, providing team members with necessary information and context.
+-- **Dependency Management**: Both projects and tasks support dependency relationships, allowing for complex workflows with prerequisites and sequential execution requirements.
+-- **Unified Search**: The platform provides cross-entity search capabilities, allowing users to find relevant projects, tasks, or knowledge based on various criteria.
+-
+-## Database Objects
+-
+-### Project Object
+-
+-```typescript
+-/**
+- * Represents a complete initiative with defined goals, timelines, and deliverables
+- */
+-interface Project {
+-  /** Optional client-generated ID; system will generate if not provided */
+-  id?: string;
+-
+-  /** Descriptive project name (1-100 characters) */
+-  name: string;
+-
+-  /** Comprehensive project overview explaining purpose and scope */
+-  description: string;
+-
+-  /** Current project state */
+-  status: "active" | "pending" | "completed" | "archived";
+-
+-  /** Relevant URLs with descriptive titles for reference materials */
+-  urls?: Array<{ title: string; url: string }>;
+-
+-  /** Specific, measurable criteria that indicate project completion */
+-  completionRequirements: string;
+-
+-  /** Array of existing project IDs that must be completed before this project can begin */
+-  dependencies?: string[];
+-
+-  /** Required format specification for final project deliverables */
+-  outputFormat: string;
+-
+-  /** Classification of project purpose */
+-  taskType: "research" | "generation" | "analysis" | "integration" | string;
+-
+-  /** Timestamp when the project was created */
+-  createdAt: string;
+-
+-  /** Timestamp when the project was last updated */
+-  updatedAt: string;
+-}
+-```
+-
+-### Task Object
+-
+-```typescript
+-/**
+- * Represents a discrete unit of work that contributes to project completion
+- */
+-interface Task {
+-  /** Optional client-generated ID; system will generate if not provided */
+-  id?: string;
+-
+-  /** ID of the parent project this task belongs to */
+-  projectId: string;
+-
+-  /** Concise task title clearly describing the objective (5-150 characters) */
+-  title: string;
+-
+-  /** Detailed explanation of the task requirements and context */
+-  description: string;
+-
+-  /** Importance level */
+-  priority: "low" | "medium" | "high" | "critical";
+-
+-  /** Current task state */
+-  status: "backlog" | "todo" | "in_progress" | "completed";
+-
+-  /** ID of entity responsible for task completion */
+-  assignedTo?: string;
+-
+-  /** Relevant URLs with descriptive titles for reference materials */
+-  urls?: Array<{ title: string; url: string }>;
+-
+-  /** Categorical labels for organization and filtering */
+-  tags?: string[];
+-
+-  /** Specific, measurable criteria that indicate task completion */
+-  completionRequirements: string;
+-
+-  /** Array of existing task IDs that must be completed before this task can begin */
+-  dependencies?: string[];
+-
+-  /** Required format specification for task deliverables */
+-  outputFormat: string;
+-
+-  /** Classification of task purpose */
+-  taskType: "research" | "generation" | "analysis" | "integration" | string;
+-
+-  /** Timestamp when the task was created */
+-  createdAt: string;
+-
+-  /** Timestamp when the task was last updated */
+-  updatedAt: string;
+-}
+-```
+-
+-### Knowledge Object
+-
+-```typescript
+-/**
+- * Represents information assets associated with projects
+- */
+-interface Knowledge {
+-  /** Optional client-generated ID; system will generate if not provided */
+-  id?: string;
+-
+-  /** ID of the parent project this knowledge belongs to */
+-  projectId: string;
+-
+-  /** Main content of the knowledge item (can be structured or unstructured) */
+-  text: string;
+-
+-  /** Categorical labels for organization and filtering */
+-  tags?: string[];
+-
+-  /** Primary knowledge area or discipline */
+-  domain: "technical" | "business" | "scientific" | string;
+-
+-  /** Array of reference sources supporting this knowledge (URLs, DOIs, etc.) */
+-  citations?: string[];
+-
+-  /** Timestamp when the knowledge item was created */
+-  createdAt: string;
+-
+-  /** Timestamp when the knowledge item was last updated */
+-  updatedAt: string;
+-}
+-```
+-
+-## API Reference
+-
+-### Project Management
+-
+-#### `atlas_project_create`
+-
+-```typescript
+-/**
+- * Creates a new project or multiple projects in the system
+- *
+- * @param {ProjectCreateRequest} request - The create project request parameters
+- * @returns {Promise<ProjectCreateResponse>} Result containing the created project(s)
+- */
+-interface ProjectCreateRequest {
+-  /** Operation mode - 'single' for one project, 'bulk' for multiple projects */
+-  mode?: "single" | "bulk";
+-
+-  /** Optional client-generated project ID (required for mode='single') */
+-  id?: string;
+-
+-  /** Descriptive project name (1-100 characters) (required for mode='single') */
+-  name?: string;
+-
+-  /** Comprehensive project overview explaining purpose and scope (required for mode='single') */
+-  description?: string;
+-
+-  /** Current project state (Default: active) */
+-  status?: "active" | "pending" | "completed" | "archived";
+-
+-  /** Array of relevant URLs with descriptive titles for reference materials */
+-  urls?: Array<{ title: string; url: string }>;
+-
+-  /** Specific, measurable criteria that indicate project completion (required for mode='single') */
+-  completionRequirements?: string;
+-
+-  /** Array of existing project IDs that must be completed before this project can begin */
+-  dependencies?: string[];
+-
+-  /** Required format specification for final project deliverables (required for mode='single') */
+-  outputFormat?: string;
+-
+-  /** Classification of project purpose (required for mode='single') */
+-  taskType?: "research" | "generation" | "analysis" | "integration" | string;
+-
+-  /** Array of project objects with the above fields (required for mode='bulk') */
+-  projects?: Partial<Project>[];
+-}
+-```
+-
+-#### `atlas_project_update`
+-
+-```typescript
+-/**
+- * Updates existing project(s) in the system
+- *
+- * @param {ProjectUpdateRequest} request - The update project request parameters
+- * @returns {Promise<ProjectUpdateResponse>} Result containing the updated project(s)
+- */
+-interface ProjectUpdateRequest {
+-  /** Operation mode - 'single' for one project, 'bulk' for multiple projects */
+-  mode?: "single" | "bulk";
+-
+-  /** Existing project ID to update (required for mode='single') */
+-  id?: string;
+-
+-  /** Object containing fields to modify (only specified fields will be updated) (required for mode='single') */
+-  updates?: Partial<Project>;
+-
+-  /** Array of project updates, each containing an ID and updates object (required for mode='bulk') */
+-  projects?: Array<{
+-    id: string;
+-    updates: Partial<Project>;
+-  }>;
+-}
+-```
+-
+-#### `atlas_project_delete`
+-
+-```typescript
+-/**
+- * Deletes existing project(s) from the system
+- *
+- * @param {ProjectDeleteRequest} request - The delete project request parameters
+- * @returns {Promise<ProjectDeleteResponse>} Result confirming deletion
+- */
+-interface ProjectDeleteRequest {
+-  /** Operation mode - 'single' for one project, 'bulk' for multiple projects */
+-  mode?: "single" | "bulk";
+-
+-  /** Project ID to delete (required for mode='single') */
+-  id?: string;
+-
+-  /** Array of project IDs to delete (required for mode='bulk') */
+-  projectIds?: string[];
+-}
+-```
+-
+-#### `atlas_project_list`
+-
+-```typescript
+-/**
+- * Lists projects according to specified filters
+- *
+- * @param {ProjectListRequest} request - The list projects request parameters
+- * @returns {Promise<ProjectListResponse>} Result containing matched projects
+- */
+-interface ProjectListRequest {
+-  /** Listing mode - 'all' for paginated list, 'details' for single project */
+-  mode?: "all" | "details";
+-
+-  /** Project ID to retrieve details for (required for mode='details') */
+-  id?: string;
+-
+-  /** Page number for paginated results (Default: 1) */
+-  page?: number;
+-
+-  /** Number of results per page, maximum 100 (Default: 20) */
+-  limit?: number;
+-
+-  /** Boolean flag to include associated knowledge items (Default: false) */
+-  includeKnowledge?: boolean;
+-
+-  /** Boolean flag to include associated tasks (Default: false) */
+-  includeTasks?: boolean;
+-
+-  /** Filter results by project classification */
+-  taskType?: string;
+-
+-  /** Filter results by project status */
+-  status?: "active" | "pending" | "completed" | "archived";
+-}
+-```
+-
+-### Task Management
+-
+-#### `atlas_task_create`
+-
+-```typescript
+-/**
+- * Creates a new task or multiple tasks in the system
+- *
+- * @param {TaskCreateRequest} request - The create task request parameters
+- * @returns {Promise<TaskCreateResponse>} Result containing the created task(s)
+- */
+-interface TaskCreateRequest {
+-  /** Operation mode - 'single' for one task, 'bulk' for multiple tasks */
+-  mode?: "single" | "bulk";
+-
+-  /** Optional client-generated task ID */
+-  id?: string;
+-
+-  /** ID of the parent project this task belongs to (required for mode='single') */
+-  projectId?: string;
+-
+-  /** Concise task title clearly describing the objective (5-150 characters) (required for mode='single') */
+-  title?: string;
+-
+-  /** Detailed explanation of the task requirements and context (required for mode='single') */
+-  description?: string;
+-
+-  /** Importance level (Default: medium) */
+-  priority?: "low" | "medium" | "high" | "critical";
+-
+-  /** Current task state (Default: todo) */
+-  status?: "backlog" | "todo" | "in_progress" | "completed";
+-
+-  /** ID of entity responsible for task completion */
+-  assignedTo?: string;
+-
+-  /** Array of relevant URLs with descriptive titles for reference materials */
+-  urls?: Array<{ title: string; url: string }>;
+-
+-  /** Array of categorical labels for organization and filtering */
+-  tags?: string[];
+-
+-  /** Specific, measurable criteria that indicate task completion (required for mode='single') */
+-  completionRequirements?: string;
+-
+-  /** Array of existing task IDs that must be completed before this task can begin */
+-  dependencies?: string[];
+-
+-  /** Required format specification for task deliverables (required for mode='single') */
+-  outputFormat?: string;
+-
+-  /** Classification of task purpose (required for mode='single') */
+-  taskType?: "research" | "generation" | "analysis" | "integration" | string;
+-
+-  /** Array of task objects with the above fields (required for mode='bulk') */
+-  tasks?: Partial<Task>[];
+-}
+-```
+-
+-#### `atlas_task_update`
+-
+-```typescript
+-/**
+- * Updates existing task(s) in the system
+- *
+- * @param {TaskUpdateRequest} request - The update task request parameters
+- * @returns {Promise<TaskUpdateResponse>} Result containing the updated task(s)
+- */
+-interface TaskUpdateRequest {
+-  /** Operation mode - 'single' for one task, 'bulk' for multiple tasks */
+-  mode?: "single" | "bulk";
+-
+-  /** Existing task ID to update (required for mode='single') */
+-  id?: string;
+-
+-  /** Object containing fields to modify (only specified fields will be updated) (required for mode='single') */
+-  updates?: Partial<Task>;
+-
+-  /** Array of task updates, each containing a taskId and updates object (required for mode='bulk') */
+-  tasks?: Array<{
+-    id: string;
+-    updates: Partial<Task>;
+-  }>;
+-}
+-```
+-
+-#### `atlas_task_delete`
+-
+-```typescript
+-/**
+- * Deletes existing task(s) from the system
+- *
+- * @param {TaskDeleteRequest} request - The delete task request parameters
+- * @returns {Promise<TaskDeleteResponse>} Result confirming deletion
+- */
+-interface TaskDeleteRequest {
+-  /** Operation mode - 'single' for one task, 'bulk' for multiple tasks */
+-  mode?: "single" | "bulk";
+-
+-  /** Task ID to delete (required for mode='single') */
+-  id?: string;
+-
+-  /** Array of task IDs to delete (required for mode='bulk') */
+-  taskIds?: string[];
+-}
+-```
+-
+-#### `atlas_task_list`
+-
+-```typescript
+-/**
+- * Lists tasks according to specified filters
+- *
+- * @param {TaskListRequest} request - The list tasks request parameters
+- * @returns {Promise<TaskListResponse>} Result containing matched tasks
+- */
+-interface TaskListRequest {
+-  /** ID of the project to list tasks for (required) */
+-  projectId: string;
+-
+-  /** Filter by task status or array of statuses */
+-  status?:
+-    | "backlog"
+-    | "todo"
+-    | "in_progress"
+-    | "completed"
+-    | Array<"backlog" | "todo" | "in_progress" | "completed">;
+-
+-  /** Filter by assignment ID */
+-  assignedTo?: string;
+-
+-  /** Filter by priority level or array of priorities */
+-  priority?:
+-    | "low"
+-    | "medium"
+-    | "high"
+-    | "critical"
+-    | Array<"low" | "medium" | "high" | "critical">;
+-
+-  /** Array of tags to filter by (tasks matching any tag will be included) */
+-  tags?: string[];
+-
+-  /** Filter by task classification */
+-  taskType?: string;
+-
+-  /** Field to sort results by (Default: createdAt) */
+-  sortBy?: "priority" | "createdAt" | "status";
+-
+-  /** Sort order (Default: desc) */
+-  sortDirection?: "asc" | "desc";
+-
+-  /** Page number for paginated results (Default: 1) */
+-  page?: number;
+-
+-  /** Number of results per page, maximum 100 (Default: 20) */
+-  limit?: number;
+-}
+-```
+-
+-### Knowledge Management
+-
+-#### `atlas_knowledge_add`
+-
+-```typescript
+-/**
+- * Adds a new knowledge item or multiple items to the system
+- *
+- * @param {KnowledgeAddRequest} request - The add knowledge request parameters
+- * @returns {Promise<KnowledgeAddResponse>} Result containing the added knowledge item(s)
+- */
+-interface KnowledgeAddRequest {
+-  /** Operation mode - 'single' for one knowledge item, 'bulk' for multiple items */
+-  mode?: "single" | "bulk";
+-
+-  /** Optional client-generated knowledge ID */
+-  id?: string;
+-
+-  /** ID of the parent project this knowledge belongs to (required for mode='single') */
+-  projectId?: string;
+-
+-  /** Main content of the knowledge item (can be structured or unstructured) (required for mode='single') */
+-  text?: string;
+-
+-  /** Array of categorical labels for organization and filtering */
+-  tags?: string[];
+-
+-  /** Primary knowledge area or discipline (required for mode='single') */
+-  domain?: "technical" | "business" | "scientific" | string;
+-
+-  /** Array of reference sources supporting this knowledge (URLs, DOIs, etc.) */
+-  citations?: string[];
+-
+-  /** Array of knowledge objects with the above fields (required for mode='bulk') */
+-  knowledge?: Partial<Knowledge>[];
+-}
+-```
+-
+-#### `atlas_knowledge_delete`
+-
+-```typescript
+-/**
+- * Deletes existing knowledge item(s) from the system
+- *
+- * @param {KnowledgeDeleteRequest} request - The delete knowledge request parameters
+- * @returns {Promise<KnowledgeDeleteResponse>} Result confirming deletion
+- */
+-interface KnowledgeDeleteRequest {
+-  /** Operation mode - 'single' for individual removal, 'bulk' for batch operations */
+-  mode?: "single" | "bulk";
+-
+-  /** Knowledge ID to delete (required for mode='single') */
+-  id?: string;
+-
+-  /** Array of knowledge IDs to delete (required for mode='bulk') */
+-  knowledgeIds?: string[];
+-}
+-```
+-
+-#### `atlas_knowledge_list`
+-
+-```typescript
+-/**
+- * Lists knowledge items according to specified filters
+- *
+- * @param {KnowledgeListRequest} request - The list knowledge request parameters
+- * @returns {Promise<KnowledgeListResponse>} Result containing matched knowledge items
+- */
+-interface KnowledgeListRequest {
+-  /** ID of the project to list knowledge items for (required) */
+-  projectId: string;
+-
+-  /** Array of tags to filter by (items matching any tag will be included) */
+-  tags?: string[];
+-
+-  /** Filter by knowledge domain/category */
+-  domain?: string;
+-
+-  /** Text search query to filter results by content relevance */
+-  search?: string;
+-
+-  /** Page number for paginated results (Default: 1) */
+-  page?: number;
+-
+-  /** Number of results per page, maximum 100 (Default: 20) */
+-  limit?: number;
+-}
+-```
+-
+-### Search Capability
+-
+-#### `atlas_unified_search`
+-
+-```typescript
+-/**
+- * Performs a unified search across all entity types
+- *
+- * @param {UnifiedSearchRequest} request - The search request parameters
+- * @returns {Promise<UnifiedSearchResponse>} Result containing matched entities
+- */
+-interface UnifiedSearchRequest {
+-  /** Specific property to search within */
+-  property?: "name" | "description" | "text" | "title" | string;
+-
+-  /** Search term or phrase to find within the specified property (required) */
+-  value: string;
+-
+-  /** Array of entity types to include in search (Default: all types) */
+-  entityTypes?: Array<"project" | "task" | "knowledge">;
+-
+-  /** Boolean flag to ignore case when searching (Default: true) */
+-  caseInsensitive?: boolean;
+-
+-  /** Boolean flag to enable approximate matching for typos and variations (Default: false) */
+-  fuzzy?: boolean;
+-
+-  /** Optional filter by project/task classification */
+-  taskType?: string;
+-
+-  /** Page number for paginated results (Default: 1) */
+-  page?: number;
+-
+-  /** Number of results per page, maximum 100 (Default: 20) */
+-  limit?: number;
+-}
+-```
+-
+-## Database Management
+-
+-### `atlas_database_clean`
+-
+-```typescript
+-/**
+- * Completely resets the database - permanently removes all data
+- *
+- * @returns {Promise<DatabaseCleanResponse>} Result confirming database reset
+- * @warning This operation permanently removes all data and cannot be undone
+- */
+-interface DatabaseCleanRequest {
+-  /** Explicit acknowledgement to reset the entire database (must be set to TRUE) */
+-  acknowledgement: boolean;
+-}
+-```
+-
+-### Database Services
+-
+-#### `BackupService`
+-
+-The Atlas Platform includes a robust database backup service for Neo4j, implemented in `src/services/neo4j/backupService.ts`. This service provides the following functionality:
+-
+-```typescript
+-/**
+- * Configuration options for database backup
+- */
+-interface BackupOptions {
+-  /** Path where the backup file should be stored (required) */
+-  destinationPath: string;
+-  
+-  /** Boolean flag to include project data in backup (Default: true) */
+-  includeProjects?: boolean;
+-  
+-  /** Boolean flag to include task data in backup (Default: true) */
+-  includeTasks?: boolean;
+-  
+-  /** Boolean flag to include knowledge data in backup (Default: true) */
+-  includeKnowledge?: boolean;
+-  
+-  /** Level of compression for the backup file (0-9) */
+-  compressionLevel?: number;
+-  
+-  /** Boolean flag to enable encryption of the backup file (Default: false) */
+-  encryptBackup?: boolean;
+-  
+-  /** Optional parameters for scheduled backups */
+-  scheduleBackup?: {
+-    /** How often to run backups */
+-    frequency: 'daily' | 'weekly' | 'monthly';
+-    
+-    /** Number of days to retain backup files */
+-    retentionPeriod: number;
+-    
+-    /** Maximum number of backup files to keep */
+-    maxBackups: number;
+-  };
+-}
+-
+-/**
+- * Result of a backup operation
+- */
+-interface BackupResult {
+-  /** Operation success status */
+-  success: boolean;
+-  
+-  /** Timestamp of the backup */
+-  timestamp: string;
+-  
+-  /** Backup filename */
+-  filename: string;
+-  
+-  /** Size of the backup file in bytes */
+-  size: number;
+-  
+-  /** Count of entities in the backup */
+-  entities: {
+-    projects: number;
+-    tasks: number;
+-    knowledge: number;
+-  };
+-  
+-  /** Error message if operation failed */
+-  error?: string;
+-}
+-```
+-
+-Key backup service methods:
+-
+-- `createBackup(options: BackupOptions)`: Creates a compressed backup of the Neo4j database
+-- `verifyBackup(backupPath: string)`: Verifies the integrity of a backup file
+-- `listBackups(backupDir: string)`: Lists all available backups in a directory
+-
+-The backup service automatically handles:
+-- Compression of backup data using gzip
+-- Scheduled backup rotation based on retention policies
+-- Backup verification for integrity checks
+-
+-## Neo4j Integration
+-
+-### Node Labels & Properties
+-
+-#### Project Node
+-
+-```typescript
+-/**
+- * Neo4j :Project node schema
+- */
+-interface ProjectNode {
+-  /** Unique identifier */
+-  id: string;
+-
+-  /** Project name (1-100 chars) */
+-  name: string;
+-
+-  /** Project overview */
+-  description: string;
+-
+-  /** Current project state */
+-  status: "active" | "pending" | "completed" | "archived";
+-
+-  /** Reference materials */
+-  urls: Array<{ title: string; url: string }>;
+-
+-  /** Completion criteria */
+-  completionRequirements: string;
+-
+-  /** Deliverable format spec */
+-  outputFormat: string;
+-
+-  /** Project classification */
+-  taskType: string;
+-
+-  /** Creation timestamp */
+-  createdAt: string;
+-
+-  /** Last update timestamp */
+-  updatedAt: string;
+-}
+-```
+-
+-#### Task Node
+-
+-```typescript
+-/**
+- * Neo4j :Task node schema
+- */
+-interface TaskNode {
+-  /** Unique identifier */
+-  id: string;
+-
+-  /** ID of the parent project */
+-  projectId: string;
+-
+-  /** Task title (5-150 chars) */
+-  title: string;
+-
+-  /** Detailed requirements */
+-  description: string;
+-
+-  /** Importance level */
+-  priority: "low" | "medium" | "high" | "critical";
+-
+-  /** Current task state */
+-  status: "backlog" | "todo" | "in_progress" | "completed";
+-
+-  /** ID of entity responsible for completion */
+-  assignedTo?: string;
+-
+-  /** Reference materials */
+-  urls: Array<{ title: string; url: string }>;
+-
+-  /** Organizational labels */
+-  tags?: string[];
+-
+-  /** Completion criteria */
+-  completionRequirements: string;
+-
+-  /** Deliverable format spec */
+-  outputFormat: string;
+-
+-  /** Task classification */
+-  taskType: string;
+-
+-  /** Creation timestamp */
+-  createdAt: string;
+-
+-  /** Last update timestamp */
+-  updatedAt: string;
+-}
+-```
+-
+-#### Knowledge Node
+-
+-```typescript
+-/**
+- * Neo4j :Knowledge node schema
+- */
+-interface KnowledgeNode {
+-  /** Unique identifier */
+-  id: string;
+-
+-  /** ID of the parent project */
+-  projectId: string;
+-
+-  /** Knowledge content */
+-  text: string;
+-
+-  /** Organizational labels */
+-  tags?: string[];
+-
+-  /** Knowledge domain/category */
+-  domain: string;
+-
+-  /** Reference sources */
+-  citations?: string[];
+-
+-  /** Creation timestamp */
+-  createdAt: string;
+-
+-  /** Last update timestamp */
+-  updatedAt: string;
+-}
+-```
+-
+-### Relationships
+-
+-```cypher
+-// Core relationships between entity types
+-(:Project)-[:CONTAINS_TASK]->(:Task)
+-(:Project)-[:CONTAINS_KNOWLEDGE]->(:Knowledge)
+-(:Project)-[:DEPENDS_ON]->(:Project)
+-(:Task)-[:DEPENDS_ON]->(:Task)
+-(:Task)-[:ASSIGNED_TO]->(:User)
+-(:Knowledge)-[:CITES]->(:Citation)
+-(:Task)-[:RELATED_TO]->(:Task)
+-(:Project)-[:HAS_TYPE]->(:TaskType)
+-(:Task)-[:HAS_TYPE]->(:TaskType)
+-(:Knowledge)-[:BELONGS_TO_DOMAIN]->(:Domain)
+-
+-// Foreign key relationships (representing database integrity)
+-(:Task)-[:BELONGS_TO_PROJECT]->(:Project)
+-(:Knowledge)-[:BELONGS_TO_PROJECT]->(:Project)
+-```
+-
+-### Schema Creation
+-
+-```cypher
+-// Create constraints for uniqueness
+-CREATE CONSTRAINT project_id_unique IF NOT EXISTS
+-FOR (p:Project) REQUIRE p.id IS UNIQUE;
+-
+-CREATE CONSTRAINT task_id_unique IF NOT EXISTS
+-FOR (t:Task) REQUIRE t.id IS UNIQUE;
+-
+-CREATE CONSTRAINT knowledge_id_unique IF NOT EXISTS
+-FOR (k:Knowledge) REQUIRE k.id IS UNIQUE;
+-
+-CREATE CONSTRAINT user_id_unique IF NOT EXISTS
+-FOR (u:User) REQUIRE u.id IS UNIQUE;
+-
+-CREATE CONSTRAINT citation_id_unique IF NOT EXISTS
+-FOR (c:Citation) REQUIRE c.id IS UNIQUE;
+-
+-// Create foreign key constraints
+-CREATE CONSTRAINT task_project_fk IF NOT EXISTS
+-FOR (t:Task) REQUIRE EXISTS {
+-  MATCH (p:Project) WHERE t.projectId = p.id
+-};
+-
+-CREATE CONSTRAINT knowledge_project_fk IF NOT EXISTS
+-FOR (k:Knowledge) REQUIRE EXISTS {
+-  MATCH (p:Project) WHERE k.projectId = p.id
+-};
+-
+-// Create indexes for frequently queried properties
+-CREATE INDEX project_status IF NOT EXISTS FOR (p:Project) ON (p.status);
+-CREATE INDEX project_taskType IF NOT EXISTS FOR (p:Project) ON (p.taskType);
+-CREATE INDEX task_status IF NOT EXISTS FOR (t:Task) ON (t.status);
+-CREATE INDEX task_priority IF NOT EXISTS FOR (t:Task) ON (t.priority);
+-
+-// Special indexes for array properties
+-CREATE INDEX task_tags_array IF NOT EXISTS FOR (t:Task) ON EACH (tag IN t.tags);
+-CREATE INDEX knowledge_tags_array IF NOT EXISTS FOR (k:Knowledge) ON EACH (tag IN k.tags);
+-CREATE INDEX knowledge_domain IF NOT EXISTS FOR (k:Knowledge) ON (k.domain);
+-```
+-
+-### Example Queries
+-
+-#### Create a new project with tasks
+-
+-```cypher
+-// Create project
+-CREATE (p:Project {
+-  id: "project-123",
+-  name: "Atlas Platform Migration",
+-  description: "Migrate existing system to Atlas Platform",
+-  status: "active",
+-  urls: [{title: "Requirements", url: "https://example.com/requirements"}],
+-  completionRequirements: "All migration tasks completed with validation",
+-  outputFormat: "Functional system with documentation",
+-  taskType: "integration",
+-  createdAt: datetime().toString(),
+-  updatedAt: datetime().toString()
+-})
+-
+-// Create and connect task
+-CREATE (t:Task {
+-  id: "task-456",
+-  projectId: "project-123",
+-  title: "Analyze existing database schema",
+-  description: "Document current schema and identify migration paths",
+-  priority: "high",
+-  status: "todo",
+-  tags: ["database", "analysis", "migration"],
+-  completionRequirements: "Complete schema documentation with migration recommendations",
+-  outputFormat: "Technical document",
+-  taskType: "analysis",
+-  createdAt: datetime().toString(),
+-  updatedAt: datetime().toString()
+-})
+-
+-// Create relationships
+-MATCH (p:Project {id: "project-123"}), (t:Task {id: "task-456"})
+-CREATE (p)-[:CONTAINS_TASK]->(t)
+-CREATE (t)-[:BELONGS_TO_PROJECT]->(p);
+-```
+-
+-#### Find all high-priority tasks for a specific project
+-
+-```cypher
+-MATCH (p:Project {id: "project-123"})-[:CONTAINS_TASK]->(t:Task)
+-WHERE t.priority = "high"
+-RETURN t.id, t.title, t.status, t.priority
+-ORDER BY t.createdAt DESC;
+-```
+-
+-#### Find all knowledge items related to a specific domain across projects
+-
+-```cypher
+-MATCH (p:Project)-[:CONTAINS_KNOWLEDGE]->(k:Knowledge)
+-WHERE k.domain = "technical" AND "database" IN k.tags
+-RETURN p.name AS Project, k.id AS KnowledgeID, k.text AS Content;
+-```
+-
+-#### Find projects with dependencies and their status
+-
+-```cypher
+-MATCH (p1:Project)-[:DEPENDS_ON]->(p2:Project)
+-RETURN p1.name AS Project, p1.status AS Status,
+-       p2.name AS Dependency, p2.status AS DependencyStatus;
++# ATLAS MCP Server Developer Cheat Sheet
++
++## 1. Project Overview
++
++This project implements an MCP (Model Context Protocol) server named atlas-mcp-server. It provides tools and resources for managing projects, tasks, and knowledge items stored in a Neo4j graph database.
++
++## 2. Key Directories
++
++- **`src/`**: Contains all source code.
++  - **`index.ts`**: Main entry point. Initializes the MCP server and handles graceful shutdown.
++  - **`config/`**: Handles application configuration, likely loading from environment variables (see `.env.example`).
++  - **`mcp/`**: Core MCP server logic.
++    - **`server.ts`**: Sets up the MCP server instance and registers handlers.
++    - **`resources/`**: Defines MCP resources (e.g., `atlas://projects/{projectId}`). Organized by entity type (projects, tasks, knowledge).
++    - **`tools/`**: Defines MCP tools (e.g., `atlas_project_create`). Each tool resides in its own subdirectory, typically containing:
++      - `index.ts`: Exports the tool handler.
++      - `[toolName].ts`: Core logic for the tool.
++      - `types.ts`: Input/output types and validation schemas.
++      - `responseFormat.ts`: (Optional) Helper for formatting tool responses.
++  - **`services/`**: Business logic layer, primarily interacting with external services.
++    - **`neo4j/`**: Handles all interactions with the Neo4j database. Includes the driver setup (`driver.ts`), specific services for each entity (`projectService.ts`, `taskService.ts`, `knowledgeService.ts`), helper functions, and types.
++  - **`types/`**: Shared TypeScript interfaces and types used across the application (e.g., `mcp.ts`, `tool.ts`).
++  - **`utils/`**: Common utility functions like logging (`logger.ts`), error handling (`errorHandler.ts`), ID generation (`idGenerator.ts`), etc.
++- **`scripts/`**: Utility scripts for development tasks (e.g., database backup/restore, dependency updates).
++- **`logs/`**: Directory where log files are stored.
++- **`docs/`**: Project documentation.
++
++## 3. Running the Server
++
++1.  **Install Dependencies**: `npm install`
++2.  **Configure Environment**: Copy `.env.example` to `.env` and fill in necessary values (especially Neo4j connection details).
++3.  **Build**: `npm run rebuild`
++4.  **Run**: `The server is automatically started after you build it because you are operating within an MCP Client environment.`
++
++## 4. Development Workflow
++
++- **Adding a New Tool**:
++  1.  Create a new directory under `src/mcp/tools/` (e.g., `src/mcp/tools/my_new_tool/`).
++  2.  Implement the tool logic, types (including input schema), and export a handler function (see existing tools for structure).
++  3.  Register the tool handler in `src/mcp/server.ts`.
++- **Database Migrations**: This project uses Neo4j. Schema changes or data migrations might need manual Cypher queries or potentially a migration tool if integrated.
++- **Logging**: Use the logger instance from `src/utils/logger.ts` for application logging. Check `logs/` for output.
++- **Testing**: (Assuming tests exist or will be added) Run tests using `npm test`.
++
++## 5. Key Technologies
++
++- **TypeScript**: Primary language.
++- **Node.js**: Runtime environment.
++- **MCP SDK**: `@modelcontextprotocol/sdk` for building the MCP server.
++- **Neo4j**: Graph database for storing data. Uses the official `neo4j-driver`.
++- **Winston**: Logging library (used in `logger.ts`).
++- **Zod**: (Likely used for schema validation in tool types, based on common practice).
++
++## 6. Available MCP Tools
++
++The server exposes the following MCP tools:
++
++- **Project Management**:
++
++  - `atlas_project_create`: Create new projects
++  - `atlas_project_list`: List projects with filtering options
++  - `atlas_project_update`: Update project details
++  - `atlas_project_delete`: Remove projects
++
++- **Task Management**:
++
++  - `atlas_task_create`: Create tasks associated with projects
++  - `atlas_task_list`: List tasks with various filters
++  - `atlas_task_update`: Update task details
++  - `atlas_task_delete`: Remove tasks
++
++- **Knowledge Management**:
++
++  - `atlas_knowledge_add`: Add knowledge items to projects
++  - `atlas_knowledge_list`: List knowledge items
++  - `atlas_knowledge_delete`: Remove knowledge items
++
++- **Utilities**:
++  - `atlas_unified_search`: Search across all entity types
++  - `atlas_database_clean`: Reset the database (use with caution)
++
++## 7. Important Notes
++
++- Graceful shutdown logic is implemented in `src/index.ts` to close the MCP server and Neo4j connections properly.
++- Error handling is centralized via `src/utils/errorHandler.ts` and uncaught exception/rejection handlers in `src/index.ts`.
++- Follow the established structure when adding new features (e.g., new tools, services).
++- For database operations, check `src/services/neo4j/` for existing patterns.
++- Docker Compose is available for development with Neo4j (`docker-compose.yml`).
++- Utility scripts in the `scripts/` directory can help with database backups and maintenance.
+
+commit 03b9381e6a3367c2f8fa117c6c4525cb270de2dd
+Author: Author 1 [85dfc8]
+Date:   2025-03-23 07:45:38 -0700
+
+    chore: update clinerules and atlas ref
+
+diff --git a/.clinerules b/.clinerules
+index 190172f..318fed5 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -29,13 +29,9 @@
+ The Atlas Platform integrates these components into a cohesive system:
+ 
+ - **Project-Task Relationship**: Projects contain tasks that represent actionable steps needed to achieve project goals. Tasks inherit context from their parent project while providing granular tracking of individual work items.
+-    
+ - **Knowledge Integration**: Both projects and tasks can be enriched with knowledge items, providing team members with necessary information and context.
+-    
+ - **Dependency Management**: Both projects and tasks support dependency relationships, allowing for complex workflows with prerequisites and sequential execution requirements.
+-    
+ - **Unified Search**: The platform provides cross-entity search capabilities, allowing users to find relevant projects, tasks, or knowledge based on various criteria.
+-    
+ 
+ ## Database Objects
+ 
+@@ -48,34 +44,34 @@ The Atlas Platform integrates these components into a cohesive system:
+ interface Project {
+   /** Optional client-generated ID; system will generate if not provided */
+   id?: string;
+-  
++
+   /** Descriptive project name (1-100 characters) */
+   name: string;
+-  
++
+   /** Comprehensive project overview explaining purpose and scope */
+   description: string;
+-  
++
+   /** Current project state */
+-  status: 'active' | 'pending' | 'completed' | 'archived';
+-  
++  status: "active" | "pending" | "completed" | "archived";
++
+   /** Relevant URLs with descriptive titles for reference materials */
+-  urls?: Array<{ title: string, url: string }>;
+-  
++  urls?: Array<{ title: string; url: string }>;
++
+   /** Specific, measurable criteria that indicate project completion */
+   completionRequirements: string;
+-  
++
+   /** Array of existing project IDs that must be completed before this project can begin */
+   dependencies?: string[];
+-  
++
+   /** Required format specification for final project deliverables */
+   outputFormat: string;
+-  
++
+   /** Classification of project purpose */
+-  taskType: 'research' | 'generation' | 'analysis' | 'integration' | string;
+-  
++  taskType: "research" | "generation" | "analysis" | "integration" | string;
++
+   /** Timestamp when the project was created */
+   createdAt: string;
+-  
++
+   /** Timestamp when the project was last updated */
+   updatedAt: string;
+ }
+@@ -90,46 +86,46 @@ interface Project {
+ interface Task {
+   /** Optional client-generated ID; system will generate if not provided */
+   id?: string;
+-  
++
+   /** ID of the parent project this task belongs to */
+   projectId: string;
+-  
++
+   /** Concise task title clearly describing the objective (5-150 characters) */
+   title: string;
+-  
++
+   /** Detailed explanation of the task requirements and context */
+   description: string;
+-  
++
+   /** Importance level */
+-  priority: 'low' | 'medium' | 'high' | 'critical';
+-  
++  priority: "low" | "medium" | "high" | "critical";
++
+   /** Current task state */
+-  status: 'backlog' | 'todo' | 'in_progress' | 'completed';
+-  
++  status: "backlog" | "todo" | "in_progress" | "completed";
++
+   /** ID of entity responsible for task completion */
+   assignedTo?: string;
+-  
++
+   /** Relevant URLs with descriptive titles for reference materials */
+-  urls?: Array<{ title: string, url: string }>;
+-  
++  urls?: Array<{ title: string; url: string }>;
++
+   /** Categorical labels for organization and filtering */
+   tags?: string[];
+-  
++
+   /** Specific, measurable criteria that indicate task completion */
+   completionRequirements: string;
+-  
++
+   /** Array of existing task IDs that must be completed before this task can begin */
+   dependencies?: string[];
+-  
++
+   /** Required format specification for task deliverables */
+   outputFormat: string;
+-  
++
+   /** Classification of task purpose */
+-  taskType: 'research' | 'generation' | 'analysis' | 'integration' | string;
+-  
++  taskType: "research" | "generation" | "analysis" | "integration" | string;
++
+   /** Timestamp when the task was created */
+   createdAt: string;
+-  
++
+   /** Timestamp when the task was last updated */
+   updatedAt: string;
+ }
+@@ -144,25 +140,25 @@ interface Task {
+ interface Knowledge {
+   /** Optional client-generated ID; system will generate if not provided */
+   id?: string;
+-  
++
+   /** ID of the parent project this knowledge belongs to */
+   projectId: string;
+-  
++
+   /** Main content of the knowledge item (can be structured or unstructured) */
+   text: string;
+-  
++
+   /** Categorical labels for organization and filtering */
+   tags?: string[];
+-  
++
+   /** Primary knowledge area or discipline */
+-  domain: 'technical' | 'business' | 'scientific' | string;
+-  
++  domain: "technical" | "business" | "scientific" | string;
++
+   /** Array of reference sources supporting this knowledge (URLs, DOIs, etc.) */
+   citations?: string[];
+-  
++
+   /** Timestamp when the knowledge item was created */
+   createdAt: string;
+-  
++
+   /** Timestamp when the knowledge item was last updated */
+   updatedAt: string;
+ }
+@@ -177,41 +173,41 @@ interface Knowledge {
+ ```typescript
+ /**
+  * Creates a new project or multiple projects in the system
+- * 
++ *
+  * @param {ProjectCreateRequest} request - The create project request parameters
+  * @returns {Promise<ProjectCreateResponse>} Result containing the created project(s)
+  */
+ interface ProjectCreateRequest {
+   /** Operation mode - 'single' for one project, 'bulk' for multiple projects */
+-  mode?: 'single' | 'bulk';
+-  
++  mode?: "single" | "bulk";
++
+   /** Optional client-generated project ID (required for mode='single') */
+   id?: string;
+-  
++
+   /** Descriptive project name (1-100 characters) (required for mode='single') */
+   name?: string;
+-  
++
+   /** Comprehensive project overview explaining purpose and scope (required for mode='single') */
+   description?: string;
+-  
++
+   /** Current project state (Default: active) */
+-  status?: 'active' | 'pending' | 'completed' | 'archived';
+-  
++  status?: "active" | "pending" | "completed" | "archived";
++
+   /** Array of relevant URLs with descriptive titles for reference materials */
+-  urls?: Array<{ title: string, url: string }>;
+-  
++  urls?: Array<{ title: string; url: string }>;
++
+   /** Specific, measurable criteria that indicate project completion (required for mode='single') */
+   completionRequirements?: string;
+-  
++
+   /** Array of existing project IDs that must be completed before this project can begin */
+   dependencies?: string[];
+-  
++
+   /** Required format specification for final project deliverables (required for mode='single') */
+   outputFormat?: string;
+-  
++
+   /** Classification of project purpose (required for mode='single') */
+-  taskType?: 'research' | 'generation' | 'analysis' | 'integration' | string;
+-  
++  taskType?: "research" | "generation" | "analysis" | "integration" | string;
++
+   /** Array of project objects with the above fields (required for mode='bulk') */
+   projects?: Partial<Project>[];
+ }
+@@ -222,20 +218,20 @@ interface ProjectCreateRequest {
+ ```typescript
+ /**
+  * Updates existing project(s) in the system
+- * 
++ *
+  * @param {ProjectUpdateRequest} request - The update project request parameters
+  * @returns {Promise<ProjectUpdateResponse>} Result containing the updated project(s)
+  */
+ interface ProjectUpdateRequest {
+   /** Operation mode - 'single' for one project, 'bulk' for multiple projects */
+-  mode?: 'single' | 'bulk';
+-  
++  mode?: "single" | "bulk";
++
+   /** Existing project ID to update (required for mode='single') */
+   id?: string;
+-  
++
+   /** Object containing fields to modify (only specified fields will be updated) (required for mode='single') */
+   updates?: Partial<Project>;
+-  
++
+   /** Array of project updates, each containing an ID and updates object (required for mode='bulk') */
+   projects?: Array<{
+     id: string;
+@@ -249,17 +245,17 @@ interface ProjectUpdateRequest {
+ ```typescript
+ /**
+  * Deletes existing project(s) from the system
+- * 
++ *
+  * @param {ProjectDeleteRequest} request - The delete project request parameters
+  * @returns {Promise<ProjectDeleteResponse>} Result confirming deletion
+  */
+ interface ProjectDeleteRequest {
+   /** Operation mode - 'single' for one project, 'bulk' for multiple projects */
+-  mode?: 'single' | 'bulk';
+-  
++  mode?: "single" | "bulk";
++
+   /** Project ID to delete (required for mode='single') */
+   id?: string;
+-  
++
+   /** Array of project IDs to delete (required for mode='bulk') */
+   projectIds?: string[];
+ }
+@@ -270,34 +266,34 @@ interface ProjectDeleteRequest {
+ ```typescript
+ /**
+  * Lists projects according to specified filters
+- * 
++ *
+  * @param {ProjectListRequest} request - The list projects request parameters
+  * @returns {Promise<ProjectListResponse>} Result containing matched projects
+  */
+ interface ProjectListRequest {
+   /** Listing mode - 'all' for paginated list, 'details' for single project */
+-  mode?: 'all' | 'details';
+-  
++  mode?: "all" | "details";
++
+   /** Project ID to retrieve details for (required for mode='details') */
+   id?: string;
+-  
++
+   /** Page number for paginated results (Default: 1) */
+   page?: number;
+-  
++
+   /** Number of results per page, maximum 100 (Default: 20) */
+   limit?: number;
+-  
++
+   /** Boolean flag to include associated knowledge items (Default: false) */
+   includeKnowledge?: boolean;
+-  
++
+   /** Boolean flag to include associated tasks (Default: false) */
+   includeTasks?: boolean;
+-  
++
+   /** Filter results by project classification */
+   taskType?: string;
+-  
++
+   /** Filter results by project status */
+-  status?: 'active' | 'pending' | 'completed' | 'archived';
++  status?: "active" | "pending" | "completed" | "archived";
+ }
+ ```
+ 
+@@ -308,53 +304,53 @@ interface ProjectListRequest {
+ ```typescript
+ /**
+  * Creates a new task or multiple tasks in the system
+- * 
++ *
+  * @param {TaskCreateRequest} request - The create task request parameters
+  * @returns {Promise<TaskCreateResponse>} Result containing the created task(s)
+  */
+ interface TaskCreateRequest {
+   /** Operation mode - 'single' for one task, 'bulk' for multiple tasks */
+-  mode?: 'single' | 'bulk';
+-  
++  mode?: "single" | "bulk";
++
+   /** Optional client-generated task ID */
+   id?: string;
+-  
++
+   /** ID of the parent project this task belongs to (required for mode='single') */
+   projectId?: string;
+-  
++
+   /** Concise task title clearly describing the objective (5-150 characters) (required for mode='single') */
+   title?: string;
+-  
++
+   /** Detailed explanation of the task requirements and context (required for mode='single') */
+   description?: string;
+-  
++
+   /** Importance level (Default: medium) */
+-  priority?: 'low' | 'medium' | 'high' | 'critical';
+-  
++  priority?: "low" | "medium" | "high" | "critical";
++
+   /** Current task state (Default: todo) */
+-  status?: 'backlog' | 'todo' | 'in_progress' | 'completed';
+-  
++  status?: "backlog" | "todo" | "in_progress" | "completed";
++
+   /** ID of entity responsible for task completion */
+   assignedTo?: string;
+-  
++
+   /** Array of relevant URLs with descriptive titles for reference materials */
+-  urls?: Array<{ title: string, url: string }>;
+-  
++  urls?: Array<{ title: string; url: string }>;
++
+   /** Array of categorical labels for organization and filtering */
+   tags?: string[];
+-  
++
+   /** Specific, measurable criteria that indicate task completion (required for mode='single') */
+   completionRequirements?: string;
+-  
++
+   /** Array of existing task IDs that must be completed before this task can begin */
+   dependencies?: string[];
+-  
++
+   /** Required format specification for task deliverables (required for mode='single') */
+   outputFormat?: string;
+-  
++
+   /** Classification of task purpose (required for mode='single') */
+-  taskType?: 'research' | 'generation' | 'analysis' | 'integration' | string;
+-  
++  taskType?: "research" | "generation" | "analysis" | "integration" | string;
++
+   /** Array of task objects with the above fields (required for mode='bulk') */
+   tasks?: Partial<Task>[];
+ }
+@@ -365,20 +361,20 @@ interface TaskCreateRequest {
+ ```typescript
+ /**
+  * Updates existing task(s) in the system
+- * 
++ *
+  * @param {TaskUpdateRequest} request - The update task request parameters
+  * @returns {Promise<TaskUpdateResponse>} Result containing the updated task(s)
+  */
+ interface TaskUpdateRequest {
+   /** Operation mode - 'single' for one task, 'bulk' for multiple tasks */
+-  mode?: 'single' | 'bulk';
+-  
++  mode?: "single" | "bulk";
++
+   /** Existing task ID to update (required for mode='single') */
+   id?: string;
+-  
++
+   /** Object containing fields to modify (only specified fields will be updated) (required for mode='single') */
+   updates?: Partial<Task>;
+-  
++
+   /** Array of task updates, each containing a taskId and updates object (required for mode='bulk') */
+   tasks?: Array<{
+     id: string;
+@@ -392,17 +388,17 @@ interface TaskUpdateRequest {
+ ```typescript
+ /**
+  * Deletes existing task(s) from the system
+- * 
++ *
+  * @param {TaskDeleteRequest} request - The delete task request parameters
+  * @returns {Promise<TaskDeleteResponse>} Result confirming deletion
+  */
+ interface TaskDeleteRequest {
+   /** Operation mode - 'single' for one task, 'bulk' for multiple tasks */
+-  mode?: 'single' | 'bulk';
+-  
++  mode?: "single" | "bulk";
++
+   /** Task ID to delete (required for mode='single') */
+   id?: string;
+-  
++
+   /** Array of task IDs to delete (required for mode='bulk') */
+   taskIds?: string[];
+ }
+@@ -413,38 +409,48 @@ interface TaskDeleteRequest {
+ ```typescript
+ /**
+  * Lists tasks according to specified filters
+- * 
++ *
+  * @param {TaskListRequest} request - The list tasks request parameters
+  * @returns {Promise<TaskListResponse>} Result containing matched tasks
+  */
+ interface TaskListRequest {
+   /** ID of the project to list tasks for (required) */
+   projectId: string;
+-  
++
+   /** Filter by task status or array of statuses */
+-  status?: 'backlog' | 'todo' | 'in_progress' | 'completed' | Array<'backlog' | 'todo' | 'in_progress' | 'completed'>;
+-  
++  status?:
++    | "backlog"
++    | "todo"
++    | "in_progress"
++    | "completed"
++    | Array<"backlog" | "todo" | "in_progress" | "completed">;
++
+   /** Filter by assignment ID */
+   assignedTo?: string;
+-  
++
+   /** Filter by priority level or array of priorities */
+-  priority?: 'low' | 'medium' | 'high' | 'critical' | Array<'low' | 'medium' | 'high' | 'critical'>;
+-  
++  priority?:
++    | "low"
++    | "medium"
++    | "high"
++    | "critical"
++    | Array<"low" | "medium" | "high" | "critical">;
++
+   /** Array of tags to filter by (tasks matching any tag will be included) */
+   tags?: string[];
+-  
++
+   /** Filter by task classification */
+   taskType?: string;
+-  
++
+   /** Field to sort results by (Default: createdAt) */
+-  sortBy?: 'priority' | 'createdAt' | 'status';
+-  
++  sortBy?: "priority" | "createdAt" | "status";
++
+   /** Sort order (Default: desc) */
+-  sortDirection?: 'asc' | 'desc';
+-  
++  sortDirection?: "asc" | "desc";
++
+   /** Page number for paginated results (Default: 1) */
+   page?: number;
+-  
++
+   /** Number of results per page, maximum 100 (Default: 20) */
+   limit?: number;
+ }
+@@ -457,62 +463,83 @@ interface TaskListRequest {
+ ```typescript
+ /**
+  * Adds a new knowledge item or multiple items to the system
+- * 
++ *
+  * @param {KnowledgeAddRequest} request - The add knowledge request parameters
+  * @returns {Promise<KnowledgeAddResponse>} Result containing the added knowledge item(s)
+  */
+ interface KnowledgeAddRequest {
+   /** Operation mode - 'single' for one knowledge item, 'bulk' for multiple items */
+-  mode?: 'single' | 'bulk';
+-  
++  mode?: "single" | "bulk";
++
+   /** Optional client-generated knowledge ID */
+   id?: string;
+-  
++
+   /** ID of the parent project this knowledge belongs to (required for mode='single') */
+   projectId?: string;
+-  
++
+   /** Main content of the knowledge item (can be structured or unstructured) (required for mode='single') */
+   text?: string;
+-  
++
+   /** Array of categorical labels for organization and filtering */
+   tags?: string[];
+-  
++
+   /** Primary knowledge area or discipline (required for mode='single') */
+-  domain?: 'technical' | 'business' | 'scientific' | string;
+-  
++  domain?: "technical" | "business" | "scientific" | string;
++
+   /** Array of reference sources supporting this knowledge (URLs, DOIs, etc.) */
+   citations?: string[];
+-  
++
+   /** Array of knowledge objects with the above fields (required for mode='bulk') */
+   knowledge?: Partial<Knowledge>[];
+ }
+ ```
+ 
++#### `atlas_knowledge_delete`
++
++```typescript
++/**
++ * Deletes existing knowledge item(s) from the system
++ *
++ * @param {KnowledgeDeleteRequest} request - The delete knowledge request parameters
++ * @returns {Promise<KnowledgeDeleteResponse>} Result confirming deletion
++ */
++interface KnowledgeDeleteRequest {
++  /** Operation mode - 'single' for individual removal, 'bulk' for batch operations */
++  mode?: "single" | "bulk";
++
++  /** Knowledge ID to delete (required for mode='single') */
++  id?: string;
++
++  /** Array of knowledge IDs to delete (required for mode='bulk') */
++  knowledgeIds?: string[];
++}
++```
++
+ #### `atlas_knowledge_list`
+ 
+ ```typescript
+ /**
+  * Lists knowledge items according to specified filters
+- * 
++ *
+  * @param {KnowledgeListRequest} request - The list knowledge request parameters
+  * @returns {Promise<KnowledgeListResponse>} Result containing matched knowledge items
+  */
+ interface KnowledgeListRequest {
+   /** ID of the project to list knowledge items for (required) */
+   projectId: string;
+-  
++
+   /** Array of tags to filter by (items matching any tag will be included) */
+   tags?: string[];
+-  
++
+   /** Filter by knowledge domain/category */
+   domain?: string;
+-  
++
+   /** Text search query to filter results by content relevance */
+   search?: string;
+-  
++
+   /** Page number for paginated results (Default: 1) */
+   page?: number;
+-  
++
+   /** Number of results per page, maximum 100 (Default: 20) */
+   limit?: number;
+ }
+@@ -525,32 +552,32 @@ interface KnowledgeListRequest {
+ ```typescript
+ /**
+  * Performs a unified search across all entity types
+- * 
++ *
+  * @param {UnifiedSearchRequest} request - The search request parameters
+  * @returns {Promise<UnifiedSearchResponse>} Result containing matched entities
+  */
+ interface UnifiedSearchRequest {
+   /** Specific property to search within */
+-  property?: 'name' | 'description' | 'text' | 'title' | string;
+-  
++  property?: "name" | "description" | "text" | "title" | string;
++
+   /** Search term or phrase to find within the specified property (required) */
+   value: string;
+-  
++
+   /** Array of entity types to include in search (Default: all types) */
+-  entityTypes?: Array<'project' | 'task' | 'knowledge'>;
+-  
++  entityTypes?: Array<"project" | "task" | "knowledge">;
++
+   /** Boolean flag to ignore case when searching (Default: true) */
+   caseInsensitive?: boolean;
+-  
++
+   /** Boolean flag to enable approximate matching for typos and variations (Default: false) */
+   fuzzy?: boolean;
+-  
++
+   /** Optional filter by project/task classification */
+   taskType?: string;
+-  
++
+   /** Page number for paginated results (Default: 1) */
+   page?: number;
+-  
++
+   /** Number of results per page, maximum 100 (Default: 20) */
+   limit?: number;
+ }
+@@ -563,25 +590,27 @@ interface UnifiedSearchRequest {
+ ```typescript
+ /**
+  * Completely resets the database - permanently removes all data
+- * 
++ *
+  * @returns {Promise<DatabaseCleanResponse>} Result confirming database reset
+  * @warning This operation permanently removes all data and cannot be undone
+  */
+-// No parameters (administrative function for complete database reset)
++interface DatabaseCleanRequest {
++  /** Explicit acknowledgement to reset the entire database (must be set to TRUE) */
++  acknowledgement: boolean;
++}
+ ```
+ 
+ ### Database Services
+ 
+-#### `backupService`
++#### `BackupService`
++
++The Atlas Platform includes a robust database backup service for Neo4j, implemented in `src/services/neo4j/backupService.ts`. This service provides the following functionality:
+ 
+ ```typescript
+ /**
+- * Creates a backup of the database
+- * 
+- * @param {BackupServiceRequest} request - The backup request parameters
+- * @returns {Promise<BackupServiceResponse>} Result containing backup status
++ * Configuration options for database backup
+  */
+-interface BackupServiceRequest {
++interface BackupOptions {
+   /** Path where the backup file should be stored (required) */
+   destinationPath: string;
+   
+@@ -612,44 +641,46 @@ interface BackupServiceRequest {
+     maxBackups: number;
+   };
+ }
+-```
+-
+-#### `importService`
+ 
+-```typescript
+ /**
+- * Imports data from a source file
+- * 
+- * @param {ImportServiceRequest} request - The import request parameters
+- * @returns {Promise<ImportServiceResponse>} Result containing import status
++ * Result of a backup operation
+  */
+-interface ImportServiceRequest {
+-  /** Path to the source file to import (required) */
+-  sourcePath: string;
+-  
+-  /** Format of the import file (required) */
+-  sourceFormat: 'json' | 'csv' | 'xml' | 'sql';
++interface BackupResult {
++  /** Operation success status */
++  success: boolean;
+   
+-  /** Type of data being imported (required) */
+-  entityType: 'project' | 'task' | 'knowledge' | 'all';
++  /** Timestamp of the backup */
++  timestamp: string;
+   
+-  /** Strategy for handling duplicate IDs (required) */
+-  conflictResolution: 'skip' | 'replace' | 'merge';
++  /** Backup filename */
++  filename: string;
+   
+-  /** Boolean flag to validate data integrity before importing (Default: true) */
+-  validateBeforeImport?: boolean;
++  /** Size of the backup file in bytes */
++  size: number;
+   
+-  /** Import operation mode (required) */
+-  importMode: 'append' | 'replace';
+-  
+-  /** Boolean flag to simulate import without making changes (Default: false) */
+-  dryRun?: boolean;
++  /** Count of entities in the backup */
++  entities: {
++    projects: number;
++    tasks: number;
++    knowledge: number;
++  };
+   
+-  /** Optional object mapping source fields to destination fields */
+-  mapFields?: Record<string, string>;
++  /** Error message if operation failed */
++  error?: string;
+ }
+ ```
+ 
++Key backup service methods:
++
++- `createBackup(options: BackupOptions)`: Creates a compressed backup of the Neo4j database
++- `verifyBackup(backupPath: string)`: Verifies the integrity of a backup file
++- `listBackups(backupDir: string)`: Lists all available backups in a directory
++
++The backup service automatically handles:
++- Compression of backup data using gzip
++- Scheduled backup rotation based on retention policies
++- Backup verification for integrity checks
++
+ ## Neo4j Integration
+ 
+ ### Node Labels & Properties
+@@ -663,31 +694,31 @@ interface ImportServiceRequest {
+ interface ProjectNode {
+   /** Unique identifier */
+   id: string;
+-  
++
+   /** Project name (1-100 chars) */
+   name: string;
+-  
++
+   /** Project overview */
+   description: string;
+-  
++
+   /** Current project state */
+-  status: 'active' | 'pending' | 'completed' | 'archived';
+-  
++  status: "active" | "pending" | "completed" | "archived";
++
+   /** Reference materials */
+-  urls: Array<{ title: string, url: string }>;
+-  
++  urls: Array<{ title: string; url: string }>;
++
+   /** Completion criteria */
+   completionRequirements: string;
+-  
++
+   /** Deliverable format spec */
+   outputFormat: string;
+-  
++
+   /** Project classification */
+   taskType: string;
+-  
++
+   /** Creation timestamp */
+   createdAt: string;
+-  
++
+   /** Last update timestamp */
+   updatedAt: string;
+ }
+@@ -702,43 +733,43 @@ interface ProjectNode {
+ interface TaskNode {
+   /** Unique identifier */
+   id: string;
+-  
++
+   /** ID of the parent project */
+   projectId: string;
+-  
++
+   /** Task title (5-150 chars) */
+   title: string;
+-  
++
+   /** Detailed requirements */
+   description: string;
+-  
++
+   /** Importance level */
+-  priority: 'low' | 'medium' | 'high' | 'critical';
+-  
++  priority: "low" | "medium" | "high" | "critical";
++
+   /** Current task state */
+-  status: 'backlog' | 'todo' | 'in_progress' | 'completed';
+-  
++  status: "backlog" | "todo" | "in_progress" | "completed";
++
+   /** ID of entity responsible for completion */
+   assignedTo?: string;
+-  
++
+   /** Reference materials */
+-  urls: Array<{ title: string, url: string }>;
+-  
++  urls: Array<{ title: string; url: string }>;
++
+   /** Organizational labels */
+   tags?: string[];
+-  
++
+   /** Completion criteria */
+   completionRequirements: string;
+-  
++
+   /** Deliverable format spec */
+   outputFormat: string;
+-  
++
+   /** Task classification */
+   taskType: string;
+-  
++
+   /** Creation timestamp */
+   createdAt: string;
+-  
++
+   /** Last update timestamp */
+   updatedAt: string;
+ }
+@@ -753,25 +784,25 @@ interface TaskNode {
+ interface KnowledgeNode {
+   /** Unique identifier */
+   id: string;
+-  
++
+   /** ID of the parent project */
+   projectId: string;
+-  
++
+   /** Knowledge content */
+   text: string;
+-  
++
+   /** Organizational labels */
+   tags?: string[];
+-  
++
+   /** Knowledge domain/category */
+   domain: string;
+-  
++
+   /** Reference sources */
+   citations?: string[];
+-  
++
+   /** Creation timestamp */
+   createdAt: string;
+-  
++
+   /** Last update timestamp */
+   updatedAt: string;
+ }
+@@ -801,19 +832,19 @@ interface KnowledgeNode {
+ 
+ ```cypher
+ // Create constraints for uniqueness
+-CREATE CONSTRAINT project_id_unique IF NOT EXISTS 
++CREATE CONSTRAINT project_id_unique IF NOT EXISTS
+ FOR (p:Project) REQUIRE p.id IS UNIQUE;
+ 
+-CREATE CONSTRAINT task_id_unique IF NOT EXISTS 
++CREATE CONSTRAINT task_id_unique IF NOT EXISTS
+ FOR (t:Task) REQUIRE t.id IS UNIQUE;
+ 
+-CREATE CONSTRAINT knowledge_id_unique IF NOT EXISTS 
++CREATE CONSTRAINT knowledge_id_unique IF NOT EXISTS
+ FOR (k:Knowledge) REQUIRE k.id IS UNIQUE;
+ 
+-CREATE CONSTRAINT user_id_unique IF NOT EXISTS 
++CREATE CONSTRAINT user_id_unique IF NOT EXISTS
+ FOR (u:User) REQUIRE u.id IS UNIQUE;
+ 
+-CREATE CONSTRAINT citation_id_unique IF NOT EXISTS 
++CREATE CONSTRAINT citation_id_unique IF NOT EXISTS
+ FOR (c:Citation) REQUIRE c.id IS UNIQUE;
+ 
+ // Create foreign key constraints
+@@ -901,6 +932,5 @@ RETURN p.name AS Project, k.id AS KnowledgeID, k.text AS Content;
+ 
+ ```cypher
+ MATCH (p1:Project)-[:DEPENDS_ON]->(p2:Project)
+-RETURN p1.name AS Project, p1.status AS Status, 
++RETURN p1.name AS Project, p1.status AS Status,
+        p2.name AS Dependency, p2.status AS DependencyStatus;
+-```
+\ No newline at end of file
+
+commit 0bbd9ff812bc0c7fc3b447b5f882833519a6cf31
+Author: Author 1 [85dfc8]
+Date:   2025-03-23 04:20:28 -0700
+
+    rewrote everything again with slightly less drugs this time
+
+diff --git a/.clinerules b/.clinerules
+new file mode 100644
+index 0000000..190172f
+--- /dev/null
++++ b/.clinerules
+@@ -0,0 +1,906 @@
++# Atlas Platform Reference Guide
++
++## System Overview
++
++### Core Components
++
++**Projects** are the highest-level organizational units in the Atlas Platform that represent complete initiatives with defined goals, timelines, and deliverables. Each project:
++
++- Provides context and structure for all related work
++- Serves as a container for tasks and knowledge
++- Has specific completion requirements
++- Can depend on other projects, enabling complex workflow hierarchies
++
++**Tasks** are discrete units of work that contribute to project completion, representing specific actions, assignments, or deliverables. Tasks:
++
++- Are always associated with a parent project
++- Follow a defined lifecycle from backlog to completion
++- Can be assigned, prioritized, and categorized
++- Can be linked to dependencies to create structured workflows
++
++**Knowledge** represents information assets associated with projects, including research findings, documentation, references, or any valuable information. Knowledge items:
++
++- Are tagged and categorized by domain
++- Can include citations to external sources
++- Create a searchable repository of project-related information
++
++### System Integration
++
++The Atlas Platform integrates these components into a cohesive system:
++
++- **Project-Task Relationship**: Projects contain tasks that represent actionable steps needed to achieve project goals. Tasks inherit context from their parent project while providing granular tracking of individual work items.
++    
++- **Knowledge Integration**: Both projects and tasks can be enriched with knowledge items, providing team members with necessary information and context.
++    
++- **Dependency Management**: Both projects and tasks support dependency relationships, allowing for complex workflows with prerequisites and sequential execution requirements.
++    
++- **Unified Search**: The platform provides cross-entity search capabilities, allowing users to find relevant projects, tasks, or knowledge based on various criteria.
++    
++
++## Database Objects
++
++### Project Object
++
++```typescript
++/**
++ * Represents a complete initiative with defined goals, timelines, and deliverables
++ */
++interface Project {
++  /** Optional client-generated ID; system will generate if not provided */
++  id?: string;
++  
++  /** Descriptive project name (1-100 characters) */
++  name: string;
++  
++  /** Comprehensive project overview explaining purpose and scope */
++  description: string;
++  
++  /** Current project state */
++  status: 'active' | 'pending' | 'completed' | 'archived';
++  
++  /** Relevant URLs with descriptive titles for reference materials */
++  urls?: Array<{ title: string, url: string }>;
++  
++  /** Specific, measurable criteria that indicate project completion */
++  completionRequirements: string;
++  
++  /** Array of existing project IDs that must be completed before this project can begin */
++  dependencies?: string[];
++  
++  /** Required format specification for final project deliverables */
++  outputFormat: string;
++  
++  /** Classification of project purpose */
++  taskType: 'research' | 'generation' | 'analysis' | 'integration' | string;
++  
++  /** Timestamp when the project was created */
++  createdAt: string;
++  
++  /** Timestamp when the project was last updated */
++  updatedAt: string;
++}
++```
++
++### Task Object
++
++```typescript
++/**
++ * Represents a discrete unit of work that contributes to project completion
++ */
++interface Task {
++  /** Optional client-generated ID; system will generate if not provided */
++  id?: string;
++  
++  /** ID of the parent project this task belongs to */
++  projectId: string;
++  
++  /** Concise task title clearly describing the objective (5-150 characters) */
++  title: string;
++  
++  /** Detailed explanation of the task requirements and context */
++  description: string;
++  
++  /** Importance level */
++  priority: 'low' | 'medium' | 'high' | 'critical';
++  
++  /** Current task state */
++  status: 'backlog' | 'todo' | 'in_progress' | 'completed';
++  
++  /** ID of entity responsible for task completion */
++  assignedTo?: string;
++  
++  /** Relevant URLs with descriptive titles for reference materials */
++  urls?: Array<{ title: string, url: string }>;
++  
++  /** Categorical labels for organization and filtering */
++  tags?: string[];
++  
++  /** Specific, measurable criteria that indicate task completion */
++  completionRequirements: string;
++  
++  /** Array of existing task IDs that must be completed before this task can begin */
++  dependencies?: string[];
++  
++  /** Required format specification for task deliverables */
++  outputFormat: string;
++  
++  /** Classification of task purpose */
++  taskType: 'research' | 'generation' | 'analysis' | 'integration' | string;
++  
++  /** Timestamp when the task was created */
++  createdAt: string;
++  
++  /** Timestamp when the task was last updated */
++  updatedAt: string;
++}
++```
++
++### Knowledge Object
++
++```typescript
++/**
++ * Represents information assets associated with projects
++ */
++interface Knowledge {
++  /** Optional client-generated ID; system will generate if not provided */
++  id?: string;
++  
++  /** ID of the parent project this knowledge belongs to */
++  projectId: string;
++  
++  /** Main content of the knowledge item (can be structured or unstructured) */
++  text: string;
++  
++  /** Categorical labels for organization and filtering */
++  tags?: string[];
++  
++  /** Primary knowledge area or discipline */
++  domain: 'technical' | 'business' | 'scientific' | string;
++  
++  /** Array of reference sources supporting this knowledge (URLs, DOIs, etc.) */
++  citations?: string[];
++  
++  /** Timestamp when the knowledge item was created */
++  createdAt: string;
++  
++  /** Timestamp when the knowledge item was last updated */
++  updatedAt: string;
++}
++```
++
++## API Reference
++
++### Project Management
++
++#### `atlas_project_create`
++
++```typescript
++/**
++ * Creates a new project or multiple projects in the system
++ * 
++ * @param {ProjectCreateRequest} request - The create project request parameters
++ * @returns {Promise<ProjectCreateResponse>} Result containing the created project(s)
++ */
++interface ProjectCreateRequest {
++  /** Operation mode - 'single' for one project, 'bulk' for multiple projects */
++  mode?: 'single' | 'bulk';
++  
++  /** Optional client-generated project ID (required for mode='single') */
++  id?: string;
++  
++  /** Descriptive project name (1-100 characters) (required for mode='single') */
++  name?: string;
++  
++  /** Comprehensive project overview explaining purpose and scope (required for mode='single') */
++  description?: string;
++  
++  /** Current project state (Default: active) */
++  status?: 'active' | 'pending' | 'completed' | 'archived';
++  
++  /** Array of relevant URLs with descriptive titles for reference materials */
++  urls?: Array<{ title: string, url: string }>;
++  
++  /** Specific, measurable criteria that indicate project completion (required for mode='single') */
++  completionRequirements?: string;
++  
++  /** Array of existing project IDs that must be completed before this project can begin */
++  dependencies?: string[];
++  
++  /** Required format specification for final project deliverables (required for mode='single') */
++  outputFormat?: string;
++  
++  /** Classification of project purpose (required for mode='single') */
++  taskType?: 'research' | 'generation' | 'analysis' | 'integration' | string;
++  
++  /** Array of project objects with the above fields (required for mode='bulk') */
++  projects?: Partial<Project>[];
++}
++```
++
++#### `atlas_project_update`
++
++```typescript
++/**
++ * Updates existing project(s) in the system
++ * 
++ * @param {ProjectUpdateRequest} request - The update project request parameters
++ * @returns {Promise<ProjectUpdateResponse>} Result containing the updated project(s)
++ */
++interface ProjectUpdateRequest {
++  /** Operation mode - 'single' for one project, 'bulk' for multiple projects */
++  mode?: 'single' | 'bulk';
++  
++  /** Existing project ID to update (required for mode='single') */
++  id?: string;
++  
++  /** Object containing fields to modify (only specified fields will be updated) (required for mode='single') */
++  updates?: Partial<Project>;
++  
++  /** Array of project updates, each containing an ID and updates object (required for mode='bulk') */
++  projects?: Array<{
++    id: string;
++    updates: Partial<Project>;
++  }>;
++}
++```
++
++#### `atlas_project_delete`
++
++```typescript
++/**
++ * Deletes existing project(s) from the system
++ * 
++ * @param {ProjectDeleteRequest} request - The delete project request parameters
++ * @returns {Promise<ProjectDeleteResponse>} Result confirming deletion
++ */
++interface ProjectDeleteRequest {
++  /** Operation mode - 'single' for one project, 'bulk' for multiple projects */
++  mode?: 'single' | 'bulk';
++  
++  /** Project ID to delete (required for mode='single') */
++  id?: string;
++  
++  /** Array of project IDs to delete (required for mode='bulk') */
++  projectIds?: string[];
++}
++```
++
++#### `atlas_project_list`
++
++```typescript
++/**
++ * Lists projects according to specified filters
++ * 
++ * @param {ProjectListRequest} request - The list projects request parameters
++ * @returns {Promise<ProjectListResponse>} Result containing matched projects
++ */
++interface ProjectListRequest {
++  /** Listing mode - 'all' for paginated list, 'details' for single project */
++  mode?: 'all' | 'details';
++  
++  /** Project ID to retrieve details for (required for mode='details') */
++  id?: string;
++  
++  /** Page number for paginated results (Default: 1) */
++  page?: number;
++  
++  /** Number of results per page, maximum 100 (Default: 20) */
++  limit?: number;
++  
++  /** Boolean flag to include associated knowledge items (Default: false) */
++  includeKnowledge?: boolean;
++  
++  /** Boolean flag to include associated tasks (Default: false) */
++  includeTasks?: boolean;
++  
++  /** Filter results by project classification */
++  taskType?: string;
++  
++  /** Filter results by project status */
++  status?: 'active' | 'pending' | 'completed' | 'archived';
++}
++```
++
++### Task Management
++
++#### `atlas_task_create`
++
++```typescript
++/**
++ * Creates a new task or multiple tasks in the system
++ * 
++ * @param {TaskCreateRequest} request - The create task request parameters
++ * @returns {Promise<TaskCreateResponse>} Result containing the created task(s)
++ */
++interface TaskCreateRequest {
++  /** Operation mode - 'single' for one task, 'bulk' for multiple tasks */
++  mode?: 'single' | 'bulk';
++  
++  /** Optional client-generated task ID */
++  id?: string;
++  
++  /** ID of the parent project this task belongs to (required for mode='single') */
++  projectId?: string;
++  
++  /** Concise task title clearly describing the objective (5-150 characters) (required for mode='single') */
++  title?: string;
++  
++  /** Detailed explanation of the task requirements and context (required for mode='single') */
++  description?: string;
++  
++  /** Importance level (Default: medium) */
++  priority?: 'low' | 'medium' | 'high' | 'critical';
++  
++  /** Current task state (Default: todo) */
++  status?: 'backlog' | 'todo' | 'in_progress' | 'completed';
++  
++  /** ID of entity responsible for task completion */
++  assignedTo?: string;
++  
++  /** Array of relevant URLs with descriptive titles for reference materials */
++  urls?: Array<{ title: string, url: string }>;
++  
++  /** Array of categorical labels for organization and filtering */
++  tags?: string[];
++  
++  /** Specific, measurable criteria that indicate task completion (required for mode='single') */
++  completionRequirements?: string;
++  
++  /** Array of existing task IDs that must be completed before this task can begin */
++  dependencies?: string[];
++  
++  /** Required format specification for task deliverables (required for mode='single') */
++  outputFormat?: string;
++  
++  /** Classification of task purpose (required for mode='single') */
++  taskType?: 'research' | 'generation' | 'analysis' | 'integration' | string;
++  
++  /** Array of task objects with the above fields (required for mode='bulk') */
++  tasks?: Partial<Task>[];
++}
++```
++
++#### `atlas_task_update`
++
++```typescript
++/**
++ * Updates existing task(s) in the system
++ * 
++ * @param {TaskUpdateRequest} request - The update task request parameters
++ * @returns {Promise<TaskUpdateResponse>} Result containing the updated task(s)
++ */
++interface TaskUpdateRequest {
++  /** Operation mode - 'single' for one task, 'bulk' for multiple tasks */
++  mode?: 'single' | 'bulk';
++  
++  /** Existing task ID to update (required for mode='single') */
++  id?: string;
++  
++  /** Object containing fields to modify (only specified fields will be updated) (required for mode='single') */
++  updates?: Partial<Task>;
++  
++  /** Array of task updates, each containing a taskId and updates object (required for mode='bulk') */
++  tasks?: Array<{
++    id: string;
++    updates: Partial<Task>;
++  }>;
++}
++```
++
++#### `atlas_task_delete`
++
++```typescript
++/**
++ * Deletes existing task(s) from the system
++ * 
++ * @param {TaskDeleteRequest} request - The delete task request parameters
++ * @returns {Promise<TaskDeleteResponse>} Result confirming deletion
++ */
++interface TaskDeleteRequest {
++  /** Operation mode - 'single' for one task, 'bulk' for multiple tasks */
++  mode?: 'single' | 'bulk';
++  
++  /** Task ID to delete (required for mode='single') */
++  id?: string;
++  
++  /** Array of task IDs to delete (required for mode='bulk') */
++  taskIds?: string[];
++}
++```
++
++#### `atlas_task_list`
++
++```typescript
++/**
++ * Lists tasks according to specified filters
++ * 
++ * @param {TaskListRequest} request - The list tasks request parameters
++ * @returns {Promise<TaskListResponse>} Result containing matched tasks
++ */
++interface TaskListRequest {
++  /** ID of the project to list tasks for (required) */
++  projectId: string;
++  
++  /** Filter by task status or array of statuses */
++  status?: 'backlog' | 'todo' | 'in_progress' | 'completed' | Array<'backlog' | 'todo' | 'in_progress' | 'completed'>;
++  
++  /** Filter by assignment ID */
++  assignedTo?: string;
++  
++  /** Filter by priority level or array of priorities */
++  priority?: 'low' | 'medium' | 'high' | 'critical' | Array<'low' | 'medium' | 'high' | 'critical'>;
++  
++  /** Array of tags to filter by (tasks matching any tag will be included) */
++  tags?: string[];
++  
++  /** Filter by task classification */
++  taskType?: string;
++  
++  /** Field to sort results by (Default: createdAt) */
++  sortBy?: 'priority' | 'createdAt' | 'status';
++  
++  /** Sort order (Default: desc) */
++  sortDirection?: 'asc' | 'desc';
++  
++  /** Page number for paginated results (Default: 1) */
++  page?: number;
++  
++  /** Number of results per page, maximum 100 (Default: 20) */
++  limit?: number;
++}
++```
++
++### Knowledge Management
++
++#### `atlas_knowledge_add`
++
++```typescript
++/**
++ * Adds a new knowledge item or multiple items to the system
++ * 
++ * @param {KnowledgeAddRequest} request - The add knowledge request parameters
++ * @returns {Promise<KnowledgeAddResponse>} Result containing the added knowledge item(s)
++ */
++interface KnowledgeAddRequest {
++  /** Operation mode - 'single' for one knowledge item, 'bulk' for multiple items */
++  mode?: 'single' | 'bulk';
++  
++  /** Optional client-generated knowledge ID */
++  id?: string;
++  
++  /** ID of the parent project this knowledge belongs to (required for mode='single') */
++  projectId?: string;
++  
++  /** Main content of the knowledge item (can be structured or unstructured) (required for mode='single') */
++  text?: string;
++  
++  /** Array of categorical labels for organization and filtering */
++  tags?: string[];
++  
++  /** Primary knowledge area or discipline (required for mode='single') */
++  domain?: 'technical' | 'business' | 'scientific' | string;
++  
++  /** Array of reference sources supporting this knowledge (URLs, DOIs, etc.) */
++  citations?: string[];
++  
++  /** Array of knowledge objects with the above fields (required for mode='bulk') */
++  knowledge?: Partial<Knowledge>[];
++}
++```
++
++#### `atlas_knowledge_list`
++
++```typescript
++/**
++ * Lists knowledge items according to specified filters
++ * 
++ * @param {KnowledgeListRequest} request - The list knowledge request parameters
++ * @returns {Promise<KnowledgeListResponse>} Result containing matched knowledge items
++ */
++interface KnowledgeListRequest {
++  /** ID of the project to list knowledge items for (required) */
++  projectId: string;
++  
++  /** Array of tags to filter by (items matching any tag will be included) */
++  tags?: string[];
++  
++  /** Filter by knowledge domain/category */
++  domain?: string;
++  
++  /** Text search query to filter results by content relevance */
++  search?: string;
++  
++  /** Page number for paginated results (Default: 1) */
++  page?: number;
++  
++  /** Number of results per page, maximum 100 (Default: 20) */
++  limit?: number;
++}
++```
++
++### Search Capability
++
++#### `atlas_unified_search`
++
++```typescript
++/**
++ * Performs a unified search across all entity types
++ * 
++ * @param {UnifiedSearchRequest} request - The search request parameters
++ * @returns {Promise<UnifiedSearchResponse>} Result containing matched entities
++ */
++interface UnifiedSearchRequest {
++  /** Specific property to search within */
++  property?: 'name' | 'description' | 'text' | 'title' | string;
++  
++  /** Search term or phrase to find within the specified property (required) */
++  value: string;
++  
++  /** Array of entity types to include in search (Default: all types) */
++  entityTypes?: Array<'project' | 'task' | 'knowledge'>;
++  
++  /** Boolean flag to ignore case when searching (Default: true) */
++  caseInsensitive?: boolean;
++  
++  /** Boolean flag to enable approximate matching for typos and variations (Default: false) */
++  fuzzy?: boolean;
++  
++  /** Optional filter by project/task classification */
++  taskType?: string;
++  
++  /** Page number for paginated results (Default: 1) */
++  page?: number;
++  
++  /** Number of results per page, maximum 100 (Default: 20) */
++  limit?: number;
++}
++```
++
++## Database Management
++
++### `atlas_database_clean`
++
++```typescript
++/**
++ * Completely resets the database - permanently removes all data
++ * 
++ * @returns {Promise<DatabaseCleanResponse>} Result confirming database reset
++ * @warning This operation permanently removes all data and cannot be undone
++ */
++// No parameters (administrative function for complete database reset)
++```
++
++### Database Services
++
++#### `backupService`
++
++```typescript
++/**
++ * Creates a backup of the database
++ * 
++ * @param {BackupServiceRequest} request - The backup request parameters
++ * @returns {Promise<BackupServiceResponse>} Result containing backup status
++ */
++interface BackupServiceRequest {
++  /** Path where the backup file should be stored (required) */
++  destinationPath: string;
++  
++  /** Boolean flag to include project data in backup (Default: true) */
++  includeProjects?: boolean;
++  
++  /** Boolean flag to include task data in backup (Default: true) */
++  includeTasks?: boolean;
++  
++  /** Boolean flag to include knowledge data in backup (Default: true) */
++  includeKnowledge?: boolean;
++  
++  /** Level of compression for the backup file (0-9) */
++  compressionLevel?: number;
++  
++  /** Boolean flag to enable encryption of the backup file (Default: false) */
++  encryptBackup?: boolean;
++  
++  /** Optional parameters for scheduled backups */
++  scheduleBackup?: {
++    /** How often to run backups */
++    frequency: 'daily' | 'weekly' | 'monthly';
++    
++    /** Number of days to retain backup files */
++    retentionPeriod: number;
++    
++    /** Maximum number of backup files to keep */
++    maxBackups: number;
++  };
++}
++```
++
++#### `importService`
++
++```typescript
++/**
++ * Imports data from a source file
++ * 
++ * @param {ImportServiceRequest} request - The import request parameters
++ * @returns {Promise<ImportServiceResponse>} Result containing import status
++ */
++interface ImportServiceRequest {
++  /** Path to the source file to import (required) */
++  sourcePath: string;
++  
++  /** Format of the import file (required) */
++  sourceFormat: 'json' | 'csv' | 'xml' | 'sql';
++  
++  /** Type of data being imported (required) */
++  entityType: 'project' | 'task' | 'knowledge' | 'all';
++  
++  /** Strategy for handling duplicate IDs (required) */
++  conflictResolution: 'skip' | 'replace' | 'merge';
++  
++  /** Boolean flag to validate data integrity before importing (Default: true) */
++  validateBeforeImport?: boolean;
++  
++  /** Import operation mode (required) */
++  importMode: 'append' | 'replace';
++  
++  /** Boolean flag to simulate import without making changes (Default: false) */
++  dryRun?: boolean;
++  
++  /** Optional object mapping source fields to destination fields */
++  mapFields?: Record<string, string>;
++}
++```
++
++## Neo4j Integration
++
++### Node Labels & Properties
++
++#### Project Node
++
++```typescript
++/**
++ * Neo4j :Project node schema
++ */
++interface ProjectNode {
++  /** Unique identifier */
++  id: string;
++  
++  /** Project name (1-100 chars) */
++  name: string;
++  
++  /** Project overview */
++  description: string;
++  
++  /** Current project state */
++  status: 'active' | 'pending' | 'completed' | 'archived';
++  
++  /** Reference materials */
++  urls: Array<{ title: string, url: string }>;
++  
++  /** Completion criteria */
++  completionRequirements: string;
++  
++  /** Deliverable format spec */
++  outputFormat: string;
++  
++  /** Project classification */
++  taskType: string;
++  
++  /** Creation timestamp */
++  createdAt: string;
++  
++  /** Last update timestamp */
++  updatedAt: string;
++}
++```
++
++#### Task Node
++
++```typescript
++/**
++ * Neo4j :Task node schema
++ */
++interface TaskNode {
++  /** Unique identifier */
++  id: string;
++  
++  /** ID of the parent project */
++  projectId: string;
++  
++  /** Task title (5-150 chars) */
++  title: string;
++  
++  /** Detailed requirements */
++  description: string;
++  
++  /** Importance level */
++  priority: 'low' | 'medium' | 'high' | 'critical';
++  
++  /** Current task state */
++  status: 'backlog' | 'todo' | 'in_progress' | 'completed';
++  
++  /** ID of entity responsible for completion */
++  assignedTo?: string;
++  
++  /** Reference materials */
++  urls: Array<{ title: string, url: string }>;
++  
++  /** Organizational labels */
++  tags?: string[];
++  
++  /** Completion criteria */
++  completionRequirements: string;
++  
++  /** Deliverable format spec */
++  outputFormat: string;
++  
++  /** Task classification */
++  taskType: string;
++  
++  /** Creation timestamp */
++  createdAt: string;
++  
++  /** Last update timestamp */
++  updatedAt: string;
++}
++```
++
++#### Knowledge Node
++
++```typescript
++/**
++ * Neo4j :Knowledge node schema
++ */
++interface KnowledgeNode {
++  /** Unique identifier */
++  id: string;
++  
++  /** ID of the parent project */
++  projectId: string;
++  
++  /** Knowledge content */
++  text: string;
++  
++  /** Organizational labels */
++  tags?: string[];
++  
++  /** Knowledge domain/category */
++  domain: string;
++  
++  /** Reference sources */
++  citations?: string[];
++  
++  /** Creation timestamp */
++  createdAt: string;
++  
++  /** Last update timestamp */
++  updatedAt: string;
++}
++```
++
++### Relationships
++
++```cypher
++// Core relationships between entity types
++(:Project)-[:CONTAINS_TASK]->(:Task)
++(:Project)-[:CONTAINS_KNOWLEDGE]->(:Knowledge)
++(:Project)-[:DEPENDS_ON]->(:Project)
++(:Task)-[:DEPENDS_ON]->(:Task)
++(:Task)-[:ASSIGNED_TO]->(:User)
++(:Knowledge)-[:CITES]->(:Citation)
++(:Task)-[:RELATED_TO]->(:Task)
++(:Project)-[:HAS_TYPE]->(:TaskType)
++(:Task)-[:HAS_TYPE]->(:TaskType)
++(:Knowledge)-[:BELONGS_TO_DOMAIN]->(:Domain)
++
++// Foreign key relationships (representing database integrity)
++(:Task)-[:BELONGS_TO_PROJECT]->(:Project)
++(:Knowledge)-[:BELONGS_TO_PROJECT]->(:Project)
++```
++
++### Schema Creation
++
++```cypher
++// Create constraints for uniqueness
++CREATE CONSTRAINT project_id_unique IF NOT EXISTS 
++FOR (p:Project) REQUIRE p.id IS UNIQUE;
++
++CREATE CONSTRAINT task_id_unique IF NOT EXISTS 
++FOR (t:Task) REQUIRE t.id IS UNIQUE;
++
++CREATE CONSTRAINT knowledge_id_unique IF NOT EXISTS 
++FOR (k:Knowledge) REQUIRE k.id IS UNIQUE;
++
++CREATE CONSTRAINT user_id_unique IF NOT EXISTS 
++FOR (u:User) REQUIRE u.id IS UNIQUE;
++
++CREATE CONSTRAINT citation_id_unique IF NOT EXISTS 
++FOR (c:Citation) REQUIRE c.id IS UNIQUE;
++
++// Create foreign key constraints
++CREATE CONSTRAINT task_project_fk IF NOT EXISTS
++FOR (t:Task) REQUIRE EXISTS {
++  MATCH (p:Project) WHERE t.projectId = p.id
++};
++
++CREATE CONSTRAINT knowledge_project_fk IF NOT EXISTS
++FOR (k:Knowledge) REQUIRE EXISTS {
++  MATCH (p:Project) WHERE k.projectId = p.id
++};
++
++// Create indexes for frequently queried properties
++CREATE INDEX project_status IF NOT EXISTS FOR (p:Project) ON (p.status);
++CREATE INDEX project_taskType IF NOT EXISTS FOR (p:Project) ON (p.taskType);
++CREATE INDEX task_status IF NOT EXISTS FOR (t:Task) ON (t.status);
++CREATE INDEX task_priority IF NOT EXISTS FOR (t:Task) ON (t.priority);
++
++// Special indexes for array properties
++CREATE INDEX task_tags_array IF NOT EXISTS FOR (t:Task) ON EACH (tag IN t.tags);
++CREATE INDEX knowledge_tags_array IF NOT EXISTS FOR (k:Knowledge) ON EACH (tag IN k.tags);
++CREATE INDEX knowledge_domain IF NOT EXISTS FOR (k:Knowledge) ON (k.domain);
++```
++
++### Example Queries
++
++#### Create a new project with tasks
++
++```cypher
++// Create project
++CREATE (p:Project {
++  id: "project-123",
++  name: "Atlas Platform Migration",
++  description: "Migrate existing system to Atlas Platform",
++  status: "active",
++  urls: [{title: "Requirements", url: "https://example.com/requirements"}],
++  completionRequirements: "All migration tasks completed with validation",
++  outputFormat: "Functional system with documentation",
++  taskType: "integration",
++  createdAt: datetime().toString(),
++  updatedAt: datetime().toString()
++})
++
++// Create and connect task
++CREATE (t:Task {
++  id: "task-456",
++  projectId: "project-123",
++  title: "Analyze existing database schema",
++  description: "Document current schema and identify migration paths",
++  priority: "high",
++  status: "todo",
++  tags: ["database", "analysis", "migration"],
++  completionRequirements: "Complete schema documentation with migration recommendations",
++  outputFormat: "Technical document",
++  taskType: "analysis",
++  createdAt: datetime().toString(),
++  updatedAt: datetime().toString()
++})
++
++// Create relationships
++MATCH (p:Project {id: "project-123"}), (t:Task {id: "task-456"})
++CREATE (p)-[:CONTAINS_TASK]->(t)
++CREATE (t)-[:BELONGS_TO_PROJECT]->(p);
++```
++
++#### Find all high-priority tasks for a specific project
++
++```cypher
++MATCH (p:Project {id: "project-123"})-[:CONTAINS_TASK]->(t:Task)
++WHERE t.priority = "high"
++RETURN t.id, t.title, t.status, t.priority
++ORDER BY t.createdAt DESC;
++```
++
++#### Find all knowledge items related to a specific domain across projects
++
++```cypher
++MATCH (p:Project)-[:CONTAINS_KNOWLEDGE]->(k:Knowledge)
++WHERE k.domain = "technical" AND "database" IN k.tags
++RETURN p.name AS Project, k.id AS KnowledgeID, k.text AS Content;
++```
++
++#### Find projects with dependencies and their status
++
++```cypher
++MATCH (p1:Project)-[:DEPENDS_ON]->(p2:Project)
++RETURN p1.name AS Project, p1.status AS Status, 
++       p2.name AS Dependency, p2.status AS DependencyStatus;
++```
+\ No newline at end of file

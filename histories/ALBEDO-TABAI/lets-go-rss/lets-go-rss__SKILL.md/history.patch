@@ -1,0 +1,759 @@
+commit 08be2901bf3cef5a065651cf8a0bb03f7e5155fe
+Author: Author 1 [27bbdb]
+Date:   2026-04-24 16:33:04 +0800
+
+    feat: agent-orchestrated --login flow + XHS DOM extraction + stealth
+    
+    Upgrades the Playwright tier based on what we learned trying to onboard
+    Twitter/XHS in a real session.
+    
+    --login is now a complete end-to-end workflow:
+      1. Opens Chromium (prefers real Google Chrome via channel='chrome',
+         falls back to bundled Chromium). Stealth-hardened: --enable-automation
+         stripped, init script patches navigator.webdriver / plugins /
+         languages / chrome.runtime to defeat basic fingerprint checks.
+      2. Waits for the user to sign in and close the window.
+      3. Verifies login by fetching an existing DB subscription of that
+         platform — real end-to-end test, not just "did cookies land".
+      4. Idempotently writes RSS_PLAYWRIGHT_PLATFORMS=<...> into .env
+         (seeds with cron default `bilibili` so we don't silently demote
+         the zero-login Bilibili tier).
+    
+    XHS fetcher rewritten for 2025 DOM
+      Playwright+login found that xiaohongshu no longer serves the old
+      user_posted XHR — notes are SSR-inlined into the profile page as
+      `section.note-item` cards. fetch_xhs_user now extracts note_id and
+      title from DOM via page.evaluate, which is faster AND robust to
+      future XHR churn. Verified end-to-end: 20 items fetched per user.
+    
+    Bilibili fetcher: switched to page.expect_response for reliable XHR
+    capture (was polling with 8s deadline, first cold load timed out);
+    retry once on HTTP 412 (Bilibili's occasional throttle).
+    
+    Docs: SKILL.md documents the agent-orchestrated pattern so future
+    sessions know to proactively offer --login when health check shows
+    auth-kind failures.
+    
+    Twitter/X remains unsolved. X.com has extremely aggressive anti-bot:
+    even real Chrome via channel='chrome' with webdriver masking gets the
+    login form reset on input. Options explored that did NOT work:
+      - bundled Chromium + stealth init script (detected)
+      - real Google Chrome via channel='chrome' + stealth (still detected)
+      - browser_cookie3 import from user's main Chrome (user not logged
+        in there; even if they were, macOS Keychain permission flow blocks
+        unattended read)
+    Accepting Twitter as platform-level unsolvable; the existing
+    syndication + RSSHub fallback remains in place.
+    
+    Verified via smoke run:
+      Before this tier: 5 OK / 9 FAIL
+      With Bilibili auto: 8 OK / 6 FAIL (+60 new items)
+      With XHS login:    11 OK / 3 FAIL (+27 additional new items)
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index 971f07b..2ee24bf 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -47,17 +47,21 @@ python3 scripts/lets_go_rss.py --auto-fix    # 自动重启挂掉的 RSSHub、
+ 
+ `RSS_PLAYWRIGHT_PLATFORMS` 控制哪些平台走 skill 自管的 Chromium(Playwright)—— 用真浏览器访问,继承"正常用户"反爬声誉。
+ 
+-**默认已为 Bilibili 开启**(B 站无需登录,直接工作)。Twitter / 小红书平台强制要求登录态,需要一次性 `--login`:
++**默认已为 Bilibili 开启**(B 站无需登录,直接工作)。Twitter / 小红书平台强制要求登录态。
+ 
+-```bash
+-# 一次性登录(打开可见 Chromium,登录后关闭窗口,cookies 永久保存到
+-# ~/.lets-go-rss/browser-profile/)
+-python3 scripts/lets_go_rss.py --login twitter
+-python3 scripts/lets_go_rss.py --login xiaohongshu
++#### Agent 应主动编排的一次性登录流程
+ 
+-# 然后在 .env 里改成
+-# RSS_PLAYWRIGHT_PLATFORMS=bilibili,twitter,xiaohongshu
+-```
++当 `--doctor` 或摘要报告显示 Twitter/XHS 源因 `auth` 失败时,**agent 应主动提议用户让你帮他完成登录**,而不是让用户自己去跑命令。标准套路:
++
++1. `AskUserQuestion` 问用户:要不要现在登录 Twitter / 小红书(多选)
++2. 对用户勾选的每个平台,运行:
++   ```bash
++   python3 scripts/lets_go_rss.py --login <twitter|xiaohongshu>
++   ```
++   这一条命令会依次:① 打开可见 Chromium 到登录页 → ② 等用户关窗 → ③ 自动拉一条该平台已有订阅验证登录成功 → ④ 自动把该平台写进 `.env` 的 `RSS_PLAYWRIGHT_PLATFORMS`
++3. 最后跑一次 `--doctor` 或一轮冒烟,确认失败数下降
++
++用户看到的步骤极简:**只需要在弹出的 Chromium 里登录自己的账号,登完关窗,其他全部由 agent 搞定**。
+ 
+ ## Bot 推送最佳实践
+ 
+
+commit 41496a737106a9d2a42a24e4a3aa23c35af15082
+Author: Author 1 [27bbdb]
+Date:   2026-04-24 13:59:09 +0800
+
+    feat: Playwright adapter tier for anti-scraped platforms
+    
+    Replaces the reverted AutoCLI approach with a pure-Python alternative:
+    we launch our own headless Chromium via Playwright (already pip-installed
+    and bundled), use it to visit platform pages, and intercept the XHR
+    responses that the page's own JS makes. Bilibili's anti-bot issues real
+    cookies to a legitimate-looking browser, so routes RSSHub gets 风控'd on
+    (e.g. /bilibili/user/dynamic/) just work here — no login needed.
+    
+    Key difference from AutoCLI: fully agent-installable, no external binary,
+    no Chrome extension UI clicks, no user-visible setup for Bilibili.
+    
+    Design
+      - scripts/playwright_adapter.py — Chromium with persistent profile at
+        ~/.lets-go-rss/browser-profile (cookies persist for sign-in flows).
+      - All Playwright calls routed through a dedicated worker thread
+        (ThreadPoolExecutor max_workers=1) because sync Playwright objects
+        are thread-bound — avoids races when rss_engine parallel-fetches.
+      - fetch_bilibili_user: page.expect_response on /x/space/(wbi/)?arc/search
+        + one retry on HTTP 412 after 3s (Bilibili occasionally throttles).
+      - fetch_xhs_user / fetch_twitter_user: similar pattern; raise clear
+        "not logged in" errors that map to the `auth` error_kind.
+    
+    Integration
+      - ScraperFactory._wrap_with_playwright wraps platforms listed in
+        RSS_PLAYWRIGHT_PLATFORMS; autocli wrapper removed. Wrapping is
+        composition-based: on Playwright failure/empty, falls back to the
+        legacy scraper transparently.
+      - Default RSS_PLAYWRIGHT_PLATFORMS=bilibili in run_update_cron.sh
+        (Bilibili needs no login, so zero-config recovery of the 3 B-site
+        sources we've been losing to RSSHub 风控).
+      - lets_go_rss.py --login <platform> opens a visible Chromium for
+        one-time sign-in (Twitter/XHS cookies persist indefinitely).
+      - --doctor reports Playwright install + profile + whitelist status.
+    
+    Verified via smoke run:
+      Before: 5 OK / 9 FAIL (71% error rate) — 3 Bilibili all 503/风控
+      After:  8 OK / 6 FAIL (43% error rate) — all 3 Bilibili now fetching
+             fresh content (+60 new items in the run)
+    
+    Remaining failures are platform-level (XHS requires login, Twitter
+    RSSHub upstream blocked, Weibo cooldown, Douyin browser block); the
+    --login flow + Twitter/XHS whitelist extension would recover more.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index 887048f..971f07b 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -43,6 +43,22 @@ python3 scripts/lets_go_rss.py --doctor      # 只打印状态
+ python3 scripts/lets_go_rss.py --auto-fix    # 自动重启挂掉的 RSSHub、清僵尸锁
+ ```
+ 
++### Playwright tier(绕过平台反爬)
++
++`RSS_PLAYWRIGHT_PLATFORMS` 控制哪些平台走 skill 自管的 Chromium(Playwright)—— 用真浏览器访问,继承"正常用户"反爬声誉。
++
++**默认已为 Bilibili 开启**(B 站无需登录,直接工作)。Twitter / 小红书平台强制要求登录态,需要一次性 `--login`:
++
++```bash
++# 一次性登录(打开可见 Chromium,登录后关闭窗口,cookies 永久保存到
++# ~/.lets-go-rss/browser-profile/)
++python3 scripts/lets_go_rss.py --login twitter
++python3 scripts/lets_go_rss.py --login xiaohongshu
++
++# 然后在 .env 里改成
++# RSS_PLAYWRIGHT_PLATFORMS=bilibili,twitter,xiaohongshu
++```
++
+ ## Bot 推送最佳实践
+ 
+ **问题**：`--update` 需要 30-60 秒抓取全部订阅，Bot 定时任务可能超时。
+
+commit cf9943755ee19d2e7ba5e644ab37a8a4412ac177
+Author: Author 1 [27bbdb]
+Date:   2026-04-24 12:36:26 +0800
+
+    feat: big stability & capability overhaul (T0-T3)
+    
+    Broad work across classifier, RSSHub infra, scrapers and operator UX.
+    Motivated by skill running at ~71% source-failure rate for 24h+ with
+    classifier silently dumping 98% of items into "其他".
+    
+    Classifier (T0.1)
+      - drop --no-llm from cron; enable LLM path
+      - bump model claude-3-5-haiku-20241022 → claude-haiku-4-5-20251001
+      - LLM → keyword → 其他 three-tier fallback; errors surfaced with kind
+      - rate-limit aware adaptive sleep, batch_size 10 → 5
+      - SimpleClassifier: expanded Chinese keyword table (verified on 100
+        random DB items: 其他 dropped from 98% to 18%)
+      - rss_engine: stop pre-assigning "其他" before classifier runs
+    
+    Self-managed RSSHub (T1)
+      - scripts/rsshub_manager.py: status / start / stop / restart / update /
+        start-if-needed. Auto-installs rsshub@latest into skill's node_modules.
+      - scripts/rsshub_worker.mjs: minimal HTTP bridge to rsshub's request API
+      - cron preflight: start-if-needed before each update
+      - weekly auto-upgrade on Mon 06:xx
+      - Double-base RSSHubClient with circuit breaker: tries :1201 (managed)
+        then :1200 (ready-cowork fallback), blacklists failing base 10min
+    
+    Scraper optimization (T2)
+      - DB migration: consecutive_failures, last_error, last_error_kind,
+        last_success_at columns on subscriptions
+      - record_fetch_outcome() updates health signals per fetch
+      - adaptive per-source budget: sources with ≥3 consec failures get
+        4s timeout + 1 retry (vs normal 10s × 2) so bad sources do not
+        dominate run time
+      - ECONNREFUSED single extra retry in BaseScraper.get (covers rsshub
+        worker restart windows)
+      - rsshub_client.fetch also falls back on 200-but-non-RSS responses
+    
+    Operator UX (T3)
+      - lets_go_rss.py --doctor / --auto-fix
+      - summary.md: 🩺 健康度 section (current run + failing + stale sources)
+      - .last_run_health.json written each run for downstream tooling
+      - XHS cookies-expired → macOS notification (de-duped 24h)
+      - stale source detection uses last_success_at (accurate) over
+        last_updated
+      - .env.example documents all new env vars
+    
+    Runtime tweaks
+      - RSS_YTDLP_TIMEOUT default 30 → 45
+      - .gitignore node_modules/, logs/, runtime state files
+    
+    Verified via smoke runs: full cron down from 39.9s to 26.8s (33% faster),
+    DB health columns populate correctly, feeds by category now have real
+    content (tech 175KB, design 108KB, entertainment 53KB; previously all
+    ~545B shells).
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index 0067b72..887048f 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -18,7 +18,7 @@ python3 scripts/lets_go_rss.py --add "https://www.behance.net/yokohara6e48"
+ 
+ ### 更新全部（耗时操作，建议用 crontab 后台跑）
+ ```bash
+-python3 scripts/lets_go_rss.py --update --no-llm --digest --skip-setup
++python3 scripts/lets_go_rss.py --update --digest --skip-setup
+ ```
+ 
+ ### 读取缓存报告（Bot 推送用，瞬间返回）
+@@ -32,6 +32,17 @@ python3 scripts/lets_go_rss.py --list
+ python3 scripts/lets_go_rss.py --stats
+ ```
+ 
++### 查看全量概览（所有订阅最新一条）
++```bash
++python3 scripts/lets_go_rss.py --overview
++```
++
++### 健康体检 & 自动修复
++```bash
++python3 scripts/lets_go_rss.py --doctor      # 只打印状态
++python3 scripts/lets_go_rss.py --auto-fix    # 自动重启挂掉的 RSSHub、清僵尸锁
++```
++
+ ## Bot 推送最佳实践
+ 
+ **问题**：`--update` 需要 30-60 秒抓取全部订阅，Bot 定时任务可能超时。
+@@ -60,38 +71,54 @@ Bot 只需调用 `--status`，该命令直接读取 `assets/latest_update.md` 
+ 
+ ## 平台支持
+ 
+-| 平台 | 依赖 | 开箱即用 |
+-|------|------|:--------:|
+-| Vimeo | httpx | ✅ |
+-| Behance | httpx | ✅ |
+-| YouTube | yt-dlp | ✅ |
+-| 微博 | RSSHub | ⚠️ 需配置 |
+-| 抖音 | RSSHub | ⚠️ 需配置 |
++| 平台 | 主策略 | 备注 |
++|------|--------|:----:|
++| Vimeo | Native RSS | ✅ |
++| Behance | Native RSS | ✅ |
++| YouTube | yt-dlp / Atom feed fallback | ✅ |
++| 微博 | RSSHub → Chrome session fallback | ⚠️ 需本机 Chrome 开启 remote debugging |
++| 抖音 | RSSHub | ⚠️ 当前不稳定 |
+ | B站 | RSSHub | ⚠️ 需配置 |
+-| 小红书 | RSSHub | ⚠️ 实验性 |
++| 小红书 | Chrome session primary | ⚠️ 需本机 Chrome 已登录且开启 remote debugging |
+ | Twitter/X | Syndication API | ✅ |
+ | 知识星球 | pub-api (公开) | ✅ |
+ 
+ ## 安装依赖
+ 
+ ```bash
+-# 基础（YouTube + Vimeo + Behance）
+-pip install httpx yt-dlp
++# 基础（YouTube + Vimeo + Behance + Twitter syndication + Zsxq pub-api）
++pip install httpx yt-dlp anthropic
++
++# 配置环境变量：把 ANTHROPIC_API_KEY 写进 .env（已 git-ignore）
++cp .env.example .env && $EDITOR .env
++
++# 中国平台（B站/微博/抖音/小红书 RSSHub 路由）
++# 方式 A（推荐）：skill 自管的 RSSHub，首次 start 自动 npm install
++python3 scripts/rsshub_manager.py start
++# 方式 B：若已经跑了 ready-cowork 的 :1200 RSSHub，skill 会自动作为 fallback
++# 方式 C：自己起 Docker rsshub 并通过 RSSHUB_BASE_URL_FALLBACK 指过去
++
++# 可选：启用真实 Chrome 会话抓取（微博 / 小红书推荐）
++# 1) 打开 Chrome
++# 2) 访问 chrome://inspect/#remote-debugging
++# 3) 勾选 Allow remote debugging for this browser instance
++```
++
++### RSSHub 自管与升级
+ 
+-# 可选：AI 分类
+-pip install anthropic
+-export ANTHROPIC_API_KEY="your-key"
++首次 `rsshub_manager.py start` 会：
++1. 在 `<skill>/node_modules/rsshub` 下 `npm install rsshub@latest`(~50MB,首次 1-2 分钟)
++2. 如未装,自动下载 puppeteer 要求的 Chrome for Testing(约 200MB 到 `~/.cache/puppeteer`)
++3. 启动 `scripts/rsshub_worker.mjs` 监听 :1201,写 pidfile 到 `assets/.rsshub.pid`
+ 
+-# 可选：中国平台（需要 Docker）
+-docker run -d --name rsshub -p 1200:1200 diygod/rsshub:chromium-bundled
+-export RSSHUB_BASE_URL="http://localhost:1200"
++后续 `run_update_cron.sh` 在每次 cron 前都会调 `start-if-needed`(最多等 10 秒),保证 :1201 健在。每周一早晨 06:xx 额外调 `update` 拉最新 RSSHub(后台跑,不阻塞该轮 cron)。
+ 
+-# 可选：抓取超时调优（Bot 超时场景）
+-export RSS_HTTP_TIMEOUT="10"
+-export RSS_HTTP_RETRIES="2"
+-export RSS_XHS_TIMEOUT="6"
+-export RSS_XHS_RETRIES="1"
+-export RSS_YTDLP_TIMEOUT="12"
++```bash
++# 常用运维
++python3 scripts/rsshub_manager.py status
++python3 scripts/rsshub_manager.py restart
++python3 scripts/rsshub_manager.py update      # npm install + restart
++python3 scripts/rsshub_manager.py logs        # tail worker log
+ ```
+ 
+ ## Bot 汇报规范（⚠️ 必须严格遵守）
+@@ -114,19 +141,16 @@ python3 scripts/lets_go_rss.py --status
+ `--status` 命令会输出类似以下格式的纯文本（自动生成，不需要 Bot 构造）：
+ 
+ ```
+-📡 RSS 更新摘要 | 2026-02-21 18:23 | 3 个账号有新内容
++📡 RSS 增量更新 | 2026-02-21 18:23 | 3 个账号有新内容
+ 
+ 🆕 📺 影视飓风  02-18 03:00
+    [【4K限免】你的新设备能顶住吗？](https://t.bilibili.com/1170572725010300960)
+ 
+ 🆕 🐦 歸藏(guizang.ai)  02-14 17:15
+    [Tweet by @op7418](https://x.com/op7418/status/2022721414462374031)
+-
+-🎬 Matthew Encina  12-07 00:00
+-   [Why Moving on Helps You Grow](https://www.youtube.com/watch?v=xxxxx)
+ ```
+ 
+-每条包含：emoji + 账号名 + 发布时间 → 标题带超链接。🆕 标记有新内容的账号。
++仅显示有新内容的账号，无更新时显示"暂无新更新"。若需查看所有订阅的全量状态，使用 `--overview`。
+ 
+ ### ❌ 禁止行为
+ 
+@@ -152,7 +176,8 @@ RSS 暂无新更新 ✅
+ 
+ | 文件 | 说明 |
+ |------|------|
+-| `assets/latest_update.md` | 更新报告（`--status` 读取此文件） |
++| `assets/latest_update.md` | 增量更新报告（`--status` 读取，仅含变动账号） |
++| `assets/full_overview.md` | 全量概览（`--overview` 读取，含所有账号） |
+ | `assets/feed.xml` | 标准 RSS 2.0 XML |
+ | `assets/summary.md` | 统计摘要 |
+ | `assets/subscriptions.opml` | OPML 订阅导出 |
+
+commit 357c113516fbeb61c2bf11e3ac03f103ce72d0d2
+Author: Author 1 [27bbdb]
+Date:   2026-02-23 16:54:04 +0800
+
+    docs: update project description to include 知识星球
+
+diff --git a/SKILL.md b/SKILL.md
+index ca59643..0067b72 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: lets-go-rss
+-description: 轻量级全平台 RSS 订阅管理器。一键聚合 YouTube、Vimeo、Behance、Twitter/X、B站、微博、抖音、小红书的内容更新，支持增量去重和 AI 智能分类。
++description: 轻量级全平台 RSS 订阅管理器。一键聚合 YouTube、Vimeo、Behance、Twitter/X、知识星球、B站、微博、抖音、小红书的内容更新，支持增量去重和 AI 智能分类。
+ ---
+ 
+ # Let's Go RSS
+
+commit c79a0a9752ca4dad8d98c8d79fa9b6c87eddd075
+Author: Author 1 [27bbdb]
+Date:   2026-02-23 16:46:58 +0800
+
+    feat: add 知识星球 (zsxq) zero-config support
+    
+    - ZsxqScraper using pub-api.zsxq.com (no auth needed for public groups)
+    - Auto-resolve t.zsxq.com short links to group_id
+    - Support wx.zsxq.com and m.zsxq.com URL formats
+    - RSSHub fallback for private groups
+    - Add ⭐ emoji for zsxq in report generator
+
+diff --git a/SKILL.md b/SKILL.md
+index 439c7ab..ca59643 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -70,6 +70,7 @@ Bot 只需调用 `--status`，该命令直接读取 `assets/latest_update.md` 
+ | B站 | RSSHub | ⚠️ 需配置 |
+ | 小红书 | RSSHub | ⚠️ 实验性 |
+ | Twitter/X | Syndication API | ✅ |
++| 知识星球 | pub-api (公开) | ✅ |
+ 
+ ## 安装依赖
+ 
+@@ -135,6 +136,16 @@ python3 scripts/lets_go_rss.py --status
+ - ❌ **不得添加前言后语**：不要加"以下是 RSS 更新"等多余文字
+ - ❌ **不得执行 --update**：推送时只读缓存，不做抓取
+ 
++### ⏸️ 暂无更新时的处理
++
++当 `--status` 输出中显示"暂无新更新"或类似表述时，**只需回复一句话**：
++
++```
++RSS 暂无新更新 ✅
++```
++
++**不需要列出各账号的最新内容**，直接说暂无更新即可。
++
+ ---
+ 
+ ## 输出文件
+
+commit 287229a7b7748babe310fef697533b9e0f6b72d7
+Author: Author 1 [27bbdb]
+Date:   2026-02-21 18:30:56 +0800
+
+    feat: add Twitter/X support + improve report format
+    
+    - Add TwitterScraper using zero-config Syndication API (no auth needed)
+    - Fallback to RSSHub /twitter/user/ route if Syndication fails
+    - Report format: title as clickable hyperlink [title](url)
+    - Report format: show publication date per item (MM-DD HH:MM)
+    - Report format: show ALL subscriptions, mark new ones with 🆕
+    - Add python-dateutil dependency for date parsing
+    - Overhaul Bot reporting spec in SKILL.md for cross-model consistency
+    - Simplify SKILL.md instructions to 2-step flow (run → forward)
+
+diff --git a/SKILL.md b/SKILL.md
+index f65e35e..439c7ab 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: lets-go-rss
+-description: 轻量级全平台 RSS 订阅管理器。一键聚合 YouTube、Vimeo、Behance、B站、微博、抖音、小红书的内容更新，支持增量去重和 AI 智能分类。
++description: 轻量级全平台 RSS 订阅管理器。一键聚合 YouTube、Vimeo、Behance、Twitter/X、B站、微博、抖音、小红书的内容更新，支持增量去重和 AI 智能分类。
+ ---
+ 
+ # Let's Go RSS
+@@ -69,6 +69,7 @@ Bot 只需调用 `--status`，该命令直接读取 `assets/latest_update.md` 
+ | 抖音 | RSSHub | ⚠️ 需配置 |
+ | B站 | RSSHub | ⚠️ 需配置 |
+ | 小红书 | RSSHub | ⚠️ 实验性 |
++| Twitter/X | Syndication API | ✅ |
+ 
+ ## 安装依赖
+ 
+@@ -92,8 +93,56 @@ export RSS_XHS_RETRIES="1"
+ export RSS_YTDLP_TIMEOUT="12"
+ ```
+ 
+-## 输出格式
++## Bot 汇报规范（⚠️ 必须严格遵守）
++
++当 Bot 需要推送 RSS 更新时，**只需执行一个命令，然后原样转发输出**。
++
++### 完整流程（仅 2 步）
++
++```
++步骤 1: 运行命令
++python3 scripts/lets_go_rss.py --status
++
++步骤 2: 把命令输出原封不动地作为你的回复发送
++```
++
++**就这么简单。不需要任何额外处理。**
++
++### 输出格式说明
++
++`--status` 命令会输出类似以下格式的纯文本（自动生成，不需要 Bot 构造）：
++
++```
++📡 RSS 更新摘要 | 2026-02-21 18:23 | 3 个账号有新内容
++
++🆕 📺 影视飓风  02-18 03:00
++   [【4K限免】你的新设备能顶住吗？](https://t.bilibili.com/1170572725010300960)
++
++🆕 🐦 歸藏(guizang.ai)  02-14 17:15
++   [Tweet by @op7418](https://x.com/op7418/status/2022721414462374031)
++
++🎬 Matthew Encina  12-07 00:00
++   [Why Moving on Helps You Grow](https://www.youtube.com/watch?v=xxxxx)
++```
++
++每条包含：emoji + 账号名 + 发布时间 → 标题带超链接。🆕 标记有新内容的账号。
++
++### ❌ 禁止行为
++
++- ❌ **不得重新排版**：不可以按平台分组、加表格、加标题 `#` 层级
++- ❌ **不得分多条消息**：所有内容必须在一条消息内发送
++- ❌ **不得删除/修改链接**：标题中的链接不可去掉或替换
++- ❌ **不得添加前言后语**：不要加"以下是 RSS 更新"等多余文字
++- ❌ **不得执行 --update**：推送时只读缓存，不做抓取
++
++---
++
++## 输出文件
++
++| 文件 | 说明 |
++|------|------|
++| `assets/latest_update.md` | 更新报告（`--status` 读取此文件） |
++| `assets/feed.xml` | 标准 RSS 2.0 XML |
++| `assets/summary.md` | 统计摘要 |
++| `assets/subscriptions.opml` | OPML 订阅导出 |
+ 
+-- `assets/latest_update.md` — Markdown 更新报告（`--status` 读取此文件）
+-- `assets/feed.xml` — 标准 RSS 2.0 XML
+-- `assets/summary.md` — 统计摘要
+
+commit 97611ff527dc996fc84de17ede3dca401e9a83b8
+Author: Author 1 [27bbdb]
+Date:   2026-02-12 09:26:35 +0800
+
+    Fix: WAL mode + last_error logic + dependency check robustness
+    
+    - Restore WAL pragma in _connect() (lost during GPT refactor)
+    - Move scraper.last_error check: only raise when items is empty
+    - Downgrade ensure_dependencies failure from sys.exit(1) to warning
+    - Incorporates GPT improvements: file lock, error summary, env vars,
+      XHS timeout optimization, _connect() method, shell scripts
+
+diff --git a/SKILL.md b/SKILL.md
+index c9fe026..f65e35e 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -18,7 +18,7 @@ python3 scripts/lets_go_rss.py --add "https://www.behance.net/yokohara6e48"
+ 
+ ### 更新全部（耗时操作，建议用 crontab 后台跑）
+ ```bash
+-python3 scripts/lets_go_rss.py --update --no-llm --digest
++python3 scripts/lets_go_rss.py --update --no-llm --digest --skip-setup
+ ```
+ 
+ ### 读取缓存报告（Bot 推送用，瞬间返回）
+@@ -38,13 +38,22 @@ python3 scripts/lets_go_rss.py --stats
+ 
+ **方案**：抓取和推送解耦——crontab 提前跑更新，Bot 只读缓存文件。
+ 
++### 稳定命令（推荐）
++```bash
++# 后台更新（内置超时参数 + 并发防重入锁）
++./scripts/run_update_cron.sh
++
++# Bot 推送只读缓存
++./scripts/run_status_push.sh
++```
++
+ ```bash
+ # crontab -e
+ # 每 2 小时的 55 分更新（提前 5 分钟准备好数据）
+-55 */2 * * * cd /path/to/lets-go-rss && python3 scripts/lets_go_rss.py --update --no-llm --digest
++55 */2 * * * cd /path/to/lets-go-rss && ./scripts/run_update_cron.sh >> /tmp/rss_cron.log 2>&1
+ 
+ # Bot 在整点读缓存推送（瞬间完成）
+-# python3 scripts/lets_go_rss.py --status
++0 */2 * * * cd /path/to/lets-go-rss && ./scripts/run_status_push.sh
+ ```
+ 
+ Bot 只需调用 `--status`，该命令直接读取 `assets/latest_update.md` 并输出内容，无需网络请求、无需等待。
+@@ -74,6 +83,13 @@ export ANTHROPIC_API_KEY="your-key"
+ # 可选：中国平台（需要 Docker）
+ docker run -d --name rsshub -p 1200:1200 diygod/rsshub:chromium-bundled
+ export RSSHUB_BASE_URL="http://localhost:1200"
++
++# 可选：抓取超时调优（Bot 超时场景）
++export RSS_HTTP_TIMEOUT="10"
++export RSS_HTTP_RETRIES="2"
++export RSS_XHS_TIMEOUT="6"
++export RSS_XHS_RETRIES="1"
++export RSS_YTDLP_TIMEOUT="12"
+ ```
+ 
+ ## 输出格式
+
+commit db301237621d8bef2a26c89cf78c4c1af333b498
+Author: Author 1 [27bbdb]
+Date:   2026-02-10 23:21:05 +0800
+
+    Feature: --status for instant cached report (bot push decoupling)
+    
+    - --status reads latest_update.md directly, zero latency
+    - No engine init, no network, no timeout risk
+    - Bot workflow: crontab runs --update at H:55, bot reads --status at H:00
+    - Updated SKILL.md with bot push best practices
+
+diff --git a/SKILL.md b/SKILL.md
+index 3943f34..c9fe026 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -16,9 +16,14 @@ python3 scripts/lets_go_rss.py --add "https://vimeo.com/xkstudio"
+ python3 scripts/lets_go_rss.py --add "https://www.behance.net/yokohara6e48"
+ ```
+ 
+-### 更新全部
++### 更新全部（耗时操作，建议用 crontab 后台跑）
+ ```bash
+-python3 scripts/lets_go_rss.py --update
++python3 scripts/lets_go_rss.py --update --no-llm --digest
++```
++
++### 读取缓存报告（Bot 推送用，瞬间返回）
++```bash
++python3 scripts/lets_go_rss.py --status
+ ```
+ 
+ ### 查看订阅
+@@ -27,6 +32,23 @@ python3 scripts/lets_go_rss.py --list
+ python3 scripts/lets_go_rss.py --stats
+ ```
+ 
++## Bot 推送最佳实践
++
++**问题**：`--update` 需要 30-60 秒抓取全部订阅，Bot 定时任务可能超时。
++
++**方案**：抓取和推送解耦——crontab 提前跑更新，Bot 只读缓存文件。
++
++```bash
++# crontab -e
++# 每 2 小时的 55 分更新（提前 5 分钟准备好数据）
++55 */2 * * * cd /path/to/lets-go-rss && python3 scripts/lets_go_rss.py --update --no-llm --digest
++
++# Bot 在整点读缓存推送（瞬间完成）
++# python3 scripts/lets_go_rss.py --status
++```
++
++Bot 只需调用 `--status`，该命令直接读取 `assets/latest_update.md` 并输出内容，无需网络请求、无需等待。
++
+ ## 平台支持
+ 
+ | 平台 | 依赖 | 开箱即用 |
+@@ -36,7 +58,7 @@ python3 scripts/lets_go_rss.py --stats
+ | YouTube | yt-dlp | ✅ |
+ | 微博 | RSSHub | ⚠️ 需配置 |
+ | 抖音 | RSSHub | ⚠️ 需配置 |
+-| B站 | RSSHub + Cookie | ⚠️ 需配置 |
++| B站 | RSSHub | ⚠️ 需配置 |
+ | 小红书 | RSSHub | ⚠️ 实验性 |
+ 
+ ## 安装依赖
+@@ -56,13 +78,6 @@ export RSSHUB_BASE_URL="http://localhost:1200"
+ 
+ ## 输出格式
+ 
++- `assets/latest_update.md` — Markdown 更新报告（`--status` 读取此文件）
+ - `assets/feed.xml` — 标准 RSS 2.0 XML
+-- `assets/latest_update.md` — Markdown 更新报告
+ - `assets/summary.md` — 统计摘要
+-
+-## 定时更新
+-
+-```bash
+-# crontab -e
+-0 */6 * * * cd /path/to/lets-go-rss && python3 scripts/lets_go_rss.py --update --no-llm
+-```
+
+commit e429c90b62fb5c548cc51d186aaa65831c994256
+Author: Author 1 [27bbdb]
+Date:   2026-02-10 18:17:41 +0800
+
+    v2.0: Lightweight GitHub-ready Claude Skill
+    
+    - 3-tier scraping: Native RSS / yt-dlp / RSSHub
+    - Incremental SQLite dedup
+    - Digest mode (--digest): 1 item per account
+    - 7 platforms: YouTube, Vimeo, Behance, Bilibili, Weibo, Douyin, XHS
+    - Bilingual README (EN/CN)
+    - Designed for AI IDEs: Claude Code, Cursor, Windsurf, OpenClaw
+
+diff --git a/SKILL.md b/SKILL.md
+new file mode 100644
+index 0000000..3943f34
+--- /dev/null
++++ b/SKILL.md
+@@ -0,0 +1,68 @@
++---
++name: lets-go-rss
++description: 轻量级全平台 RSS 订阅管理器。一键聚合 YouTube、Vimeo、Behance、B站、微博、抖音、小红书的内容更新，支持增量去重和 AI 智能分类。
++---
++
++# Let's Go RSS
++
++全平台 RSS 内容聚合工具，支持增量更新、去重、AI 分类。
++
++## 快速使用
++
++### 添加订阅
++```bash
++python3 scripts/lets_go_rss.py --add "https://www.youtube.com/@MatthewEncina"
++python3 scripts/lets_go_rss.py --add "https://vimeo.com/xkstudio"
++python3 scripts/lets_go_rss.py --add "https://www.behance.net/yokohara6e48"
++```
++
++### 更新全部
++```bash
++python3 scripts/lets_go_rss.py --update
++```
++
++### 查看订阅
++```bash
++python3 scripts/lets_go_rss.py --list
++python3 scripts/lets_go_rss.py --stats
++```
++
++## 平台支持
++
++| 平台 | 依赖 | 开箱即用 |
++|------|------|:--------:|
++| Vimeo | httpx | ✅ |
++| Behance | httpx | ✅ |
++| YouTube | yt-dlp | ✅ |
++| 微博 | RSSHub | ⚠️ 需配置 |
++| 抖音 | RSSHub | ⚠️ 需配置 |
++| B站 | RSSHub + Cookie | ⚠️ 需配置 |
++| 小红书 | RSSHub | ⚠️ 实验性 |
++
++## 安装依赖
++
++```bash
++# 基础（YouTube + Vimeo + Behance）
++pip install httpx yt-dlp
++
++# 可选：AI 分类
++pip install anthropic
++export ANTHROPIC_API_KEY="your-key"
++
++# 可选：中国平台（需要 Docker）
++docker run -d --name rsshub -p 1200:1200 diygod/rsshub:chromium-bundled
++export RSSHUB_BASE_URL="http://localhost:1200"
++```
++
++## 输出格式
++
++- `assets/feed.xml` — 标准 RSS 2.0 XML
++- `assets/latest_update.md` — Markdown 更新报告
++- `assets/summary.md` — 统计摘要
++
++## 定时更新
++
++```bash
++# crontab -e
++0 */6 * * * cd /path/to/lets-go-rss && python3 scripts/lets_go_rss.py --update --no-llm
++```

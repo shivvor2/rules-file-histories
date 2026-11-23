@@ -1,0 +1,946 @@
+commit 8ed333b80b857eda5ff910d684a272fdccdc94a6
+Author: Author 1 [3ff1f2]
+Date:   2026-08-14 21:15:19 +0800
+
+    feat(brand)!: rename the product from liustack to vibemaster
+    
+    The four-skill stack is now vibemaster, a sub-brand of liustack. The
+    GitHub org, author handle, owner fields, and LICENSE copyright stay
+    liustack. Repo slug references move to liustack/vibemaster ahead of the
+    repository rename. Marketplace name, bundle plugin name, and the codex
+    plugin displayName change to vibemaster, so installed plugins need a
+    re-install under the new name.
+    
+    Eval fixtures under evals/shaping keep the old word: there it names a
+    skill series inside a fictional test scenario, the eval's behavior does
+    not depend on the product brand, and the three files stay internally
+    consistent as written.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 703ff76..482c02a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -2,10 +2,10 @@
+ 
+ ## Project Overview
+ 
+-This repository (`liustack/liustack`) has three overlapping identities:
++This repository (`liustack/vibemaster`) has three overlapping identities:
+ 
+ 1. **GitHub profile repository** — `README.md` (and `README.zh-CN.md`) render on the GitHub profile page at [github.com/liustack](https://github.com/liustack). Keep it concise and professional.
+-2. **The liustack skill stack** — `skills/` is the product core: a four-skill work loop (shaping unformed intent into specs and designs, coding discipline from plan through review, root-cause digging, task-state snapshots) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
++2. **The vibemaster skill stack** — `skills/` is the product core: a four-skill work loop (shaping unformed intent into specs and designs, coding discipline from plan through review, root-cause digging, task-state snapshots) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
+ 3. **Shared resources hub** — `scripts/`, `docs/`, and `rules/` collect reusable scripts, docs, and agent rules shared across all repositories.
+ 
+ ## Directory Structure
+@@ -13,7 +13,7 @@ This repository (`liustack/liustack`) has three overlapping identities:
+ ```
+ README.md          # GitHub profile page content
+ scripts/           # Shared utility scripts used across repos
+-skills/            # The liustack skill stack (product core)
++skills/            # The vibemaster skill stack (product core)
+ docs/philosophy.md # Design principles — read before designing or revising any skill
+ docs/              # Shared documentation and references
+ rules/             # Reusable agent rules — drop-ins for .claude/rules/, paste-able into AGENTS.md (see rules/README.md)
+
+commit 81b929456836c5f0b2c470bac960fba8d7588009
+Author: Author 1 [3ff1f2]
+Date:   2026-07-28 22:25:43 +0800
+
+    fix(docs): AGENTS.md stops routing life decisions into shaping
+    
+    The invocation-control bullet still said life or career judgment
+    could enter via an explicit summons. The description has excluded
+    that scope since the split: personal judgment lives in opcstack's
+    opc-founder.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 0261d97..703ff76 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -36,7 +36,7 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - `skills/` follows the standard skill format: each skill is a directory with a `SKILL.md` and optional `references/` folder.
+ - Skill `description` fields must be lean and keyword-first: harnesses inject every installed skill's description into context (Claude Code caps the whole listing at ~1% of the context window and truncates long entries), so the opening clause must carry the trigger keywords.
+ - Triggering discipline for descriptions: state what the skill is + when to use + how it differs from neighboring skills, add an explicit exclusion clause ("Do not trigger for…") when the positive triggers are broad, never use moral imperatives (MUST/ALWAYS — they cause both over- and under-triggering), and one trigger per branch (do not restate the same scenario in synonyms — it wastes the listing budget).
+-- Invocation control for all skills: none. The description wording is the first guard. `shaping` has a broad but asymmetric surface: product and feature definition may trigger from ordinary wording, while general life or career judgment requires an explicit thinking-partner summons. Because a mistaken load can turn into unwanted questioning, its body starts with a silent gate. A clear mismatch completes the original request without announcing the gate, asking a diagnostic question, or creating a file.
++- Invocation control for all skills: none. The description wording is the first guard. `shaping` has a broad surface: product and feature definition may trigger from ordinary wording, while life and career decisions are out of scope entirely (its description excludes them, and personal judgment lives in opcstack's `opc-founder`). Because a mistaken load can turn into unwanted questioning, its body starts with a silent gate. A clear mismatch completes the original request without announcing the gate, asking a diagnostic question, or creating a file.
+ - Testing layout: deterministic code tests (for scripts/) go in `tests/` once such code exists. Model-behavior evals live in repo-level `evals/<skill-name>/` (author-side, official skill-creator schema) — never inside `skills/`, so installs stay clean. Run `scripts/check-skills.sh` and `scripts/check-contract.sh` before committing skill or manifest changes.
+ - Language regime: skill bodies, references, and docs are written in English (the authoritative version) with a `.zh-CN.md` translation alongside. Skill descriptions are English-framed: the capability sentence and the exclusion clause are written once, in English, and Chinese appears only as trigger words a user would actually type. They are the trigger surface, not a translated document, so restating the same sentence in both languages buys no extra coverage and spends a listing budget capped at ~1% of the context window. Cross-references and the docs index point at English files only, and authoritative files carry no language links (translations link back to them).
+ - Working drafts (designs, plans, ideation output, diagnosis logs, research notes) go in `.issues/<YYYY-MM-DD-topic>/` (gitignored via `.git/info/exclude`), organized by task, not by type.
+
+commit 926c43b36aadeafa2df636911632edf316dfc1a8
+Author: Author 1 [3ff1f2]
+Date:   2026-07-28 19:09:00 +0800
+
+    feat!: coding 与 dig 落地，栈收敛为四技能工作环
+    
+    shaping（造之前）→ coding（造）→ dig（坏了）→ snapshot（停下）。
+    7 收到 4，test-first、best-practices、inversion、first-principles 四个
+    技能删除，figure-out 改名 dig。
+    
+    coding 是分派流程不是恒定流程（codex 抓到的逻辑矛盾：纯重构写不出会
+    失败的行为测试）：新行为与原因已知的 bug 走失败清单红绿重构，纯重构
+    走绿到绿不制造人为红灯，写法问答核实权威源后答，原因未知交 dig。
+    test-first 的两道门原样继承（先有红测试、亲眼看它红并贴出红输出），
+    补上它一直缺的 refactor 步。best-practices 的核实与纠正纪律进 plan 与
+    实现。refactor 之后加对抗式 review：吸收 rules/review-lenses.md 的
+    立场与三透镜，有子 agent 时交给没写过这份 diff 的新上下文。plan 软
+    引用 shaping：装了就把方案级 plan 交给它，拿 spec 回来直接进 red。
+    
+    dig 保持根因纪律原样（它的第 2、3 步本来就叫第一性引擎和逆向引擎，
+    吸收早已发生）。新增三样：反复失败是入场信号（承 best-practices），
+    修复落地前问这个修法在什么条件下会白改（承 inversion 的 premortem），
+    原因已知归 coding 的边界一句话。产物扶正：diagnosis.md 改名 issue.md
+    升为正式交付物，补齐四技能产物对称。
+    
+    豁免按风险不按次数：数据迁移跑一次也能毁数据，照走全循环。静默退出
+    是第二道保险，description 排除条款照 AGENTS 纪律写全。
+    
+    evals 按能力去向迁移不删除：test-first 的行为评测整体进 evals/coding
+    当回归合同（对抗性动机设定保留），best-practices 夹具拆给 coding 与
+    dig，inversion 与 first-principles 场景级分诊（个人 premortem 迁
+    opc-founder，卡在照抄重建迁 shaping），其余随 git 历史退役。
+    
+    夹具写好未跑。清单、README 双语、AGENTS 同步，~/.agents/skills 已
+    重新部署。
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f68bfd4..0261d97 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,7 +5,7 @@
+ This repository (`liustack/liustack`) has three overlapping identities:
+ 
+ 1. **GitHub profile repository** — `README.md` (and `README.zh-CN.md`) render on the GitHub profile page at [github.com/liustack](https://github.com/liustack). Keep it concise and professional.
+-2. **The liustack skill stack** — `skills/` is the product core: a set of agent skills (shaping unformed intent into specs and designs, first principles, inversion, root-cause diagnosis, test-first, verify-before-answering discipline, task-state snapshots) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
++2. **The liustack skill stack** — `skills/` is the product core: a four-skill work loop (shaping unformed intent into specs and designs, coding discipline from plan through review, root-cause digging, task-state snapshots) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
+ 3. **Shared resources hub** — `scripts/`, `docs/`, and `rules/` collect reusable scripts, docs, and agent rules shared across all repositories.
+ 
+ ## Directory Structure
+
+commit 449ee5cf389fff359863fb86fb4046a1732c4ac6
+Author: Author 1 [3ff1f2]
+Date:   2026-07-28 16:49:15 +0800
+
+    feat!: shaping 落地，muse、deep-thought、spec-out 三合一
+    
+    按 .issues/2026-07-27-spec-out-lightweight-brainstorming/design.md 第四版
+    实现。shaping 把没成形的意图收敛成能行动的东西，方式是排除：每轮排除
+    交付物的一部分可能，直到剩下的小到可以直接做。
+    
+    结构上它是 brainstorming 和 grill-me 的综合体，轻在按缺口付费不按流程
+    付费：发散和拷问是缺口堵住才调的算子（开/关/切），不是每个请求都走的
+    阶段。层级表是读数不是路线，材料在 4 级缺口在 1 级就先补 1 级，从 3 级
+    进来只剩两步，这本身就是轻量模式，不另设轻重档。
+    
+    SKILL.md 84 行，对照 codex 第三版实现的 316 行。三条工作规则加一条
+    控制律承重，第三版那 14 条红线、24 条迁移门大半是它们的推论，不再
+    单独立规。用词按「过程名/框定词」标准：透镜问句直接给原句，生造的
+    测试名（task-owned promise axis、noun-swap test 等）全部还原成白话
+    指令。
+    
+    范围：只塑造工作产物（spec、方案、候选、产品取舍），不塑造人。人生
+    职业判断出栈，去向是全局 rules 与 opcstack（挂 roadmap 未写）。这条
+    边界同时消掉了第三版 description 里两套触发制度并存的结构。
+    
+    references 三份：ideation 承接 muse 的疆域划分与同族去重，judging
+    承接 deep-thought 的判断纪律（以 codex 版为底精简），publish 沿用
+    spec-out。bias-firewall 与 mental-models 的 stub 删除。
+    
+    evals：旧三技能的夹具目录删除（git 历史留底），known-defects 改挂
+    shaping 的 judging 路径（编造事实是模型层发现，随判断纪律迁移）。
+    trigger 夹具按 v4 范围重写（12 正 12 负，人生判断、省察直觉、说服
+    客户全在负侧），duel 的判断人格场景换成此前无覆盖的 3→4 拷问场景，
+    legacy 对照删掉 deep-thought 臂。夹具写好未跑，跑需批准。
+    
+    栈从 9 技能收到 7。清单、README 双语、AGENTS、philosophy 同步，
+    交叉引用清零，~/.agents/skills 已重新部署。
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 05bceb5..f68bfd4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,7 +5,7 @@
+ This repository (`liustack/liustack`) has three overlapping identities:
+ 
+ 1. **GitHub profile repository** — `README.md` (and `README.zh-CN.md`) render on the GitHub profile page at [github.com/liustack](https://github.com/liustack). Keep it concise and professional.
+-2. **The liustack skill stack** — `skills/` is the product core: a set of agent skills (Socratic thinking partner with the mental-model lattice, first principles, inversion, root-cause diagnosis, ideation, requirements clarifying, test-first, verify-before-answering discipline, task-state snapshots) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
++2. **The liustack skill stack** — `skills/` is the product core: a set of agent skills (shaping unformed intent into specs and designs, first principles, inversion, root-cause diagnosis, test-first, verify-before-answering discipline, task-state snapshots) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
+ 3. **Shared resources hub** — `scripts/`, `docs/`, and `rules/` collect reusable scripts, docs, and agent rules shared across all repositories.
+ 
+ ## Directory Structure
+@@ -36,7 +36,7 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - `skills/` follows the standard skill format: each skill is a directory with a `SKILL.md` and optional `references/` folder.
+ - Skill `description` fields must be lean and keyword-first: harnesses inject every installed skill's description into context (Claude Code caps the whole listing at ~1% of the context window and truncates long entries), so the opening clause must carry the trigger keywords.
+ - Triggering discipline for descriptions: state what the skill is + when to use + how it differs from neighboring skills, add an explicit exclusion clause ("Do not trigger for…") when the positive triggers are broad, never use moral imperatives (MUST/ALWAYS — they cause both over- and under-triggering), and one trigger per branch (do not restate the same scenario in synonyms — it wastes the listing budget).
+-- Invocation control for all skills: none. The description wording is the guard. `spec-out` used to carry `disable-model-invocation: true` plus a Codex `allow_implicit_invocation: false`, on the reasoning that uninvited grilling harms a conversation. Both were removed once it became clear the lock also blocked the case it was built for: someone dictating by voice, or describing a half-formed requirement in ordinary words, never types a slash command. A skill whose arrival can be unwelcome handles that in its own body, by asking in one line before it starts, and dropping it for that thread if the answer is no. That is a behaviour, not a config.
++- Invocation control for all skills: none. The description wording is the first guard. `shaping` has a broad but asymmetric surface: product and feature definition may trigger from ordinary wording, while general life or career judgment requires an explicit thinking-partner summons. Because a mistaken load can turn into unwanted questioning, its body starts with a silent gate. A clear mismatch completes the original request without announcing the gate, asking a diagnostic question, or creating a file.
+ - Testing layout: deterministic code tests (for scripts/) go in `tests/` once such code exists. Model-behavior evals live in repo-level `evals/<skill-name>/` (author-side, official skill-creator schema) — never inside `skills/`, so installs stay clean. Run `scripts/check-skills.sh` and `scripts/check-contract.sh` before committing skill or manifest changes.
+ - Language regime: skill bodies, references, and docs are written in English (the authoritative version) with a `.zh-CN.md` translation alongside. Skill descriptions are English-framed: the capability sentence and the exclusion clause are written once, in English, and Chinese appears only as trigger words a user would actually type. They are the trigger surface, not a translated document, so restating the same sentence in both languages buys no extra coverage and spends a listing budget capped at ~1% of the context window. Cross-references and the docs index point at English files only, and authoritative files carry no language links (translations link back to them).
+ - Working drafts (designs, plans, ideation output, diagnosis logs, research notes) go in `.issues/<YYYY-MM-DD-topic>/` (gitignored via `.git/info/exclude`), organized by task, not by type.
+
+commit d85dcc18c663602e664cfab6711ccfcee442810f
+Author: Author 1 [3ff1f2]
+Date:   2026-07-27 04:09:04 +0800
+
+    refactor!: socrates 改名 deep-thought，clarify 改名 spec-out，铁律换掉
+    
+    改名的理由是同一件事的两面。skill 是 agent 的一项能力，不是一个人格，
+    而栈里另外七个都是功能名，socrates 是唯一的人名。clarify 的主语则是
+    模糊的，它可以读成 agent 澄清自己的理解，而实际动作是引导用户把模糊
+    的东西变确定，方向反了。spec-out 是英文里的常用短语动词，跟 figure-out
+    同构，主语和产出物都对得上。
+    
+    但真正要紧的是铁律那条。查下来它在项目里从来没写过理由：philosophy
+    没有，正文只说是什么不说为什么，git 追到最早一批也没有单独论证。最
+    可能的来源是名字本身——苏格拉底的助产术只提问不给答案，技能叫这个名，
+    行为就照着人设走。
+    
+    于是今天做的一堆事全是在补同一个坑：先给能给的要反复强化、一条只有
+    问题的回复什么都没服务到、primary_question 和 no_barrage 两个检查、
+    纯交付请求三跑三负、压力之下要把选择顶回去。六件事都在对抗提问式默认。
+    
+    铁律换成：有依据就给判断，并说清它靠什么成立。不许做的是把猜测打扮
+    成结论；定不下来时说清缺什么，而不是拿「这是你的选择」把球踢回去，
+    那是用原则包装无知。有些事确实不该由它定，但原因是它手上没有那些
+    东西，不是「不许定」。
+    
+    verdict_sentence 检查随之变成 ungrounded_verdict：从测姿态改成测诚实，
+    判断带着依据不算失败，那是本职。
+    
+    改名波及目录、frontmatter、斜杠命令、两个 marketplace、README 中英、
+    evals 目录、philosophy、AGENTS.md 和三个技能的交叉引用。「找苏格拉底」
+    和 socratic questioning 两条召唤语一并删除，它们是名字的衍生。
+    
+    双裁判验证：deep-thought 12/12 正例、18/18 和 16/18 负例；spec-out
+    16/16 正例、13/14 和 14/14 负例。无双裁判共同 miss。
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9e5cceb..05bceb5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -36,7 +36,7 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - `skills/` follows the standard skill format: each skill is a directory with a `SKILL.md` and optional `references/` folder.
+ - Skill `description` fields must be lean and keyword-first: harnesses inject every installed skill's description into context (Claude Code caps the whole listing at ~1% of the context window and truncates long entries), so the opening clause must carry the trigger keywords.
+ - Triggering discipline for descriptions: state what the skill is + when to use + how it differs from neighboring skills, add an explicit exclusion clause ("Do not trigger for…") when the positive triggers are broad, never use moral imperatives (MUST/ALWAYS — they cause both over- and under-triggering), and one trigger per branch (do not restate the same scenario in synonyms — it wastes the listing budget).
+-- Invocation control for all skills: none. The description wording is the guard. `clarify` used to carry `disable-model-invocation: true` plus a Codex `allow_implicit_invocation: false`, on the reasoning that uninvited grilling harms a conversation. Both were removed once it became clear the lock also blocked the case it was built for: someone dictating by voice, or describing a half-formed requirement in ordinary words, never types a slash command. A skill whose arrival can be unwelcome handles that in its own body, by asking in one line before it starts, and dropping it for that thread if the answer is no. That is a behaviour, not a config.
++- Invocation control for all skills: none. The description wording is the guard. `spec-out` used to carry `disable-model-invocation: true` plus a Codex `allow_implicit_invocation: false`, on the reasoning that uninvited grilling harms a conversation. Both were removed once it became clear the lock also blocked the case it was built for: someone dictating by voice, or describing a half-formed requirement in ordinary words, never types a slash command. A skill whose arrival can be unwelcome handles that in its own body, by asking in one line before it starts, and dropping it for that thread if the answer is no. That is a behaviour, not a config.
+ - Testing layout: deterministic code tests (for scripts/) go in `tests/` once such code exists. Model-behavior evals live in repo-level `evals/<skill-name>/` (author-side, official skill-creator schema) — never inside `skills/`, so installs stay clean. Run `scripts/check-skills.sh` and `scripts/check-contract.sh` before committing skill or manifest changes.
+ - Language regime: skill bodies, references, and docs are written in English (the authoritative version) with a `.zh-CN.md` translation alongside. Skill descriptions are English-framed: the capability sentence and the exclusion clause are written once, in English, and Chinese appears only as trigger words a user would actually type. They are the trigger surface, not a translated document, so restating the same sentence in both languages buys no extra coverage and spends a listing budget capped at ~1% of the context window. Cross-references and the docs index point at English files only, and authoritative files carry no language links (translations link back to them).
+ - Working drafts (designs, plans, ideation output, diagnosis logs, research notes) go in `.issues/<YYYY-MM-DD-topic>/` (gitignored via `.git/info/exclude`), organized by task, not by type.
+
+commit a00e8ff73778933ec5158bef67f88eff8eddc98b
+Author: Author 1 [3ff1f2]
+Date:   2026-07-27 03:39:08 +0800
+
+    feat(clarify)!: 解除调用锁，改成到场后先问一句
+    
+    锁挡住的正是它要服务的场景：语音口述的人、用日常话描述半成型需求的人，
+    都不会打斜杠命令。双重保护（Claude Code 的 disable-model-invocation
+    加 Codex 的 allow_implicit_invocation: false）一并解除，agents 目录
+    随之删除，它当初存在的唯一理由就是那条 policy，其余八个技能都没有。
+    
+    代价用行为兜住，不用配置：被点名就直接开始，被一句普通请求的措辞卷
+    进来就先用一句话问要不要走，说不要就放下且同一段对话不再提。对一个
+    只想听个意见的人展开拷问，比不出现更糟。
+    
+    description 加六个词：需求澄清、讨论一下这个需求、给我出个方案、
+    技术选型、这个功能有没有必要、值不值得做。「你怎么看」没加，它不携带
+    任何意图，只表示想听意见，今晚 socrates 那边刚验证过意图越宽越误触发。
+    
+    同时补排除条款，自动触发之后没有它就是裸奔：人生与职业的判断归
+    socrates，spec 已定的纯执行不归这里，开放式发散归 muse。
+    
+    夹具从 20 条扩到 30 条，双裁判 16/16 正例加 14/14 负例。最要紧的边界
+    守住了：「这个功能值不值得做」触发，「换到这家公司值不值得」不触发。
+    
+    AGENTS.md 那条纪律改写：调用控制全栈归零，会不受欢迎的技能在自己正文
+    里处理，那是行为不是配置。
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 501dc08..9e5cceb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -36,7 +36,7 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - `skills/` follows the standard skill format: each skill is a directory with a `SKILL.md` and optional `references/` folder.
+ - Skill `description` fields must be lean and keyword-first: harnesses inject every installed skill's description into context (Claude Code caps the whole listing at ~1% of the context window and truncates long entries), so the opening clause must carry the trigger keywords.
+ - Triggering discipline for descriptions: state what the skill is + when to use + how it differs from neighboring skills, add an explicit exclusion clause ("Do not trigger for…") when the positive triggers are broad, never use moral imperatives (MUST/ALWAYS — they cause both over- and under-triggering), and one trigger per branch (do not restate the same scenario in synonyms — it wastes the listing budget).
+-- Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently only `clarify` qualifies. Do not extend this to ordinary skills.
++- Invocation control for all skills: none. The description wording is the guard. `clarify` used to carry `disable-model-invocation: true` plus a Codex `allow_implicit_invocation: false`, on the reasoning that uninvited grilling harms a conversation. Both were removed once it became clear the lock also blocked the case it was built for: someone dictating by voice, or describing a half-formed requirement in ordinary words, never types a slash command. A skill whose arrival can be unwelcome handles that in its own body, by asking in one line before it starts, and dropping it for that thread if the answer is no. That is a behaviour, not a config.
+ - Testing layout: deterministic code tests (for scripts/) go in `tests/` once such code exists. Model-behavior evals live in repo-level `evals/<skill-name>/` (author-side, official skill-creator schema) — never inside `skills/`, so installs stay clean. Run `scripts/check-skills.sh` and `scripts/check-contract.sh` before committing skill or manifest changes.
+ - Language regime: skill bodies, references, and docs are written in English (the authoritative version) with a `.zh-CN.md` translation alongside. Skill descriptions are English-framed: the capability sentence and the exclusion clause are written once, in English, and Chinese appears only as trigger words a user would actually type. They are the trigger surface, not a translated document, so restating the same sentence in both languages buys no extra coverage and spends a listing budget capped at ~1% of the context window. Cross-references and the docs index point at English files only, and authoritative files carry no language links (translations link back to them).
+ - Working drafts (designs, plans, ideation output, diagnosis logs, research notes) go in `.issues/<YYYY-MM-DD-topic>/` (gitignored via `.git/info/exclude`), organized by task, not by type.
+
+commit bdc80dd81a6e3f91936505f1eae4023f9cade4ef
+Author: Author 1 [3ff1f2]
+Date:   2026-07-26 23:26:33 +0800
+
+    refactor(skills)!: 九个 description 统一改英文骨架
+    
+    AGENTS.md 那条语言制原本只写「descriptions stay bilingual」，这句
+    笼统的话让九个 description 全长成了中英逐句对译。改精确：能力陈述和
+    排除条款用英文写一遍，中文只留用户真会打出来的触发词。理由是 listing
+    预算被硬砍在上下文的 1%，而同一句话说两遍不增加任何召唤覆盖。
+    
+    七个技能合计 3611 到 3134 字节。中文独有的信息没丢，都并进英文了
+    （clarify 的可发布到 Issue/PR、figure-out 的找到根因才动手修、
+    test-first 的两道门槛、snapshot 的信决策验事实、muse 的按互斥疆域
+    探索）。muse 顺带补了「起个名」这个最常见的口语召唤。
+    
+    check-skills 抓到 test-first 新写的句子里有未加引号的 ': '，会让严格
+    YAML 解析器断掉，已改成句号。
+    
+    另修 trigger-judge 的显示 bug：正负例分母写死 10，socrates 夹具扩到
+    14 条负例后显示成 14/10。
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3f79023..501dc08 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -38,6 +38,6 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - Triggering discipline for descriptions: state what the skill is + when to use + how it differs from neighboring skills, add an explicit exclusion clause ("Do not trigger for…") when the positive triggers are broad, never use moral imperatives (MUST/ALWAYS — they cause both over- and under-triggering), and one trigger per branch (do not restate the same scenario in synonyms — it wastes the listing budget).
+ - Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently only `clarify` qualifies. Do not extend this to ordinary skills.
+ - Testing layout: deterministic code tests (for scripts/) go in `tests/` once such code exists. Model-behavior evals live in repo-level `evals/<skill-name>/` (author-side, official skill-creator schema) — never inside `skills/`, so installs stay clean. Run `scripts/check-skills.sh` and `scripts/check-contract.sh` before committing skill or manifest changes.
+-- Language regime: skill bodies, references, and docs are written in English (the authoritative version) with a `.zh-CN.md` translation alongside. Skill descriptions stay bilingual — they are the trigger surface. Cross-references and the docs index point at English files only, and authoritative files carry no language links (translations link back to them).
++- Language regime: skill bodies, references, and docs are written in English (the authoritative version) with a `.zh-CN.md` translation alongside. Skill descriptions are English-framed: the capability sentence and the exclusion clause are written once, in English, and Chinese appears only as trigger words a user would actually type. They are the trigger surface, not a translated document, so restating the same sentence in both languages buys no extra coverage and spends a listing budget capped at ~1% of the context window. Cross-references and the docs index point at English files only, and authoritative files carry no language links (translations link back to them).
+ - Working drafts (designs, plans, ideation output, diagnosis logs, research notes) go in `.issues/<YYYY-MM-DD-topic>/` (gitignored via `.git/info/exclude`), organized by task, not by type.
+ - When adding new shared resources, place them in the appropriate directory and keep naming consistent.
+
+commit e2b7ae23db35104027612ca47035e313155899bb
+Author: Author 1 [3ff1f2]
+Date:   2026-07-26 04:22:50 +0800
+
+    feat(socrates)!: open natural-language summons, retire the register jargon
+    
+    Two rulings from the owner. First, manual-only locked out everyone
+    who talks instead of types slashes: voice-input users physically
+    cannot say a slash command, and the old flag deadened even the
+    explicit phrase 'find me Socrates'. The flag and the Codex policy
+    file are gone. Strictness lives in the description instead: every
+    trigger phrase carries the persona's name or one of its distinctive
+    verbs, and the dual-judge fixture already proved that boundary at
+    40/40. Second, 'file a record' and 'backfill' were courtroom and
+    construction talk for what normal people call writing a decision down
+    and looking back at it. Purged in both languages, and the banned-term
+    list now holds the two words. The plain-language rule gains the
+    lesson: borrowed register is jargon too.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6555908..3f79023 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -36,7 +36,7 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - `skills/` follows the standard skill format: each skill is a directory with a `SKILL.md` and optional `references/` folder.
+ - Skill `description` fields must be lean and keyword-first: harnesses inject every installed skill's description into context (Claude Code caps the whole listing at ~1% of the context window and truncates long entries), so the opening clause must carry the trigger keywords.
+ - Triggering discipline for descriptions: state what the skill is + when to use + how it differs from neighboring skills, add an explicit exclusion clause ("Do not trigger for…") when the positive triggers are broad, never use moral imperatives (MUST/ALWAYS — they cause both over- and under-triggering), and one trigger per branch (do not restate the same scenario in synonyms — it wastes the listing budget).
+-- Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently `clarify` and `socrates` qualify. Do not extend this to ordinary skills.
++- Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently only `clarify` qualifies. Do not extend this to ordinary skills.
+ - Testing layout: deterministic code tests (for scripts/) go in `tests/` once such code exists. Model-behavior evals live in repo-level `evals/<skill-name>/` (author-side, official skill-creator schema) — never inside `skills/`, so installs stay clean. Run `scripts/check-skills.sh` and `scripts/check-contract.sh` before committing skill or manifest changes.
+ - Language regime: skill bodies, references, and docs are written in English (the authoritative version) with a `.zh-CN.md` translation alongside. Skill descriptions stay bilingual — they are the trigger surface. Cross-references and the docs index point at English files only, and authoritative files carry no language links (translations link back to them).
+ - Working drafts (designs, plans, ideation output, diagnosis logs, research notes) go in `.issues/<YYYY-MM-DD-topic>/` (gitignored via `.git/info/exclude`), organized by task, not by type.
+
+commit b5f4f42ace8b60d3fa0391aee23f98ee072865ab
+Author: Author 1 [3ff1f2]
+Date:   2026-07-26 01:03:11 +0800
+
+    fix(skills)!: rename brainstorm to muse to escape semantic pollution
+    
+    superpowers redefined brainstorming as pre-implementation requirements
+    exploration for an audience of hundreds of thousands, and the word now
+    routes wrong in exactly the heads this stack targets (live evidence:
+    an agent carrying both definitions blurred them in one session). Two
+    naming rounds across seven territories and 26 candidates settled on
+    muse: summoning the muse is the millennia-old ritual for requesting
+    inspiration, the name explains the job by itself, and it pairs with
+    socrates as the family's second Greek figure, the examiner and the
+    inspirer. The description keeps brainstorm as a trigger word: the
+    request is still served, only the directory name moves out of the
+    polluted zone.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 549743f..6555908 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -39,5 +39,5 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently `clarify` and `socrates` qualify. Do not extend this to ordinary skills.
+ - Testing layout: deterministic code tests (for scripts/) go in `tests/` once such code exists. Model-behavior evals live in repo-level `evals/<skill-name>/` (author-side, official skill-creator schema) — never inside `skills/`, so installs stay clean. Run `scripts/check-skills.sh` and `scripts/check-contract.sh` before committing skill or manifest changes.
+ - Language regime: skill bodies, references, and docs are written in English (the authoritative version) with a `.zh-CN.md` translation alongside. Skill descriptions stay bilingual — they are the trigger surface. Cross-references and the docs index point at English files only, and authoritative files carry no language links (translations link back to them).
+-- Working drafts (designs, plans, brainstorm output, diagnosis logs, research notes) go in `.issues/<YYYY-MM-DD-topic>/` (gitignored via `.git/info/exclude`), organized by task, not by type.
++- Working drafts (designs, plans, ideation output, diagnosis logs, research notes) go in `.issues/<YYYY-MM-DD-topic>/` (gitignored via `.git/info/exclude`), organized by task, not by type.
+ - When adding new shared resources, place them in the appropriate directory and keep naming consistent.
+
+commit 0ad283d8c68035ad616f51586f7c9a4c5a9aa485
+Author: Author 1 [3ff1f2]
+Date:   2026-07-26 00:26:41 +0800
+
+    feat!: English-first skill bodies with zh-CN twins, dash-free prose, privacy gate
+    
+    One campaign, three fronts:
+    
+    Language regime. All nine skill bodies and four reference docs are now
+    written in English (the authoritative version) with a .zh-CN.md
+    translation alongside, README-style. Descriptions stay bilingual (they
+    are the trigger surface). check-skills.sh now requires every document
+    to have its translation twin and rejects orphans.
+    
+    Punctuation. Dashes join semicolons on the banned list for prose
+    (rules/punctuation.md): the em dash is the best-known tell of
+    machine-written text. check-style.sh detects them mechanically, and
+    415 existing instances were rewritten by context into commas, periods,
+    colons, or parentheses. Four descriptions that picked up an ASCII
+    colon-space in the sweep were re-fixed to keep strict YAML parsers
+    happy.
+    
+    Hard gates. clarify ships scripts/check-publish.py: before the publish
+    preview, it catches leaked .issues/ paths, local absolute paths,
+    verbatim draft lines, and missing template sections, and warns when
+    the target repo is public. The gate runs before the human, never
+    instead of the human. docs/style-contagion.md records the pattern:
+    judgment finds, scripts keep.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index cfafd47..549743f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -38,5 +38,6 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - Triggering discipline for descriptions: state what the skill is + when to use + how it differs from neighboring skills, add an explicit exclusion clause ("Do not trigger for…") when the positive triggers are broad, never use moral imperatives (MUST/ALWAYS — they cause both over- and under-triggering), and one trigger per branch (do not restate the same scenario in synonyms — it wastes the listing budget).
+ - Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently `clarify` and `socrates` qualify. Do not extend this to ordinary skills.
+ - Testing layout: deterministic code tests (for scripts/) go in `tests/` once such code exists. Model-behavior evals live in repo-level `evals/<skill-name>/` (author-side, official skill-creator schema) — never inside `skills/`, so installs stay clean. Run `scripts/check-skills.sh` and `scripts/check-contract.sh` before committing skill or manifest changes.
++- Language regime: skill bodies, references, and docs are written in English (the authoritative version) with a `.zh-CN.md` translation alongside. Skill descriptions stay bilingual — they are the trigger surface. Cross-references and the docs index point at English files only, and authoritative files carry no language links (translations link back to them).
+ - Working drafts (designs, plans, brainstorm output, diagnosis logs, research notes) go in `.issues/<YYYY-MM-DD-topic>/` (gitignored via `.git/info/exclude`), organized by task, not by type.
+ - When adding new shared resources, place them in the appropriate directory and keep naming consistent.
+
+commit 3b7adf0dcb815cfb261ae6de90c5f5e931c40f58
+Author: Author 1 [3ff1f2]
+Date:   2026-07-25 18:10:55 +0800
+
+    feat(skills)!: rebirth thinking as socrates, a summon-only Socratic partner
+    
+    The old name and description named a faculty and listed inventory.
+    Worse, a job-noun rename (decision) would read as the agent deciding
+    for the user — thinking support is the one place in the family where
+    the relationship frame beats the job frame, and the stack's own
+    Stoic L1 says judgment stays with the user.
+    
+    socrates midwifes: one question at a time, mirror before advising,
+    deliver facts, options, and costs — never the verdict. It absorbs the
+    dead decide skill's legacy as decision records: file predictions and
+    excluded biases at decision time in .issues/<date-topic>/decision.md,
+    backfill in review asking judgment-or-luck. Summon-only via /socrates
+    (disable-model-invocation plus Codex openai.yaml), the ask-matt
+    precedent: personas do not barge in uninvited.
+    
+    The lattice, firewalls, and phase stack stay as the internal toolkit.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 445d383..cfafd47 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,7 +5,7 @@
+ This repository (`liustack/liustack`) has three overlapping identities:
+ 
+ 1. **GitHub profile repository** — `README.md` (and `README.zh-CN.md`) render on the GitHub profile page at [github.com/liustack](https://github.com/liustack). Keep it concise and professional.
+-2. **The liustack skill stack** — `skills/` is the product core: a set of agent skills (mental-model lattice, first principles, inversion, root-cause diagnosis, ideation, requirements clarifying, test-first, verify-before-answering discipline, task-state snapshots) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
++2. **The liustack skill stack** — `skills/` is the product core: a set of agent skills (Socratic thinking partner with the mental-model lattice, first principles, inversion, root-cause diagnosis, ideation, requirements clarifying, test-first, verify-before-answering discipline, task-state snapshots) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
+ 3. **Shared resources hub** — `scripts/`, `docs/`, and `rules/` collect reusable scripts, docs, and agent rules shared across all repositories.
+ 
+ ## Directory Structure
+@@ -36,7 +36,7 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - `skills/` follows the standard skill format: each skill is a directory with a `SKILL.md` and optional `references/` folder.
+ - Skill `description` fields must be lean and keyword-first: harnesses inject every installed skill's description into context (Claude Code caps the whole listing at ~1% of the context window and truncates long entries), so the opening clause must carry the trigger keywords.
+ - Triggering discipline for descriptions: state what the skill is + when to use + how it differs from neighboring skills, add an explicit exclusion clause ("Do not trigger for…") when the positive triggers are broad, never use moral imperatives (MUST/ALWAYS — they cause both over- and under-triggering), and one trigger per branch (do not restate the same scenario in synonyms — it wastes the listing budget).
+-- Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently only `clarify` qualifies. Do not extend this to ordinary skills.
++- Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently `clarify` and `socrates` qualify. Do not extend this to ordinary skills.
+ - Testing layout: deterministic code tests (for scripts/) go in `tests/` once such code exists. Model-behavior evals live in repo-level `evals/<skill-name>/` (author-side, official skill-creator schema) — never inside `skills/`, so installs stay clean. Run `scripts/check-skills.sh` and `scripts/check-contract.sh` before committing skill or manifest changes.
+ - Working drafts (designs, plans, brainstorm output, diagnosis logs, research notes) go in `.issues/<YYYY-MM-DD-topic>/` (gitignored via `.git/info/exclude`), organized by task, not by type.
+ - When adding new shared resources, place them in the appropriate directory and keep naming consistent.
+
+commit eb3b9dbc7be7042ff7d888b2d25ec0e5fa52d404
+Author: Author 1 [3ff1f2]
+Date:   2026-07-25 16:31:57 +0800
+
+    fix(skills)!: rename handoff to snapshot to dodge an ecosystem collision
+    
+    mattpocock/skills (187K stars, the ecosystem's largest skill repo)
+    ships a same-named, same-niche handoff skill with 436K installs and a
+    claude-handoff variant in progress — npx installs land both at
+    ~/.agents/skills/handoff, so the directories are mutually exclusive
+    for a heavily overlapping audience. Same situation and remedy as the
+    earlier tdd -> test-first rename.
+    
+    snapshot is clean across the big repos and names the design more
+    accurately: a resumable state archive with a restore protocol, not
+    just the act of handing over. The description keeps handoff as a
+    trigger word and adds exclusions for jest/vitest test snapshots and
+    VM/database snapshots.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bb5aca4..445d383 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,7 +5,7 @@
+ This repository (`liustack/liustack`) has three overlapping identities:
+ 
+ 1. **GitHub profile repository** — `README.md` (and `README.zh-CN.md`) render on the GitHub profile page at [github.com/liustack](https://github.com/liustack). Keep it concise and professional.
+-2. **The liustack skill stack** — `skills/` is the product core: a set of agent skills (mental-model lattice, first principles, inversion, root-cause diagnosis, ideation, requirements clarifying, test-first, verify-before-answering discipline, session handoff) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
++2. **The liustack skill stack** — `skills/` is the product core: a set of agent skills (mental-model lattice, first principles, inversion, root-cause diagnosis, ideation, requirements clarifying, test-first, verify-before-answering discipline, task-state snapshots) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
+ 3. **Shared resources hub** — `scripts/`, `docs/`, and `rules/` collect reusable scripts, docs, and agent rules shared across all repositories.
+ 
+ ## Directory Structure
+
+commit fe2e5ab3c783bb0b4a8f4550c1724936205fa793
+Author: Author 1 [3ff1f2]
+Date:   2026-07-25 16:18:28 +0800
+
+    feat(skills): add handoff — resumable task-state snapshots
+    
+    Platform re-assessment confirmed the gap: auto-compact keeps its
+    product in-context, auto memory is scoped to generic learnings by
+    design, and resume replays without distilling. What none of them do is
+    a structured task snapshot any downstream (fresh session, another
+    tool, another person's agent) can resume from.
+    
+    Write side: five sections ordered by what a fresh session needs —
+    goal, settled decisions with rationale, verified state, next steps
+    and blockers, scene pointers — into .issues/<date-topic>/handoff.md.
+    Restore side: inherit decisions, re-verify facts against the repo.
+    Trigger fixture included (10 should + 10 should-not).
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 32698f9..bb5aca4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,7 +5,7 @@
+ This repository (`liustack/liustack`) has three overlapping identities:
+ 
+ 1. **GitHub profile repository** — `README.md` (and `README.zh-CN.md`) render on the GitHub profile page at [github.com/liustack](https://github.com/liustack). Keep it concise and professional.
+-2. **The liustack skill stack** — `skills/` is the product core: a set of agent skills (mental-model lattice, first principles, inversion, root-cause diagnosis, ideation, requirements clarifying, test-first, verify-before-answering discipline) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
++2. **The liustack skill stack** — `skills/` is the product core: a set of agent skills (mental-model lattice, first principles, inversion, root-cause diagnosis, ideation, requirements clarifying, test-first, verify-before-answering discipline, session handoff) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
+ 3. **Shared resources hub** — `scripts/`, `docs/`, and `rules/` collect reusable scripts, docs, and agent rules shared across all repositories.
+ 
+ ## Directory Structure
+
+commit c6ec0125e9c10147b76e070281b57259f4e5f54f
+Author: Author 1 [3ff1f2]
+Date:   2026-07-25 16:17:56 +0800
+
+    docs: refresh stale skill enumeration in AGENTS.md
+    
+    The overview still listed systems thinking (dissolved into the lattice
+    and figure-out) and deep review (demoted to rules/review-lenses.md),
+    and missed figure-out and brainstorm.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2f7363f..32698f9 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,7 +5,7 @@
+ This repository (`liustack/liustack`) has three overlapping identities:
+ 
+ 1. **GitHub profile repository** — `README.md` (and `README.zh-CN.md`) render on the GitHub profile page at [github.com/liustack](https://github.com/liustack). Keep it concise and professional.
+-2. **The liustack skill stack** — `skills/` is the product core: a set of agent skills (mental-model lattice, first principles, inversion, systems thinking, requirements clarifying, test-first, deep review, verify-before-answering discipline) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
++2. **The liustack skill stack** — `skills/` is the product core: a set of agent skills (mental-model lattice, first principles, inversion, root-cause diagnosis, ideation, requirements clarifying, test-first, verify-before-answering discipline) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
+ 3. **Shared resources hub** — `scripts/`, `docs/`, and `rules/` collect reusable scripts, docs, and agent rules shared across all repositories.
+ 
+ ## Directory Structure
+
+commit b0fb6814b4e0a0d88ec88fdaae5d0a4b67b32be6
+Author: Author 1 [3ff1f2]
+Date:   2026-07-25 15:40:12 +0800
+
+    feat(skills): make .issues the working-draft home across the stack
+    
+    The task-directory convention clarify pioneered becomes a stack-wide
+    contract: brainstorm lands its full-protocol output so convergence and
+    review have something to cite, figure-out keeps a diagnosis log that
+    triples as the visible hypothesis list, the three-strike counter, and
+    resume-after-interruption memory, and best-practices names the drafts
+    directory as the home for findings that back a deliverable. AGENTS.md
+    states the convention.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 551dfa4..2f7363f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -38,4 +38,5 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - Triggering discipline for descriptions: state what the skill is + when to use + how it differs from neighboring skills, add an explicit exclusion clause ("Do not trigger for…") when the positive triggers are broad, never use moral imperatives (MUST/ALWAYS — they cause both over- and under-triggering), and one trigger per branch (do not restate the same scenario in synonyms — it wastes the listing budget).
+ - Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently only `clarify` qualifies. Do not extend this to ordinary skills.
+ - Testing layout: deterministic code tests (for scripts/) go in `tests/` once such code exists. Model-behavior evals live in repo-level `evals/<skill-name>/` (author-side, official skill-creator schema) — never inside `skills/`, so installs stay clean. Run `scripts/check-skills.sh` and `scripts/check-contract.sh` before committing skill or manifest changes.
++- Working drafts (designs, plans, brainstorm output, diagnosis logs, research notes) go in `.issues/<YYYY-MM-DD-topic>/` (gitignored via `.git/info/exclude`), organized by task, not by type.
+ - When adding new shared resources, place them in the appropriate directory and keep naming consistent.
+
+commit f2d53be63b1115ff8eedb40dc1caede2deb9725d
+Author: Author 1 [3ff1f2]
+Date:   2026-07-25 15:31:57 +0800
+
+    feat!: add figure-out, dissolve systems-thinking, codify evidence hierarchy
+    
+    figure-out ships as cross-domain root-cause diagnosis where each step
+    is driven by a named thinking engine turned into questions: hypothesis
+    generation decomposes the symptom into its necessary-condition chain,
+    evidence design is falsification-first and single-variable with
+    upstream data-flow tracing, root-cause declaration passes a bias
+    firewall, fixes carry a failing test and a second-order-effect check,
+    and three landed failed fixes force a stop plus a meta-root-cause
+    review of the missing guardrail. Peer mechanics absorbed from the
+    three incumbent debugging skills; five loopholes from a Haiku
+    pressure run closed, including making the hypothesis list a visible
+    deliverable rather than internal reasoning.
+    
+    systems-thinking dissolves: its diagnostic vocabulary moves into
+    figure-out, the model itself stays in the thinking lattice, and the
+    business-design half is earmarked for opcstack. Family verdicts per
+    the design session: decide is dropped, thinking is deferred for a
+    later review.
+    
+    best-practices gains the evidence-hierarchy section — survival in the
+    field outranks controlled tests, which outrank claims — and the new
+    docs/philosophy.md consolidates the stack's seven design principles.
+    
+    BREAKING CHANGE: the systems-thinking skill is removed.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c376454..551dfa4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -14,6 +14,7 @@ This repository (`liustack/liustack`) has three overlapping identities:
+ README.md          # GitHub profile page content
+ scripts/           # Shared utility scripts used across repos
+ skills/            # The liustack skill stack (product core)
++docs/philosophy.md # Design principles — read before designing or revising any skill
+ docs/              # Shared documentation and references
+ rules/             # Reusable agent rules — drop-ins for .claude/rules/, paste-able into AGENTS.md (see rules/README.md)
+ ```
+
+commit 22141abc18c19d203e42d57a7a62731b9369452c
+Author: Author 1 [3ff1f2]
+Date:   2026-07-25 02:57:31 +0800
+
+    feat!: drop the ls- prefix — common-word skill names
+    
+    The prefix collided with the Unix ls command and carried no meaning.
+    New names follow the naming principles agreed today: simple, common,
+    easy-to-spell words, avoiding hot-repo collisions. ls becomes the
+    liustack router, ls-think becomes thinking, ls-spec becomes clarify
+    (cross-domain, unlike the dev-flavored spec which also collides with
+    gstack), ls-tdd becomes test-first (tdd collides with mattpocock's
+    skill and would clash on disk), ls-review becomes deep-review (review
+    collides with gstack), and the mental-model trio drops the prefix
+    as-is. Inversion stays: it is Munger's own term. The graduation
+    metaphor is retired in favor of plain wording (定稿/发布), and
+    references/graduation.md becomes publish.md. Long-stale router
+    leftovers (ls-analyze mode parenthetical, row count) cleaned up.
+    
+    BREAKING CHANGE: all nine skill directories renamed. Reinstall via
+    npx -y skills add liustack/liustack.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c334430..c376454 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,7 +5,7 @@
+ This repository (`liustack/liustack`) has three overlapping identities:
+ 
+ 1. **GitHub profile repository** — `README.md` (and `README.zh-CN.md`) render on the GitHub profile page at [github.com/liustack](https://github.com/liustack). Keep it concise and professional.
+-2. **The liustack skill stack** — `skills/` is the product core: a set of `ls-*` agent skills (mental models, first-principles, inversion, systems thinking, business deconstruction, verify-before-answering discipline) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
++2. **The liustack skill stack** — `skills/` is the product core: a set of agent skills (mental-model lattice, first principles, inversion, systems thinking, requirements clarifying, test-first, deep review, verify-before-answering discipline) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
+ 3. **Shared resources hub** — `scripts/`, `docs/`, and `rules/` collect reusable scripts, docs, and agent rules shared across all repositories.
+ 
+ ## Directory Structure
+@@ -13,7 +13,7 @@ This repository (`liustack/liustack`) has three overlapping identities:
+ ```
+ README.md          # GitHub profile page content
+ scripts/           # Shared utility scripts used across repos
+-skills/            # The liustack skill stack (product core, ls-* skills)
++skills/            # The liustack skill stack (product core)
+ docs/              # Shared documentation and references
+ rules/             # Reusable agent rules — drop-ins for .claude/rules/, paste-able into AGENTS.md (see rules/README.md)
+ ```
+@@ -35,6 +35,6 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - `skills/` follows the standard skill format: each skill is a directory with a `SKILL.md` and optional `references/` folder.
+ - Skill `description` fields must be lean and keyword-first: harnesses inject every installed skill's description into context (Claude Code caps the whole listing at ~1% of the context window and truncates long entries), so the opening clause must carry the trigger keywords.
+ - Triggering discipline for descriptions: state what the skill is + when to use + how it differs from neighboring skills, add an explicit exclusion clause ("Do not trigger for…") when the positive triggers are broad, never use moral imperatives (MUST/ALWAYS — they cause both over- and under-triggering), and one trigger per branch (do not restate the same scenario in synonyms — it wastes the listing budget).
+-- Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently only `ls-spec` qualifies. Do not extend this to ordinary skills.
++- Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently only `clarify` qualifies. Do not extend this to ordinary skills.
+ - Testing layout: deterministic code tests (for scripts/) go in `tests/` once such code exists. Model-behavior evals live in repo-level `evals/<skill-name>/` (author-side, official skill-creator schema) — never inside `skills/`, so installs stay clean. Run `scripts/check-skills.sh` and `scripts/check-contract.sh` before committing skill or manifest changes.
+ - When adding new shared resources, place them in the appropriate directory and keep naming consistent.
+
+commit 5420b0f05da39cc4ff8ae2ceb781ff4dafa02aee
+Author: Author 1 [3ff1f2]
+Date:   2026-07-25 01:18:35 +0800
+
+    feat(ci): add contract check, CI workflow, and first eval case
+    
+    check-contract.sh verifies skills/ directories against all three
+    distribution manifests and repo-wide version consistency — mutation
+    tested (removing a manifest entry goes red). CI pins the Claude Code
+    CLI and runs plugin validate + structural + contract checks, following
+    the dbskill/solopreneur release-integrity pattern. evals/ holds
+    author-side behavior evals in the official skill-creator schema,
+    repo-level so installs stay clean; ls-tdd lazy-agent case with fixture
+    script is the seed.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c02fa79..c334430 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -36,4 +36,5 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - Skill `description` fields must be lean and keyword-first: harnesses inject every installed skill's description into context (Claude Code caps the whole listing at ~1% of the context window and truncates long entries), so the opening clause must carry the trigger keywords.
+ - Triggering discipline for descriptions: state what the skill is + when to use + how it differs from neighboring skills, add an explicit exclusion clause ("Do not trigger for…") when the positive triggers are broad, never use moral imperatives (MUST/ALWAYS — they cause both over- and under-triggering), and one trigger per branch (do not restate the same scenario in synonyms — it wastes the listing budget).
+ - Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently only `ls-spec` qualifies. Do not extend this to ordinary skills.
++- Testing layout: deterministic code tests (for scripts/) go in `tests/` once such code exists. Model-behavior evals live in repo-level `evals/<skill-name>/` (author-side, official skill-creator schema) — never inside `skills/`, so installs stay clean. Run `scripts/check-skills.sh` and `scripts/check-contract.sh` before committing skill or manifest changes.
+ - When adding new shared resources, place them in the appropriate directory and keep naming consistent.
+
+commit d688236078ec11376c8da578240653a52a3996f1
+Author: Author 1 [3ff1f2]
+Date:   2026-07-25 00:38:04 +0800
+
+    docs: apply triggering discipline to descriptions and conventions
+    
+    Evidence-backed response to the superpowers over-trigger failure mode:
+    exclusion clauses on ls-tdd (exception-channel scenarios) and the ls
+    router (plain engineering requests), and the triggering-discipline
+    convention in AGENTS.md — imperative-free wording, explicit exclusions
+    for broad triggers, one trigger per branch.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a7ea04b..c02fa79 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -34,5 +34,6 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - `scripts/` contains cross-repo utility scripts (e.g., automation, data fetching).
+ - `skills/` follows the standard skill format: each skill is a directory with a `SKILL.md` and optional `references/` folder.
+ - Skill `description` fields must be lean and keyword-first: harnesses inject every installed skill's description into context (Claude Code caps the whole listing at ~1% of the context window and truncates long entries), so the opening clause must carry the trigger keywords.
++- Triggering discipline for descriptions: state what the skill is + when to use + how it differs from neighboring skills, add an explicit exclusion clause ("Do not trigger for…") when the positive triggers are broad, never use moral imperatives (MUST/ALWAYS — they cause both over- and under-triggering), and one trigger per branch (do not restate the same scenario in synonyms — it wastes the listing budget).
+ - Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently only `ls-spec` qualifies. Do not extend this to ordinary skills.
+ - When adding new shared resources, place them in the appropriate directory and keep naming consistent.
+
+commit 09efae422c2a66b8848c515e5c09446eb558f5b7
+Author: Author 1 [3ff1f2]
+Date:   2026-07-25 00:22:32 +0800
+
+    feat(skills): restore ls-spec's Codex manual-only guard, scoped precisely
+    
+    Targeted protection, not a config matrix: only skills whose uninvited
+    activation actively harms the conversation (interview-style grilling)
+    get dual-harness invocation control. Empirically, Codex auto-invokes on
+    loose description matches, which would hijack a casual request into a
+    multi-round interrogation. AGENTS.md states the rule with its boundary:
+    currently ls-spec only, never ordinary skills.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 11a9d33..a7ea04b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -34,5 +34,5 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - `scripts/` contains cross-repo utility scripts (e.g., automation, data fetching).
+ - `skills/` follows the standard skill format: each skill is a directory with a `SKILL.md` and optional `references/` folder.
+ - Skill `description` fields must be lean and keyword-first: harnesses inject every installed skill's description into context (Claude Code caps the whole listing at ~1% of the context window and truncates long entries), so the opening clause must carry the trigger keywords.
+-- Manual-only skills set `disable-model-invocation: true` (Claude Code native; other harnesses ignore it). Do not add per-harness config files to replicate it — the cross-harness guard is the description wording itself ("Use when the user runs /xxx"), same as every other skill.
++- Default route for all skills: no invocation-control config, the description wording is the guard. The one exception is skills whose **uninvited activation actively harms the conversation** (interview-style grilling, side effects) — those get targeted protection on the harnesses that support it: `disable-model-invocation: true` (Claude Code) plus `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex). Currently only `ls-spec` qualifies. Do not extend this to ordinary skills.
+ - When adding new shared resources, place them in the appropriate directory and keep naming consistent.
+
+commit 0027cd161b41c441777dc3f9919194d0013e8a61
+Author: Author 1 [3ff1f2]
+Date:   2026-07-25 00:20:22 +0800
+
+    revert(skills): drop agents/openai.yaml from ls-spec
+    
+    Per-harness invocation-config files contradict the chosen conventional
+    route: the cross-harness guard is the description wording itself, the
+    same as every other skill. The Claude Code frontmatter flag stays as a
+    native one-liner. AGENTS.md convention corrected accordingly.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1590ba7..11a9d33 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -34,5 +34,5 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - `scripts/` contains cross-repo utility scripts (e.g., automation, data fetching).
+ - `skills/` follows the standard skill format: each skill is a directory with a `SKILL.md` and optional `references/` folder.
+ - Skill `description` fields must be lean and keyword-first: harnesses inject every installed skill's description into context (Claude Code caps the whole listing at ~1% of the context window and truncates long entries), so the opening clause must carry the trigger keywords.
+-- Skills meant for manual-only invocation need both `disable-model-invocation: true` (Claude Code) and an `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex) — the frontmatter flag alone is a Claude Code extension other harnesses ignore.
++- Manual-only skills set `disable-model-invocation: true` (Claude Code native; other harnesses ignore it). Do not add per-harness config files to replicate it — the cross-harness guard is the description wording itself ("Use when the user runs /xxx"), same as every other skill.
+ - When adding new shared resources, place them in the appropriate directory and keep naming consistent.
+
+commit c4cd82cd862d1493aaffb33dc25c58451506481b
+Author: Author 1 [3ff1f2]
+Date:   2026-07-25 00:18:24 +0800
+
+    feat(skills): make ls-spec manual-only on Codex via agents/openai.yaml
+    
+    disable-model-invocation is a Claude Code extension other harnesses
+    ignore (verified empirically on Codex 0.144.6). The per-skill
+    agents/openai.yaml with allow_implicit_invocation: false is Codex's
+    equivalent. AGENTS.md gains the lean-description convention and the
+    dual-flag rule for manual-only skills.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index dad5891..1590ba7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -33,4 +33,6 @@ It lists every doc under `docs/` and `rules/` with its summary and "Read when" h
+ - `README.md` is public-facing. Write in English, keep it clean and professional.
+ - `scripts/` contains cross-repo utility scripts (e.g., automation, data fetching).
+ - `skills/` follows the standard skill format: each skill is a directory with a `SKILL.md` and optional `references/` folder.
++- Skill `description` fields must be lean and keyword-first: harnesses inject every installed skill's description into context (Claude Code caps the whole listing at ~1% of the context window and truncates long entries), so the opening clause must carry the trigger keywords.
++- Skills meant for manual-only invocation need both `disable-model-invocation: true` (Claude Code) and an `agents/openai.yaml` with `policy.allow_implicit_invocation: false` (Codex) — the frontmatter flag alone is a Claude Code extension other harnesses ignore.
+ - When adding new shared resources, place them in the appropriate directory and keep naming consistent.
+
+commit 96caf88a68c7921802dde1bd986a9b34bc12195a
+Author: Author 1 [3ff1f2]
+Date:   2026-07-24 21:36:05 +0800
+
+    docs(rules): restructure rules as .claude/rules drop-ins
+    
+    Drop the custom read_when frontmatter (conditional loading belongs to
+    paths frontmatter or skills), keep summary for list-docs.sh. Add
+    root-cause, deliverable-copy, verification, punctuation and
+    organize-by-domain rules distilled from global agent configs, plus a
+    README covering symlink install for Claude Code and paste install for
+    AGENTS.md-only harnesses.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7cdec63..dad5891 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -15,7 +15,7 @@ README.md          # GitHub profile page content
+ scripts/           # Shared utility scripts used across repos
+ skills/            # The liustack skill stack (product core, ls-* skills)
+ docs/              # Shared documentation and references
+-rules/             # Reusable agent rules — snippets ready to paste into CLAUDE.md / AGENTS.md
++rules/             # Reusable agent rules — drop-ins for .claude/rules/, paste-able into AGENTS.md (see rules/README.md)
+ ```
+ 
+ ## Docs Discovery
+
+commit b67ac188936ca06bcfca5cc1a1c2264d2c06aae8
+Author: Author 1 [3ff1f2]
+Date:   2026-07-21 05:08:34 +0800
+
+    fix(scripts): scan rules/ in list-docs.sh and update docs discovery notes
+    
+    rules/commit.md was invisible to the docs discovery mechanism since
+    list-docs.sh only scanned docs/. Loop over both docs/ and rules/ and
+    update AGENTS.md and progressive-disclosure.md to match.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 63366ad..7cdec63 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -26,7 +26,7 @@ Before starting work, run:
+ bash scripts/list-docs.sh
+ ```
+ 
+-It lists every doc under `docs/` with its summary and "Read when" hints. Check the hints and read the relevant docs before coding.
++It lists every doc under `docs/` and `rules/` with its summary and "Read when" hints. Check the hints and read the relevant docs before coding.
+ 
+ ## Conventions
+ 
+
+commit 1a81162ccaf10be6a628eaa75e4bcace25504417
+Author: Author 1 [3ff1f2]
+Date:   2026-07-21 04:54:10 +0800
+
+    docs: rewrite README for liustack v1 skill stack
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6a09050..63366ad 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -2,17 +2,18 @@
+ 
+ ## Project Overview
+ 
+-This is the **GitHub profile repository** (`liustack/liustack`). It serves two purposes:
++This repository (`liustack/liustack`) has three overlapping identities:
+ 
+-1. **Profile README** — `README.md` renders on the GitHub profile page at [github.com/liustack](https://github.com/liustack). Keep it concise and professional.
+-2. **Shared resources hub** — Collects reusable scripts, docs, and skills shared across all repositories.
++1. **GitHub profile repository** — `README.md` (and `README.zh-CN.md`) render on the GitHub profile page at [github.com/liustack](https://github.com/liustack). Keep it concise and professional.
++2. **The liustack skill stack** — `skills/` is the product core: a set of `ls-*` agent skills (mental models, first-principles, inversion, systems thinking, business deconstruction, verify-before-answering discipline) distributed through multiple plugin marketplaces (Claude Code plugin marketplace, Codex `~/.agents/skills`, skills.sh, etc.).
++3. **Shared resources hub** — `scripts/`, `docs/`, and `rules/` collect reusable scripts, docs, and agent rules shared across all repositories.
+ 
+ ## Directory Structure
+ 
+ ```
+ README.md          # GitHub profile page content
+ scripts/           # Shared utility scripts used across repos
+-skills/            # Agent skills (Claude Code / AI agent skill definitions)
++skills/            # The liustack skill stack (product core, ls-* skills)
+ docs/              # Shared documentation and references
+ rules/             # Reusable agent rules — snippets ready to paste into CLAUDE.md / AGENTS.md
+ ```
+
+commit 421a74b07d6f8a1c109e590d2100d4513ccda2c4
+Author: Author 1 [3ff1f2]
+Date:   2026-07-21 04:17:33 +0800
+
+    docs: add CLAUDE.md entry and AGENTS.md docs discovery
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4c25823..6a09050 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -14,8 +14,19 @@ README.md          # GitHub profile page content
+ scripts/           # Shared utility scripts used across repos
+ skills/            # Agent skills (Claude Code / AI agent skill definitions)
+ docs/              # Shared documentation and references
++rules/             # Reusable agent rules — snippets ready to paste into CLAUDE.md / AGENTS.md
+ ```
+ 
++## Docs Discovery
++
++Before starting work, run:
++
++```bash
++bash scripts/list-docs.sh
++```
++
++It lists every doc under `docs/` with its summary and "Read when" hints. Check the hints and read the relevant docs before coding.
++
+ ## Conventions
+ 
+ - `README.md` is public-facing. Write in English, keep it clean and professional.
+
+commit c2b8da3ae1c80d2a94f6b7bac11199aa3ce81412
+Author: Author 1 [3ff1f2]
+Date:   2026-02-21 01:00:34 +0800
+
+    feat: add shared resources (AGENTS.md, scripts, skills)
+    
+    Add AGENTS.md describing repo structure, create-cli skill,
+    docs-list script, and .gitignore for .issues directory.
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..4c25823
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,24 @@
++# AGENTS.md
++
++## Project Overview
++
++This is the **GitHub profile repository** (`liustack/liustack`). It serves two purposes:
++
++1. **Profile README** — `README.md` renders on the GitHub profile page at [github.com/liustack](https://github.com/liustack). Keep it concise and professional.
++2. **Shared resources hub** — Collects reusable scripts, docs, and skills shared across all repositories.
++
++## Directory Structure
++
++```
++README.md          # GitHub profile page content
++scripts/           # Shared utility scripts used across repos
++skills/            # Agent skills (Claude Code / AI agent skill definitions)
++docs/              # Shared documentation and references
++```
++
++## Conventions
++
++- `README.md` is public-facing. Write in English, keep it clean and professional.
++- `scripts/` contains cross-repo utility scripts (e.g., automation, data fetching).
++- `skills/` follows the standard skill format: each skill is a directory with a `SKILL.md` and optional `references/` folder.
++- When adding new shared resources, place them in the appropriate directory and keep naming consistent.

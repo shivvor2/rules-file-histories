@@ -1,0 +1,287 @@
+commit cd37db31859c8c3fd183c439beb42d62f80888fd
+Author: Author 1 [a08347]
+Date:   2025-11-21 12:09:32 -0600
+
+    Update docs for dynamic model discovery and provider naming
+    
+    Documentation now describes dynamic model fetching and caching from the models.dev API, including cache location and refresh instructions. Provider references have been updated from 'gemini' to 'google' for consistency. Added details on model cache management, troubleshooting model discovery, and new Web UI features.
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 333e453..e3c4d10 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -7,7 +7,7 @@ This document provides a comprehensive overview of the `Promptheus` project, its
+ Promptheus is a sophisticated, AI-powered command-line interface (CLI) tool written in Python. Its primary purpose is to **help users craft and refine prompts**. The tool takes a user's initial prompt and, through a series of AI-driven steps, outputs a better, more effective prompt for the user to then take and use with any Large Language Model (LLM).
+ 
+ ### Core Features:
+-- **Multi-Provider Support**: It uses LLM backends (Google Gemini, Anthropic Claude, OpenAI, Groq, Qwen, GLM) for its internal refinement process.
++- **Multi-Provider Support**: It uses LLM backends (Google, Anthropic Claude, OpenAI, Groq, Qwen, GLM) for its internal refinement process.
+ - **Adaptive Interaction**: The tool intelligently detects the user's task type:
+   - **Generation Tasks**: It offers to ask clarifying questions to add detail.
+   - **Analysis Tasks**: It performs an automatic, non-interactive **"light refinement"** to improve the prompt's clarity.
+@@ -16,6 +16,7 @@ Promptheus is a sophisticated, AI-powered command-line interface (CLI) tool writ
+ - **Flexible Configuration**: Configuration is handled via a clear hierarchy: CLI arguments (`--provider`), environment variables (`PROMPTHEUS_PROVIDER`), and `.env` files.
+ - **Prompt History**: All refined prompts are automatically saved to a history file for later reference and reuse.
+ - **Subcommand Interface**: Provides dedicated subcommands for utility functions like `list-models`, `validate`, and `history` for a clean and modern CLI experience.
++- **Dynamic Model Discovery**: Model information is dynamically fetched from the models.dev API and cached locally for 24 hours.
+ 
+ ### Architecture:
+ The project follows a modular and modern Python architecture:
+
+commit 4b90bda28357069bcb4619ee05033d8c680e5b8c
+Author: Author 1 [a08347]
+Date:   2025-11-20 12:42:27 -0600
+
+    Standardize provider IDs and update model listing
+    
+    Provider IDs have been standardized (e.g., 'gemini' is now 'google'), and environment variable names updated accordingly throughout documentation, config, and code. Model lists are now dynamically fetched from models.dev API, removing hardcoded example models and aliases. CLI, shell completions, and web API have been updated to reflect these changes, improving provider selection and model discovery consistency.
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 4f03e85..333e453 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -42,7 +42,7 @@ pip install -e .
+ ### Configuration
+ The application requires at least one API key for an LLM provider to power its internal refinement features.
+ 1.  Copy the example `.env` file: `cp .env.example .env`
+-2.  Edit the `.env` file to add your API key (e.g., `GEMINI_API_KEY=...`, `ANTHROPIC_API_KEY=...`, etc.).
++2.  Edit the `.env` file to add your API key (e.g., `GOOGLE_API_KEY=...`, `ANTHROPIC_API_KEY=...`, etc.).
+ 
+ ### Running the Application
+ The tool is installed as a command-line script named `promptheus`. Its function is to output a refined prompt.
+
+commit 7e80f262ba4be62f4038762c85906c75988a03bd
+Author: Author 1 [a08347]
+Date:   2025-11-10 12:15:29 -0600
+
+    Refactor: Modernize CLI architecture with subcommands and improved error handling
+    
+    This commit introduces significant architectural improvements to enhance the CLI experience and code maintainability:
+    
+        - Replace legacy flag-based commands with modern subcommand system (list-models, validate, template, history)
+        - Introduce -s/--skip-questions flag replacing -q/--quick for clearer semantics
+        - Remove deprecated static questions mode and editor functionality
+        - Add new ProviderAPIError exception for better API error handling across all providers
+        - Implement mutually exclusive mode flags for refine/skip-questions behavior
+        - Update all providers (Gemini, Anthropic, OpenAI-compatible) to use new error handling
+        - Simplify output formats from 4 options to 2 (plain and JSON) for better clarity
+        - Remove obsolete --quiet-output flag in favor of automatic detection via IOContext
+        - Enhance validation command with provider filtering and better error messages
+        - Update template generation to support multiple providers in single command
+        - Refactor CLI parsing logic to support context-aware argument handling
+        - Update interactive mode commands and help text to reflect new flag names
+
+diff --git a/GEMINI.md b/GEMINI.md
+index f725b91..4f03e85 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -13,16 +13,18 @@ Promptheus is a sophisticated, AI-powered command-line interface (CLI) tool writ
+   - **Analysis Tasks**: It performs an automatic, non-interactive **"light refinement"** to improve the prompt's clarity.
+ - **Iterative Refinement**: Users can "tweak" a generated prompt with natural language commands in an interactive loop.
+ - **Rich Interactive UI**: The interface is built with `rich` and `questionary`, providing a polished and user-friendly experience.
+-- **Flexible Configuration**: Configuration is handled via a clear hierarchy: CLI arguments (`--quick`, `--refine`), environment variables, and `.env` files.
++- **Flexible Configuration**: Configuration is handled via a clear hierarchy: CLI arguments (`--provider`), environment variables (`PROMPTHEUS_PROVIDER`), and `.env` files.
+ - **Prompt History**: All refined prompts are automatically saved to a history file for later reference and reuse.
++- **Subcommand Interface**: Provides dedicated subcommands for utility functions like `list-models`, `validate`, and `history` for a clean and modern CLI experience.
+ 
+ ### Architecture:
+ The project follows a modular and modern Python architecture:
+-- **`src/promptheus/main.py`**: The main application entry point. It handles parsing command-line arguments (`argparse`), orchestrates the refinement workflow, and manages the user interface.
+-- **`src/promptheus/config.py`**: A dedicated configuration manager that detects and validates API keys and settings.
+-- **`src/promptheus/providers.py`**: The core abstraction layer. It defines an `LLMProvider` abstract base class and concrete implementations (`GeminiProvider`, `AnthropicProvider`, `OpenAIProvider`, `GroqProvider`, `QwenProvider`, `GLMProvider`).
+-- **`src/promptheus/prompts.py`**: Stores the system instruction templates that guide the internal LLM calls.
+-- **`src/promptheus/logging_config.py`**: A centralized module to configure structured logging.
++- **`src/promptheus/main.py`**: The main application entry point. It handles parsing command-line arguments, orchestrates the refinement workflow, and manages the user interface.
++- **`src/promptheus/cli.py`**: Defines the entire command-line interface, including all subcommands and their arguments, using Python's `argparse` module.
++- **`src/promptheus/commands.py`**: Implements the logic for the utility subcommands (`list-models`, `validate`, `template`, `history`).
++- **`src/promptheus/config.py`**: A dedicated configuration manager that detects and validates API keys and settings from environment variables and `.env` files. It uses `providers.json` for provider-specific metadata.
++- **`src/promptheus/providers.py`**: The core abstraction layer. It defines an `LLMProvider` abstract base class and concrete implementations (`GeminiProvider`, `AnthropicProvider`, `OpenAICompatibleProvider`, etc.).
++- **`src/promptheus/prompts.py`**: Stores the system instruction templates that guide the internal LLM calls for question generation, refinement, and tweaking.
+ - **`src/promptheus/history.py`**: Manages persistent storage of prompt history with timestamp tracking.
+ 
+ ## 2. Building and Running
+@@ -53,6 +55,12 @@ The tool is installed as a command-line script named `promptheus`. Its function
+   ```bash
+   promptheus "Your initial prompt goes here"
+   ```
++- **Utility Subcommands:**
++  ```bash
++  promptheus list-models
++  promptheus validate --test-connection
++  promptheus history
++  ```
+ - **Running via Python module (for development):**
+   ```bash
+   python -m promptheus.main "Your initial prompt goes here"
+@@ -65,9 +73,10 @@ The tool is installed as a command-line script named `promptheus`. Its function
+ - **Provider Abstraction**: All provider-specific logic is encapsulated within classes that inherit from `LLMProvider`.
+ - **UI and Logic Separation**: Core logic does not print to the console. It returns data or uses a `MessageSink` callable that the UI layer in `main.py` implements.
+ - **Logging**: Use the standard `logging` module for application logs. Do not use `print()` for logging.
++- **CLI Design**: The CLI is built around a main entry point for prompting and a set of subcommands for utility functions. Global options like `--verbose` are available for all commands.
+ - **Workflow for Analysis vs. Generation Tasks**:
+     - **Default (Analysis)**: The tool performs a non-interactive "light refinement" using the `light_refine` provider method.
+     - **Default (Generation)**: The tool offers to ask clarifying questions.
+-    - **`--quick`**: This flag bypasses *all* internal AI refinement steps, outputting the original prompt verbatim. It is the fastest mode and gives the user full control.
+-    - **`--refine`**: This flag forces the full, interactive Q&A workflow for *any* task type.
++    - **`--skip-questions`**: This flag forces the non-interactive "light refinement" workflow for any task type.
++    - **`--refine`**: This flag forces the full, interactive Q&A workflow for *any* task type. These two flags are mutually exclusive.
+ - **Testing**: The project includes an automated testing suite using `pytest`. Run tests with `pytest -q` before submitting changes.
+
+commit 43f5833d1709315cafc1337db15a0ceb1e15ade4
+Author: Author 1 [a08347]
+Date:   2025-11-07 12:06:20 -0600
+
+    Add support for OpenAI, Groq, Qwen, and GLM providers
+    
+    Expanded provider support to include OpenAI, Groq, Qwen (DashScope), and GLM (Zhipu) alongside Gemini and Anthropic. Updated documentation, environment validation, configuration, and CLI options to reflect new providers. Improved Python 3.14 compatibility notes and history management features. Updated dependencies and models.json for new provider integrations.
+
+diff --git a/GEMINI.md b/GEMINI.md
+index d569a77..f725b91 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -1,4 +1,4 @@
+-# Gemini Context: Promptheus Project
++# Promptheus Project Context
+ 
+ This document provides a comprehensive overview of the `Promptheus` project, its architecture, and development conventions to be used as instructional context.
+ 
+@@ -7,21 +7,23 @@ This document provides a comprehensive overview of the `Promptheus` project, its
+ Promptheus is a sophisticated, AI-powered command-line interface (CLI) tool written in Python. Its primary purpose is to **help users craft and refine prompts**. The tool takes a user's initial prompt and, through a series of AI-driven steps, outputs a better, more effective prompt for the user to then take and use with any Large Language Model (LLM).
+ 
+ ### Core Features:
+-- **Multi-Provider Support**: It uses LLM backends (Google Gemini, Anthropic Claude) for its internal refinement process.
++- **Multi-Provider Support**: It uses LLM backends (Google Gemini, Anthropic Claude, OpenAI, Groq, Qwen, GLM) for its internal refinement process.
+ - **Adaptive Interaction**: The tool intelligently detects the user's task type:
+   - **Generation Tasks**: It offers to ask clarifying questions to add detail.
+   - **Analysis Tasks**: It performs an automatic, non-interactive **"light refinement"** to improve the prompt's clarity.
+ - **Iterative Refinement**: Users can "tweak" a generated prompt with natural language commands in an interactive loop.
+ - **Rich Interactive UI**: The interface is built with `rich` and `questionary`, providing a polished and user-friendly experience.
+ - **Flexible Configuration**: Configuration is handled via a clear hierarchy: CLI arguments (`--quick`, `--refine`), environment variables, and `.env` files.
++- **Prompt History**: All refined prompts are automatically saved to a history file for later reference and reuse.
+ 
+ ### Architecture:
+ The project follows a modular and modern Python architecture:
+ - **`src/promptheus/main.py`**: The main application entry point. It handles parsing command-line arguments (`argparse`), orchestrates the refinement workflow, and manages the user interface.
+ - **`src/promptheus/config.py`**: A dedicated configuration manager that detects and validates API keys and settings.
+-- **`src/promptheus/providers.py`**: The core abstraction layer. It defines an `LLMProvider` abstract base class and concrete implementations (`GeminiProvider`, `AnthropicProvider`).
++- **`src/promptheus/providers.py`**: The core abstraction layer. It defines an `LLMProvider` abstract base class and concrete implementations (`GeminiProvider`, `AnthropicProvider`, `OpenAIProvider`, `GroqProvider`, `QwenProvider`, `GLMProvider`).
+ - **`src/promptheus/prompts.py`**: Stores the system instruction templates that guide the internal LLM calls.
+ - **`src/promptheus/logging_config.py`**: A centralized module to configure structured logging.
++- **`src/promptheus/history.py`**: Manages persistent storage of prompt history with timestamp tracking.
+ 
+ ## 2. Building and Running
+ 
+@@ -38,7 +40,7 @@ pip install -e .
+ ### Configuration
+ The application requires at least one API key for an LLM provider to power its internal refinement features.
+ 1.  Copy the example `.env` file: `cp .env.example .env`
+-2.  Edit the `.env` file to add your API key (e.g., `GEMINI_API_KEY=...`).
++2.  Edit the `.env` file to add your API key (e.g., `GEMINI_API_KEY=...`, `ANTHROPIC_API_KEY=...`, etc.).
+ 
+ ### Running the Application
+ The tool is installed as a command-line script named `promptheus`. Its function is to output a refined prompt.
+@@ -68,4 +70,4 @@ The tool is installed as a command-line script named `promptheus`. Its function
+     - **Default (Generation)**: The tool offers to ask clarifying questions.
+     - **`--quick`**: This flag bypasses *all* internal AI refinement steps, outputting the original prompt verbatim. It is the fastest mode and gives the user full control.
+     - **`--refine`**: This flag forces the full, interactive Q&A workflow for *any* task type.
+-- **Testing**: The project currently lacks a formal testing suite. New features should be accompanied by tests. **TODO**: Establish a `pytest` suite.
++- **Testing**: The project includes an automated testing suite using `pytest`. Run tests with `pytest -q` before submitting changes.
+
+commit e5995a7e4079c845e88024d5e36dfb591c4eb3e7
+Author: Claude
+Date:   2025-11-06 23:16:53 +0000
+
+    Migrate PromptPilot to Promptheus
+    
+    Complete migration of all code from PromptPilot repository to Promptheus:
+    
+    - Replaced all references of PromptPilot with Promptheus across the codebase
+    - Renamed prompt_pilot module to promptheus
+    - Reorganized code into src/promptheus/ structure following best practices
+    - Updated all documentation files (README.md, AGENTS.md, CLAUDE.md, GEMINI.md)
+    - Updated package configuration (setup.py, pyproject.toml)
+    - Updated environment variable names (PROMPT_PILOT_* -> PROMPTHEUS_*)
+    - Updated CLI command from 'prompt-pilot' to 'promptheus'
+    - Updated GitHub repository URLs
+    - Updated all import statements and test files
+    - Verified zero references to PromptPilot remain in the codebase
+    
+    The project now uses a modern src/ layout with all Python code in src/promptheus/
+
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..d569a77
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1,71 @@
++# Gemini Context: Promptheus Project
++
++This document provides a comprehensive overview of the `Promptheus` project, its architecture, and development conventions to be used as instructional context.
++
++## 1. Project Overview
++
++Promptheus is a sophisticated, AI-powered command-line interface (CLI) tool written in Python. Its primary purpose is to **help users craft and refine prompts**. The tool takes a user's initial prompt and, through a series of AI-driven steps, outputs a better, more effective prompt for the user to then take and use with any Large Language Model (LLM).
++
++### Core Features:
++- **Multi-Provider Support**: It uses LLM backends (Google Gemini, Anthropic Claude) for its internal refinement process.
++- **Adaptive Interaction**: The tool intelligently detects the user's task type:
++  - **Generation Tasks**: It offers to ask clarifying questions to add detail.
++  - **Analysis Tasks**: It performs an automatic, non-interactive **"light refinement"** to improve the prompt's clarity.
++- **Iterative Refinement**: Users can "tweak" a generated prompt with natural language commands in an interactive loop.
++- **Rich Interactive UI**: The interface is built with `rich` and `questionary`, providing a polished and user-friendly experience.
++- **Flexible Configuration**: Configuration is handled via a clear hierarchy: CLI arguments (`--quick`, `--refine`), environment variables, and `.env` files.
++
++### Architecture:
++The project follows a modular and modern Python architecture:
++- **`src/promptheus/main.py`**: The main application entry point. It handles parsing command-line arguments (`argparse`), orchestrates the refinement workflow, and manages the user interface.
++- **`src/promptheus/config.py`**: A dedicated configuration manager that detects and validates API keys and settings.
++- **`src/promptheus/providers.py`**: The core abstraction layer. It defines an `LLMProvider` abstract base class and concrete implementations (`GeminiProvider`, `AnthropicProvider`).
++- **`src/promptheus/prompts.py`**: Stores the system instruction templates that guide the internal LLM calls.
++- **`src/promptheus/logging_config.py`**: A centralized module to configure structured logging.
++
++## 2. Building and Running
++
++The project uses standard Python packaging tools (`setuptools`, `pyproject.toml`).
++
++### Installation
++To set up the project for development, clone the repository and install it in editable mode.
++
++```bash
++# Install dependencies and the tool in editable mode
++pip install -e .
++```
++
++### Configuration
++The application requires at least one API key for an LLM provider to power its internal refinement features.
++1.  Copy the example `.env` file: `cp .env.example .env`
++2.  Edit the `.env` file to add your API key (e.g., `GEMINI_API_KEY=...`).
++
++### Running the Application
++The tool is installed as a command-line script named `promptheus`. Its function is to output a refined prompt.
++
++- **Interactive Mode (REPL):**
++  ```bash
++  promptheus
++  ```
++- **Single-Shot Mode:**
++  ```bash
++  promptheus "Your initial prompt goes here"
++  ```
++- **Running via Python module (for development):**
++  ```bash
++  python -m promptheus.main "Your initial prompt goes here"
++  ```
++
++## 3. Development Conventions
++
++- **Code Style**: The codebase uses modern Python (3.8+) with type hints, f-strings, and dataclasses.
++- **Dependencies**: Project dependencies are managed in `pyproject.toml`.
++- **Provider Abstraction**: All provider-specific logic is encapsulated within classes that inherit from `LLMProvider`.
++- **UI and Logic Separation**: Core logic does not print to the console. It returns data or uses a `MessageSink` callable that the UI layer in `main.py` implements.
++- **Logging**: Use the standard `logging` module for application logs. Do not use `print()` for logging.
++- **Workflow for Analysis vs. Generation Tasks**:
++    - **Default (Analysis)**: The tool performs a non-interactive "light refinement" using the `light_refine` provider method.
++    - **Default (Generation)**: The tool offers to ask clarifying questions.
++    - **`--quick`**: This flag bypasses *all* internal AI refinement steps, outputting the original prompt verbatim. It is the fastest mode and gives the user full control.
++    - **`--refine`**: This flag forces the full, interactive Q&A workflow for *any* task type.
++- **Testing**: The project currently lacks a formal testing suite. New features should be accompanied by tests. **TODO**: Establish a `pytest` suite.

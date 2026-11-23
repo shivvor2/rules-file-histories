@@ -1,0 +1,752 @@
+commit 8166ba13d432730c88244931ee201764c3862443
+Author: Author 1 [07c88d]
+Date:   2026-10-17 14:47:41 +0200
+
+    [meta] Move to svg coverage badge
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7ff3da8..43e889f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -59,6 +59,9 @@ Backend parses `dist/index.html` as Go `text/template`, injects `window.__RESTAU
+   - URLs: frontend `:5173`, backend `:8090`, dashboard `:8090/_/`, SnapOtter `:1349`.
+   - Services: `backend` (air hot reload), `frontend` (Vite), `snapotter`, `snapotter-schema`, `ogen`, `go`, `npm`, `release`.
+ - **Code generation:** `docker compose run --rm ogen` — generates the SnapOtter client via [ogen](https://github.com/ogen-go/ogen) from OpenAPI spec (filtered to `/api/v1/(tools|download|pipeline|admin|features)`), output in `backend/pkg/snapotter/api/` (gitignored).
++- **Tests (backend):** `docker compose --profile test run --rm test-backend sh -c "go generate ./pkg/snapotter && go test ./..."`
++- **Coverage:** `docker compose --profile test run --rm test-backend sh -c "go generate ./pkg/snapotter && ./coverage/coverage.sh"` — writes `backend/coverage.out` and strips generated files (ogen API, detected by the `// Code generated ... DO NOT EDIT.` marker).
++- **Coverage badge:** `sh backend/coverage/coverage-badge.sh backend/coverage.out` — writes `backend/coverage/coverage.svg`, which CI commits to `main` when the value changes.
+ - **Format (Go):** `docker compose run --rm go fmt ./...`
+ - **Format (all non-Go files):** `docker compose run --rm format`
+ 
+
+commit 4cc992af91ff7833b8cca2314a7997f8a756b92b
+Author: Author 1 [07c88d]
+Date:   2026-10-17 14:06:11 +0200
+
+    [fix] Bump depencencies
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ad98294..7ff3da8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -92,6 +92,7 @@ A mismatch causes: `could not start playwright: please install the driver (vX.Y.
+ **Root cause (TS 7):** `typescript@7` added an `exports` map that hides `./lib/tsc`, which vue-tsc needs via `require.resolve('typescript/lib/tsc')`. The file still ships; it's just not exported.
+ 
+ **Quick check whether a new TS major is ready (fast, no build needed):**
++
+ 1. `npm view typescript@<new-major>.x exports` — if `lib/tsc` (or a `./lib/*` wildcard) is missing from the exports map, stock vue-tsc cannot use it yet.
+ 2. `npm view @typescript/typescript7 version` — a published `typescript7` alias means Vue tooling runs the new checker. Not published = still on the old (v6) checker under the hood.
+ 3. If the build is the real gate, run `docker compose run --rm npm run build`.
+
+commit c1976c54e130568736d7ee0628a0e418fdd3ba27
+Author: Author 1 [07c88d]
+Date:   2026-08-26 19:35:30 +0200
+
+    [docs] Add TypeScript 7 quick-check to agent guidance
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 44b7757..ad98294 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -89,6 +89,15 @@ A mismatch causes: `could not start playwright: please install the driver (vX.Y.
+ 
+ `vue-tsc` breaks on TS majors it doesn't support yet (`ERR_PACKAGE_PATH_NOT_EXPORTED` for `./lib/tsc`). After `npm-check-updates -u`, if `typescript` was bumped to a new major, check if `vue-tsc` supports it (`docker compose run --rm npm run build`). If not, revert `typescript` in `frontend/package.json` to the previous major before installing.
+ 
++**Root cause (TS 7):** `typescript@7` added an `exports` map that hides `./lib/tsc`, which vue-tsc needs via `require.resolve('typescript/lib/tsc')`. The file still ships; it's just not exported.
++
++**Quick check whether a new TS major is ready (fast, no build needed):**
++1. `npm view typescript@<new-major>.x exports` — if `lib/tsc` (or a `./lib/*` wildcard) is missing from the exports map, stock vue-tsc cannot use it yet.
++2. `npm view @typescript/typescript7 version` — a published `typescript7` alias means Vue tooling runs the new checker. Not published = still on the old (v6) checker under the hood.
++3. If the build is the real gate, run `docker compose run --rm npm run build`.
++
++**TS 7 migration mechanism (vue-tsc 3.3.8+):** alias `"typescript": "npm:@typescript/[email]"`. vue-tsc's `resolveTscPath` detects `@typescript/typescript6` and redirects to the bundled `@typescript/old/lib/tsc` (real TS 6.0.3). This adopts the new `@typescript/*` package layout but **still compiles with TS 6** — it does not give you the TS 7 checker. Only worth doing when `@typescript/typescript7` exists.
++
+ ## Git
+ 
+ - Do not commit automatically — wait until explicitly asked.
+
+commit 82b383fd4d57b0381656745365e858c3a1013322
+Author: Author 1 [07c88d]
+Date:   2026-08-19 07:08:52 +0200
+
+    [docs] Improve agent guidance and add license section
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3da9548..44b7757 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -19,11 +19,13 @@ Read before making changes. Rule-oriented and self-contained.
+ - Frontend: `backendClient.ts` (PB SDK, auth, realtime), `config.ts`, `router.ts`, `stores/` (`useFavorites`, `useLogin`, `useRestaurants`), `composables/` (`useNow`, `usePrefersDark`), `models/`, `utils/` (pure, vitest tests), `views/` (`HomeView`, `RestaurantView`, `PrivacyView`).
+ - Icons: `@iconify/tailwind4` plugin, CSS classes `icon-[<set>--<name>]`.
+ 
+-## Code style
++## Principles
+ 
+-- **No comments.** Descriptive names instead.
++- **CLEAN code.** Small functions, single responsibility, descriptive names, no dead code, no overengineering.
++- **No comments.** Use descriptive function or service names instead.
+ - **No code markers** like `// ... existing code ...` in edits.
+ - Go imports: stdlib → external → internal (`github.com/flohoss/mittagskarte/...`), each block alphabetical.
++- Never edit generated files (`backend/pkg/snapotter/`).
+ 
+ ## Conventions
+ 
+@@ -51,23 +53,16 @@ Backend parses `dist/index.html` as Go `text/template`, injects `window.__RESTAU
+ 5. Store menu → retention cleanup (`restaurants.menus` MaxSelect)
+ 6. Realtime broadcast: `restaurants/status` → `{id, status, coolDownSeconds}`
+ 
+-## Development
++## Tooling — always via Docker Compose, never on the host
+ 
+-Docker Compose with separate backend and frontend containers.
++- **Dev server:** `docker compose up --build --force-recreate` (separate backend and frontend containers).
++  - URLs: frontend `:5173`, backend `:8090`, dashboard `:8090/_/`, SnapOtter `:1349`.
++  - Services: `backend` (air hot reload), `frontend` (Vite), `snapotter`, `snapotter-schema`, `ogen`, `go`, `npm`, `release`.
++- **Code generation:** `docker compose run --rm ogen` — generates the SnapOtter client via [ogen](https://github.com/ogen-go/ogen) from OpenAPI spec (filtered to `/api/v1/(tools|download|pipeline|admin|features)`), output in `backend/pkg/snapotter/api/` (gitignored).
++- **Format (Go):** `docker compose run --rm go fmt ./...`
++- **Format (all non-Go files):** `docker compose run --rm format`
+ 
+-```sh
+-docker compose up --build --force-recreate
+-```
+-
+-URLs: frontend `:5173`, backend `:8090`, dashboard `:8090/_/`, SnapOtter `:1349`.
+-
+-Services: `backend` (air hot reload), `frontend` (Vite), `snapotter`, `snapotter-schema`, `ogen`, `go`, `npm`, `release`.
+-
+-SnapOtter client generated via [ogen](https://github.com/ogen-go/ogen) from OpenAPI spec (filtered to `/api/v1/(tools|download|pipeline|admin|features)`), output in `backend/pkg/snapotter/api/` (gitignored):
+-
+-```sh
+-docker compose run --rm ogen
+-```
++Run formatting after every code change, even small edits. Only commit if all pass.
+ 
+ ## Common Commands
+ 
+@@ -96,15 +91,12 @@ A mismatch causes: `could not start playwright: please install the driver (vX.Y.
+ 
+ ## Git
+ 
+-- Don't commit automatically — wait until asked.
+-- One commit per concern. Title only, no body. Capitalize after prefix.
+-- Prefixes: `[fix]`, `[feature]`, `[improve]`, `[refactor]`, `[meta]`, `[docs]`.
+-
+-## Verification
+-
+-```sh
+-docker compose run --rm go fmt ./...
+-docker compose run --rm format
+-```
+-
+-Only commit if all pass.
++- Do not commit automatically — wait until explicitly asked.
++- One commit per concern — never batch unrelated changes.
++- Title only, no body. Capitalize first letter after the prefix:
++  - `[fix]` bug fix
++  - `[feature]` new functionality
++  - `[improve]` improvement to existing functionality
++  - `[refactor]` formatting, renaming, structural-only
++  - `[meta]` deployment, CI
++  - `[docs]` documentation
+
+commit 370620147526f83b15755f04b8a9562addb98092
+Author: Author 1 [07c88d]
+Date:   2026-08-14 11:28:49 +0200
+
+    [docs] Add TypeScript major compatibility note
+
+diff --git a/AGENTS.md b/AGENTS.md
+index de84b02..3da9548 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -90,6 +90,10 @@ docker compose up --build --force-recreate backend
+ 
+ A mismatch causes: `could not start playwright: please install the driver (vX.Y.Z) first`.
+ 
++### TypeScript major
++
++`vue-tsc` breaks on TS majors it doesn't support yet (`ERR_PACKAGE_PATH_NOT_EXPORTED` for `./lib/tsc`). After `npm-check-updates -u`, if `typescript` was bumped to a new major, check if `vue-tsc` supports it (`docker compose run --rm npm run build`). If not, revert `typescript` in `frontend/package.json` to the previous major before installing.
++
+ ## Git
+ 
+ - Don't commit automatically — wait until asked.
+
+commit 01081b874a6367697d2a2a10ca72b810c47c858d
+Author: Author 1 [07c88d]
+Date:   2026-08-14 11:09:24 +0200
+
+    [docs] Add go fmt to common commands
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6bebaa5..de84b02 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -76,6 +76,7 @@ docker compose run --rm npm install
+ docker compose run --rm --entrypoint npx npm --yes npm-check-updates -u && docker compose run --rm npm install
+ docker compose run --rm go get -u ./...
+ docker compose run --rm go mod tidy
++docker compose run --rm go fmt ./...
+ docker compose run --rm npm run build
+ ```
+ 
+
+commit a42b6aa072bda073a638516db3bc3f3fc20f38a1
+Author: Author 1 [07c88d]
+Date:   2026-08-14 10:58:07 +0200
+
+    [docs] Move dev sections to AGENTS.md and compact
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 24dfbb8..6bebaa5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,70 +4,102 @@ Read before making changes. Rule-oriented and self-contained.
+ 
+ ## Stack
+ 
+-- **Backend:** Go + PocketBase v0.39. Serves frontend dist, `/api/restaurants/scrape` endpoint, and `sitemap.xml` on `:8090`.
+-- **Frontend:** Vue 3 + Vite + Tailwind v4 + daisyUI. Built to `frontend/dist`, served by backend. No i18n — UI is hardcoded German.
++- **Backend:** Go + PocketBase v0.39 on `:8090`. Serves frontend dist, `/api/restaurants/scrape`, `sitemap.xml`.
++- **Frontend:** Vue 3 + Vite + Tailwind v4 + daisyUI. Built to `frontend/dist`, served by backend. UI is hardcoded German.
+ - **Auth:** Email/password via PocketBase `users` collection. No OIDC.
+-- **Scraping:** Playwright (Go) for browser-based menu scraping, SnapOtter for image/PDF conversion to WebP. Cron-driven per-restaurant schedules.
++- **Scraping:** Playwright (Go) for browser-based scraping, SnapOtter for image/PDF → WebP. Cron-driven per-restaurant.
+ 
+ ## Architecture
+ 
+-- `main` — entry point only. `config` — env parsing (`caarlos0/env`). `api` — HTTP routes, rate limits, static serving (SSR-lite template injection).
+-- `internal/mittag` — core orchestrator (cron, scrape queue, menu pipeline). `internal/restaurant` — domain model, data access, slug generation.
+-- `internal/sitemap` — sitemap XML and robots.txt. `internal/snapotter` — SnapOtter client. `internal/web` — Playwright wrapper. `internal/placeholder` — placeholder image generation.
+-- `pkg/` — `checksum` (CRC32 for menu dedup), `curl` (HTTP downloads), `fsutil` (filesystem utils), `pdfinfo` (PDF metadata via poppler-utils), `snapotter` (ogen-generated OpenAPI client — do not edit, `go generate` regenerates).
+-- `migrations` — PocketBase migrations (auto-run on serve).
+-- Frontend: `backendClient.ts` (PocketBase SDK, auth, realtime), `config.ts`, `router.ts` (custom `scrollBehavior`), `stores/` (`useFavorites`, `useLogin`, `useRestaurants`), `composables/` (`useNow`, `usePrefersDark`), `models/`, `utils/` (pure functions with vitest tests), `views/` (`HomeView`, `RestaurantView`, `PrivacyView`).
+-- Icons: `@iconify/tailwind4` plugin, use as CSS classes `icon-[<set>--<name>]`.
++- `main` — entry only. `config` — env (`caarlos0/env`). `api` — HTTP routes, rate limits, SSR-lite template injection.
++- `internal/mittag` — orchestrator (cron, scrape queue, menu pipeline). `internal/restaurant` — domain model, data access, slugs.
++- `internal/{sitemap,snapotter,web,placeholder}` — sitemap/robots, SnapOtter client, Playwright wrapper, placeholder images.
++- `pkg/` — `checksum` (CRC32 dedup), `curl` (HTTP), `fsutil` (fs utils), `pdfinfo` (poppler-utils), `snapotter` (ogen-generated, do not edit).
++- `migrations/` — PocketBase migrations (auto-run on serve).
++- Frontend: `backendClient.ts` (PB SDK, auth, realtime), `config.ts`, `router.ts`, `stores/` (`useFavorites`, `useLogin`, `useRestaurants`), `composables/` (`useNow`, `usePrefersDark`), `models/`, `utils/` (pure, vitest tests), `views/` (`HomeView`, `RestaurantView`, `PrivacyView`).
++- Icons: `@iconify/tailwind4` plugin, CSS classes `icon-[<set>--<name>]`.
+ 
+ ## Code style
+ 
+-- **No comments.** Use descriptive function or service names instead.
++- **No comments.** Descriptive names instead.
+ - **No code markers** like `// ... existing code ...` in edits.
+-- Go imports: stdlib, then external, then internal (`github.com/flohoss/mittagskarte/...`), each block alphabetical.
++- Go imports: stdlib → external → internal (`github.com/flohoss/mittagskarte/...`), each block alphabetical.
+ 
+-## Critical conventions
++## Conventions
+ 
+-### PocketBase collection rules
++### PocketBase rules
+ 
+-- **`nil` rule = superuser-only** (not public). **`""` = public access** — do not use unless intentional.
+-- Use `publicRule()` (returns `""`) for public read access and `authRule()` (returns `@request.auth.id != ""`) for authenticated access.
+-- Only expose the **minimum** rules needed by the frontend. If a collection is only mutated server-side via custom routes, leave Create/Update/Delete as `nil`.
+-- `@request.auth.isAdmin` is **not** a valid PocketBase field. Use `nil` rules for superuser-only.
++- `nil` = superuser-only. `""` = public (avoid unless intentional).
++- `publicRule()` → `""` (public read). `authRule()` → `@request.auth.id != ""` (authed).
++- Expose minimum rules. Server-side-only collections: leave Create/Update/Delete as `nil`.
++- `@request.auth.isAdmin` is invalid. Use `nil` for superuser-only.
+ 
+-### Dev vs production
++### Dev vs prod
+ 
+-Features toggled by `!Dev` (only enabled in production). `Dev` comes from the `DEV` env var (`false` default). In production: SMTP, gzip (non-admin routes), trusted proxy (`X-Forwarded-For`), rate limiting, superuser OTP/MFA. `SkipSuccessActivityLog` bound on `/health`, `/sitemap.xml`, `/robots.txt`, and frontend.
++`!Dev` toggles prod-only features. `Dev` from `DEV` env (`false` default). Prod: SMTP, gzip (non-admin), trusted proxy, rate limiting, OTP/MFA. `SkipSuccessActivityLog` on `/health`, `/sitemap.xml`, `/robots.txt`, frontend.
+ 
+ ### Frontend serving (SSR-lite)
+ 
+-The backend parses `dist/index.html` as a Go `text/template` and injects `window.__RESTAURANTS__` (restaurant data as JSON) and `window.__EMAIL__` (base64-encoded imprint email) at serve time. The frontend hydrates from these globals on init, then subscribes to realtime updates.
++Backend parses `dist/index.html` as Go `text/template`, injects `window.__RESTAURANTS__` (JSON) and `window.__EMAIL__` (base64). Frontend hydrates from globals, then subscribes to realtime.
+ 
+ ### Scrape pipeline
+ 
+-1. Cron triggers per-restaurant cron group → `Scraper.Enqueue` (dedup + cooldown check)
+-2. Single-worker queue processes sequentially: `scrape` (Playwright) / `download` (HTTP) / `upload` (manual)
+-3. Menu file → `processToWebp` (PDF via SnapOtter → PNG → stitch → WebP; or direct image → WebP)
+-4. CRC32 checksum vs latest menu hash → reject unchanged (`ErrMenuUnchanged`)
+-5. Store menu record → retention cleanup (enforce `restaurants.menus` MaxSelect)
+-6. Realtime broadcast: `restaurants/status` topic with `{id, status, coolDownSeconds}`
++1. Cron → `Scraper.Enqueue` (dedup + cooldown)
++2. Single-worker queue: `scrape` (Playwright) / `download` (HTTP) / `upload` (manual)
++3. `processToWebp`: PDF → SnapOtter → PNG → stitch → WebP; or image → WebP
++4. CRC32 vs latest hash → reject unchanged (`ErrMenuUnchanged`)
++5. Store menu → retention cleanup (`restaurants.menus` MaxSelect)
++6. Realtime broadcast: `restaurants/status` → `{id, status, coolDownSeconds}`
++
++## Development
++
++Docker Compose with separate backend and frontend containers.
++
++```sh
++docker compose up --build --force-recreate
++```
++
++URLs: frontend `:5173`, backend `:8090`, dashboard `:8090/_/`, SnapOtter `:1349`.
++
++Services: `backend` (air hot reload), `frontend` (Vite), `snapotter`, `snapotter-schema`, `ogen`, `go`, `npm`, `release`.
++
++SnapOtter client generated via [ogen](https://github.com/ogen-go/ogen) from OpenAPI spec (filtered to `/api/v1/(tools|download|pipeline|admin|features)`), output in `backend/pkg/snapotter/api/` (gitignored):
++
++```sh
++docker compose run --rm ogen
++```
++
++## Common Commands
++
++```sh
++docker compose run --rm npm install
++docker compose run --rm --entrypoint npx npm --yes npm-check-updates -u && docker compose run --rm npm install
++docker compose run --rm go get -u ./...
++docker compose run --rm go mod tidy
++docker compose run --rm npm run build
++```
++
++### Playwright driver version
++
++`playwright-go` in `go.mod` and `V_PLAYWRIGHT` in `compose.yml` must match. After `go get -u`, if `playwright-go` was upgraded, update `V_PLAYWRIGHT` to the same version and rebuild:
++
++```sh
++docker compose up --build --force-recreate backend
++```
++
++A mismatch causes: `could not start playwright: please install the driver (vX.Y.Z) first`.
+ 
+ ## Git
+ 
+-- Do not commit automatically — wait until explicitly asked.
+-- One commit per concern — never batch unrelated changes.
+-- Title only, no body. Capitalize first letter after the prefix:
+-  - `[fix]` bug fix
+-  - `[feature]` new functionality
+-  - `[improve]` improvement to existing functionality
+-  - `[refactor]` formatting, renaming, structural-only
+-  - `[meta]` deployment, CI
+-  - `[docs]` documentation
++- Don't commit automatically — wait until asked.
++- One commit per concern. Title only, no body. Capitalize after prefix.
++- Prefixes: `[fix]`, `[feature]`, `[improve]`, `[refactor]`, `[meta]`, `[docs]`.
+ 
+ ## Verification
+ 
+-Before committing, always run:
+-
+-- **Backend:** `docker compose run --rm go fmt ./...`
+-- **Format:** `docker compose run --rm format`
++```sh
++docker compose run --rm go fmt ./...
++docker compose run --rm format
++```
+ 
+ Only commit if all pass.
+
+commit fb3939dba1ea3640c91b2cc08c1f1348e705d79d
+Author: Author 1 [07c88d]
+Date:   2026-08-12 12:07:48 +0200
+
+    [docs] Compact AGENTS.md and add VS Code settings
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e248813..24dfbb8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,50 +1,23 @@
+ # Agent Guidance
+ 
+-> **Purpose.** This file is the primary onboarding and guardrail document for any LLM
+-> (Claude, GPT, Gemini, Cursor, Copilot, etc.) that reads, writes, or reviews code in
+-> this repository. Read it before making changes. It is intentionally rule-oriented and
+-> self-contained.
++Read before making changes. Rule-oriented and self-contained.
+ 
+ ## Stack
+ 
+-- **Backend:** Go + PocketBase v0.39 (pocketbase/pocketbase). Serves the frontend dist, a custom `/api/restaurants/scrape` endpoint, and a `sitemap.xml` on `:8090`.
+-- **Frontend:** Vue 3 + Vite + Tailwind v4 + daisyUI. Built to `frontend/dist` and served by the backend. No i18n — UI is hardcoded German.
++- **Backend:** Go + PocketBase v0.39. Serves frontend dist, `/api/restaurants/scrape` endpoint, and `sitemap.xml` on `:8090`.
++- **Frontend:** Vue 3 + Vite + Tailwind v4 + daisyUI. Built to `frontend/dist`, served by backend. No i18n — UI is hardcoded German.
+ - **Auth:** Email/password via PocketBase `users` collection. No OIDC.
+ - **Scraping:** Playwright (Go) for browser-based menu scraping, SnapOtter for image/PDF conversion to WebP. Cron-driven per-restaurant schedules.
+ 
+ ## Architecture
+ 
+-### Backend packages
+-
+-| Package                | Responsibility                                                                            |
+-| ---------------------- | ----------------------------------------------------------------------------------------- |
+-| `main`                 | Entry point only — loads config, creates app, registers hooks, starts                     |
+-| `config`               | Env parsing (`caarlos0/env`), validation, `Config` struct                                 |
+-| `api`                  | HTTP route handlers, rate limit config, static file serving (SSR-lite template injection) |
+-| `internal/mittag`      | Core orchestrator — cron scheduling, scrape queue, menu processing pipeline               |
+-| `internal/restaurant`  | Domain model, data access functions, slug generation                                      |
+-| `internal/sitemap`     | Sitemap XML generation and robots.txt                                                     |
+-| `internal/snapotter`   | Client for the SnapOtter image processing service                                         |
+-| `internal/web`         | Playwright browser wrapper for scraping                                                   |
+-| `internal/placeholder` | Placeholder image generation                                                              |
+-| `pkg/checksum`         | CRC32 checksum utilities for menu deduplication                                           |
+-| `pkg/curl`             | HTTP download helpers                                                                     |
+-| `pkg/fsutil`           | Filesystem utilities (local path resolution, temp files)                                  |
+-| `pkg/pdfinfo`          | PDF metadata extraction via poppler-utils                                                 |
+-| `pkg/snapotter`        | ogen-generated OpenAPI client for SnapOtter (do not edit — `go generate` regenerates)     |
+-| `migrations`           | PocketBase app migrations (auto-run on serve)                                             |
+-
+-### Frontend layout
+-
+-- `src/services/backendClient.ts` — shared PocketBase client, auth, data fetching, realtime subscriptions, file URL helpers
+-- `src/config.ts` — `BackendURL`, `RepoURL`, `AppVersion`
+-- `src/router.ts` — vue-router with custom `scrollBehavior` (home scroll restoration)
+-- `src/stores/` — global state via `createGlobalState` + `useStorage` (VueUse): `useFavorites`, `useLogin`, `useRestaurants`
+-- `src/composables/` — reusable composition functions: `useNow`, `usePrefersDark`
+-- `src/models/` — TypeScript interfaces for PocketBase records (`restaurant.ts`)
+-- `src/utils/` — pure utility functions with vitest tests (`date`, `menu`, `menuFreshness`, `regionColor`)
+-- `src/views/` — `HomeView`, `RestaurantView`, `PrivacyView`
+-- Icons: `@iconify/tailwind4` plugin, use as CSS classes `icon-[<set>--<name>]`
++- `main` — entry point only. `config` — env parsing (`caarlos0/env`). `api` — HTTP routes, rate limits, static serving (SSR-lite template injection).
++- `internal/mittag` — core orchestrator (cron, scrape queue, menu pipeline). `internal/restaurant` — domain model, data access, slug generation.
++- `internal/sitemap` — sitemap XML and robots.txt. `internal/snapotter` — SnapOtter client. `internal/web` — Playwright wrapper. `internal/placeholder` — placeholder image generation.
++- `pkg/` — `checksum` (CRC32 for menu dedup), `curl` (HTTP downloads), `fsutil` (filesystem utils), `pdfinfo` (PDF metadata via poppler-utils), `snapotter` (ogen-generated OpenAPI client — do not edit, `go generate` regenerates).
++- `migrations` — PocketBase migrations (auto-run on serve).
++- Frontend: `backendClient.ts` (PocketBase SDK, auth, realtime), `config.ts`, `router.ts` (custom `scrollBehavior`), `stores/` (`useFavorites`, `useLogin`, `useRestaurants`), `composables/` (`useNow`, `usePrefersDark`), `models/`, `utils/` (pure functions with vitest tests), `views/` (`HomeView`, `RestaurantView`, `PrivacyView`).
++- Icons: `@iconify/tailwind4` plugin, use as CSS classes `icon-[<set>--<name>]`.
+ 
+ ## Code style
+ 
+@@ -56,24 +29,14 @@
+ 
+ ### PocketBase collection rules
+ 
+-- **`nil` rule = superuser-only** (not public). This is PocketBase's default for `NewBaseCollection`.
+-- **`""` (empty string) = public access** for non-superusers. Do not use unless intentional.
++- **`nil` rule = superuser-only** (not public). **`""` = public access** — do not use unless intentional.
+ - Use `publicRule()` (returns `""`) for public read access and `authRule()` (returns `@request.auth.id != ""`) for authenticated access.
+ - Only expose the **minimum** rules needed by the frontend. If a collection is only mutated server-side via custom routes, leave Create/Update/Delete as `nil`.
+ - `@request.auth.isAdmin` is **not** a valid PocketBase field. Use `nil` rules for superuser-only.
+ 
+-### Dev vs production behavior
++### Dev vs production
+ 
+-Many features are toggled by `!Dev` (i.e. only enabled in production). The `Dev` flag comes from the `DEV` env var (`false` by default).
+-
+-| Setting                  | Dev (`Dev=true`)      | Production (`Dev=false`)                                        |
+-| ------------------------ | --------------------- | --------------------------------------------------------------- |
+-| SMTP                     | disabled              | enabled                                                         |
+-| Gzip middleware          | not applied           | applied (non-admin routes)                                      |
+-| `SkipSuccessActivityLog` | not bound (logs kept) | bound on `/health`, `/sitemap.xml`, `/robots.txt`, and frontend |
+-| Trusted proxy            | disabled              | enabled (`X-Forwarded-For`)                                     |
+-| Rate limiting            | disabled              | enabled                                                         |
+-| Superuser OTP/MFA        | disabled              | enabled                                                         |
++Features toggled by `!Dev` (only enabled in production). `Dev` comes from the `DEV` env var (`false` default). In production: SMTP, gzip (non-admin routes), trusted proxy (`X-Forwarded-For`), rate limiting, superuser OTP/MFA. `SkipSuccessActivityLog` bound on `/health`, `/sitemap.xml`, `/robots.txt`, and frontend.
+ 
+ ### Frontend serving (SSR-lite)
+ 
+@@ -90,14 +53,15 @@ The backend parses `dist/index.html` as a Go `text/template` and injects `window
+ 
+ ## Git
+ 
+-Commit message — title only, no body, capitalize first letter:
+-
+-- `[fix]` bug fix
+-- `[feature]` new functionality
+-- `[improve]` improvement to existing functionality
+-- `[meta]` changes outside the codebase (deployment, CI)
+-- `[docs]` documentation
+-- `[refactor]` formatting, renaming, structural-only
++- Do not commit automatically — wait until explicitly asked.
++- One commit per concern — never batch unrelated changes.
++- Title only, no body. Capitalize first letter after the prefix:
++  - `[fix]` bug fix
++  - `[feature]` new functionality
++  - `[improve]` improvement to existing functionality
++  - `[refactor]` formatting, renaming, structural-only
++  - `[meta]` deployment, CI
++  - `[docs]` documentation
+ 
+ ## Verification
+ 
+
+commit 7d06d9ea97abe5f77c82658c2b84b567b30cb4df
+Author: Author 1 [07c88d]
+Date:   2026-08-07 15:15:00 +0200
+
+    [docs] refresh contributor guidance
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3325362..e248813 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -90,22 +90,20 @@ The backend parses `dist/index.html` as a Go `text/template` and injects `window
+ 
+ ## Git
+ 
+-**Commit message format** — title only, no body:
++Commit message — title only, no body, capitalize first letter:
+ 
+-- `[fix]` — fixes a bug
+-- `[feature]` — adds new functionality
+-- `[improve]` — improves existing functionality
+-- `[meta]` — changes outside the codebase (deployment, CI)
+-- `[docs]` — documentation
+-- `[refactor]` — formatting, renaming, structural-only
+-
+-Capitalize the first letter after the prefix.
++- `[fix]` bug fix
++- `[feature]` new functionality
++- `[improve]` improvement to existing functionality
++- `[meta]` changes outside the codebase (deployment, CI)
++- `[docs]` documentation
++- `[refactor]` formatting, renaming, structural-only
+ 
+ ## Verification
+ 
+ Before committing, always run:
+ 
+ - **Backend:** `docker compose run --rm go fmt ./...`
+-- **Frontend:** `docker compose run --rm npm run format`
++- **Format:** `docker compose run --rm format`
+ 
+ Only commit if all pass.
+
+commit 9d149c74b4809b3e68b20979fffe226a17164640
+Author: Author 1 [07c88d]
+Date:   2026-08-07 09:46:40 +0200
+
+    [docs] Expand agent guidance with stack, architecture, and conventions
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7581828..3325362 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,6 +1,50 @@
+ # Agent Guidance
+ 
+-Read this before making changes. It is rule-oriented and self-contained.
++> **Purpose.** This file is the primary onboarding and guardrail document for any LLM
++> (Claude, GPT, Gemini, Cursor, Copilot, etc.) that reads, writes, or reviews code in
++> this repository. Read it before making changes. It is intentionally rule-oriented and
++> self-contained.
++
++## Stack
++
++- **Backend:** Go + PocketBase v0.39 (pocketbase/pocketbase). Serves the frontend dist, a custom `/api/restaurants/scrape` endpoint, and a `sitemap.xml` on `:8090`.
++- **Frontend:** Vue 3 + Vite + Tailwind v4 + daisyUI. Built to `frontend/dist` and served by the backend. No i18n — UI is hardcoded German.
++- **Auth:** Email/password via PocketBase `users` collection. No OIDC.
++- **Scraping:** Playwright (Go) for browser-based menu scraping, SnapOtter for image/PDF conversion to WebP. Cron-driven per-restaurant schedules.
++
++## Architecture
++
++### Backend packages
++
++| Package                | Responsibility                                                                            |
++| ---------------------- | ----------------------------------------------------------------------------------------- |
++| `main`                 | Entry point only — loads config, creates app, registers hooks, starts                     |
++| `config`               | Env parsing (`caarlos0/env`), validation, `Config` struct                                 |
++| `api`                  | HTTP route handlers, rate limit config, static file serving (SSR-lite template injection) |
++| `internal/mittag`      | Core orchestrator — cron scheduling, scrape queue, menu processing pipeline               |
++| `internal/restaurant`  | Domain model, data access functions, slug generation                                      |
++| `internal/sitemap`     | Sitemap XML generation and robots.txt                                                     |
++| `internal/snapotter`   | Client for the SnapOtter image processing service                                         |
++| `internal/web`         | Playwright browser wrapper for scraping                                                   |
++| `internal/placeholder` | Placeholder image generation                                                              |
++| `pkg/checksum`         | CRC32 checksum utilities for menu deduplication                                           |
++| `pkg/curl`             | HTTP download helpers                                                                     |
++| `pkg/fsutil`           | Filesystem utilities (local path resolution, temp files)                                  |
++| `pkg/pdfinfo`          | PDF metadata extraction via poppler-utils                                                 |
++| `pkg/snapotter`        | ogen-generated OpenAPI client for SnapOtter (do not edit — `go generate` regenerates)     |
++| `migrations`           | PocketBase app migrations (auto-run on serve)                                             |
++
++### Frontend layout
++
++- `src/services/backendClient.ts` — shared PocketBase client, auth, data fetching, realtime subscriptions, file URL helpers
++- `src/config.ts` — `BackendURL`, `RepoURL`, `AppVersion`
++- `src/router.ts` — vue-router with custom `scrollBehavior` (home scroll restoration)
++- `src/stores/` — global state via `createGlobalState` + `useStorage` (VueUse): `useFavorites`, `useLogin`, `useRestaurants`
++- `src/composables/` — reusable composition functions: `useNow`, `usePrefersDark`
++- `src/models/` — TypeScript interfaces for PocketBase records (`restaurant.ts`)
++- `src/utils/` — pure utility functions with vitest tests (`date`, `menu`, `menuFreshness`, `regionColor`)
++- `src/views/` — `HomeView`, `RestaurantView`, `PrivacyView`
++- Icons: `@iconify/tailwind4` plugin, use as CSS classes `icon-[<set>--<name>]`
+ 
+ ## Code style
+ 
+@@ -8,6 +52,42 @@ Read this before making changes. It is rule-oriented and self-contained.
+ - **No code markers** like `// ... existing code ...` in edits.
+ - Go imports: stdlib, then external, then internal (`github.com/flohoss/mittagskarte/...`), each block alphabetical.
+ 
++## Critical conventions
++
++### PocketBase collection rules
++
++- **`nil` rule = superuser-only** (not public). This is PocketBase's default for `NewBaseCollection`.
++- **`""` (empty string) = public access** for non-superusers. Do not use unless intentional.
++- Use `publicRule()` (returns `""`) for public read access and `authRule()` (returns `@request.auth.id != ""`) for authenticated access.
++- Only expose the **minimum** rules needed by the frontend. If a collection is only mutated server-side via custom routes, leave Create/Update/Delete as `nil`.
++- `@request.auth.isAdmin` is **not** a valid PocketBase field. Use `nil` rules for superuser-only.
++
++### Dev vs production behavior
++
++Many features are toggled by `!Dev` (i.e. only enabled in production). The `Dev` flag comes from the `DEV` env var (`false` by default).
++
++| Setting                  | Dev (`Dev=true`)      | Production (`Dev=false`)                                        |
++| ------------------------ | --------------------- | --------------------------------------------------------------- |
++| SMTP                     | disabled              | enabled                                                         |
++| Gzip middleware          | not applied           | applied (non-admin routes)                                      |
++| `SkipSuccessActivityLog` | not bound (logs kept) | bound on `/health`, `/sitemap.xml`, `/robots.txt`, and frontend |
++| Trusted proxy            | disabled              | enabled (`X-Forwarded-For`)                                     |
++| Rate limiting            | disabled              | enabled                                                         |
++| Superuser OTP/MFA        | disabled              | enabled                                                         |
++
++### Frontend serving (SSR-lite)
++
++The backend parses `dist/index.html` as a Go `text/template` and injects `window.__RESTAURANTS__` (restaurant data as JSON) and `window.__EMAIL__` (base64-encoded imprint email) at serve time. The frontend hydrates from these globals on init, then subscribes to realtime updates.
++
++### Scrape pipeline
++
++1. Cron triggers per-restaurant cron group → `Scraper.Enqueue` (dedup + cooldown check)
++2. Single-worker queue processes sequentially: `scrape` (Playwright) / `download` (HTTP) / `upload` (manual)
++3. Menu file → `processToWebp` (PDF via SnapOtter → PNG → stitch → WebP; or direct image → WebP)
++4. CRC32 checksum vs latest menu hash → reject unchanged (`ErrMenuUnchanged`)
++5. Store menu record → retention cleanup (enforce `restaurants.menus` MaxSelect)
++6. Realtime broadcast: `restaurants/status` topic with `{id, status, coolDownSeconds}`
++
+ ## Git
+ 
+ **Commit message format** — title only, no body:
+
+commit 35c926234eeb5c1cf718d0ad0c2098c31bd5b2e2
+Author: Author 1 [07c88d]
+Date:   2026-07-22 14:21:26 +0200
+
+    [docs] Compact AGENTS.md and fix stale module path
+
+diff --git a/AGENTS.md b/AGENTS.md
+index dae049c..7581828 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,37 +1,31 @@
+ # Agent Guidance
+ 
+-> **Purpose.** This file is the primary onboarding and guardrail document for any LLM
+-> (Claude, GPT, Gemini, Cursor, Copilot, etc.) that reads, writes, or reviews code in
+-> this repository. Read it before making changes. It is intentionally rule-oriented and
+-> self-contained.
++Read this before making changes. It is rule-oriented and self-contained.
+ 
+ ## Code style
+ 
+-- **No comments.** If something needs clarification, use a function or service name that explains it.
++- **No comments.** Use descriptive function or service names instead.
+ - **No code markers** like `// ... existing code ...` in edits.
+-- Go imports: stdlib, then external, then internal (`github.com/flohoss/chat/...`), each block alphabetical.
++- Go imports: stdlib, then external, then internal (`github.com/flohoss/mittagskarte/...`), each block alphabetical.
+ 
+ ## Git
+ 
+-Split commit message to a meaningful scope!
++**Commit message format** — title only, no body:
+ 
+-**Commit message format**
++- `[fix]` — fixes a bug
++- `[feature]` — adds new functionality
++- `[improve]` — improves existing functionality
++- `[meta]` — changes outside the codebase (deployment, CI)
++- `[docs]` — documentation
++- `[refactor]` — formatting, renaming, structural-only
+ 
+-- Prefix with exactly one of:
+-  - `[fix]` — fixes a bug
+-  - `[feature]` — adds new functionality
+-  - `[improve]` — improves existing functionality
+-  - `[meta]` — changes outside the code base (e.g. deployment setup)
+-  - `[docs]` — documentation (README, these docs, etc.)
+-  - `[refactor]` — formatting, renaming, structural-only changes
+-- Capitalize the first letter after the prefix.
+-- **Title only — no body.**
++Capitalize the first letter after the prefix.
+ 
+-## Verification after changes
++## Verification
+ 
+-After any code change, **always run these before committing** — do not skip even for small edits:
++Before committing, always run:
+ 
+ - **Backend:** `docker compose run --rm go fmt ./...`
+ - **Frontend:** `docker compose run --rm npm run format`
+ 
+-Only commit if all commands pass.
++Only commit if all pass.
+
+commit 0aca88713fcc637928be157a48156c9420b7ed8b
+Author: Author 1 [07c88d]
+Date:   2026-07-08 15:20:12 +0200
+
+    [docs] Add code style and verification rules to AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bcefd56..dae049c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,6 +5,12 @@
+ > this repository. Read it before making changes. It is intentionally rule-oriented and
+ > self-contained.
+ 
++## Code style
++
++- **No comments.** If something needs clarification, use a function or service name that explains it.
++- **No code markers** like `// ... existing code ...` in edits.
++- Go imports: stdlib, then external, then internal (`github.com/flohoss/chat/...`), each block alphabetical.
++
+ ## Git
+ 
+ Split commit message to a meaningful scope!
+@@ -20,3 +26,12 @@ Split commit message to a meaningful scope!
+   - `[refactor]` — formatting, renaming, structural-only changes
+ - Capitalize the first letter after the prefix.
+ - **Title only — no body.**
++
++## Verification after changes
++
++After any code change, **always run these before committing** — do not skip even for small edits:
++
++- **Backend:** `docker compose run --rm go fmt ./...`
++- **Frontend:** `docker compose run --rm npm run format`
++
++Only commit if all commands pass.
+
+commit 496a19e121c4927b366952320c6c6530b9341456
+Author: Author 1 [07c88d]
+Date:   2026-07-08 09:11:21 +0200
+
+    [refactor] Extract config and API packages from main.go
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..bcefd56
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,22 @@
++# Agent Guidance
++
++> **Purpose.** This file is the primary onboarding and guardrail document for any LLM
++> (Claude, GPT, Gemini, Cursor, Copilot, etc.) that reads, writes, or reviews code in
++> this repository. Read it before making changes. It is intentionally rule-oriented and
++> self-contained.
++
++## Git
++
++Split commit message to a meaningful scope!
++
++**Commit message format**
++
++- Prefix with exactly one of:
++  - `[fix]` — fixes a bug
++  - `[feature]` — adds new functionality
++  - `[improve]` — improves existing functionality
++  - `[meta]` — changes outside the code base (e.g. deployment setup)
++  - `[docs]` — documentation (README, these docs, etc.)
++  - `[refactor]` — formatting, renaming, structural-only changes
++- Capitalize the first letter after the prefix.
++- **Title only — no body.**

@@ -1,0 +1,1168 @@
+commit dfb9c2a9b37d1e2d792f153a6d3ae51bfa8a69bf
+Author: Author 1 [d2e060]
+Date:   2026-09-28 15:01:12 -0300
+
+    chore(deps): migrate toolchain — Kotlin 2.4, Compose MP 1.12, kotlinx-datetime 0.8, Gradle 9 (#351) (#352)
+    
+    * docs: add toolchain migration plan (#351)
+    
+    Plan and baseline for moving to Kotlin 2.4, Compose MP 1.12,
+    kotlinx-datetime 0.8 and Gradle 9, replacing Dependabot #350 and #337.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * chore(deps): bump Kotlin to 2.4.20 (#351)
+    
+    Kotlin, the serialization plugin and the Compose compiler plugin move
+    together; Compose MP 1.7.1 and kotlinx-* stay as they are. The suite
+    passes unchanged. KGP now warns that Gradle 8.6 is deprecated, which the
+    wrapper bump later in this migration resolves.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * chore(deps): bump kotlinx-coroutines to 1.11.0 (#351)
+    
+    No code change needed; the view model suites that rely on virtual time
+    and pauseForBackgroundWork pass unchanged.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * chore(deps): bump kotlinx-serialization to 1.11.0 (#351)
+    
+    The provider DTO and mapper suites pass unchanged.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * chore(deps): bump Ktor to 3.6.0 (#351)
+    
+    No code change needed. The connectivity classifier matches by exception
+    type, and its tests build the exceptions by hand, so the hierarchy was
+    checked in the 3.6.0 jar: ConnectTimeoutException still extends
+    ConnectException and the JVM socket timeout is still
+    java.net.SocketTimeoutException.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * refactor: migrate Clock and Instant to kotlin.time for kotlinx-datetime 0.8 (#351)
+    
+    kotlinx-datetime 0.7 removed its Clock and Instant in favour of the
+    stdlib ones in kotlin.time. The version bump and the import rewrite go
+    in one commit because neither compiles without the other.
+    
+    The rewrite is mechanical (imports plus nine fully qualified names in
+    243 files); with Kotlin 2.4 the kotlin.time types need no opt-in and the
+    remaining kotlinx.datetime APIs (TimeZone, toLocalDateTime, periods)
+    accept them unchanged.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * build: declare Compose dependencies through the version catalog (#351)
+    
+    The compose.* accessors of the Compose Gradle plugin are deprecated from
+    1.8 on and do not follow the catalog. Material3 and material-icons-extended
+    get their own version keys because they stop tracking the plugin version
+    (the icons are frozen at 1.7.3). Versions are unchanged: the resolved
+    runtime and test classpaths are identical before and after.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * chore(deps): bump Compose Multiplatform to 1.12.1 (#351)
+    
+    Material3 follows the version the 1.12.1 plugin itself maps
+    compose.material3 to (1.9.0), and material-icons-extended moves to
+    1.7.3, its last release. No primitive or screen needed a change; the
+    whole suite, pixel tests included, passes.
+    
+    The new deprecations (runDesktopComposeUiTest v2, tooltip position
+    provider, LocalClipboardManager) are left for their own follow-up: the
+    v2 test runner switches to StandardTestDispatcher, which is a behaviour
+    change of its own.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * docs: record help media check for Compose 1.12 (#351)
+    
+    Regenerating the help GIFs on the branch and on main shows no drawing
+    change from Compose 1.12: text heights are identical and steady frames
+    differ only by antialiasing, so no media is committed. Five GIFs were
+    already stale on main, which is tracked separately.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * build: bump Gradle wrapper to 9.8.0 (#351)
+    
+    Kotlin 2.4 deprecates Gradle 8.6. The wrapper jar and gradlew match
+    Dependabot #337. Gradle 9.6 deprecated the `by getting {}` and
+    `by tasks.registering {}` delegates (removed in 10), so the source sets
+    and generateAppVersionSource use getByName/register instead.
+    
+    The one remaining deprecation, Configuration.setVisible, comes from
+    Kover 0.9.9. The suite passes serial and with three forks plus
+    coverage, and -PappVersion still drives AppVersion.kt.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * chore(deps): bump commons-compress to 1.28.0 (#351)
+    
+    Only the Linux updater tarball extractor uses it; its tests pass
+    unchanged.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * docs: record packaging check for the toolchain migration (#351)
+    
+    createDistributable builds on Windows with the required jlink modules.
+    The duplicated jar names are org.jetbrains.* redirect stubs with no
+    classes next to the androidx.* artifacts Compose 1.12 publishes, and
+    kotlinx-datetime resolves to the 0.6.x-compat variant Ktor 3.6 asks
+    for. The NSIS installer, running the packaged app and the Linux/macOS
+    packages remain for manual validation and the first release.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * docs: record toolchain migration closing state (#351)
+    
+    README badges move to Kotlin 2.4.20, and the font loading signature
+    that the prototype checklist and the design-system readme still listed
+    as open is confirmed on ui-text-desktop 1.12.1. The plan records what
+    still needs manual validation and the out-of-scope follow-ups.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: claude
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 446f06c..562ba97 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -40,7 +40,7 @@ Arquitetura em tres camadas com dependencia unidirecional: `presentation -> doma
+ 
+ ## Domain layer constraints
+ 
+-- **Zero imports** de Ktor, Compose ou bibliotecas de infra. Apenas Kotlin puro + `kotlinx.datetime`.
++- **Zero imports** de Ktor, Compose ou bibliotecas de infra. Apenas Kotlin puro (`Clock` e `Instant` vêm de `kotlin.time`) + `kotlinx.datetime` (fuso, data local, período).
+ - Entidades e contratos do domain nao conhecem HTTP, JSON, ficheiros locais ou UI.
+ - `LocalCredentialDataSource` e `LocalCodexAuthDataSource` ficam em `desktopMain`, nao em `commonMain`, porque leem ficheiros do utilizador.
+ 
+
+commit 09e70ce588dce8fd6b86b4d1742469b797e612b7
+Author: Author 1 [d2e060]
+Date:   2026-09-26 23:29:31 -0300
+
+    refactor: split oversized files below the architecture limits (#302-#309) (#311)
+    
+    * docs: plan split of oversized files (#302-#309)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * refactor: split AutoStartManager below 800 lines (#309)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * refactor: split AppControls and AppStructure below 800 lines (#308)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * refactor: split history screen and line chart below the limits (#306)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * refactor: split HudNotch and HudWindowHost below the limits (#307)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * refactor: split team screens and view model below the limits (#305)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * refactor: split ApiUsageCard and DashboardViewModel below the limits (#304)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * refactor: split CLI sessions screen and index below 800 lines (#303)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * refactor: split SettingsDialogContent below 800 lines (#302)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * refactor: prune imports and close oversized files plan (#302-#309)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: claude
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a67b38a..446f06c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -63,7 +63,7 @@ Impostas por `ArchitectureRulesTest` (`src/desktopTest/.../architecture/`), que
+ 
+ - Direcao das camadas por import: `domain` nao importa Ktor, Compose, `kotlinx.serialization`, `java.io`, `data` nem `presentation`; `data` nao importa `presentation` nem Compose; `presentation` nao importa `data`. Precisando de algo de `data`, o contrato sobe para o domain como porta (precedente: `UsageExportEncoder`).
+ - Arquivo de producao <= 800 linhas; funcao <= 300. Nada de arquivo-deus nem composable-deus.
+-- As excecoes (`FILE_CEILINGS`/`FUNCTION_CEILINGS`) tem teto exato e so encolhem. **Excecao nova nao entra na lista** — divida o arquivo.
++- As excecoes (`FILE_CEILINGS`/`FUNCTION_CEILINGS`) tem teto exato e so encolhem; as duas estao vazias desde as issues #302-#309. **Excecao nova nao entra na lista** — divida o arquivo.
+ 
+ ## External API calls
+ 
+
+commit d70ecc2379b65c1d4d6023ddee3ed5644bf93178
+Author: Author 1 [d2e060]
+Date:   2026-09-26 22:45:48 -0300
+
+    refactor: split runUsageMonitor and enforce architecture rules (#298) (#310)
+    
+    * refactor: stop presentation from importing the data layer (#298)
+    
+    UsageExportFormat moves to domain/entity. Text export goes through a
+    new domain port, UsageExportEncoder, implemented in data by
+    DefaultUsageExportEncoder and injected into the CLI session view models
+    and the dashboard snapshot. UPDATE_FEED_URL_ENV_VAR moves next to the
+    AppUpdateRepository contract. presentation and domain now import
+    nothing from data.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * test: enforce layer direction and size limits in the build (#298)
+    
+    ArchitectureRulesTest fails when domain imports infrastructure or
+    another layer, when data imports presentation, or when presentation
+    imports data. It also caps production files at 800 lines and functions
+    at 300 (brace scan ignoring comments and strings). The 16 files and 6
+    functions already over the caps are frozen at their exact size: growing
+    fails, and shrinking fails until the ceiling is lowered.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * refactor: split runUsageMonitor into focused hosts (#298)
+    
+    runUsageMonitor goes from 2395 to 187 lines and Main.kt from 3141 to
+    329, so both leave the ArchitectureRulesTest exception lists. The DI
+    graph, view models, shell/modal state, settings actions, tray, startup
+    and window hosts now live in their own files.
+    
+    The three copies of the shutdown sequence become AppViewModels.shutdown()
+    with the superset: the JVM hook now also closes the Codex index and the
+    window exit also closes the profile registry.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * build: record why the compiler daemon still needs 3 GB (#298)
+    
+    With runUsageMonitor split, dropping both jvmargs lines still ends in
+    OutOfMemoryError (GC overhead limit exceeded), now while transforming
+    BugReportHost, a ~165-line composable. The heap is short for the module
+    as a whole, not for one method, so the headroom stays and the comment
+    stops blaming main().
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * docs: write the architecture and size rules down (#298)
+    
+    CLAUDE.md and AGENTS.md now state the layer direction, the 800/300 line
+    limits and the frozen exception list enforced by ArchitectureRulesTest,
+    and describe the DI split into AppGraph, AppViewModels and the window
+    hosts. KDocs that still claimed main() sits at the JVM backend limit, or
+    pointed to Main.kt for code that moved, now say where things live.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * refactor(hud): keep HudWindowHost under its frozen ceiling (#298)
+    
+    The #294 fix merged into main grew HudWindowHost from 339 to 346 lines
+    and failed ArchitectureRulesTest on the PR merge ref. Instead of raising
+    the ceiling, the composition-dp conversion and the hit-region side
+    effect move out, and the ceiling drops to 335.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: claude
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2652d5a..a67b38a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -33,7 +33,7 @@ Arquitetura em tres camadas com dependencia unidirecional: `presentation -> doma
+ | Source set | Platform | Contents |
+ |---|---|---|
+ | `commonMain` | shared | domain + data (DTOs, mappers, repositories) + presentation/UI |
+-| `desktopMain` | JVM only | data sources locais com `java.io.File`, `AutoStartManager`, `Main.kt` e bootstrap desktop |
++| `desktopMain` | JVM only | data sources locais com `java.io.File`, `AutoStartManager`, `Main.kt` (arranque), `AppGraph.kt` (DI) e hosts de janela |
+ | `commonTest` | shared | testes unitarios de domain, mappers e ViewModel |
+ | `desktopTest` | JVM only | testes de componentes Compose Desktop |
+ | `installer` | Windows only | scripts e assets do NSIS installer |
+@@ -46,7 +46,7 @@ Arquitetura em tres camadas com dependencia unidirecional: `presentation -> doma
+ 
+ ## DI and lifecycle
+ 
+-`Main.kt` monta o grafo manualmente:
++`AppGraph.kt` monta o grafo manualmente e `AppViewModels.kt` os view models; `Main.kt` so faz o arranque e compoe os hosts:
+ 
+ `HttpClient(OkHttp)` -> `LocalCredentialDataSource` + `LocalCodexAuthDataSource` + `RemoteApiDataSource` -> repositories -> use cases -> `DashboardViewModel` -> `DashboardScreen`
+ 
+@@ -55,7 +55,15 @@ Regras importantes:
+ - `DashboardViewModel` faz polling a cada 10 minutos via `while(true) + delay`.
+ - O scope usa `SupervisorJob`, para que falha de uma API nao cancele as outras.
+ - **Tem de chamar `viewModel.onDestroy()` ao fechar a janela.**
+-- `Main.kt` tambem fecha o `HttpClient` no fechamento da janela e no shutdown hook.
++- `AppViewModels.shutdown()` e o dono unico do encerramento (idempotente): para os view models e fecha `HttpClient`, bancos e registro de perfis na saida do app, no `onDispose` e no shutdown hook.
++
++## Architecture and size rules
++
++Impostas por `ArchitectureRulesTest` (`src/desktopTest/.../architecture/`), que roda no `allTests`:
++
++- Direcao das camadas por import: `domain` nao importa Ktor, Compose, `kotlinx.serialization`, `java.io`, `data` nem `presentation`; `data` nao importa `presentation` nem Compose; `presentation` nao importa `data`. Precisando de algo de `data`, o contrato sobe para o domain como porta (precedente: `UsageExportEncoder`).
++- Arquivo de producao <= 800 linhas; funcao <= 300. Nada de arquivo-deus nem composable-deus.
++- As excecoes (`FILE_CEILINGS`/`FUNCTION_CEILINGS`) tem teto exato e so encolhem. **Excecao nova nao entra na lista** — divida o arquivo.
+ 
+ ## External API calls
+ 
+
+commit 91cd50385b11e12e7391a8c2d1f05a00ce8682f1
+Author: codex
+Date:   2026-08-27 11:34:38 -0300
+
+    feat(settings): configure external API keys in app
+
+diff --git a/AGENTS.md b/AGENTS.md
+index cb4c86f..2652d5a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -19,12 +19,12 @@ gradlew.bat clean                             % limpa artefatos
+ 
+ **Importante:** a task raiz `test` nao existe neste projeto KMP. Use `allTests`, `desktopTest` ou `build`.
+ 
+-**Env var obrigatoria para MiniMax:**
+-```bat
+-set MINIMAX_API_KEY=your_key_here
+-```
++**Chaves obrigatórias para MiniMax e DeepSeek:**
+ 
+-Se a MiniMax estiver habilitada e a env var nao existir, o repositorio falha explicitamente.
++Ao habilitar qualquer uma das duas em Configurações -> APIs, a aplicação abre um
++campo mascarado para a API key. A chave é persistida em
++`~/.usage-monitor/api-keys.json`, com escrita atômica e acesso restrito ao usuário.
++As variáveis de ambiente não são lidas pela aplicação.
+ 
+ ## Architecture
+ 
+@@ -75,7 +75,7 @@ Regras importantes:
+ ### MiniMax
+ 
+ - Endpoint: `GET https://www.minimax.io/v1/token_plan/remains`
+-- Autenticacao: `MINIMAX_API_KEY` via env var
++- Autenticacao: API key informada em Configurações -> APIs
+ - **Nunca hardcode** a chave
+ - A app hoje filtra quotas do modelo `MiniMax-M*`
+ 
+@@ -86,7 +86,7 @@ Regras importantes:
+   - bearer token de `~/.codex/auth.json` -> `tokens.access_token`
+   - cookie `cap_sid` lido de `~/.codex/cap_sid`
+ - O endpoint legado hoje deve ser tratado como fonte da quota 5h
+-- A quota semanal do Codex depende de uma segunda fonte ainda nao descoberta/validada
++  - A quota semanal do Codex depende de uma segunda fonte ainda nao descoberta/validada
+ 
+ ## Persistence and preferences
+ 
+
+commit d07538ae9d8f340f14566db37d349de19d37ac6a
+Author: claude
+Date:   2026-08-23 00:30:25 -0300
+
+    docs(visual): record the conformance pass and the accepted divergences
+    
+    O prototipo e a especificacao visual, e a regra e que divergencia entre o Compose
+    e ele e defeito do Compose. Com tres pontos decididos ao contrario e nao
+    registrados, ele acusava como defeito o que foi decisao consciente — e a regra
+    ficava sem arbitro.
+    
+    O HTML passa a desenhar o que o app faz: rodape do card em botoes de icone (a
+    `contentDescription` carrega a explicacao do pisca do semaforo, e botao de texto
+    nao teria onde leva-la); card minimizado com badges por cota (o resumo
+    "68% · 41%" apaga o rotulo e a tooltip de cada cota, que sao dado e acao
+    existentes); lista de sessoes com rotulo por celula (as celulas somam quase
+    1.000dp, e cabecalho fixo sobre linha que quebra desalinha). Cada um com o motivo
+    na propria prancha.
+    
+    Registrado tambem o unico item do prototipo que **nao** foi implementado: a
+    contagem "4 fontes" na barra de estado. Ela afirma um estado agregado que o app
+    nao calcula, e com uma fonte em erro o verde mentiria.
+    
+    O plano de execucao ganha a secao da passada de conformidade, com o levantamento
+    que a motivou — `AppWindowScaffold` e `AppToolbar` com zero usos em tela nenhuma
+    depois de uma refatoracao dada como concluida — e a tabela do que mudou.
+    
+    `CLAUDE.md` e `AGENTS.md`: primitiva construida e nao adotada nao conserta nada;
+    numero e mono; acento nao e cor de valor; nada de Material cru; a anatomia de
+    painel das Configuracoes; o badge de estado do card.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2f851a6..cb4c86f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -169,8 +169,15 @@ O essencial para nao quebrar nada:
+ - Tipografia IBM Plex: mono em rotulo/numero/titulo, sans em texto corrido. Os TTFs vivem em
+   `desktopMain/resources/fonts/` e sao carregados por `appFontFamilies` (expect/actual).
+ - Primitivas em `presentation/ui/components/App{Structure,Controls,States}.kt`. Componente novo de
+-  UI deve sair delas.
++  UI deve sair delas — e primitiva construida e nao adotada nao conserta nada: a refatoracao de
++  agosto fechou com `AppWindowScaffold` e `AppToolbar` em zero telas, e cada tela continuava
++  montando o proprio retangulo. O commit que cria e o que consome andam juntos.
+ - Cor nunca informa sozinha: `AppStatusIndicator` traz ponto e palavra, e o tom sai de `AppTone`.
++- Acento e identidade de **fonte**, nao de valor. Numero fica na cor do texto e em `label*` (mono):
++  `body*` e sans e existe para texto corrido, e fonte proporcional nao alinha coluna.
++- Nada de Material cru na camada de UI: `TextButton`, `IconButton`, `OutlinedTextField`, `Checkbox`,
++  `Card` e `HorizontalDivider` trazem altura, raio e cor proprios. `Slider` e a excecao, e so pelos
++  slots `track`/`thumb` — a semantica de progresso tem de continuar vindo dele.
+ - `weight` nao funciona dentro de `FlowRow`; acao com icone precisa de `contentDescription` na
+   semantica; placeholder de campo precisa de `clearAndSetSemantics`.
+ - Tela mais alta exige subir a altura da **cena** do teste de componente, nao a do `Box` interno.
+
+commit de3660b56e10560b2f9a99c338a1640160436b97
+Author: claude
+Date:   2026-08-18 22:56:01 -0300
+
+    feat(ui): add an adjustable interface scale with a larger default
+    
+    The approved visual language reads small on a real screen: card bodies sit at
+    12sp and the footer actions are 26dp targets holding 14dp icons. Settings now
+    carry an interface scale â€” 80% to 150%, step 5, default 115% â€” and the footer
+    base goes to 28/16dp.
+    
+    The scale swaps the composition density inside AppTheme, not the type scale.
+    Raising typography alone would leave icons, padding, row heights and click
+    targets at their old size, since those are fixed Dp; density is the one place
+    where dp and sp grow together and the prototype's proportions survive. Only
+    `density` is multiplied â€” multiplying `fontScale` too would apply the scale to
+    text twice.
+    
+    Every Window/DialogWindow has its own composition and the platform reprovisions
+    LocalDensity at each root, so the value is passed to all seven AppTheme calls in
+    Main.kt. The parameter default stays neutral at 100 to keep the screenshot
+    generators and the component tests on the reference geometry.
+    
+    Density alone would show the same content larger inside the same frame, i.e.
+    less content: scaledWindowSize corrects the main window by the ratio between the
+    applied scale and the new one â€” never against 100, or two changes in a row would
+    multiply twice â€” and the other windows take the factor on their default size.
+    The resize happens on the debounced commit, not per slider tick. A persisted
+    size is the user's choice and is left alone, with one exception: an install that
+    predates this version gets its window corrected once, guarded by the presence of
+    the preference key rather than by its value.
+    
+    AppThemeScaleTest measures pixels, not Dp: converting to Dp uses the node's own
+    density â€” the one under test â€” and would return 100dp either way.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b76f874..2f851a6 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -97,6 +97,7 @@ Regras importantes:
+   - `language`
+   - `autoStart`
+   - `windowOpacityPercent`
++  - `uiScalePercent` (escala global da interface; troca a densidade em `AppTheme`, nao a tipografia)
+   - `teamUsageWindow*` (geometria da janela de Sessoes do time)
+   - `teamPresenceWindow*` (geometria da janela de Conectados agora)
+ - `AutoStartManager` escreve em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+
+commit 41da3b5d4c59cf49cb8a0fedc7af363efd307295
+Author: claude
+Date:   2026-08-18 22:03:16 -0300
+
+    docs: record the visual system and its constraints
+    
+    CLAUDE.md gains a "Sistema visual" section: where the tokens live, how the two
+    type families divide the work, what the primitives are, and the rule that
+    separates a tab from a segment from a toggle chip. It also records the five
+    traps this refactor paid for once each — weight inside FlowRow, contentDescription
+    on icon actions, placeholder semantics, test scene height, and where a composed
+    field's modifier has to land — because each one showed up as a red suite with a
+    misleading symptom.
+    
+    AGENTS.md gets the short version, pointing here.
+    
+    The Codex document is marked superseded: its diagnosis still holds, its technical
+    survey and phase plan do not — they were written against a state of the repo that
+    had already moved. Kept as the record of the initial reasoning.
+    
+    README fixes the one line that became untrue: settings tabs are side navigation
+    now.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5f6ac1c..b76f874 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -154,6 +154,26 @@ conta Anthropic.
+ - `DashboardScreen` e o ponto stateful principal da UI.
+ - `UiState` aceita sucesso parcial: se pelo menos uma API responder, a tela mostra os dados e lista erros das APIs que falharam.
+ 
++## Sistema visual
++
++A app passou por uma refatoracao visual integral em agosto de 2026 (linguagem do OpenCode). O
++detalhamento esta em `CLAUDE.md`, secao "Sistema visual"; o plano com as decisoes em
++`docs/planos/refatoracao-visual-opencode-execucao.md` e a especificacao de aparencia em
++`docs/planos/prototipo-visual-opencode.html`.
++
++O essencial para nao quebrar nada:
++
++- Tokens em `presentation/ui/theme/AppTheme.kt`: superficies neutras, raio maximo 10dp, elevacao 0
++  para superficie de dados, espacamento em `AppSpacing`, motion 120/180/240.
++- Tipografia IBM Plex: mono em rotulo/numero/titulo, sans em texto corrido. Os TTFs vivem em
++  `desktopMain/resources/fonts/` e sao carregados por `appFontFamilies` (expect/actual).
++- Primitivas em `presentation/ui/components/App{Structure,Controls,States}.kt`. Componente novo de
++  UI deve sair delas.
++- Cor nunca informa sozinha: `AppStatusIndicator` traz ponto e palavra, e o tom sai de `AppTone`.
++- `weight` nao funciona dentro de `FlowRow`; acao com icone precisa de `contentDescription` na
++  semantica; placeholder de campo precisa de `clearAndSetSemantics`.
++- Tela mais alta exige subir a altura da **cena** do teste de componente, nao a do `Box` interno.
++
+ ## Testing
+ 
+ - `commonTest` cobre domain, mappers e `DashboardViewModel`
+
+commit 5906344d921861ae82ad2970828452417e865174
+Author: claude
+Date:   2026-08-17 20:30:15 -0300
+
+    fix(anthropic): send client_id on token refresh and stop wiping credential nodes
+    
+    The refresh request omitted `client_id`, and the endpoint validates the body
+    format before looking at the grant: it answered HTTP 400 "Invalid request
+    format" with any refresh token, so renewal never worked. The app relied on the
+    Claude Code CLI to renew, and the dashboard asked for authentication every ~8h
+    (issue #64).
+    
+    The failure was invisible because `expectSuccess` is off and every field of
+    `TokenRefreshResponse` is optional: the error body deserialized without
+    throwing and surfaced as "no access_token", with no status or reason.
+    
+    - Add `client_id` and `scope` to the refresh body and point `OAUTH_REFRESH_URL`
+      at `platform.claude.com/v1/oauth/token`, mirroring the CLI production config.
+      The scope comes from the file's own scopes when present, as the CLI does.
+    - Check the HTTP status before deserializing, so status and body reach the UI.
+    - Rewrite the credential file by patching the JsonObject: it carries nodes the
+      app does not declare (`mcpOAuth`, `refreshTokenExpiresAt`) and the DTO
+      round-trip erased them silently.
+    - Name the failing profile in the warning banner and retry only that target;
+      several Anthropic accounts produced identical, indistinguishable banners.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 624839c..5f6ac1c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -67,7 +67,9 @@ Regras importantes:
+   - `anthropic-beta: oauth-2025-04-20`
+   - `User-Agent: claude-code/1.0.0`
+ - O token vem de `~/.claude/.credentials.json` -> `claudeAiOauth.accessToken`
+-- Se o token estiver perto de expirar, `LocalCredentialDataSource` tenta refresh em `https://console.anthropic.com/v1/oauth/token`
++- Se o token estiver perto de expirar, `LocalCredentialDataSource` tenta refresh em `https://platform.claude.com/v1/oauth/token`
++  - O corpo precisa de `client_id` e `scope` alem de `grant_type`/`refresh_token`. Sem `client_id` o endpoint responde `400 Invalid request format` com qualquer refresh token
++  - A regravacao do ficheiro e patch de JSON: ele tem nos que o app nao declara (`mcpOAuth`, `refreshTokenExpiresAt`) e serializar o DTO de volta os apagava
+ - O payload retornado traz janelas de uso `five_hour` e `seven_day`
+ 
+ ### MiniMax
+
+commit c17ea8c946f10f7366cb03d0192915a08f26c625
+Author: claude
+Date:   2026-08-15 21:41:42 -0300
+
+    feat(team): show who is connected right now
+    
+    Adds a presence view to the team integration, answering "who is here now"
+    instead of only "how much did each one spend".
+    
+    Server (0.4.0): new POST /api/v1/presence stamps team_members.last_seen_at
+    with the server clock and returns it, so the client can measure its own
+    drift. No new column and no migration - the route writes to a field that
+    has existed since 0.1.0. The admin token is refused there: presence is an
+    identity claim made on behalf of a deviceId, and an admin able to make it
+    for others would create ghost members.
+    
+    Client: TeamSyncService now beats on every 30s pass, even with no pending
+    turns. That is what separates "the app is open" from "there was usage" -
+    until now a fully synced machine went silent and was indistinguishable
+    from a machine that had been shut down. Against an older server the 404
+    falls back to a member-only ingest, remembered per URL so it is paid once
+    instead of every 30 seconds.
+    
+    The window separates two states that a single scale would hide: online
+    (heartbeat within 90s) and working now (turn within 5 minutes) - the
+    interesting case is precisely someone with the app open and idle. The
+    member reaches it from the card, scoped to their account; the admin
+    reaches the whole server from the footer.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 27ab5de..624839c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -96,6 +96,7 @@ Regras importantes:
+   - `autoStart`
+   - `windowOpacityPercent`
+   - `teamUsageWindow*` (geometria da janela de Sessoes do time)
++  - `teamPresenceWindow*` (geometria da janela de Conectados agora)
+ - `AutoStartManager` escreve em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+ - **A configuracao de time NAO vai para as preferencias.** Vive em
+   `~/.usage-monitor/team.json` (`LocalTeamSettingsDataSource`), com escrita atomica
+@@ -127,6 +128,14 @@ conta Anthropic.
+   relatorio mas nao cancela o envio do que ja estava indexado. Abrir o modal
+   chama `requestImmediateSync()`, que antecipa uma passada sem reiniciar o laco.
+ - **Leitura:** `TeamUsageViewModel`, laco ao vivo de 5s, so com a janela aberta.
++- **Presenca (servidor 0.4.0+):** `POST /api/v1/presence` carimba `team_members.last_seen_at`
++  a cada passada de 30s, mesmo sem turno novo — e o que separa "app aberto" de
++  "houve consumo". Rota propria porque e escrita, com a conta no corpo e
++  `x-admin-token` recusado; **nenhuma coluna nova**. Contra servidor anterior o 404
++  cai num ingest so-membro, lembrado por URL. A tela `TeamPresenceViewModel`
++  classifica *online* (90s de janela) e *trabalhando agora*
++  (`ACTIVE_SESSION_WINDOW_MILLIS`), corrigindo o relogio pelo desvio que a propria
++  resposta do heartbeat mede.
+ - **Precificacao:** o servidor devolve tokens por `(deviceId, sessionId, model)` e
+   **nao** calcula custo. Quem aplica `ModelPricingTable` e o cliente, via
+   `WindowedSessionAccumulator` — a mesma classe que o indice local usa.
+
+commit acfabe8b8da6512b2849938c9aa272a80cbd6166
+Author: claude
+Date:   2026-08-11 17:29:49 -0300
+
+    perf(team): index the transcripts on every sync pass
+    
+    A new session took up to ~10.6 minutes to reach the other machines. The push
+    loop runs every 30s but only sends turns that are already indexed, and with
+    the CLI sessions window closed the index was fed by the 10 minute background
+    loop -- that loop, not the 30s one, set the real latency.
+    
+    Each pass now refreshes the index first, through the same
+    SyncCliSessionIndexUseCase the CLI sessions screen uses. Indexing is
+    incremental (it compares size and mtime per transcript and reads only from
+    last_offset), so a pass with nothing new just lists the directories. Failing
+    to index no longer cancels the push of what was already indexed. Opening the
+    team window calls requestImmediateSync() and brings a pass forward instead of
+    waiting for the next tick.
+    
+    Worst case end to end drops from ~10.6 minutes to ~35s. The 10 minute
+    background interval is untouched, so nothing changes for whoever does not use
+    the team integration.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 314fd96..27ab5de 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -121,6 +121,11 @@ conta Anthropic.
+ - **Envio:** `TeamSyncService` (desktopMain), laco de 30s, independente da janela.
+   Marcador de progresso em `team_sync_state` (mesmo `usage-history.db`), pela
+   conexao **compartilhada** do `LocalCliSessionDataSource`.
++- **Cada passada indexa antes de enviar** (`ensureIndexFresh`). O servico so ve
++  turno que ja esta no indice: sem indexar na propria passada, a latencia do time
++  seria a do laco de background (10min) e nao a dos 30s. Falha ao indexar entra no
++  relatorio mas nao cancela o envio do que ja estava indexado. Abrir o modal
++  chama `requestImmediateSync()`, que antecipa uma passada sem reiniciar o laco.
+ - **Leitura:** `TeamUsageViewModel`, laco ao vivo de 5s, so com a janela aberta.
+ - **Precificacao:** o servidor devolve tokens por `(deviceId, sessionId, model)` e
+   **nao** calcula custo. Quem aplica `ModelPricingTable` e o cliente, via
+
+commit 859c819c17ad41d7374abac2b15bc3d4a7dc8823
+Author: claude
+Date:   2026-08-11 16:48:06 -0300
+
+    feat(team): add optional self-hosted team usage integration
+    
+    Share CLI usage across machines that use the same Anthropic account.
+    A Node.js server (Express 4 + SQLite, in server/) receives indexed turns
+    from each machine and returns the aggregated team view. Disabled by
+    default; server URL, key, alias and participating profiles live in
+    ~/.usage-monitor/team.json, never in the plain-text registry preferences.
+    
+    - Group by accountUuid only: organizationUuid is null on some installs
+      and would break grouping across machines of the same account.
+    - TeamSyncService pushes every 30s regardless of the window; the progress
+      marker in team_sync_state reuses LocalCliSessionDataSource's shared
+      connection to avoid SQLITE_BUSY on usage-history.db.
+    - TeamUsageViewModel reads every 5s while the window is open, with the
+      same anti-flicker rules as CliSessionsViewModel.
+    - The server stores tokens per (deviceId, sessionId, model) and does not
+      price them; WindowedSessionAccumulator moves to domain so client and
+      local index apply the same ModelPricingTable.
+    - No prompt or response content is transmitted, only usage metadata.
+    - Dockerfile.dokploy at the repo root with a deny-all .dockerignore so
+      the Gradle build/ output stays out of the build context.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f9fdead..314fd96 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -95,7 +95,40 @@ Regras importantes:
+   - `language`
+   - `autoStart`
+   - `windowOpacityPercent`
++  - `teamUsageWindow*` (geometria da janela de Sessoes do time)
+ - `AutoStartManager` escreve em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
++- **A configuracao de time NAO vai para as preferencias.** Vive em
++  `~/.usage-monitor/team.json` (`LocalTeamSettingsDataSource`), com escrita atomica
++  e `restrictToOwnerReadWrite`: a chave do servidor e um segredo e as preferencias
++  sao gravadas em claro no registro do Windows.
++
++## Team integration (server/)
++
++Recurso opcional, desligado por default. Um servidor Node.js self-hosted pela
++empresa recebe os turnos indexados de cada maquina e devolve a visao agregada por
++conta Anthropic.
++
++- Codigo do servidor em `server/` — Express 4 + TypeScript ESM + SQLite
++  (`better-sqlite3`). `cd server && npm test`. Detalhes de contrato e deploy
++  Dokploy em `server/README.md`.
++- Build file: **`Dockerfile.dokploy` na raiz**, contexto na raiz (mesmo padrao do
++  `montador-pacote`). O `.dockerignore` da raiz nega tudo e reinclui so `server/` —
++  sem isso o `build/` do Gradle, com o runtime Java, entraria no contexto. Compose
++  em `docker/docker-compose.yml` (`context: ..`).
++- **Chave de agrupamento:** o `accountUuid` da conta (`UsageAccountKey.providerAccountId`),
++  sem o `organizationUuid` — este e nulo em parte das instalacoes e usa-lo na chave
++  quebraria o agrupamento entre maquinas da mesma conta.
++- **Envio:** `TeamSyncService` (desktopMain), laco de 30s, independente da janela.
++  Marcador de progresso em `team_sync_state` (mesmo `usage-history.db`), pela
++  conexao **compartilhada** do `LocalCliSessionDataSource`.
++- **Leitura:** `TeamUsageViewModel`, laco ao vivo de 5s, so com a janela aberta.
++- **Precificacao:** o servidor devolve tokens por `(deviceId, sessionId, model)` e
++  **nao** calcula custo. Quem aplica `ModelPricingTable` e o cliente, via
++  `WindowedSessionAccumulator` — a mesma classe que o indice local usa.
++- **Nao trafega conteudo de prompt ou resposta**, so metadados de uso
++  (`sessionId`, `messageId`, `ts`, `model`, tokens, `cwd`, `gitBranch`, `hostName`).
++- O botao no card so aparece com a integracao ligada **e** a conta marcada em
++  Configuracoes -> Integracao com time.
+ 
+ ## UI and presentation
+ 
+
+commit 3f8aee029b0cbc050e042bf5c80f7cbd470837b0
+Author: claude
+Date:   2026-08-10 09:06:09 -0300
+
+    feat(settings): add adjustable main window opacity
+    
+    Add a 50-100% opacity slider to the settings dialog. The value is applied
+    live to the main window via AWT window opacity and persisted locally under
+    the windowOpacityPercent key. History and settings dialogs stay fully opaque.
+    
+    The slider is disabled when the graphics device does not support the
+    TRANSLUCENT window translucency kind.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b3f23bf..f9fdead 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -94,6 +94,7 @@ Regras importantes:
+   - `isDark`
+   - `language`
+   - `autoStart`
++  - `windowOpacityPercent`
+ - `AutoStartManager` escreve em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
+ 
+ ## UI and presentation
+
+commit 5076c645b939c99a07fce47bf6268fb23a74bb4d
+Author: codex
+Date:   2026-07-13 10:12:20 -0300
+
+    feat: split codex weekly usage source
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6e03047..b3f23bf 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -83,7 +83,8 @@ Regras importantes:
+ - Autenticacao:
+   - bearer token de `~/.codex/auth.json` -> `tokens.access_token`
+   - cookie `cap_sid` lido de `~/.codex/cap_sid`
+-- O mapper transforma as janelas `primary_window` e `secondary_window` em quotas de 5h e 7d
++- O endpoint legado hoje deve ser tratado como fonte da quota 5h
++- A quota semanal do Codex depende de uma segunda fonte ainda nao descoberta/validada
+ 
+ ## Persistence and preferences
+ 
+
+commit 1d90bcbe1c7c41d6417ac65ac9cc60b90e99331b
+Author: codex
+Date:   2026-04-28 10:30:12 -0300
+
+    update AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d843bdc..6e03047 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -2,88 +2,146 @@
+ 
+ ## Build commands (Windows)
+ 
+-All commands use `gradlew.bat` (not `./gradlew`):
++Todos os comandos usam `gradlew.bat` ou `.\gradlew.bat` no PowerShell:
+ ```bat
+-gradlew.bat run           % run desktop app
+-gradlew.bat desktopJar    % build JAR without running
+-gradlew.bat test          % all tests (domain + data + ViewModel + UI)
+-gradlew.bat desktopTest --tests "com.usagemonitor.domain.*"   % unit tests only
+-gradlew.bat desktopTest --tests "com.usagemonitor.ui.*"       % Compose component tests only
+-gradlew.bat clean         % clear build cache
++gradlew.bat run                               % roda a app desktop
++gradlew.bat desktopJar                        % gera o JAR executavel
++gradlew.bat build                             % compila + roda checks
++gradlew.bat allTests                          % suite agregada de testes
++gradlew.bat desktopTest                       % testes JVM/Desktop
++gradlew.bat desktopTest --tests "com.usagemonitor.domain.*"        % foco em domain/common tests
++gradlew.bat desktopTest --tests "com.usagemonitor.presentation.*"  % foco em ViewModel/common tests
++gradlew.bat desktopTest --tests "com.usagemonitor.ui.*"            % testes Compose Desktop
++gradlew.bat createDistributable               % gera distribuicao desktop
++gradlew.bat packageInstaller                  % gera instalador NSIS se o NSIS estiver instalado
++gradlew.bat clean                             % limpa artefatos
+ ```
+ 
+-**Required env var before running:**
++**Importante:** a task raiz `test` nao existe neste projeto KMP. Use `allTests`, `desktopTest` ou `build`.
++
++**Env var obrigatoria para MiniMax:**
+ ```bat
+ set MINIMAX_API_KEY=your_key_here
+ ```
+ 
++Se a MiniMax estiver habilitada e a env var nao existir, o repositorio falha explicitamente.
++
+ ## Architecture
+ 
+-Three layers with unidirectional deps: `presentation → domain ← data`
++Arquitetura em tres camadas com dependencia unidirecional: `presentation -> domain <- data`
+ 
+ | Source set | Platform | Contents |
+ |---|---|---|
+-| `commonMain` | shared | domain + data (DTOs, mappers, repos) + presentation/UI |
+-| `desktopMain` | JVM only | `LocalCredentialDataSource` (java.io.File) + `Main.kt` (DI) |
+-| `commonTest` | shared | unit tests (domain, mappers, ViewModel) |
+-| `desktopTest` | JVM only | Compose component tests |
++| `commonMain` | shared | domain + data (DTOs, mappers, repositories) + presentation/UI |
++| `desktopMain` | JVM only | data sources locais com `java.io.File`, `AutoStartManager`, `Main.kt` e bootstrap desktop |
++| `commonTest` | shared | testes unitarios de domain, mappers e ViewModel |
++| `desktopTest` | JVM only | testes de componentes Compose Desktop |
++| `installer` | Windows only | scripts e assets do NSIS installer |
+ 
+ ## Domain layer constraints
+ 
+-- **Zero imports** of Ktor, Compose, or any external library. Only pure Kotlin + kotlinx.datetime.
+-- `AnthropicRateLimitDto` is **not parsed from JSON** — populated manually from HTTP headers.
+-- `LocalCredentialDataSource` lives in **desktopMain**, not commonMain — it uses `java.io.File`.
++- **Zero imports** de Ktor, Compose ou bibliotecas de infra. Apenas Kotlin puro + `kotlinx.datetime`.
++- Entidades e contratos do domain nao conhecem HTTP, JSON, ficheiros locais ou UI.
++- `LocalCredentialDataSource` e `LocalCodexAuthDataSource` ficam em `desktopMain`, nao em `commonMain`, porque leem ficheiros do utilizador.
+ 
+ ## DI and lifecycle
+ 
+-`Main.kt` builds the graph manually: `HttpClient(OkHttp)` → `RemoteApiDataSource` → repos → use cases → `DashboardViewModel` → `DashboardScreen`.
++`Main.kt` monta o grafo manualmente:
++
++`HttpClient(OkHttp)` -> `LocalCredentialDataSource` + `LocalCodexAuthDataSource` + `RemoteApiDataSource` -> repositories -> use cases -> `DashboardViewModel` -> `DashboardScreen`
++
++Regras importantes:
+ 
+-`DashboardViewModel` polls every 10 min via `while(true) + delay`. Uses `SupervisorJob` scope so one failing API doesn't cancel the others. **Must call `viewModel.onDestroy()` on window close.**
++- `DashboardViewModel` faz polling a cada 10 minutos via `while(true) + delay`.
++- O scope usa `SupervisorJob`, para que falha de uma API nao cancele as outras.
++- **Tem de chamar `viewModel.onDestroy()` ao fechar a janela.**
++- `Main.kt` tambem fecha o `HttpClient` no fechamento da janela e no shutdown hook.
+ 
+ ## External API calls
+ 
+-- Anthropic: `POST /v1/messages` with minimal payload (claude-haiku, max_tokens=1) — only to read rate-limit headers. Reads token from `~/.claude/.credentials.json` → `claudeAiOauth.accessToken`.
+-- MiniMax: `GET https://www.minimax.io/v1/token_plan/remains` — reads `MINIMAX_API_KEY` from env, **never hardcoded**.
++### Anthropic
++
++- Endpoint atual: `GET https://api.anthropic.com/api/oauth/usage`
++- Headers obrigatorios:
++  - `Authorization: Bearer <accessToken>`
++  - `anthropic-beta: oauth-2025-04-20`
++  - `User-Agent: claude-code/1.0.0`
++- O token vem de `~/.claude/.credentials.json` -> `claudeAiOauth.accessToken`
++- Se o token estiver perto de expirar, `LocalCredentialDataSource` tenta refresh em `https://console.anthropic.com/v1/oauth/token`
++- O payload retornado traz janelas de uso `five_hour` e `seven_day`
++
++### MiniMax
++
++- Endpoint: `GET https://www.minimax.io/v1/token_plan/remains`
++- Autenticacao: `MINIMAX_API_KEY` via env var
++- **Nunca hardcode** a chave
++- A app hoje filtra quotas do modelo `MiniMax-M*`
++
++### Codex
++
++- Endpoint: `GET https://chatgpt.com/backend-api/codex/usage`
++- Autenticacao:
++  - bearer token de `~/.codex/auth.json` -> `tokens.access_token`
++  - cookie `cap_sid` lido de `~/.codex/cap_sid`
++- O mapper transforma as janelas `primary_window` e `secondary_window` em quotas de 5h e 7d
++
++## Persistence and preferences
++
++- Preferencias locais usam `PreferencesSettings(Preferences.userRoot().node("com.usagemonitor"))`
++- Chaves persistidas hoje:
++  - `enabledApis`
++  - `isDark`
++  - `language`
++  - `autoStart`
++- `AutoStartManager` escreve em `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`
++
++## UI and presentation
++
++- Nomes em ingles, comentarios em portugues.
++- Evitar nested scope functions (`let`, `apply`, `run`). Preferir fluxo explicito.
++- Componentes de UI devem ser **stateless**: dados por params, eventos por lambdas.
++- `DashboardScreen` e o ponto stateful principal da UI.
++- `UiState` aceita sucesso parcial: se pelo menos uma API responder, a tela mostra os dados e lista erros das APIs que falharam.
++
++## Testing
++
++- `commonTest` cobre domain, mappers e `DashboardViewModel`
++- `desktopTest` cobre componentes Compose Desktop
++- A suite agregada atual passa com `gradlew.bat allTests`
+ 
+-## Code style
++## Installer (NSIS) - Debugging Lessons
+ 
+-- Names in English, comments in Portuguese.
+-- Avoid nested scope functions (`let`, `apply`, `run`). Prefer explicit flow.
+-- UI components: **stateless** (data via params, events via lambdas). `DashboardScreen` is the only stateful component.
++**Problema**: installer travava em 99% e/ou na tela de finish
++
++**Causas raiz**:
++1. **LZMA compression** -> thread deadlock (NSIS Bug #248)
++2. **ExecWait** -> bloqueia installer esperando a app fechar
++
++**Solucoes**:
++1. `SetCompressor zlib` no topo do `.nsi`
++2. Evitar launch bloqueante no fluxo de sucesso do instalador
++
++**Sintomas**:
++- Freeze em 99% = forte sinal de problema de compressao LZMA
++- Freeze na tela final = forte sinal de processo bloqueante
++
++**Diagnostico correto**:
++- Analisar imagens e logs com atencao; o ponto exato do freeze importa
++- Pesquisar antes de chutar solucao
++- Perguntar "onde exatamente trava?" antes de propor fix
+ 
+ ## Commit convention
+ 
+-Before committing:
++Antes de commitar:
+ ```bash
+ git config user.name "codex"
+ git config user.email "[email]"
+ ```
+ 
+-After committing, restore:
++Depois de commitar, restaurar:
+ ```bash
+ git config user.name "edilsonvilarinho"
+ git config user.email "[email]"
+ ```
+ 
+-**Never run `git commit` or `git push` unless the user explicitly asks.**
+-
+-## NSIS Installer - Debugging Lessons
+-
+-**Problema**: Installer travava em 99% e na tela de finish
+-
+-**Causas raiz**:
+-1. **LZMA compression** → thread deadlock (NSIS Bug #248)
+-2. **ExecWait** → bloqueia installer esperando app fechar
+-
+-**Soluções**:
+-1. `SetCompressor zlib` no topo do .nsi (evita deadlock LZMA)
+-2. `Exec` ao invés de `ExecWait` em `.onInstSuccess` (não bloqueia)
+-
+-**Sintomas**:
+-- 99% freeze = problema de compressão LZMA
+-- Tela de finish freeze = ExecWait bloqueando
+-
+-**Diagnóstico correto**:
+-- Analisar imagens com atenção (freeze era NO FINAL, não na extração)
+-- Pesquisar ANTES de chutar soluções
+-- Perguntar "onde exatamente trava?" antes de propor fixes
++**Nunca rodar `git commit` ou `git push` sem pedido explicito do utilizador.**
+
+commit 3cf927cc68d2fdd3a0f45c09e32e72a588099f82
+Author: codex
+Date:   2026-04-28 10:17:15 -0300
+
+    Add Codex usage monitoring
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c3be82c..d843bdc 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -53,7 +53,17 @@ Three layers with unidirectional deps: `presentation → domain ← data`
+ 
+ ## Commit convention
+ 
+-Commits in my name and email: **minimax <[email]>**.
++Before committing:
++```bash
++git config user.name "codex"
++git config user.email "[email]"
++```
++
++After committing, restore:
++```bash
++git config user.name "edilsonvilarinho"
++git config user.email "[email]"
++```
+ 
+ **Never run `git commit` or `git push` unless the user explicitly asks.**
+ 
+@@ -76,4 +86,4 @@ Commits in my name and email: **minimax <[email]>**.
+ **Diagnóstico correto**:
+ - Analisar imagens com atenção (freeze era NO FINAL, não na extração)
+ - Pesquisar ANTES de chutar soluções
+-- Perguntar "onde exatamente trava?" antes de propor fixes
+\ No newline at end of file
++- Perguntar "onde exatamente trava?" antes de propor fixes
+
+commit c4efdaf478a410be9af1d700afa7e13179f974f8
+Author: Claude
+Date:   2026-04-25 18:12:23 -0300
+
+    feat(installer): add NSIS installer with auto-start support
+    
+    - Add NSIS installer script with ZLIB compression (fixes freeze at 99%)
+    - Use Exec instead of ExecWait (fixes freeze at finish screen)
+    - Add AutoStartManager for Windows registry HKCU\Run
+    - Add auto-start toggle in SettingsBar UI
+    - Integrate auto-start with dashboard settings
+    - Add AGENTS.md NSIS debugging lessons
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5b3c563..c3be82c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -55,4 +55,25 @@ Three layers with unidirectional deps: `presentation → domain ← data`
+ 
+ Commits in my name and email: **minimax <[email]>**.
+ 
+-**Never run `git commit` or `git push` unless the user explicitly asks.**
+\ No newline at end of file
++**Never run `git commit` or `git push` unless the user explicitly asks.**
++
++## NSIS Installer - Debugging Lessons
++
++**Problema**: Installer travava em 99% e na tela de finish
++
++**Causas raiz**:
++1. **LZMA compression** → thread deadlock (NSIS Bug #248)
++2. **ExecWait** → bloqueia installer esperando app fechar
++
++**Soluções**:
++1. `SetCompressor zlib` no topo do .nsi (evita deadlock LZMA)
++2. `Exec` ao invés de `ExecWait` em `.onInstSuccess` (não bloqueia)
++
++**Sintomas**:
++- 99% freeze = problema de compressão LZMA
++- Tela de finish freeze = ExecWait bloqueando
++
++**Diagnóstico correto**:
++- Analisar imagens com atenção (freeze era NO FINAL, não na extração)
++- Pesquisar ANTES de chutar soluções
++- Perguntar "onde exatamente trava?" antes de propor fixes
+\ No newline at end of file
+
+commit e9964c5c71583aaa48168b4225c3367102a48b3b
+Author: Claude
+Date:   2026-04-25 00:09:49 -0300
+
+    docs: add AGENTS.md for OpenCode agent guidance
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..5b3c563
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,58 @@
++# AGENTS.md
++
++## Build commands (Windows)
++
++All commands use `gradlew.bat` (not `./gradlew`):
++```bat
++gradlew.bat run           % run desktop app
++gradlew.bat desktopJar    % build JAR without running
++gradlew.bat test          % all tests (domain + data + ViewModel + UI)
++gradlew.bat desktopTest --tests "com.usagemonitor.domain.*"   % unit tests only
++gradlew.bat desktopTest --tests "com.usagemonitor.ui.*"       % Compose component tests only
++gradlew.bat clean         % clear build cache
++```
++
++**Required env var before running:**
++```bat
++set MINIMAX_API_KEY=your_key_here
++```
++
++## Architecture
++
++Three layers with unidirectional deps: `presentation → domain ← data`
++
++| Source set | Platform | Contents |
++|---|---|---|
++| `commonMain` | shared | domain + data (DTOs, mappers, repos) + presentation/UI |
++| `desktopMain` | JVM only | `LocalCredentialDataSource` (java.io.File) + `Main.kt` (DI) |
++| `commonTest` | shared | unit tests (domain, mappers, ViewModel) |
++| `desktopTest` | JVM only | Compose component tests |
++
++## Domain layer constraints
++
++- **Zero imports** of Ktor, Compose, or any external library. Only pure Kotlin + kotlinx.datetime.
++- `AnthropicRateLimitDto` is **not parsed from JSON** — populated manually from HTTP headers.
++- `LocalCredentialDataSource` lives in **desktopMain**, not commonMain — it uses `java.io.File`.
++
++## DI and lifecycle
++
++`Main.kt` builds the graph manually: `HttpClient(OkHttp)` → `RemoteApiDataSource` → repos → use cases → `DashboardViewModel` → `DashboardScreen`.
++
++`DashboardViewModel` polls every 10 min via `while(true) + delay`. Uses `SupervisorJob` scope so one failing API doesn't cancel the others. **Must call `viewModel.onDestroy()` on window close.**
++
++## External API calls
++
++- Anthropic: `POST /v1/messages` with minimal payload (claude-haiku, max_tokens=1) — only to read rate-limit headers. Reads token from `~/.claude/.credentials.json` → `claudeAiOauth.accessToken`.
++- MiniMax: `GET https://www.minimax.io/v1/token_plan/remains` — reads `MINIMAX_API_KEY` from env, **never hardcoded**.
++
++## Code style
++
++- Names in English, comments in Portuguese.
++- Avoid nested scope functions (`let`, `apply`, `run`). Prefer explicit flow.
++- UI components: **stateless** (data via params, events via lambdas). `DashboardScreen` is the only stateful component.
++
++## Commit convention
++
++Commits in my name and email: **minimax <[email]>**.
++
++**Never run `git commit` or `git push` unless the user explicitly asks.**
+\ No newline at end of file

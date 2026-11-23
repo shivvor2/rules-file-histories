@@ -1,0 +1,134 @@
+commit d46bf2e22746d9a0dded3ff619e4767b66c66000
+Author: Author 1 [ba7e9d]
+Date:   2026-10-11 15:16:15 +0000
+
+    Add rich notes and notebook settings
+    
+    Note bodies become Action Text with small local Active Storage
+    attachments (1 MB limit, no image variants). A migration moves existing
+    plain-text bodies into rich text, escaping them and keeping line breaks.
+    The note form also edits comma-separated tags, which are stored as a JSON
+    array, and a highlight color kept in the jsonb settings column. Rich text
+    is sanitized on render; the allowlist adds details/summary so stored
+    HTML can contain collapsible excerpts. A note page shows the saved
+    rendering.
+    
+    Notebooks get a settings page with name and an export heading kept in
+    serialized preferences. The slug comes from the name on creation and is
+    read-only afterward. The settings form resubmits it unchanged.
+    
+    Action Text 7.0.8.7 bundles Trix 1.3.4, which fails to load any saved
+    HTML with attributes, such as links and attachments, so the layout loads
+    the vendored upstream Trix 1.3.5 as a classic script instead.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8cf6408..92f6f9e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,7 +1,7 @@
+ # Margin Notes
+ 
+ Margin Notes is a full-stack Rails reading-notebook application. Signed-in readers
+-keep private notebooks of plain-text notes with a searchable list. Develop only the
++keep private notebooks of rich-text notes with a searchable list. Develop only the
+ requested feature. Guide examples illustrate conventions, not a feature backlog.
+ 
+ ## Read for the work at hand
+
+commit 6d1d6e822aaa05a64e2d0a1b28e239253eaf5726
+Author: Author 1 [ba7e9d]
+Date:   2026-10-11 14:57:08 +0000
+
+    Add private notebooks and searchable notes
+    
+    Introduce the first working Rails 7 notebook workflow with owned records, password sessions, ordinary forms, and focused feature tests. Keep the existing Rails 7 APIs for later upgrade planning. Constrain Minitest to the compatible 5.x runner and restrict demo credentials to development.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 64f6d7f..8cf6408 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,8 +1,8 @@
+ # Margin Notes
+ 
+-Margin Notes is a full-stack Rails reading-notebook application. The app is still
+-the generated scaffold, with no notebook features. Develop only the requested
+-feature. Guide examples illustrate conventions, not a feature backlog.
++Margin Notes is a full-stack Rails reading-notebook application. Signed-in readers
++keep private notebooks of plain-text notes with a searchable list. Develop only the
++requested feature. Guide examples illustrate conventions, not a feature backlog.
+ 
+ ## Read for the work at hand
+ 
+
+commit 479d78a36a5a4577561b1009ccada6d1ae1c2bc4
+Author: Author 1 [ba7e9d]
+Date:   2026-10-11 14:15:56 +0000
+
+    Add Rails development guidance for Margin Notes
+    
+    Define shared architecture, testing, and layer-specific practices using pinned public Fizzy examples adapted to the Rails 7 scaffold. Keep examples separate from application requirements and preserve source attribution.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..64f6d7f
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,58 @@
++# Margin Notes
++
++Margin Notes is a full-stack Rails reading-notebook application. The app is still
++the generated scaffold, with no notebook features. Develop only the requested
++feature. Guide examples illustrate conventions, not a feature backlog.
++
++## Read for the work at hand
++
++- Read [ARCHITECTURE.md](ARCHITECTURE.md) before choosing where behavior belongs.
++- Use [CONTRIBUTING.md](CONTRIBUTING.md) for setup, the development loop, and delivery.
++- Read [TESTING.md](TESTING.md) when adding or changing behavior or tests.
++- Read the relevant [controller](docs/guides/controllers.md),
++  [model](docs/guides/models.md), and [view](docs/guides/views.md) guides for those
++  layers. Read [fixtures](docs/guides/fixtures.md) when changing shared test data.
++- Examples come from public Fizzy source. The [source notes](docs/references/fizzy.md)
++  identify their versions, adaptations, and limits. Local code and locked
++  dependencies determine what works here.
++
++## Development rules
++
++- Extend the closest existing Rails pattern before introducing a new abstraction.
++  Put domain decisions in models. Controllers handle HTTP, and views present results.
++- Implement ordinary user behavior end to end. Keep domain decisions testable
++  without a browser, and verify request and browser behavior at their own boundaries.
++- Keep the dependency versions and framework defaults in place unless the task
++  authorizes changing them. Do not add libraries simply because an example uses them.
++- Update guidance when a decision changes. Distinguish existing behavior from a
++  proposed design and do not document unimplemented features as available.
++
++## Commands
++
++Run commands from the repository root with its Ruby version active. Database
++preparation writes to the configured databases. See [TESTING.md](TESTING.md) for
++test requirements and focused commands.
++
++```sh
++bundle check
++bin/rails db:prepare
++bin/rails server
++bin/rails zeitwerk:check
++bin/rails test
++bin/rails test:system
++```
++
++The browser suite runs separately from `bin/rails test`. There is currently no
++`bin/ci` or configured linter.
++
++## Task skills
++
++- Load [writing-rails-controllers](.claude/skills/writing-rails-controllers/SKILL.md)
++  for routes, controllers, HTTP behavior, and request tests.
++- Load [writing-rails-models](.claude/skills/writing-rails-models/SKILL.md)
++  for persistence, domain objects, concerns, queries, and model tests.
++- Load [writing-rails-views](.claude/skills/writing-rails-views/SKILL.md)
++  for ERB, forms, Turbo, Stimulus, Jbuilder, and rendered-output tests.
++
++Use more than one skill when a feature crosses layers. Skills point to the same
++guides as this file, not a separate set of conventions.

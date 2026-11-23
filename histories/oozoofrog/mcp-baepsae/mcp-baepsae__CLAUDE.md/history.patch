@@ -1,0 +1,365 @@
+commit ef3cfa7d147d6f73cf4bc843d6274522e2474f6a
+Author: Author 1 [f7e79f]
+Date:   2026-03-31 19:26:26 +0900
+
+    feat: harden macOS UI automation reliability (#77)
+    
+    * docs: add macOS UI automation hardening design spec and plan
+    
+    Entire-Checkpoint: 93f2236684fe
+    
+    * fix: set CGEventFlags on key_combo events for reliable modifier handling
+    
+    Entire-Checkpoint: 3737ac61d806
+    
+    * fix: harden activation verification, click timing, and key_sequence defaults
+    
+    Entire-Checkpoint: 8b5edd49b8e4
+    
+    * feat: add input-source and list-input-sources native commands
+    
+    Entire-Checkpoint: fbfad90bb522
+    
+    * feat: add input_source and list_input_sources MCP tools
+    
+    Entire-Checkpoint: 0de41a9bd437
+    
+    * fix: sendText UTF-16 surrogate pairs, paste timing, macOS auto→paste default
+    
+    Entire-Checkpoint: e146afc9f037
+    
+    * feat: add 'ax' method to type_text for direct AX value setting
+    
+    Entire-Checkpoint: 7167ca799032
+    
+    * feat: menu_action submenu navigation via > separator
+    
+    Entire-Checkpoint: d7b40196a720
+    
+    * feat: multi-window support in analyze_ui + focus_window tool
+    
+    Add --window parameter to analyze_ui for selecting a specific window by
+    index or title substring (macOS only). Add new focus_window MCP tool to
+    raise and focus a specific window by index or title.
+    
+    Both layers updated: Swift native (handleDescribeUI window selection,
+    handleFocusWindow command) and TypeScript MCP (schema, tool registration,
+    manifest). Includes unit tests and contract test.
+    
+    Entire-Checkpoint: 578d8f63e44b
+    
+    * feat: add wait_for_ui and read_ui_value tools
+    
+    Entire-Checkpoint: 7a436d6a54d6
+    
+    * fix: add new commands to supportedCommands whitelist
+    
+    list-input-sources, input-source, focus-window, read-ui-value were
+    missing from the command parser whitelist, causing "Unknown command"
+    errors at runtime despite being dispatched in main.swift.
+    
+    Entire-Checkpoint: b67d1ecfa723
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 663d536..89cccd0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -100,3 +100,12 @@ Tool failures must return `{ content: [{ type: "text", text: "..." }], isError:
+ - Adding a tool in only one layer (TS or Swift) without the other and tests
+ - Bypassing `runNative()`/`runSimctl()` to spawn ad-hoc commands in handlers
+ - Hardcoding machine-specific paths in tests
++
++## API References (.claude/references/)
++
++When working with macOS Accessibility, CGEvent, or TISInputSource APIs, consult the reference docs first.
++Index: .claude/references/_index.md
++
++- Unknown API → search reference docs before guessing
++- Reference docs vs training data conflict → reference docs win
++- Not in reference docs → context7 or web search fallback
+
+commit c64454ed5bdf10b46fa4ef78ded5b0ad69dd8b29
+Author: Author 1 [f7e79f]
+Date:   2026-02-21 23:37:00 +0900
+
+    fix: harden bundled binary resolution with platform guard, CI validation, and tests
+    
+    - Add if-no-files-found: error to upload-artifact and Mach-O verification step in CI
+    - Restrict bundled/ path to darwin only in resolveNativeBinary()
+    - Replace -x check with --version execution in postinstall
+    - Add 2 unit tests for bundled binary priority and env override
+    - Improve bundle-native.sh error message with Swift toolchain install guidance
+    - Update CLAUDE.md to document bundled path in resolution order
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3ad3e78..663d536 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -32,7 +32,7 @@ Single test file: `node --test tests/mcp.contract.test.mjs`
+ - `src/index.ts` — Entry point: `--version` flag, MCP server setup, imports and calls `registerXxxTools()` from each tool module
+ - `src/types.ts` — Shared TypeScript interfaces (`ToolTextResult`, `CommandExecutionOptions`, etc.)
+ - `src/utils.ts` — Shared utilities and constants:
+-  - `resolveNativeBinary()` — finds the native binary (env override `BAEPSAE_NATIVE_PATH` → release → debug fallback)
++  - `resolveNativeBinary()` — finds the native binary (env override `BAEPSAE_NATIVE_PATH` → bundled → release → debug fallback)
+   - `executeCommand()` — process spawn with timeout, SIGINT→SIGTERM escalation, stdout/stderr capture
+   - `runNative()` / `runSimctl()` — bridge MCP tools to native CLI or `xcrun simctl`
+   - `toToolResult()` — normalizes output into `{ content: text[], isError: boolean }` shape
+
+commit 05de8d500e33fbb4e8766115f304c9f4e8d736e7
+Author: Author 1 [f7e79f]
+Date:   2026-02-21 20:26:59 +0900
+
+    feat!: merge 47 sim_/mac_ tools into 32 unified tools (v5.0.0) (#33)
+    
+    * Base directory for this skill: /Volumes/eyedisk/develop/oozoofrog/mcp-ba
+    
+    Entire-Checkpoint: 9cf13f546b27
+    
+    * feat!: merge 47 sim_/mac_ tool pairs into 32 unified tools (v5.0.0)
+    
+    BREAKING CHANGE: 15 sim_/mac_ tool pairs merged into unified tools.
+    Use udid for simulator targets, bundleId/appName for macOS targets.
+    
+    - sim_describe_ui/mac_describe_ui -> analyze_ui
+    - sim_search_ui/mac_search_ui -> query_ui
+    - sim_tap/mac_tap -> tap
+    - sim_type_text/mac_type_text -> type_text
+    - sim_swipe/mac_swipe -> swipe
+    - sim_scroll/mac_scroll -> scroll
+    - sim_drag_drop/mac_drag_drop -> drag_drop
+    - sim_key/mac_key -> key
+    - sim_key_sequence/mac_key_sequence -> key_sequence
+    - sim_key_combo/mac_key_combo -> key_combo
+    - sim_touch/mac_touch -> touch
+    - sim_list_windows/mac_list_windows -> list_windows
+    - sim_activate_app/mac_activate_app -> activate_app
+    - sim_screenshot_app/mac_screenshot_app -> screenshot_app
+    - sim_right_click/mac_right_click -> right_click
+    
+    Reduces ~32% context tokens per LLM turn.
+    Also fixes .gitignore case sensitivity for SampleApp Build dir.
+    
+    * fix: address v5.0.0 review findings (schema validation, dead code, test gaps)
+    
+    - Add .min(1) to bundleId/appName Zod schemas to reject empty strings
+    - Differentiate error messages for no-target vs multiple-target cases
+    - Extract UnifiedTargetParams to shared types.ts, remove 3-file duplication
+    - Remove dead resolveSimulatorTargetArgs/resolveMacTargetArgs functions
+    - Remove unused import in input.ts
+    - Update CLAUDE.md tool name references (describe_ui → analyze_ui)
+    - Merge duplicate right_click test, add triple-target and appName routing tests
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0a0898a..3ad3e78 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -39,7 +39,7 @@ Single test file: `node --test tests/mcp.contract.test.mjs`
+ - `src/tools/` — Tool registration modules, each exports a `registerXxxTools(server)` function:
+   - `info.ts` — baepsae_help, baepsae_version, list_apps, get_focused_app
+   - `simulator.ts` — list_simulators, open_url, install_app, launch_app, terminate_app, uninstall_app
+-  - `ui.ts` — describe_ui, search_ui, tap, type_text, swipe, scroll, drag_drop
++  - `ui.ts` — analyze_ui, query_ui, tap, type_text, swipe, scroll, drag_drop
+   - `input.ts` — key, key_sequence, key_combo, button, touch, gesture
+   - `media.ts` — stream_video, record_video, screenshot
+   - `system.ts` — list_windows, activate_app, screenshot_app, right_click, menu_action, clipboard
+@@ -58,7 +58,7 @@ Single test file: `node --test tests/mcp.contract.test.mjs`
+ 
+ ## Naming Convention (Critical)
+ 
+-MCP tool names are **snake_case** (e.g., `describe_ui`, `key_sequence`).
++MCP tool names are **snake_case** (e.g., `analyze_ui`, `key_sequence`).
+ Native CLI subcommands are **kebab-case** (e.g., `describe-ui`, `key-sequence`).
+ 
+ When adding a tool, both sides must be updated consistently.
+
+commit 5d506120c329e80917a464d629d54b25eabff991
+Author: Author 1 [f7e79f]
+Date:   2026-02-10 23:38:01 +0900
+
+    docs: update CLAUDE.md and READMEs to reflect modular architecture
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 5cc15e5..0a0898a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -6,8 +6,8 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ 
+ `mcp-baepsae` is a local MCP (Model Context Protocol) server for iOS Simulator and macOS app automation. It has two layers:
+ 
+-- **TypeScript MCP layer** (`src/index.ts`) — exposes 32 MCP tools, validates inputs via Zod, spawns child processes
+-- **Swift native bridge** (`native/`) — a CLI binary (`baepsae-native`) that uses AppKit/CoreGraphics/Accessibility APIs for UI automation
++- **TypeScript MCP layer** (`src/`) — exposes 32 MCP tools, validates inputs via Zod, spawns child processes. Entry point is `src/index.ts`; tools are registered in `src/tools/*.ts` modules.
++- **Swift native bridge** (`native/`) — a CLI binary (`baepsae-native`) that uses AppKit/CoreGraphics/Accessibility APIs for UI automation. Entry point is `native/Sources/main.swift`; command handlers are in `native/Sources/Commands/*.swift`.
+ 
+ The TS layer is the MCP surface; it delegates to either the native binary or `xcrun simctl` depending on the command.
+ 
+@@ -27,15 +27,34 @@ Single test file: `node --test tests/mcp.contract.test.mjs`
+ 
+ ## Architecture
+ 
+-All MCP tool registrations and dispatch logic live in the single file `src/index.ts`. There is no router/module split — each tool is a `server.tool(...)` call with inline Zod schema + handler.
+-
+-Key functions in `src/index.ts`:
+-- `resolveNativeBinary()` — finds the native binary (env override `BAEPSAE_NATIVE_PATH` → release → debug fallback)
+-- `executeCommand()` — process spawn with timeout, SIGINT→SIGTERM escalation, stdout/stderr capture
+-- `runNative()` / `runSimctl()` — bridge MCP tools to native CLI or `xcrun simctl`
+-- `toToolResult()` — normalizes output into `{ content: text[], isError: boolean }` shape
+-
+-The native binary (`native/Sources/main.swift`) is a single-file Swift 6 CLI. It parses commands via `parse(arguments:)` → dispatches via `runParsed(_:)`.
++### TypeScript MCP layer (`src/`)
++
++- `src/index.ts` — Entry point: `--version` flag, MCP server setup, imports and calls `registerXxxTools()` from each tool module
++- `src/types.ts` — Shared TypeScript interfaces (`ToolTextResult`, `CommandExecutionOptions`, etc.)
++- `src/utils.ts` — Shared utilities and constants:
++  - `resolveNativeBinary()` — finds the native binary (env override `BAEPSAE_NATIVE_PATH` → release → debug fallback)
++  - `executeCommand()` — process spawn with timeout, SIGINT→SIGTERM escalation, stdout/stderr capture
++  - `runNative()` / `runSimctl()` — bridge MCP tools to native CLI or `xcrun simctl`
++  - `toToolResult()` — normalizes output into `{ content: text[], isError: boolean }` shape
++- `src/tools/` — Tool registration modules, each exports a `registerXxxTools(server)` function:
++  - `info.ts` — baepsae_help, baepsae_version, list_apps, get_focused_app
++  - `simulator.ts` — list_simulators, open_url, install_app, launch_app, terminate_app, uninstall_app
++  - `ui.ts` — describe_ui, search_ui, tap, type_text, swipe, scroll, drag_drop
++  - `input.ts` — key, key_sequence, key_combo, button, touch, gesture
++  - `media.ts` — stream_video, record_video, screenshot
++  - `system.ts` — list_windows, activate_app, screenshot_app, right_click, menu_action, clipboard
++
++### Swift native bridge (`native/Sources/`)
++
++- `main.swift` — Entry point: `printHelp()`, `runParsed()` dispatch switch, error handling
++- `Types.swift` — Shared types: `TargetApp`, `NativeError`, `ParsedOptions`, etc.
++- `Utils.swift` — Shared utilities: argument parsing, accessibility helpers, mouse/keyboard events, coordinate conversion
++- `Commands/` — Command handler modules:
++  - `UICommands.swift` — describe-ui, search-ui, tap, type, swipe, scroll
++  - `InputCommands.swift` — key, key-sequence, key-combo, button, touch, gesture
++  - `MediaCommands.swift` — screenshot, record-video, screenshot-app, stream-video
++  - `SystemCommands.swift` — list-apps, list-windows, activate-app, menu-action, get-focused-app, clipboard
++  - `WindowCommands.swift` — right-click, drag-drop
+ 
+ ## Naming Convention (Critical)
+ 
+@@ -46,21 +65,31 @@ When adding a tool, both sides must be updated consistently.
+ 
+ ## Adding a New Tool
+ 
+-1. Add `server.tool(...)` in `src/index.ts` with Zod schema + handler
++1. Add `server.tool(...)` in the appropriate `src/tools/*.ts` module (or create a new one and register it in `src/index.ts`)
+ 2. Map arguments to native/simctl command
+ 3. Add contract test in `tests/mcp.contract.test.mjs`
+-4. If simulator-dependent, extend `tests/mcp.real.test.mjs`
+-5. Add native command handler in `native/Sources/main.swift` if needed
++4. Add unit test in `tests/unit.test.mjs` for edge cases and parameter forwarding
++5. If simulator-dependent, extend `tests/mcp.real.test.mjs`
++6. Add native command handler in the appropriate `native/Sources/Commands/*.swift` module if needed
+ 
+ ## Testing
+ 
++### TypeScript tests (Node built-in test runner)
++
+ - Uses **Node built-in test runner** (`node --test`), not Jest/Vitest
+ - Test files are ESM `.mjs`
+-- Contract tests use `@modelcontextprotocol/sdk` stdio client against `dist/index.js`
+-- Both test files share a `withClient(...)` helper for connect/close lifecycle
+-- Real smoke tests skip gracefully when no simulator is booted
++- `tests/mcp.contract.test.mjs` — Contract tests via `@modelcontextprotocol/sdk` stdio client against `dist/index.js`
++- `tests/unit.test.mjs` — Unit tests for edge cases, input validation, parameter forwarding (69 tests, no simulator needed)
++- `tests/mcp.real.test.mjs` — Real simulator smoke tests (skip gracefully when no simulator is booted)
++- Test files share a `withClient(...)` helper for connect/close lifecycle
+ - Temp artifacts go under `.tmp-test-artifacts/` and must be cleaned up
+ 
++### Swift tests (XCTest)
++
++- `native/Tests/BaepsaeNativeTests/` — XCTest target testing the compiled binary via subprocess invocation
++- Tests cover argument parsing, error messages, help output, and commands that work without a simulator
++- Run with `swift test --package-path native`
++
+ ## Error Handling
+ 
+ Tool failures must return `{ content: [{ type: "text", text: "..." }], isError: true }`. Do not throw uncaught errors from tool handlers.
+
+commit 45b366cde44b34e747e66335f43e297f5aae2a0c
+Author: Author 1 [f7e79f]
+Date:   2026-02-07 23:50:01 +0900
+
+    docs: add CLAUDE.md for Claude Code guidance
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..5cc15e5
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,73 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## What This Is
++
++`mcp-baepsae` is a local MCP (Model Context Protocol) server for iOS Simulator and macOS app automation. It has two layers:
++
++- **TypeScript MCP layer** (`src/index.ts`) — exposes 32 MCP tools, validates inputs via Zod, spawns child processes
++- **Swift native bridge** (`native/`) — a CLI binary (`baepsae-native`) that uses AppKit/CoreGraphics/Accessibility APIs for UI automation
++
++The TS layer is the MCP surface; it delegates to either the native binary or `xcrun simctl` depending on the command.
++
++## Build & Test Commands
++
++```bash
++npm run build          # TypeScript (tsc) + Swift (release) build
++npm run build:ts       # TypeScript only
++npm run build:native   # Swift only: swift build --package-path native -c release
++npm test               # Build + contract tests (no simulator needed)
++npm run test:real      # Build + real simulator smoke tests (requires booted simulator)
++npm run test:e2e       # Build sample app + real tests
++npm run verify         # test + test:real
++```
++
++Single test file: `node --test tests/mcp.contract.test.mjs`
++
++## Architecture
++
++All MCP tool registrations and dispatch logic live in the single file `src/index.ts`. There is no router/module split — each tool is a `server.tool(...)` call with inline Zod schema + handler.
++
++Key functions in `src/index.ts`:
++- `resolveNativeBinary()` — finds the native binary (env override `BAEPSAE_NATIVE_PATH` → release → debug fallback)
++- `executeCommand()` — process spawn with timeout, SIGINT→SIGTERM escalation, stdout/stderr capture
++- `runNative()` / `runSimctl()` — bridge MCP tools to native CLI or `xcrun simctl`
++- `toToolResult()` — normalizes output into `{ content: text[], isError: boolean }` shape
++
++The native binary (`native/Sources/main.swift`) is a single-file Swift 6 CLI. It parses commands via `parse(arguments:)` → dispatches via `runParsed(_:)`.
++
++## Naming Convention (Critical)
++
++MCP tool names are **snake_case** (e.g., `describe_ui`, `key_sequence`).
++Native CLI subcommands are **kebab-case** (e.g., `describe-ui`, `key-sequence`).
++
++When adding a tool, both sides must be updated consistently.
++
++## Adding a New Tool
++
++1. Add `server.tool(...)` in `src/index.ts` with Zod schema + handler
++2. Map arguments to native/simctl command
++3. Add contract test in `tests/mcp.contract.test.mjs`
++4. If simulator-dependent, extend `tests/mcp.real.test.mjs`
++5. Add native command handler in `native/Sources/main.swift` if needed
++
++## Testing
++
++- Uses **Node built-in test runner** (`node --test`), not Jest/Vitest
++- Test files are ESM `.mjs`
++- Contract tests use `@modelcontextprotocol/sdk` stdio client against `dist/index.js`
++- Both test files share a `withClient(...)` helper for connect/close lifecycle
++- Real smoke tests skip gracefully when no simulator is booted
++- Temp artifacts go under `.tmp-test-artifacts/` and must be cleaned up
++
++## Error Handling
++
++Tool failures must return `{ content: [{ type: "text", text: "..." }], isError: true }`. Do not throw uncaught errors from tool handlers.
++
++## Things to Avoid
++
++- Editing `dist/` directly — always regenerate via build
++- Adding a tool in only one layer (TS or Swift) without the other and tests
++- Bypassing `runNative()`/`runSimctl()` to spawn ad-hoc commands in handlers
++- Hardcoding machine-specific paths in tests

@@ -1,0 +1,174 @@
+commit 1a1274e33d7c2bd2d83905ca271a1d51b8a34bbc
+Author: Author 1 [f5aae9]
+Date:   2026-10-16 09:42:12 +0200
+
+    Add news: public /news pages and admin at /auth/manager/news
+    
+    Same model as the SIOE site: articles with a TipTap editor, a cropped header
+    image (JPEG + WebP + thumbnail) and PDF attachments. Published articles are
+    listed at /news, shown on the homepage, in the sitemap and in /rss.xml.
+    
+    Every admin action and upload endpoint checks the admin role. server.js
+    serves /images/news and /files/news from disk so uploads show without a
+    restart. Tables: prisma/migrations/add_news.sql.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index bb4353f..dc4a41e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -32,7 +32,7 @@ This is an **IOEA (Institutional and Organizational Economics Academy)** website
+ 
+ | Portal | Routes | Auth Guard | Roles |
+ |--------|--------|-----------|-------|
+-| Public site | `/`, `/[year]/*`, `/community/*`, `/call/*` | None | — |
++| Public site | `/`, `/[year]/*`, `/community/*`, `/news/*`, `/call/*` | None | — |
+ | Admin/Reviewer | `/auth/*` | `+layout.server.ts` checks admin/reviewer | admin, reviewer |
+ | Student | `/students/*` | `+layout.server.ts` checks student | student |
+ | Program Admin | `/program-admin/*` | `+layout.server.ts` checks program-admin | program-admin |
+@@ -54,6 +54,7 @@ Prisma with MySQL. Schema in `prisma/schema.prisma`. Key model groups:
+ - **Call**: `call_submissions`, `call_notes`, `call_comments`, `call_reviewers`, `call_groups`
+ - **Students**: `students`, `students_papers`, `students_travels`, `students_groups`
+ - **Content**: `e_auteurs`, `e_presentation`, `e_themes`, `e_references`, `chairs`
++- **News**: `news_article`, `news_file` — managed at `/auth/manager/news` (admin), same model as the SIOE site. Images (`/images/news/`) and PDFs (`/files/news/`) are written to `static/` and mirrored into `build/client/`; `server.js` serves those two folders from disk so uploads show without a restart
+ 
+ Migrations are raw SQL files in `prisma/migrations/` (applied manually, not via `prisma migrate`).
+ 
+
+commit ab41400808e176ef2da0701d480c9f99a24b4e91
+Author: Author 1 [f5aae9]
+Date:   2026-10-15 18:45:20 +0200
+
+    Call success page: SEO component with noindex; relax call/* rule to handle-with-care
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 743efd7..bb4353f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -69,9 +69,9 @@ Tailwind CSS with custom CSS variables defined in `src/app.css`. Color palette:
+ - **Email**: Template functions return `EmailOptions`, `sendEmail()` handles transport
+ - **Config**: All site-wide settings in `src/lib/config.ts` (year, deadlines, feature flags)
+ 
+-## Critical: Do Not Touch
++## Critical: Handle With Care
+ 
+-- `src/routes/call/*` — Public application form (production-critical)
++- `src/routes/call/*` — Public application form (production-critical). Changes are allowed but must be minimal and verified (check + build, test the form). Never block access to it (no robots/noindex/redirect added on the form itself).
+ 
+ ## Production (AlwaysData)
+ 
+
+commit 0e7d1d9ee5ef0f906f3e7f9975d3be865786727f
+Author: Author 1 [f5aae9]
+Date:   2026-10-15 18:27:45 +0200
+
+    Add AlwaysData deploy script (build over SSH, restart via API)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8c925e9..743efd7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -10,6 +10,7 @@ npm run build        # Build for production (runs prisma generate first)
+ npm run check        # Type-check with svelte-check
+ npm start            # Run production server via server.js wrapper
+ npx prisma generate  # Regenerate Prisma client after schema changes
++./scripts/deploy.sh  # Deploy to AlwaysData: pull + install + build over SSH, then restart via API (--restart: restart only)
+ ```
+ 
+ No test framework is configured. Use `npm run check` to verify types.
+
+commit 54c803f9d3bcb722093f64c67fa3f46775110f08
+Author: Author 1 [f5aae9]
+Date:   2026-02-08 16:43:09 +0100
+
+    feat: add admin-managed auth system with password reset
+    
+    Implement complete authentication flow: admin user creation with
+    temporary passwords, secure token-based password reset via email,
+    forced password change on first login, and admin user management CRUD.
+    Also fix pre-existing broken /auth/manager applications page.
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..8c925e9
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,77 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Commands
++
++```bash
++npm run dev          # Start dev server (Vite, port 5173)
++npm run build        # Build for production (runs prisma generate first)
++npm run check        # Type-check with svelte-check
++npm start            # Run production server via server.js wrapper
++npx prisma generate  # Regenerate Prisma client after schema changes
++```
++
++No test framework is configured. Use `npm run check` to verify types.
++
++## Architecture
++
++This is an **IOEA (Institutional and Organizational Economics Academy)** website built with SvelteKit (Svelte 5, runes), Prisma + MySQL, deployed on AlwaysData with `adapter-node`.
++
++### Key Directories
++
++- `src/lib/server/auth.ts` — Sessions (in-memory Map), password hashing (bcryptjs), role checking, user CRUD, password reset tokens
++- `src/lib/server/db.ts` — Prisma client singleton
++- `src/lib/server/email.ts` — Email templates + nodemailer (dev: console log fallback)
++- `src/lib/config.ts` — Static config: year, dates, emails, feature flags, menu, prices
++- `src/lib/data/` — Static data exports (testimonials, sponsors, alumni, etc.)
++- `src/lib/components/` — Shared components (Header, Footer, Sidebar, PageHeader, SEO)
++
++### Route Structure (4 independent portals)
++
++| Portal | Routes | Auth Guard | Roles |
++|--------|--------|-----------|-------|
++| Public site | `/`, `/[year]/*`, `/community/*`, `/call/*` | None | — |
++| Admin/Reviewer | `/auth/*` | `+layout.server.ts` checks admin/reviewer | admin, reviewer |
++| Student | `/students/*` | `+layout.server.ts` checks student | student |
++| Program Admin | `/program-admin/*` | `+layout.server.ts` checks program-admin | program-admin |
++
++Public paths within `/auth/`: login, forgot-password, reset-password, change-password.
++
++### Authentication Flow
++
++1. `hooks.server.ts` loads session from `ioea_session` cookie into `event.locals.session` on every request
++2. Sessions stored in-memory (`Map<string, Session>`), 24h expiry
++3. Users have roles via `users → user_roles → roles` (many-to-many)
++4. Role helpers: `hasRole()`, `hasAnyRole()`, `hasAllRoles()`
++5. Password reset: SHA-256 hashed tokens stored in `password_reset_tokens`, 1h expiry
++
++### Database
++
++Prisma with MySQL. Schema in `prisma/schema.prisma`. Key model groups:
++- **Auth**: `users`, `roles`, `user_roles`, `password_reset_tokens`
++- **Call**: `call_submissions`, `call_notes`, `call_comments`, `call_reviewers`, `call_groups`
++- **Students**: `students`, `students_papers`, `students_travels`, `students_groups`
++- **Content**: `e_auteurs`, `e_presentation`, `e_themes`, `e_references`, `chairs`
++
++Migrations are raw SQL files in `prisma/migrations/` (applied manually, not via `prisma migrate`).
++
++### Styling
++
++Tailwind CSS with custom CSS variables defined in `src/app.css`. Color palette: purple primary (`#5d4a78`), teal accent (`#5a9fa2`). Admin pages use `.admin-page`, `.data-table`, `.stat-card` classes. Standalone auth pages use `.login-page` pattern.
++
++## Conventions
++
++- **Svelte 5 runes**: `$state`, `$derived`, `$props`, `$effect` — no legacy `$:` or `export let`
++- **Indentation**: Real tabs in both `.svelte` and `.ts` files
++- **File uploads**: PDF only, max 5MB, saved to `uploads/IOEA{year}_call/`
++- **Email**: Template functions return `EmailOptions`, `sendEmail()` handles transport
++- **Config**: All site-wide settings in `src/lib/config.ts` (year, deadlines, feature flags)
++
++## Critical: Do Not Touch
++
++- `src/routes/call/*` — Public application form (production-critical)
++
++## Production (AlwaysData)
++
++`server.js` sets `BODY_SIZE_LIMIT=12582912`, `ORIGIN`, proxy headers before importing the SvelteKit handler. Graceful shutdown via `SIGUSR2`. Environment variables: `DATABASE_URL`, `SMTP_*`, `PROGRAM_ADMIN_PASSWORD`, `ORIGIN`.

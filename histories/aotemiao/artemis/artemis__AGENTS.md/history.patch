@@ -1,0 +1,994 @@
+commit 7d5c58545941ef0ea3ea4747e73bdf3286af6325
+Author: Author 1 [9c3077]
+Date:   2026-06-21 12:24:31 +0800
+
+    chore: slim agentic harness — drop self-measurement, prune Symphony eval duplication, consolidate specs
+    
+    Three-round cleanup of the agentic-harness layer. No application/business code changed;
+    real test coverage is preserved (Symphony JUnit suite + live-e2e).
+    
+    Round 1 — remove harness self-measurement and brittle doc-ceremony enforcers:
+    - Delete metrics scorecard + delivery-signal + eval-draft scripts
+      (generate-harness-metrics-report, check-harness-metrics-report, generate-ci-harness-metrics,
+       collect-github-delivery-signal, generate-agent-eval-drafts)
+    - Delete check-doc-consistency (magic-string pinning) and check-doc-freshness (timestamp time-bomb)
+    - Rewrite check-agentic-harness-assets.sh and run-governance-checks.sh as portable POSIX sh (no python3)
+    - Strip metrics/signal steps from verify.yml and governance.yml
+    - Delete docs/reports/harness-metrics/, docs/governance/DOC_FRESHNESS_POLICY.md, docs/asset-manifest.yml
+    
+    Round 2 — prune Symphony eval duplication (only visible once Symphony is in scope):
+    - Delete run-symphony-agent-eval.sh + run-agent-evals.sh + docs/agent-evals/ (26 datasets + fixtures),
+      which re-tested via fake-Codex/JAR/HTTP what artemis-symphony's 22 JUnit tests + live-e2e already cover
+    - Add AgentRunnerTest hook-failure coverage for the gap the shell eval uniquely held
+    - Remove the memory-eval scenarios from the harness-governance spec
+    
+    Round 3 — consolidate Symphony specs and move registry check into the module:
+    - Merge 4 fragment symphony-* specs into symphony-runtime-alignment (openspec specs 32 -> 28)
+    - Add SymphonyToolRegistryTest (JUnit): registry.json contract + doc<->code error-code sync
+    - Delete check-symphony-assets.sh; fold key asset existence into check-agentic-harness-assets.sh
+    - Keep check-agent-run-summaries.sh (secret/low-sensitivity scanner — independent security value)
+    
+    Net: scripts/harness 28 -> 19 files; harness governance spec 388 -> ~120 lines; ~6,900 lines removed.
+    OpenSpec change records under openspec/changes/archive/2026-06-21-{slim-harness-self-measurement,
+    prune-redundant-symphony-eval-harness,consolidate-symphony-specs-and-registry-check}.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 07fb8dc..90aee58 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -54,7 +54,7 @@ Review Cadence: 90 days
+ - 业务需求、验收标准或 Spec 驱动交付：
+   先读 `docs/feature-specs/README.md`、`docs/patterns/spec-to-validation-mapping.md`、`docs/patterns/security-review-checklist.md`、`docs/security/THREAT_MODEL.md`、`openspec/specs/spec-driven-delivery/spec.md`
+ - 编码代理编排与自动化：
+-  先读 `artemis-symphony/README.md`、`docs/agent-workflow/AGENT_DEVELOPMENT_WORKFLOW.md`、`docs/agent-evals/README.md`、`docs/reports/ROADMAP.md`、`openspec/specs/agent-task-assets/spec.md`
++  先读 `artemis-symphony/README.md`、`docs/agent-workflow/AGENT_DEVELOPMENT_WORKFLOW.md`、`docs/reports/ROADMAP.md`、`openspec/specs/agent-task-assets/spec.md`
+ - 复杂任务或多步迁移：
+   先在 `docs/exec-plans/active/` 建立或更新执行计划
+ 
+@@ -75,71 +75,16 @@ Review Cadence: 90 days
+ - 不要在没有验证入口的情况下引入新的工程约束。
+ - 不要把关键知识只留在聊天、任务系统或个人笔记里；需要沉淀到仓库。
+ 
+-## 优先使用的脚本
+-
+-- 启动基础设施：`scripts/dev/up.sh`
+-- 一键启动核心链路：`scripts/dev/start-all.sh`
+-- 停止一键启动服务：`scripts/dev/stop-all.sh`
+-- 上传 Nacos 配置模板：`scripts/dev/upload-nacos-configs.sh`
+-- 关闭基础设施：`scripts/dev/down.sh`
+-- 启动系统服务：`scripts/dev/run-system.sh`
+-- 启动认证服务：`scripts/dev/run-auth.sh`
+-- 启动网关：`scripts/dev/run-gateway.sh`
+-- 启动 Symphony：`scripts/dev/run-symphony.sh`
+-- 新增领域服务模板：`scripts/dev/new-domain-service.sh <domain>`
+-- 打包服务：`scripts/dev/package-service.sh <gateway|auth|system|symphony|all|<domain>>`
+-- 构建镜像：`scripts/dev/build-image.sh <gateway|auth|system|all|<domain>>`
+-- 服务状态总览：`scripts/dev/service-status.sh [all|<service>]`
+-- Symphony 真实 live e2e：`scripts/e2e/run-symphony-live-e2e.sh`
+-- 部署演练：`scripts/dev/deploy-drill.sh <all|service> [tag_suffix] [--skip-smoke]`
+-- 回滚演练：`scripts/dev/rollback-drill.sh <service> <image-tag|jar-path>`
+-- 等待 HTTP 端点：`scripts/dev/wait-http.sh`
+-- 检查服务配置：`scripts/dev/check-service-config.sh <system|auth|gateway|symphony|<domain>>`
+-- 检查服务就绪：`scripts/dev/check-service-readiness.sh <system|auth|gateway|symphony|<domain>>`
+-- 健康检查：`scripts/dev/health.sh`
+-- 查看服务日志：`scripts/dev/tail-log.sh <gateway|auth|system|<domain>>`
+-- 检查 OpenSpec 同步：`scripts/harness/check-openspec-sync.sh`
+-- 检查 OpenSpec change 状态：`scripts/harness/check-openspec-change-state.sh`
+-- 检查 Feature Spec 结构：`scripts/harness/check-feature-specs.sh`
+-- 检查 Spec 驱动交付链路：`scripts/harness/check-spec-driven-delivery-chain.sh`
+-- 检查 Agentic Harness 资产：`scripts/harness/check-agentic-harness-assets.sh`
+-- 检查 agent run 摘要脱敏：`scripts/harness/check-agent-run-summaries.sh`
+-- 运行 agent workflow eval：`scripts/harness/run-agent-evals.sh`
+-- 生成 Harness 指标报告：`scripts/harness/generate-harness-metrics-report.sh`
+-- 生成 CI Harness 指标快照：`scripts/harness/generate-ci-harness-metrics.sh`
+-- 采集 GitHub delivery signal：`scripts/harness/collect-github-delivery-signal.sh`
+-- 检查 Harness 指标报告生成器：`scripts/harness/check-harness-metrics-report.sh`
+-- 检查 API 文档同步：`scripts/harness/check-api-doc-sync.sh`
+-- 检查 Dubbo client 契约：`scripts/harness/check-client-contracts.sh`
+-- 检查业务能力包结构：`scripts/harness/check-capability-package-structure.sh`
+-- 检查领域服务脚手架：`scripts/harness/check-domain-service-scaffold.sh`
+-- 检查领域服务运行资产：`scripts/harness/check-service-catalog.sh`
+-- 检查 Symphony 任务资产：`scripts/harness/check-symphony-assets.sh`
+-- 检查部署演练报告：`scripts/harness/check-deploy-drill-reports.sh`
+-- 检查关键路径测试基线：`scripts/harness/check-critical-path-tests.sh`
+-- 扫描重复模式：`scripts/harness/check-duplicate-patterns.sh`
+-- 执行治理检查：`scripts/harness/run-governance-checks.sh`
+-- 增量验证：`scripts/harness/verify-changed.sh`
+-- 全量验证：`scripts/harness/full-verify.sh`
+-- 系统服务 smoke：`scripts/smoke/system-lookup.sh`
+-- 认证服务 smoke：`scripts/smoke/auth-refresh.sh`
+-- 网关路由 smoke：`scripts/smoke/gateway-auth-refresh.sh`
+-- 网关 RBAC smoke：`scripts/smoke/gateway-system-admin.sh`
+-- Symphony 状态 smoke：`scripts/smoke/symphony-state.sh`
+-- 聚合 smoke：`scripts/smoke/all-services.sh`
+-- 服务 smoke runbook：`docs/runbooks/SERVICE_SMOKE_RUNBOOK.md`
+-- 新增领域服务 runbook：`docs/runbooks/ADD_DOMAIN_SERVICE_RUNBOOK.md`
+-- 新增 Dubbo client runbook：`docs/runbooks/ADD_DUBBO_CLIENT_RUNBOOK.md`
+-- ArchUnit 约束 runbook：`docs/runbooks/ADD_ARCHUNIT_RULE_RUNBOOK.md`
+-- Agent review loop：`docs/agent-workflow/AGENT_REVIEW_LOOP.md`
+-- Agent 权限 runbook：`docs/runbooks/AGENT_PERMISSION_RUNBOOK.md`
+-- 风险分级验证 runbook：`docs/runbooks/RISK_BASED_VERIFICATION_RUNBOOK.md`
+-- 安全审查清单：`docs/patterns/security-review-checklist.md`
+-- 威胁模型：`docs/security/THREAT_MODEL.md`
+-- 质量问题标准：`docs/governance/QUALITY_ISSUE_STANDARD.md`
+-- 部署 / 回滚 runbook：`docs/runbooks/DEPLOY_AND_ROLLBACK_RUNBOOK.md`
+-- Symphony 故障 runbook：`docs/runbooks/SYMPHONY_TROUBLESHOOTING.md`
+-
++## 优先使用的脚本
++
++脚本按目录自描述，优先复用，不要把命令散落在 issue 评论或聊天里。各脚本的职责与参数见脚本头部注释。
++
++- 本地起停与运维：`scripts/dev/`（如 `up.sh` / `down.sh` / `start-all.sh` / `stop-all.sh` / `health.sh` / `run-<service>.sh` / `new-domain-service.sh` / `package-service.sh` / `build-image.sh`）
++- 验证与治理守门：`scripts/harness/`（增量验证 `verify-changed.sh`、全量验证 `full-verify.sh`、聚合治理 `run-governance-checks.sh`、OpenSpec 同步 `check-openspec-sync.sh`）
++- 服务冒烟：`scripts/smoke/`
++- 真实链路 e2e：`scripts/e2e/run-symphony-live-e2e.sh`
++- 常见任务 runbook：`docs/runbooks/`
++
+ ## 产出要求
+ 
+ - 复杂工作优先落到 `docs/exec-plans/active/`，完成后迁移到 `docs/exec-plans/completed/`
+
+commit 874ca5c33e8bfe731a9fff75c581379f498ec560
+Author: Author 1 [9c3077]
+Date:   2026-06-11 12:59:59 +0800
+
+    feat: complete symphony runtime observability
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 38b5abd..07fb8dc 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,7 +1,7 @@
+ # Artemis Agent Guide
+ 
+ Status: maintained
+-Last Reviewed: 2026-06-02
++Last Reviewed: 2026-06-10
+ Review Cadence: 90 days
+ 
+ 本文件是仓库内 agent 的稳定入口，目标是让任何自动化执行都先找到地图，再开始改代码。
+@@ -99,10 +99,16 @@ Review Cadence: 90 days
+ - 健康检查：`scripts/dev/health.sh`
+ - 查看服务日志：`scripts/dev/tail-log.sh <gateway|auth|system|<domain>>`
+ - 检查 OpenSpec 同步：`scripts/harness/check-openspec-sync.sh`
++- 检查 OpenSpec change 状态：`scripts/harness/check-openspec-change-state.sh`
+ - 检查 Feature Spec 结构：`scripts/harness/check-feature-specs.sh`
+ - 检查 Spec 驱动交付链路：`scripts/harness/check-spec-driven-delivery-chain.sh`
+ - 检查 Agentic Harness 资产：`scripts/harness/check-agentic-harness-assets.sh`
++- 检查 agent run 摘要脱敏：`scripts/harness/check-agent-run-summaries.sh`
+ - 运行 agent workflow eval：`scripts/harness/run-agent-evals.sh`
++- 生成 Harness 指标报告：`scripts/harness/generate-harness-metrics-report.sh`
++- 生成 CI Harness 指标快照：`scripts/harness/generate-ci-harness-metrics.sh`
++- 采集 GitHub delivery signal：`scripts/harness/collect-github-delivery-signal.sh`
++- 检查 Harness 指标报告生成器：`scripts/harness/check-harness-metrics-report.sh`
+ - 检查 API 文档同步：`scripts/harness/check-api-doc-sync.sh`
+ - 检查 Dubbo client 契约：`scripts/harness/check-client-contracts.sh`
+ - 检查业务能力包结构：`scripts/harness/check-capability-package-structure.sh`
+
+commit 519faf8e538861d01e4396c0db698c428414e53a
+Author: Author 1 [9c3077]
+Date:   2026-06-03 10:57:06 +0800
+
+    chore: harden agentic harness governance
+    
+    Squash merge agentic harness governance hardening, harness document de-duplication, and CI Docker build stabilization.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d742648..38b5abd 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,7 +1,7 @@
+ # Artemis Agent Guide
+ 
+ Status: maintained
+-Last Reviewed: 2026-06-01
++Last Reviewed: 2026-06-02
+ Review Cadence: 90 days
+ 
+ 本文件是仓库内 agent 的稳定入口，目标是让任何自动化执行都先找到地图，再开始改代码。
+@@ -31,7 +31,8 @@ Review Cadence: 90 days
+ 4. 优先做最小闭环改动：代码、测试、文档、脚本一并补齐。
+ 5. 能复用 `scripts/` 下入口时，不要把命令散落在 issue 评论或聊天里。
+ 6. 修改跨模块行为时，同步检查 OpenSpec 是否需要更新。
+-7. 提交前至少执行一个可解释的验证动作：
++7. 若需求涉及权限、幂等、锁、事务、异常处理、SQL 性能、日志或可观测性，使用 `docs/patterns/security-review-checklist.md` 和 `docs/runbooks/AGENT_PERMISSION_RUNBOOK.md` 做风险审查。
++8. 提交前至少执行一个可解释的验证动作：
+    `scripts/harness/verify-changed.sh`
+    或
+    `scripts/harness/full-verify.sh`
+@@ -51,9 +52,9 @@ Review Cadence: 90 days
+ - 项目进度、阶段汇报或演进路线：
+   先读 `QUALITY_SCORE.md`、`docs/reports/ROADMAP.md`、`docs/reports/PROJECT_PROGRESS_REPORT.md`、相关 `docs/exec-plans/`
+ - 业务需求、验收标准或 Spec 驱动交付：
+-  先读 `docs/feature-specs/README.md`、`docs/patterns/spec-to-validation-mapping.md`、`openspec/specs/spec-driven-delivery/spec.md`
++  先读 `docs/feature-specs/README.md`、`docs/patterns/spec-to-validation-mapping.md`、`docs/patterns/security-review-checklist.md`、`docs/security/THREAT_MODEL.md`、`openspec/specs/spec-driven-delivery/spec.md`
+ - 编码代理编排与自动化：
+-  先读 `artemis-symphony/README.md`、`docs/agent-workflow/AGENT_DEVELOPMENT_WORKFLOW.md`、`docs/reports/ROADMAP.md`、`openspec/specs/agent-task-assets/spec.md`
++  先读 `artemis-symphony/README.md`、`docs/agent-workflow/AGENT_DEVELOPMENT_WORKFLOW.md`、`docs/agent-evals/README.md`、`docs/reports/ROADMAP.md`、`openspec/specs/agent-task-assets/spec.md`
+ - 复杂任务或多步迁移：
+   先在 `docs/exec-plans/active/` 建立或更新执行计划
+ 
+@@ -100,6 +101,8 @@ Review Cadence: 90 days
+ - 检查 OpenSpec 同步：`scripts/harness/check-openspec-sync.sh`
+ - 检查 Feature Spec 结构：`scripts/harness/check-feature-specs.sh`
+ - 检查 Spec 驱动交付链路：`scripts/harness/check-spec-driven-delivery-chain.sh`
++- 检查 Agentic Harness 资产：`scripts/harness/check-agentic-harness-assets.sh`
++- 运行 agent workflow eval：`scripts/harness/run-agent-evals.sh`
+ - 检查 API 文档同步：`scripts/harness/check-api-doc-sync.sh`
+ - 检查 Dubbo client 契约：`scripts/harness/check-client-contracts.sh`
+ - 检查业务能力包结构：`scripts/harness/check-capability-package-structure.sh`
+@@ -122,8 +125,12 @@ Review Cadence: 90 days
+ - 新增领域服务 runbook：`docs/runbooks/ADD_DOMAIN_SERVICE_RUNBOOK.md`
+ - 新增 Dubbo client runbook：`docs/runbooks/ADD_DUBBO_CLIENT_RUNBOOK.md`
+ - ArchUnit 约束 runbook：`docs/runbooks/ADD_ARCHUNIT_RULE_RUNBOOK.md`
+-- Agent review loop：`docs/agent-workflow/AGENT_REVIEW_LOOP.md`
+-- 质量问题标准：`docs/governance/QUALITY_ISSUE_STANDARD.md`
++- Agent review loop：`docs/agent-workflow/AGENT_REVIEW_LOOP.md`
++- Agent 权限 runbook：`docs/runbooks/AGENT_PERMISSION_RUNBOOK.md`
++- 风险分级验证 runbook：`docs/runbooks/RISK_BASED_VERIFICATION_RUNBOOK.md`
++- 安全审查清单：`docs/patterns/security-review-checklist.md`
++- 威胁模型：`docs/security/THREAT_MODEL.md`
++- 质量问题标准：`docs/governance/QUALITY_ISSUE_STANDARD.md`
+ - 部署 / 回滚 runbook：`docs/runbooks/DEPLOY_AND_ROLLBACK_RUNBOOK.md`
+ - Symphony 故障 runbook：`docs/runbooks/SYMPHONY_TROUBLESHOOTING.md`
+ 
+
+commit 91de3883bbb53f84314bd520a193185ae19914b2
+Author: Author 1 [9c3077]
+Date:   2026-06-02 00:07:47 +0800
+
+    feat: converge spec driven harness delivery
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f8adaf3..d742648 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,7 +1,7 @@
+ # Artemis Agent Guide
+ 
+ Status: maintained
+-Last Reviewed: 2026-05-29
++Last Reviewed: 2026-06-01
+ Review Cadence: 90 days
+ 
+ 本文件是仓库内 agent 的稳定入口，目标是让任何自动化执行都先找到地图，再开始改代码。
+@@ -18,17 +18,20 @@ Review Cadence: 90 days
+    了解本仓库对 Harness Engineering 的落地清单与当前完成度。
+ 5. `docs/agent-workflow/AGENT_DEVELOPMENT_WORKFLOW.md`
+    了解默认的 agent 开发分流方式。
+-6. `openspec/specs/`
++6. `docs/feature-specs/README.md`
++   了解业务需求级 Spec、验收标准和验证映射。
++7. `openspec/specs/`
+    读取与本次改动直接相关的规范，避免只看局部代码做出越界修改。
+ 
+ ## 标准工作回路
+ 
+ 1. 先读相关规范与架构文档，再决定改动范围。
+ 2. 若需求描述还不够结构化，先用 `artemis-symphony/prompts/agent-requirement-intake.md` 整理成最小需求模板。
+-3. 优先做最小闭环改动：代码、测试、文档、脚本一并补齐。
+-4. 能复用 `scripts/` 下入口时，不要把命令散落在 issue 评论或聊天里。
+-5. 修改跨模块行为时，同步检查 OpenSpec 是否需要更新。
+-6. 提交前至少执行一个可解释的验证动作：
++3. 若需求涉及业务规则、数据模型、API、内部契约或跨模块协作，先建立或更新 `docs/feature-specs/`，写清验收标准和验证映射。
++4. 优先做最小闭环改动：代码、测试、文档、脚本一并补齐。
++5. 能复用 `scripts/` 下入口时，不要把命令散落在 issue 评论或聊天里。
++6. 修改跨模块行为时，同步检查 OpenSpec 是否需要更新。
++7. 提交前至少执行一个可解释的验证动作：
+    `scripts/harness/verify-changed.sh`
+    或
+    `scripts/harness/full-verify.sh`
+@@ -47,6 +50,8 @@ Review Cadence: 90 days
+   先读 `openspec/specs/contract-doc-guardrails/spec.md`、`openspec/specs/service-readiness-automation/spec.md`、`openspec/specs/harness-governance/spec.md`
+ - 项目进度、阶段汇报或演进路线：
+   先读 `QUALITY_SCORE.md`、`docs/reports/ROADMAP.md`、`docs/reports/PROJECT_PROGRESS_REPORT.md`、相关 `docs/exec-plans/`
++- 业务需求、验收标准或 Spec 驱动交付：
++  先读 `docs/feature-specs/README.md`、`docs/patterns/spec-to-validation-mapping.md`、`openspec/specs/spec-driven-delivery/spec.md`
+ - 编码代理编排与自动化：
+   先读 `artemis-symphony/README.md`、`docs/agent-workflow/AGENT_DEVELOPMENT_WORKFLOW.md`、`docs/reports/ROADMAP.md`、`openspec/specs/agent-task-assets/spec.md`
+ - 复杂任务或多步迁移：
+@@ -93,13 +98,16 @@ Review Cadence: 90 days
+ - 健康检查：`scripts/dev/health.sh`
+ - 查看服务日志：`scripts/dev/tail-log.sh <gateway|auth|system|<domain>>`
+ - 检查 OpenSpec 同步：`scripts/harness/check-openspec-sync.sh`
++- 检查 Feature Spec 结构：`scripts/harness/check-feature-specs.sh`
++- 检查 Spec 驱动交付链路：`scripts/harness/check-spec-driven-delivery-chain.sh`
+ - 检查 API 文档同步：`scripts/harness/check-api-doc-sync.sh`
+ - 检查 Dubbo client 契约：`scripts/harness/check-client-contracts.sh`
+ - 检查业务能力包结构：`scripts/harness/check-capability-package-structure.sh`
+ - 检查领域服务脚手架：`scripts/harness/check-domain-service-scaffold.sh`
+ - 检查领域服务运行资产：`scripts/harness/check-service-catalog.sh`
+-- 检查 Symphony 任务资产：`scripts/harness/check-symphony-assets.sh`
+-- 检查关键路径测试基线：`scripts/harness/check-critical-path-tests.sh`
++- 检查 Symphony 任务资产：`scripts/harness/check-symphony-assets.sh`
++- 检查部署演练报告：`scripts/harness/check-deploy-drill-reports.sh`
++- 检查关键路径测试基线：`scripts/harness/check-critical-path-tests.sh`
+ - 扫描重复模式：`scripts/harness/check-duplicate-patterns.sh`
+ - 执行治理检查：`scripts/harness/run-governance-checks.sh`
+ - 增量验证：`scripts/harness/verify-changed.sh`
+@@ -121,6 +129,7 @@ Review Cadence: 90 days
+ 
+ ## 产出要求
+ 
+-- 复杂工作优先落到 `docs/exec-plans/active/`，完成后迁移到 `docs/exec-plans/completed/`
+-- 新增工程能力时，至少补一个“入口文档 + 执行脚本 + 验证方式”
++- 复杂工作优先落到 `docs/exec-plans/active/`，完成后迁移到 `docs/exec-plans/completed/`
++- 业务需求优先落到 `docs/feature-specs/active/`，交付完成后迁移到 `docs/feature-specs/completed/`
++- 新增工程能力时，至少补一个“入口文档 + 执行脚本 + 验证方式”
+ - 改动完成后，说明做了什么、如何验证、还剩什么风险
+
+commit e756a51d5ff34c45cc95651c78a10d8d520a3018
+Author: Author 1 [9c3077]
+Date:   2026-06-01 19:46:25 +0800
+
+    feat: add docker compose one-click startup
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 88b1677..f8adaf3 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -71,8 +71,11 @@ Review Cadence: 90 days
+ 
+ ## 优先使用的脚本
+ 
+-- 启动基础设施：`scripts/dev/up.sh`
+-- 关闭基础设施：`scripts/dev/down.sh`
++- 启动基础设施：`scripts/dev/up.sh`
++- 一键启动核心链路：`scripts/dev/start-all.sh`
++- 停止一键启动服务：`scripts/dev/stop-all.sh`
++- 上传 Nacos 配置模板：`scripts/dev/upload-nacos-configs.sh`
++- 关闭基础设施：`scripts/dev/down.sh`
+ - 启动系统服务：`scripts/dev/run-system.sh`
+ - 启动认证服务：`scripts/dev/run-auth.sh`
+ - 启动网关：`scripts/dev/run-gateway.sh`
+
+commit af19306ccc7f9da0a18fe860fbfd57ff5c5d657c
+Author: Author 1 [9c3077]
+Date:   2026-05-29 22:11:49 +0800
+
+    docs: consolidate harness asset directories
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f154a0d..88b1677 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,8 +1,8 @@
+ # Artemis Agent Guide
+ 
+-Status: maintained
+-Last Reviewed: 2026-04-28
+-Review Cadence: 90 days
++Status: maintained
++Last Reviewed: 2026-05-29
++Review Cadence: 90 days
+ 
+ 本文件是仓库内 agent 的稳定入口，目标是让任何自动化执行都先找到地图，再开始改代码。
+ 
+@@ -14,9 +14,9 @@ Review Cadence: 90 days
+    了解微服务拓扑、DDD/COLA 分层、模块边界与常见变更入口。
+ 3. `QUALITY_SCORE.md`
+    了解当前质量短板、优先修复方向与“不要继续放大的问题”。
+-4. `docs/harness-engineering/CHECKLIST.md`
++4. `docs/governance/CHECKLIST.md`
+    了解本仓库对 Harness Engineering 的落地清单与当前完成度。
+-5. `docs/harness-engineering/AGENT_DEVELOPMENT_WORKFLOW.md`
++5. `docs/agent-workflow/AGENT_DEVELOPMENT_WORKFLOW.md`
+    了解默认的 agent 开发分流方式。
+ 6. `openspec/specs/`
+    读取与本次改动直接相关的规范，避免只看局部代码做出越界修改。
+@@ -42,13 +42,13 @@ Review Cadence: 90 days
+ - 工程规则、测试约束、容器化、环境配置：
+   先读 `openspec/specs/engineering-constraints/spec.md`
+ - 内部客户端聚合、BOM 或新增领域服务模板：
+-  先读 `openspec/specs/repository-structure/spec.md`、`docs/harness-engineering/ADD_DOMAIN_SERVICE_RUNBOOK.md`
++  先读 `openspec/specs/repository-structure/spec.md`、`docs/runbooks/ADD_DOMAIN_SERVICE_RUNBOOK.md`
+ - 契约文档、覆盖率、readiness 或治理守门：
+   先读 `openspec/specs/contract-doc-guardrails/spec.md`、`openspec/specs/service-readiness-automation/spec.md`、`openspec/specs/harness-governance/spec.md`
+ - 项目进度、阶段汇报或演进路线：
+-  先读 `QUALITY_SCORE.md`、`docs/harness-engineering/ROADMAP.md`、`docs/harness-engineering/PROJECT_PROGRESS_REPORT.md`、相关 `docs/exec-plans/`
++  先读 `QUALITY_SCORE.md`、`docs/reports/ROADMAP.md`、`docs/reports/PROJECT_PROGRESS_REPORT.md`、相关 `docs/exec-plans/`
+ - 编码代理编排与自动化：
+-  先读 `artemis-symphony/README.md`、`docs/harness-engineering/AGENT_DEVELOPMENT_WORKFLOW.md`、`docs/harness-engineering/ROADMAP.md`、`openspec/specs/agent-task-assets/spec.md`
++  先读 `artemis-symphony/README.md`、`docs/agent-workflow/AGENT_DEVELOPMENT_WORKFLOW.md`、`docs/reports/ROADMAP.md`、`openspec/specs/agent-task-assets/spec.md`
+ - 复杂任务或多步迁移：
+   先在 `docs/exec-plans/active/` 建立或更新执行计划
+ 
+@@ -107,14 +107,14 @@ Review Cadence: 90 days
+ - 网关 RBAC smoke：`scripts/smoke/gateway-system-admin.sh`
+ - Symphony 状态 smoke：`scripts/smoke/symphony-state.sh`
+ - 聚合 smoke：`scripts/smoke/all-services.sh`
+-- 服务 smoke runbook：`docs/harness-engineering/SERVICE_SMOKE_RUNBOOK.md`
+-- 新增领域服务 runbook：`docs/harness-engineering/ADD_DOMAIN_SERVICE_RUNBOOK.md`
+-- 新增 Dubbo client runbook：`docs/harness-engineering/ADD_DUBBO_CLIENT_RUNBOOK.md`
+-- ArchUnit 约束 runbook：`docs/harness-engineering/ADD_ARCHUNIT_RULE_RUNBOOK.md`
+-- Agent review loop：`docs/harness-engineering/AGENT_REVIEW_LOOP.md`
+-- 质量问题标准：`docs/harness-engineering/QUALITY_ISSUE_STANDARD.md`
+-- 部署 / 回滚 runbook：`docs/harness-engineering/DEPLOY_AND_ROLLBACK_RUNBOOK.md`
+-- Symphony 故障 runbook：`docs/harness-engineering/SYMPHONY_TROUBLESHOOTING.md`
++- 服务 smoke runbook：`docs/runbooks/SERVICE_SMOKE_RUNBOOK.md`
++- 新增领域服务 runbook：`docs/runbooks/ADD_DOMAIN_SERVICE_RUNBOOK.md`
++- 新增 Dubbo client runbook：`docs/runbooks/ADD_DUBBO_CLIENT_RUNBOOK.md`
++- ArchUnit 约束 runbook：`docs/runbooks/ADD_ARCHUNIT_RULE_RUNBOOK.md`
++- Agent review loop：`docs/agent-workflow/AGENT_REVIEW_LOOP.md`
++- 质量问题标准：`docs/governance/QUALITY_ISSUE_STANDARD.md`
++- 部署 / 回滚 runbook：`docs/runbooks/DEPLOY_AND_ROLLBACK_RUNBOOK.md`
++- Symphony 故障 runbook：`docs/runbooks/SYMPHONY_TROUBLESHOOTING.md`
+ 
+ ## 产出要求
+ 
+
+commit c2265f9df197f19d992e322a008349c5903c8ead
+Author: Author 1 [9c3077]
+Date:   2026-04-28 21:46:02 +0800
+
+    docs: require capability package structure
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b678a3b..f154a0d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -89,11 +89,12 @@ Review Cadence: 90 days
+ - 检查服务就绪：`scripts/dev/check-service-readiness.sh <system|auth|gateway|symphony|<domain>>`
+ - 健康检查：`scripts/dev/health.sh`
+ - 查看服务日志：`scripts/dev/tail-log.sh <gateway|auth|system|<domain>>`
+-- 检查 OpenSpec 同步：`scripts/harness/check-openspec-sync.sh`
+-- 检查 API 文档同步：`scripts/harness/check-api-doc-sync.sh`
+-- 检查 Dubbo client 契约：`scripts/harness/check-client-contracts.sh`
+-- 检查领域服务脚手架：`scripts/harness/check-domain-service-scaffold.sh`
+-- 检查领域服务运行资产：`scripts/harness/check-service-catalog.sh`
++- 检查 OpenSpec 同步：`scripts/harness/check-openspec-sync.sh`
++- 检查 API 文档同步：`scripts/harness/check-api-doc-sync.sh`
++- 检查 Dubbo client 契约：`scripts/harness/check-client-contracts.sh`
++- 检查业务能力包结构：`scripts/harness/check-capability-package-structure.sh`
++- 检查领域服务脚手架：`scripts/harness/check-domain-service-scaffold.sh`
++- 检查领域服务运行资产：`scripts/harness/check-service-catalog.sh`
+ - 检查 Symphony 任务资产：`scripts/harness/check-symphony-assets.sh`
+ - 检查关键路径测试基线：`scripts/harness/check-critical-path-tests.sh`
+ - 扫描重复模式：`scripts/harness/check-duplicate-patterns.sh`
+
+commit 7e72b14641ea1a4e3d934f5acca1cf3adfa3d61a
+Author: Author 1 [9c3077]
+Date:   2026-04-28 18:31:35 +0800
+
+    docs: expose agent development workflow
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ce8a6b8..b678a3b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,119 +1,122 @@
+-# Artemis Agent Guide
+-
+-Status: maintained
+-Last Reviewed: 2026-03-25
+-Review Cadence: 90 days
+-
+-本文件是仓库内 agent 的稳定入口，目标是让任何自动化执行都先找到地图，再开始改代码。
+-
+-## 先看什么
+-
+-1. `README.md`
+-   了解仓库模块、启动方式与基础设施依赖。
+-2. `ARCHITECTURE.md`
+-   了解微服务拓扑、DDD/COLA 分层、模块边界与常见变更入口。
+-3. `QUALITY_SCORE.md`
+-   了解当前质量短板、优先修复方向与“不要继续放大的问题”。
++# Artemis Agent Guide
++
++Status: maintained
++Last Reviewed: 2026-04-28
++Review Cadence: 90 days
++
++本文件是仓库内 agent 的稳定入口，目标是让任何自动化执行都先找到地图，再开始改代码。
++
++## 先看什么
++
++1. `README.md`
++   了解仓库模块、启动方式与基础设施依赖。
++2. `ARCHITECTURE.md`
++   了解微服务拓扑、DDD/COLA 分层、模块边界与常见变更入口。
++3. `QUALITY_SCORE.md`
++   了解当前质量短板、优先修复方向与“不要继续放大的问题”。
+ 4. `docs/harness-engineering/CHECKLIST.md`
+    了解本仓库对 Harness Engineering 的落地清单与当前完成度。
+-5. `openspec/specs/`
++5. `docs/harness-engineering/AGENT_DEVELOPMENT_WORKFLOW.md`
++   了解默认的 agent 开发分流方式。
++6. `openspec/specs/`
+    读取与本次改动直接相关的规范，避免只看局部代码做出越界修改。
+-
+-## 标准工作回路
+-
++
++## 标准工作回路
++
+ 1. 先读相关规范与架构文档，再决定改动范围。
+-2. 优先做最小闭环改动：代码、测试、文档、脚本一并补齐。
+-3. 能复用 `scripts/` 下入口时，不要把命令散落在 issue 评论或聊天里。
+-4. 修改跨模块行为时，同步检查 OpenSpec 是否需要更新。
+-5. 提交前至少执行一个可解释的验证动作：
++2. 若需求描述还不够结构化，先用 `artemis-symphony/prompts/agent-requirement-intake.md` 整理成最小需求模板。
++3. 优先做最小闭环改动：代码、测试、文档、脚本一并补齐。
++4. 能复用 `scripts/` 下入口时，不要把命令散落在 issue 评论或聊天里。
++5. 修改跨模块行为时，同步检查 OpenSpec 是否需要更新。
++6. 提交前至少执行一个可解释的验证动作：
+    `scripts/harness/verify-changed.sh`
+    或
+    `scripts/harness/full-verify.sh`
+-
+-## 如何选择上下文
+-
+-如果你修改的是：
+-
+-- `artemis-system` 业务能力：
+-  先读 `ARCHITECTURE.md`、`openspec/specs/ddd-cola-layering/spec.md`、`openspec/specs/lookup-tdd-testing/spec.md`
+-- 工程规则、测试约束、容器化、环境配置：
+-  先读 `openspec/specs/engineering-constraints/spec.md`
+-- 内部客户端聚合、BOM 或新增领域服务模板：
+-  先读 `openspec/specs/repository-structure/spec.md`、`docs/harness-engineering/ADD_DOMAIN_SERVICE_RUNBOOK.md`
+-- 契约文档、覆盖率、readiness 或治理守门：
+-  先读 `openspec/specs/contract-doc-guardrails/spec.md`、`openspec/specs/service-readiness-automation/spec.md`、`openspec/specs/harness-governance/spec.md`
++
++## 如何选择上下文
++
++如果你修改的是：
++
++- `artemis-system` 业务能力：
++  先读 `ARCHITECTURE.md`、`openspec/specs/ddd-cola-layering/spec.md`、`openspec/specs/lookup-tdd-testing/spec.md`
++- 工程规则、测试约束、容器化、环境配置：
++  先读 `openspec/specs/engineering-constraints/spec.md`
++- 内部客户端聚合、BOM 或新增领域服务模板：
++  先读 `openspec/specs/repository-structure/spec.md`、`docs/harness-engineering/ADD_DOMAIN_SERVICE_RUNBOOK.md`
++- 契约文档、覆盖率、readiness 或治理守门：
++  先读 `openspec/specs/contract-doc-guardrails/spec.md`、`openspec/specs/service-readiness-automation/spec.md`、`openspec/specs/harness-governance/spec.md`
+ - 项目进度、阶段汇报或演进路线：
+   先读 `QUALITY_SCORE.md`、`docs/harness-engineering/ROADMAP.md`、`docs/harness-engineering/PROJECT_PROGRESS_REPORT.md`、相关 `docs/exec-plans/`
+ - 编码代理编排与自动化：
+-  先读 `artemis-symphony/README.md`、`docs/harness-engineering/ROADMAP.md`、`openspec/specs/agent-task-assets/spec.md`
+-- 复杂任务或多步迁移：
+-  先在 `docs/exec-plans/active/` 建立或更新执行计划
+-
+-## 何时使用执行计划与 OpenSpec 变更
+-
+-- 在现有约束内交付复杂实现时，优先使用 `docs/exec-plans/active/` 记录背景、范围、风险、步骤与验证。
+-- 当任务会新增、修改或废弃稳定约束时，必须同步更新相关 OpenSpec artifact；典型场景包括模块边界、契约治理、质量门和默认 workflow 规则。
+-- 当任务既涉及规范变化，又需要分阶段推进实现时，两条线一起使用：OpenSpec 负责描述“规则如何变化”，执行计划负责推进“实现如何落地”。
+-- 不按“人类开发”或“agent 开发”区分流程；人和 agent 都使用同一套判定标准。
+-- 如果仓库中没有进行中的 `openspec/changes/`，且本次只是按既有规则施工，可以只建执行计划，不必额外创建规范变更目录。
+-
+-## 改动守则
+-
+-- 新增或修改代码注释、配置注释、贡献者文档时使用中文。
+-- 命名保持英文，符合英语母语习惯。
+-- 构建与质量门默认要求使用 JDK 21；优先通过仓库脚本运行 Maven。
+-- 不要让 `adapter` 直接依赖 `infra`，不要让 `app` 直接依赖 `infra`。
+-- 不要在没有验证入口的情况下引入新的工程约束。
+-- 不要把关键知识只留在聊天、任务系统或个人笔记里；需要沉淀到仓库。
+-
+-## 优先使用的脚本
+-
+-- 启动基础设施：`scripts/dev/up.sh`
+-- 关闭基础设施：`scripts/dev/down.sh`
+-- 启动系统服务：`scripts/dev/run-system.sh`
+-- 启动认证服务：`scripts/dev/run-auth.sh`
+-- 启动网关：`scripts/dev/run-gateway.sh`
+-- 启动 Symphony：`scripts/dev/run-symphony.sh`
+-- 新增领域服务模板：`scripts/dev/new-domain-service.sh <domain>`
+-- 打包服务：`scripts/dev/package-service.sh <gateway|auth|system|symphony|all|<domain>>`
+-- 构建镜像：`scripts/dev/build-image.sh <gateway|auth|system|all|<domain>>`
+-- 服务状态总览：`scripts/dev/service-status.sh [all|<service>]`
+-- Symphony 真实 live e2e：`scripts/e2e/run-symphony-live-e2e.sh`
+-- 部署演练：`scripts/dev/deploy-drill.sh <all|service> [tag_suffix] [--skip-smoke]`
+-- 回滚演练：`scripts/dev/rollback-drill.sh <service> <image-tag|jar-path>`
+-- 等待 HTTP 端点：`scripts/dev/wait-http.sh`
+-- 检查服务配置：`scripts/dev/check-service-config.sh <system|auth|gateway|symphony|<domain>>`
+-- 检查服务就绪：`scripts/dev/check-service-readiness.sh <system|auth|gateway|symphony|<domain>>`
+-- 健康检查：`scripts/dev/health.sh`
+-- 查看服务日志：`scripts/dev/tail-log.sh <gateway|auth|system|<domain>>`
+-- 检查 OpenSpec 同步：`scripts/harness/check-openspec-sync.sh`
+-- 检查 API 文档同步：`scripts/harness/check-api-doc-sync.sh`
+-- 检查 Dubbo client 契约：`scripts/harness/check-client-contracts.sh`
+-- 检查领域服务脚手架：`scripts/harness/check-domain-service-scaffold.sh`
+-- 检查领域服务运行资产：`scripts/harness/check-service-catalog.sh`
+-- 检查 Symphony 任务资产：`scripts/harness/check-symphony-assets.sh`
+-- 检查关键路径测试基线：`scripts/harness/check-critical-path-tests.sh`
+-- 扫描重复模式：`scripts/harness/check-duplicate-patterns.sh`
+-- 执行治理检查：`scripts/harness/run-governance-checks.sh`
+-- 增量验证：`scripts/harness/verify-changed.sh`
+-- 全量验证：`scripts/harness/full-verify.sh`
+-- 系统服务 smoke：`scripts/smoke/system-lookup.sh`
+-- 认证服务 smoke：`scripts/smoke/auth-refresh.sh`
+-- 网关路由 smoke：`scripts/smoke/gateway-auth-refresh.sh`
+-- 网关 RBAC smoke：`scripts/smoke/gateway-system-admin.sh`
+-- Symphony 状态 smoke：`scripts/smoke/symphony-state.sh`
+-- 聚合 smoke：`scripts/smoke/all-services.sh`
+-- 服务 smoke runbook：`docs/harness-engineering/SERVICE_SMOKE_RUNBOOK.md`
+-- 新增领域服务 runbook：`docs/harness-engineering/ADD_DOMAIN_SERVICE_RUNBOOK.md`
+-- 新增 Dubbo client runbook：`docs/harness-engineering/ADD_DUBBO_CLIENT_RUNBOOK.md`
+-- ArchUnit 约束 runbook：`docs/harness-engineering/ADD_ARCHUNIT_RULE_RUNBOOK.md`
+-- Agent review loop：`docs/harness-engineering/AGENT_REVIEW_LOOP.md`
+-- 质量问题标准：`docs/harness-engineering/QUALITY_ISSUE_STANDARD.md`
+-- 部署 / 回滚 runbook：`docs/harness-engineering/DEPLOY_AND_ROLLBACK_RUNBOOK.md`
+-- Symphony 故障 runbook：`docs/harness-engineering/SYMPHONY_TROUBLESHOOTING.md`
+-
+-## 产出要求
+-
+-- 复杂工作优先落到 `docs/exec-plans/active/`，完成后迁移到 `docs/exec-plans/completed/`
+-- 新增工程能力时，至少补一个“入口文档 + 执行脚本 + 验证方式”
+-- 改动完成后，说明做了什么、如何验证、还剩什么风险
++  先读 `artemis-symphony/README.md`、`docs/harness-engineering/AGENT_DEVELOPMENT_WORKFLOW.md`、`docs/harness-engineering/ROADMAP.md`、`openspec/specs/agent-task-assets/spec.md`
++- 复杂任务或多步迁移：
++  先在 `docs/exec-plans/active/` 建立或更新执行计划
++
++## 何时使用执行计划与 OpenSpec 变更
++
++- 在现有约束内交付复杂实现时，优先使用 `docs/exec-plans/active/` 记录背景、范围、风险、步骤与验证。
++- 当任务会新增、修改或废弃稳定约束时，必须同步更新相关 OpenSpec artifact；典型场景包括模块边界、契约治理、质量门和默认 workflow 规则。
++- 当任务既涉及规范变化，又需要分阶段推进实现时，两条线一起使用：OpenSpec 负责描述“规则如何变化”，执行计划负责推进“实现如何落地”。
++- 不按“人类开发”或“agent 开发”区分流程；人和 agent 都使用同一套判定标准。
++- 如果仓库中没有进行中的 `openspec/changes/`，且本次只是按既有规则施工，可以只建执行计划，不必额外创建规范变更目录。
++
++## 改动守则
++
++- 新增或修改代码注释、配置注释、贡献者文档时使用中文。
++- 命名保持英文，符合英语母语习惯。
++- 构建与质量门默认要求使用 JDK 21；优先通过仓库脚本运行 Maven。
++- 不要让 `adapter` 直接依赖 `infra`，不要让 `app` 直接依赖 `infra`。
++- 不要在没有验证入口的情况下引入新的工程约束。
++- 不要把关键知识只留在聊天、任务系统或个人笔记里；需要沉淀到仓库。
++
++## 优先使用的脚本
++
++- 启动基础设施：`scripts/dev/up.sh`
++- 关闭基础设施：`scripts/dev/down.sh`
++- 启动系统服务：`scripts/dev/run-system.sh`
++- 启动认证服务：`scripts/dev/run-auth.sh`
++- 启动网关：`scripts/dev/run-gateway.sh`
++- 启动 Symphony：`scripts/dev/run-symphony.sh`
++- 新增领域服务模板：`scripts/dev/new-domain-service.sh <domain>`
++- 打包服务：`scripts/dev/package-service.sh <gateway|auth|system|symphony|all|<domain>>`
++- 构建镜像：`scripts/dev/build-image.sh <gateway|auth|system|all|<domain>>`
++- 服务状态总览：`scripts/dev/service-status.sh [all|<service>]`
++- Symphony 真实 live e2e：`scripts/e2e/run-symphony-live-e2e.sh`
++- 部署演练：`scripts/dev/deploy-drill.sh <all|service> [tag_suffix] [--skip-smoke]`
++- 回滚演练：`scripts/dev/rollback-drill.sh <service> <image-tag|jar-path>`
++- 等待 HTTP 端点：`scripts/dev/wait-http.sh`
++- 检查服务配置：`scripts/dev/check-service-config.sh <system|auth|gateway|symphony|<domain>>`
++- 检查服务就绪：`scripts/dev/check-service-readiness.sh <system|auth|gateway|symphony|<domain>>`
++- 健康检查：`scripts/dev/health.sh`
++- 查看服务日志：`scripts/dev/tail-log.sh <gateway|auth|system|<domain>>`
++- 检查 OpenSpec 同步：`scripts/harness/check-openspec-sync.sh`
++- 检查 API 文档同步：`scripts/harness/check-api-doc-sync.sh`
++- 检查 Dubbo client 契约：`scripts/harness/check-client-contracts.sh`
++- 检查领域服务脚手架：`scripts/harness/check-domain-service-scaffold.sh`
++- 检查领域服务运行资产：`scripts/harness/check-service-catalog.sh`
++- 检查 Symphony 任务资产：`scripts/harness/check-symphony-assets.sh`
++- 检查关键路径测试基线：`scripts/harness/check-critical-path-tests.sh`
++- 扫描重复模式：`scripts/harness/check-duplicate-patterns.sh`
++- 执行治理检查：`scripts/harness/run-governance-checks.sh`
++- 增量验证：`scripts/harness/verify-changed.sh`
++- 全量验证：`scripts/harness/full-verify.sh`
++- 系统服务 smoke：`scripts/smoke/system-lookup.sh`
++- 认证服务 smoke：`scripts/smoke/auth-refresh.sh`
++- 网关路由 smoke：`scripts/smoke/gateway-auth-refresh.sh`
++- 网关 RBAC smoke：`scripts/smoke/gateway-system-admin.sh`
++- Symphony 状态 smoke：`scripts/smoke/symphony-state.sh`
++- 聚合 smoke：`scripts/smoke/all-services.sh`
++- 服务 smoke runbook：`docs/harness-engineering/SERVICE_SMOKE_RUNBOOK.md`
++- 新增领域服务 runbook：`docs/harness-engineering/ADD_DOMAIN_SERVICE_RUNBOOK.md`
++- 新增 Dubbo client runbook：`docs/harness-engineering/ADD_DUBBO_CLIENT_RUNBOOK.md`
++- ArchUnit 约束 runbook：`docs/harness-engineering/ADD_ARCHUNIT_RULE_RUNBOOK.md`
++- Agent review loop：`docs/harness-engineering/AGENT_REVIEW_LOOP.md`
++- 质量问题标准：`docs/harness-engineering/QUALITY_ISSUE_STANDARD.md`
++- 部署 / 回滚 runbook：`docs/harness-engineering/DEPLOY_AND_ROLLBACK_RUNBOOK.md`
++- Symphony 故障 runbook：`docs/harness-engineering/SYMPHONY_TROUBLESHOOTING.md`
++
++## 产出要求
++
++- 复杂工作优先落到 `docs/exec-plans/active/`，完成后迁移到 `docs/exec-plans/completed/`
++- 新增工程能力时，至少补一个“入口文档 + 执行脚本 + 验证方式”
++- 改动完成后，说明做了什么、如何验证、还剩什么风险
+
+commit f2b159d0b09f64b0de520295c6152d2ae3763e52
+Author: Author 1 [9c3077]
+Date:   2026-03-25 16:37:09 +0800
+
+    feat: align symphony runtime, reporting, and live e2e
+    
+    分类：\n- 启用链路与启动脚本加固，统一打包后运行与降级启动语义\n- 对齐参考实现核心运行时，补齐 tracker 抽象、Todo->In Progress、linear_graphql 与 SSH worker 语义\n- 增加可选的 Linear 进度评论回写与真实 live e2e harness，并同步 README、OpenSpec 与执行计划归档
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2a504bd..ce8a6b8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -78,6 +78,7 @@ Review Cadence: 90 days
+ - 打包服务：`scripts/dev/package-service.sh <gateway|auth|system|symphony|all|<domain>>`
+ - 构建镜像：`scripts/dev/build-image.sh <gateway|auth|system|all|<domain>>`
+ - 服务状态总览：`scripts/dev/service-status.sh [all|<service>]`
++- Symphony 真实 live e2e：`scripts/e2e/run-symphony-live-e2e.sh`
+ - 部署演练：`scripts/dev/deploy-drill.sh <all|service> [tag_suffix] [--skip-smoke]`
+ - 回滚演练：`scripts/dev/rollback-drill.sh <service> <image-tag|jar-path>`
+ - 等待 HTTP 端点：`scripts/dev/wait-http.sh`
+
+commit a05aff28b39c449a5a5465b5362ba880cc8fe1e2
+Author: Author 1 [9c3077]
+Date:   2026-03-25 16:34:13 +0800
+
+    docs: wire project progress reporting into harness docs
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 67ebbaa..2a504bd 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -42,6 +42,8 @@ Review Cadence: 90 days
+   先读 `openspec/specs/repository-structure/spec.md`、`docs/harness-engineering/ADD_DOMAIN_SERVICE_RUNBOOK.md`
+ - 契约文档、覆盖率、readiness 或治理守门：
+   先读 `openspec/specs/contract-doc-guardrails/spec.md`、`openspec/specs/service-readiness-automation/spec.md`、`openspec/specs/harness-governance/spec.md`
++- 项目进度、阶段汇报或演进路线：
++  先读 `QUALITY_SCORE.md`、`docs/harness-engineering/ROADMAP.md`、`docs/harness-engineering/PROJECT_PROGRESS_REPORT.md`、相关 `docs/exec-plans/`
+ - 编码代理编排与自动化：
+   先读 `artemis-symphony/README.md`、`docs/harness-engineering/ROADMAP.md`、`openspec/specs/agent-task-assets/spec.md`
+ - 复杂任务或多步迁移：
+
+commit b624451ac65b4307240a6c0fdea66e71cc16bf0c
+Author: Author 1 [9c3077]
+Date:   2026-03-25 08:54:22 +0800
+
+    docs(harness): 明确 exec-plan 与 OpenSpec 分工
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b425c94..67ebbaa 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -47,6 +47,14 @@ Review Cadence: 90 days
+ - 复杂任务或多步迁移：
+   先在 `docs/exec-plans/active/` 建立或更新执行计划
+ 
++## 何时使用执行计划与 OpenSpec 变更
++
++- 在现有约束内交付复杂实现时，优先使用 `docs/exec-plans/active/` 记录背景、范围、风险、步骤与验证。
++- 当任务会新增、修改或废弃稳定约束时，必须同步更新相关 OpenSpec artifact；典型场景包括模块边界、契约治理、质量门和默认 workflow 规则。
++- 当任务既涉及规范变化，又需要分阶段推进实现时，两条线一起使用：OpenSpec 负责描述“规则如何变化”，执行计划负责推进“实现如何落地”。
++- 不按“人类开发”或“agent 开发”区分流程；人和 agent 都使用同一套判定标准。
++- 如果仓库中没有进行中的 `openspec/changes/`，且本次只是按既有规则施工，可以只建执行计划，不必额外创建规范变更目录。
++
+ ## 改动守则
+ 
+ - 新增或修改代码注释、配置注释、贡献者文档时使用中文。
+
+commit 9000f8bb340f3ad01e298068d4ae899431a44060
+Author: Author 1 [9c3077]
+Date:   2026-03-25 00:20:54 +0800
+
+    feat(auth-gateway): 新增最小 RBAC 闭环
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9ea8a34..b425c94 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,7 +1,7 @@
+ # Artemis Agent Guide
+ 
+ Status: maintained
+-Last Reviewed: 2026-03-24
++Last Reviewed: 2026-03-25
+ Review Cadence: 90 days
+ 
+ 本文件是仓库内 agent 的稳定入口，目标是让任何自动化执行都先找到地图，再开始改代码。
+@@ -89,6 +89,7 @@ Review Cadence: 90 days
+ - 系统服务 smoke：`scripts/smoke/system-lookup.sh`
+ - 认证服务 smoke：`scripts/smoke/auth-refresh.sh`
+ - 网关路由 smoke：`scripts/smoke/gateway-auth-refresh.sh`
++- 网关 RBAC smoke：`scripts/smoke/gateway-system-admin.sh`
+ - Symphony 状态 smoke：`scripts/smoke/symphony-state.sh`
+ - 聚合 smoke：`scripts/smoke/all-services.sh`
+ - 服务 smoke runbook：`docs/harness-engineering/SERVICE_SMOKE_RUNBOOK.md`
+
+commit fca9cb6aeca522b421f2ed701279db987be50576
+Author: Author 1 [9c3077]
+Date:   2026-03-24 16:46:36 +0800
+
+    feat(harness): 收口运行演练入口与 Symphony 任务资产
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 48617e0..9ea8a34 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,7 +1,7 @@
+ # Artemis Agent Guide
+ 
+ Status: maintained
+-Last Reviewed: 2026-03-23
++Last Reviewed: 2026-03-24
+ Review Cadence: 90 days
+ 
+ 本文件是仓库内 agent 的稳定入口，目标是让任何自动化执行都先找到地图，再开始改代码。
+@@ -38,6 +38,8 @@ Review Cadence: 90 days
+   先读 `ARCHITECTURE.md`、`openspec/specs/ddd-cola-layering/spec.md`、`openspec/specs/lookup-tdd-testing/spec.md`
+ - 工程规则、测试约束、容器化、环境配置：
+   先读 `openspec/specs/engineering-constraints/spec.md`
++- 内部客户端聚合、BOM 或新增领域服务模板：
++  先读 `openspec/specs/repository-structure/spec.md`、`docs/harness-engineering/ADD_DOMAIN_SERVICE_RUNBOOK.md`
+ - 契约文档、覆盖率、readiness 或治理守门：
+   先读 `openspec/specs/contract-doc-guardrails/spec.md`、`openspec/specs/service-readiness-automation/spec.md`、`openspec/specs/harness-governance/spec.md`
+ - 编码代理编排与自动化：
+@@ -62,16 +64,23 @@ Review Cadence: 90 days
+ - 启动认证服务：`scripts/dev/run-auth.sh`
+ - 启动网关：`scripts/dev/run-gateway.sh`
+ - 启动 Symphony：`scripts/dev/run-symphony.sh`
+-- 打包服务：`scripts/dev/package-service.sh <gateway|auth|system|symphony|all>`
+-- 构建镜像：`scripts/dev/build-image.sh <gateway|auth|system|all>`
++- 新增领域服务模板：`scripts/dev/new-domain-service.sh <domain>`
++- 打包服务：`scripts/dev/package-service.sh <gateway|auth|system|symphony|all|<domain>>`
++- 构建镜像：`scripts/dev/build-image.sh <gateway|auth|system|all|<domain>>`
++- 服务状态总览：`scripts/dev/service-status.sh [all|<service>]`
++- 部署演练：`scripts/dev/deploy-drill.sh <all|service> [tag_suffix] [--skip-smoke]`
++- 回滚演练：`scripts/dev/rollback-drill.sh <service> <image-tag|jar-path>`
+ - 等待 HTTP 端点：`scripts/dev/wait-http.sh`
+-- 检查服务配置：`scripts/dev/check-service-config.sh <system|auth|gateway|symphony>`
+-- 检查服务就绪：`scripts/dev/check-service-readiness.sh <system|auth|gateway|symphony>`
++- 检查服务配置：`scripts/dev/check-service-config.sh <system|auth|gateway|symphony|<domain>>`
++- 检查服务就绪：`scripts/dev/check-service-readiness.sh <system|auth|gateway|symphony|<domain>>`
+ - 健康检查：`scripts/dev/health.sh`
+-- 查看服务日志：`scripts/dev/tail-log.sh <gateway|auth|system>`
++- 查看服务日志：`scripts/dev/tail-log.sh <gateway|auth|system|<domain>>`
+ - 检查 OpenSpec 同步：`scripts/harness/check-openspec-sync.sh`
+ - 检查 API 文档同步：`scripts/harness/check-api-doc-sync.sh`
+ - 检查 Dubbo client 契约：`scripts/harness/check-client-contracts.sh`
++- 检查领域服务脚手架：`scripts/harness/check-domain-service-scaffold.sh`
++- 检查领域服务运行资产：`scripts/harness/check-service-catalog.sh`
++- 检查 Symphony 任务资产：`scripts/harness/check-symphony-assets.sh`
+ - 检查关键路径测试基线：`scripts/harness/check-critical-path-tests.sh`
+ - 扫描重复模式：`scripts/harness/check-duplicate-patterns.sh`
+ - 执行治理检查：`scripts/harness/run-governance-checks.sh`
+
+commit 6b43e24aa94cc26d8454e62b79d90f1e9f7f6817
+Author: Author 1 [9c3077]
+Date:   2026-03-24 15:58:34 +0800
+
+    feat(harness): 补齐治理守门与任务资产
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 90f2cf5..48617e0 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -38,8 +38,10 @@ Review Cadence: 90 days
+   先读 `ARCHITECTURE.md`、`openspec/specs/ddd-cola-layering/spec.md`、`openspec/specs/lookup-tdd-testing/spec.md`
+ - 工程规则、测试约束、容器化、环境配置：
+   先读 `openspec/specs/engineering-constraints/spec.md`
++- 契约文档、覆盖率、readiness 或治理守门：
++  先读 `openspec/specs/contract-doc-guardrails/spec.md`、`openspec/specs/service-readiness-automation/spec.md`、`openspec/specs/harness-governance/spec.md`
+ - 编码代理编排与自动化：
+-  先读 `artemis-symphony/README.md`、`docs/harness-engineering/ROADMAP.md`
++  先读 `artemis-symphony/README.md`、`docs/harness-engineering/ROADMAP.md`、`openspec/specs/agent-task-assets/spec.md`
+ - 复杂任务或多步迁移：
+   先在 `docs/exec-plans/active/` 建立或更新执行计划
+ 
+@@ -63,16 +65,29 @@ Review Cadence: 90 days
+ - 打包服务：`scripts/dev/package-service.sh <gateway|auth|system|symphony|all>`
+ - 构建镜像：`scripts/dev/build-image.sh <gateway|auth|system|all>`
+ - 等待 HTTP 端点：`scripts/dev/wait-http.sh`
++- 检查服务配置：`scripts/dev/check-service-config.sh <system|auth|gateway|symphony>`
++- 检查服务就绪：`scripts/dev/check-service-readiness.sh <system|auth|gateway|symphony>`
+ - 健康检查：`scripts/dev/health.sh`
+ - 查看服务日志：`scripts/dev/tail-log.sh <gateway|auth|system>`
+ - 检查 OpenSpec 同步：`scripts/harness/check-openspec-sync.sh`
++- 检查 API 文档同步：`scripts/harness/check-api-doc-sync.sh`
++- 检查 Dubbo client 契约：`scripts/harness/check-client-contracts.sh`
++- 检查关键路径测试基线：`scripts/harness/check-critical-path-tests.sh`
++- 扫描重复模式：`scripts/harness/check-duplicate-patterns.sh`
++- 执行治理检查：`scripts/harness/run-governance-checks.sh`
+ - 增量验证：`scripts/harness/verify-changed.sh`
+ - 全量验证：`scripts/harness/full-verify.sh`
+ - 系统服务 smoke：`scripts/smoke/system-lookup.sh`
+ - 认证服务 smoke：`scripts/smoke/auth-refresh.sh`
+ - 网关路由 smoke：`scripts/smoke/gateway-auth-refresh.sh`
+ - Symphony 状态 smoke：`scripts/smoke/symphony-state.sh`
++- 聚合 smoke：`scripts/smoke/all-services.sh`
+ - 服务 smoke runbook：`docs/harness-engineering/SERVICE_SMOKE_RUNBOOK.md`
++- 新增领域服务 runbook：`docs/harness-engineering/ADD_DOMAIN_SERVICE_RUNBOOK.md`
++- 新增 Dubbo client runbook：`docs/harness-engineering/ADD_DUBBO_CLIENT_RUNBOOK.md`
++- ArchUnit 约束 runbook：`docs/harness-engineering/ADD_ARCHUNIT_RULE_RUNBOOK.md`
++- Agent review loop：`docs/harness-engineering/AGENT_REVIEW_LOOP.md`
++- 质量问题标准：`docs/harness-engineering/QUALITY_ISSUE_STANDARD.md`
+ - 部署 / 回滚 runbook：`docs/harness-engineering/DEPLOY_AND_ROLLBACK_RUNBOOK.md`
+ - Symphony 故障 runbook：`docs/harness-engineering/SYMPHONY_TROUBLESHOOTING.md`
+ 
+
+commit ef75a399f3ca23bd27471b1a414810f444896df2
+Author: Author 1 [9c3077]
+Date:   2026-03-23 08:30:57 +0800
+
+    docs: 建立 Harness 工程入口与封板文档
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..90f2cf5
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,83 @@
++# Artemis Agent Guide
++
++Status: maintained
++Last Reviewed: 2026-03-23
++Review Cadence: 90 days
++
++本文件是仓库内 agent 的稳定入口，目标是让任何自动化执行都先找到地图，再开始改代码。
++
++## 先看什么
++
++1. `README.md`
++   了解仓库模块、启动方式与基础设施依赖。
++2. `ARCHITECTURE.md`
++   了解微服务拓扑、DDD/COLA 分层、模块边界与常见变更入口。
++3. `QUALITY_SCORE.md`
++   了解当前质量短板、优先修复方向与“不要继续放大的问题”。
++4. `docs/harness-engineering/CHECKLIST.md`
++   了解本仓库对 Harness Engineering 的落地清单与当前完成度。
++5. `openspec/specs/`
++   读取与本次改动直接相关的规范，避免只看局部代码做出越界修改。
++
++## 标准工作回路
++
++1. 先读相关规范与架构文档，再决定改动范围。
++2. 优先做最小闭环改动：代码、测试、文档、脚本一并补齐。
++3. 能复用 `scripts/` 下入口时，不要把命令散落在 issue 评论或聊天里。
++4. 修改跨模块行为时，同步检查 OpenSpec 是否需要更新。
++5. 提交前至少执行一个可解释的验证动作：
++   `scripts/harness/verify-changed.sh`
++   或
++   `scripts/harness/full-verify.sh`
++
++## 如何选择上下文
++
++如果你修改的是：
++
++- `artemis-system` 业务能力：
++  先读 `ARCHITECTURE.md`、`openspec/specs/ddd-cola-layering/spec.md`、`openspec/specs/lookup-tdd-testing/spec.md`
++- 工程规则、测试约束、容器化、环境配置：
++  先读 `openspec/specs/engineering-constraints/spec.md`
++- 编码代理编排与自动化：
++  先读 `artemis-symphony/README.md`、`docs/harness-engineering/ROADMAP.md`
++- 复杂任务或多步迁移：
++  先在 `docs/exec-plans/active/` 建立或更新执行计划
++
++## 改动守则
++
++- 新增或修改代码注释、配置注释、贡献者文档时使用中文。
++- 命名保持英文，符合英语母语习惯。
++- 构建与质量门默认要求使用 JDK 21；优先通过仓库脚本运行 Maven。
++- 不要让 `adapter` 直接依赖 `infra`，不要让 `app` 直接依赖 `infra`。
++- 不要在没有验证入口的情况下引入新的工程约束。
++- 不要把关键知识只留在聊天、任务系统或个人笔记里；需要沉淀到仓库。
++
++## 优先使用的脚本
++
++- 启动基础设施：`scripts/dev/up.sh`
++- 关闭基础设施：`scripts/dev/down.sh`
++- 启动系统服务：`scripts/dev/run-system.sh`
++- 启动认证服务：`scripts/dev/run-auth.sh`
++- 启动网关：`scripts/dev/run-gateway.sh`
++- 启动 Symphony：`scripts/dev/run-symphony.sh`
++- 打包服务：`scripts/dev/package-service.sh <gateway|auth|system|symphony|all>`
++- 构建镜像：`scripts/dev/build-image.sh <gateway|auth|system|all>`
++- 等待 HTTP 端点：`scripts/dev/wait-http.sh`
++- 健康检查：`scripts/dev/health.sh`
++- 查看服务日志：`scripts/dev/tail-log.sh <gateway|auth|system>`
++- 检查 OpenSpec 同步：`scripts/harness/check-openspec-sync.sh`
++- 增量验证：`scripts/harness/verify-changed.sh`
++- 全量验证：`scripts/harness/full-verify.sh`
++- 系统服务 smoke：`scripts/smoke/system-lookup.sh`
++- 认证服务 smoke：`scripts/smoke/auth-refresh.sh`
++- 网关路由 smoke：`scripts/smoke/gateway-auth-refresh.sh`
++- Symphony 状态 smoke：`scripts/smoke/symphony-state.sh`
++- 服务 smoke runbook：`docs/harness-engineering/SERVICE_SMOKE_RUNBOOK.md`
++- 部署 / 回滚 runbook：`docs/harness-engineering/DEPLOY_AND_ROLLBACK_RUNBOOK.md`
++- Symphony 故障 runbook：`docs/harness-engineering/SYMPHONY_TROUBLESHOOTING.md`
++
++## 产出要求
++
++- 复杂工作优先落到 `docs/exec-plans/active/`，完成后迁移到 `docs/exec-plans/completed/`
++- 新增工程能力时，至少补一个“入口文档 + 执行脚本 + 验证方式”
++- 改动完成后，说明做了什么、如何验证、还剩什么风险

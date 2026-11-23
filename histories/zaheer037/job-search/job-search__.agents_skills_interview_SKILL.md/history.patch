@@ -1,0 +1,695 @@
+commit e447adc4d46926ad2e3fd12242f5db8bc0bf691b
+Author: Author 10 [224b66]
+Date:   2026-09-23 11:12:52 +0530
+
+    feat: run on any agent, install with one command
+    
+    The workspace was Claude Code-only in practice: AGENTS.md declared `.claude/`
+    the single source of truth, so every other runtime could discover the portal
+    search CLIs under `.agents/skills/` but none of the twelve workflows, which
+    lived as `.claude/commands/*.md`.
+    
+    Invert it. `.agents/skills/` is now canonical, in the portable Agent Skills
+    format Google Antigravity reads natively:
+    
+    - the 12 commands became `.agents/skills/<name>/SKILL.md`, and the 3
+      methodology skills moved alongside them - 21 skills, all discoverable as
+      `/<name>` on Antigravity and Claude Code alike
+    - AGENTS.md absorbed the candidate profile and gained a runtime table and a
+      capability map, with a degrade-then-disclose rule so a runtime lacking a
+      capability does the shell equivalent and says so rather than inventing a
+      result
+    - CLAUDE.md, GEMINI.md and .claude/skills are generated projections (two
+      import stubs and a symlink), written and drift-checked by tools/agent_sync.py
+    
+    `./install.sh` is now the whole install: it checks prerequisites and names what
+    each missing one costs, reports the runtimes it detects, writes the
+    projections, installs the six portal CLIs, and lints the result instead of
+    half-installing.
+    
+    Two correctness fixes found on the way:
+    
+    - `job-scraper/` declared `name: scrape`. Antigravity keys `/<skill>` off the
+      directory, Claude Code off the frontmatter, so the same workflow answered to
+      two names depending on the reader. Renamed to `scrape/`; lint_skills.py now
+      rejects any mismatch.
+    - the placeholder-integrity guard, stock-PDF assertions and framework_version
+      gate were gated on `github.repository == '<original owner>/<repo>'`, which
+      silently disabled all three in every other template repo - including a fork
+      republished for people to clone, where committed personal data does the most
+      damage. tools/is_template.py gates them on content instead.
+    
+    502 tests pass, plus agent_sync --check, lint_skills, security_guards and
+    check_framework_version.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/.claude/commands/interview.md b/.agents/skills/interview/SKILL.md
+similarity index 92%
+rename from .claude/commands/interview.md
+rename to .agents/skills/interview/SKILL.md
+index 0446c5b..70f4a6b 100644
+--- a/.claude/commands/interview.md
++++ b/.agents/skills/interview/SKILL.md
+@@ -1,3 +1,15 @@
++---
++name: interview
++description: >
++  Prepare a stage-specific interview prep pack, and optionally run a mock interview, for a
++  tracked application. Explicitly invoked as /interview.
++---
++
++> **Runtime note:** tool names below (`WebFetch`, `Glob`, the Agent tool) are one
++> runtime's spelling. Map them to yours with the capability table in
++> [AGENTS.md](../../../AGENTS.md#capability-map); where a capability is missing,
++> degrade to the shell equivalent and say which step ran degraded.
++
+ # /interview - Prepare for an Interview on a Tracked Application
+ 
+ You are preparing the user for a real, scheduled interview on one of their applications. The frameworks for this already exist - `07-interview-prep.md` (STAR examples, tough questions, questions to ask, roleplay protocol) and the Company Research Checklist in `04-job-evaluation.md` - and the `/outcome` archive records which stage the user is at and what earlier stages surfaced. This command wires them together into a stage-specific prep pack and an optional mock interview.
+@@ -28,10 +40,10 @@ v1 preps for a **specific application**. Generic no-target practice is out of sc
+ 2. **Fallbacks** (the application may predate `/outcome`): posting via WebFetch on the tracker row's `source` URL, or ask the user to paste it; CV via `cv/main_<company>_<role>.*` and cover letter via `cover_letters/cover_<company>_<role>.*`, deriving `<company>_<role>` by the **Subfolder naming** rule in `documents/README.md`. **Never widen those globs to the company alone**: with two roles at one company it would prep you from the sibling role's documents. State plainly which context is missing rather than guessing - and suggest `/outcome <company>` to build the archive for next time.
+ 3. **Ask the user what this interview is** (skip anything `outcome.md` already records): stage (phone screen / technical / case / final round), date, format (phone, video, onsite), and who is interviewing (names and titles, if known).
+ 4. **Read the frameworks once** - do not re-read them in later steps:
+-   - `.claude/skills/job-application-assistant/07-interview-prep.md`
+-   - `.claude/skills/job-application-assistant/01-candidate-profile.md`
+-   - `.claude/skills/job-application-assistant/02-behavioral-profile.md`
+-   - `.claude/skills/job-application-assistant/04-job-evaluation.md`
++   - `.agents/skills/job-application-assistant/07-interview-prep.md`
++   - `.agents/skills/job-application-assistant/01-candidate-profile.md`
++   - `.agents/skills/job-application-assistant/02-behavioral-profile.md`
++   - `.agents/skills/job-application-assistant/04-job-evaluation.md`
+ 
+ ---
+ 
+@@ -46,7 +58,7 @@ Additions for interview purposes:
+ - **Interviewer angle:** if interviewer names are known (from Step 1 or the tracker's `contact_person`), look up their public professional profile. A hiring manager probes team fit and motivation; a senior engineer probes technical depth; HR probes the CV timeline. Note the likely angle per interviewer - do not speculate beyond public information.
+ - **Conversation hooks:** 2-3 recent, verifiable company specifics (a product launch, a stated strategic priority) the user can reference naturally in answers and in the "why this company" moment.
+ 
+-**Verify before using:** every company claim that will appear in the prep pack must be independently confirmed via WebFetch/WebSearch - same rule the repo applies to cover-letter claims. An unverified "fact" delivered confidently in an interview is worse than no fact. On a 403, retry with browser headers per `.claude/skills/job-application-assistant/09-web-research.md` rather than dropping to search snippets; a snippet is a lead, not a source.
++**Verify before using:** every company claim that will appear in the prep pack must be independently confirmed via WebFetch/WebSearch - same rule the repo applies to cover-letter claims. An unverified "fact" delivered confidently in an interview is worse than no fact. On a 403, retry with browser headers per `.agents/skills/job-application-assistant/09-web-research.md` rather than dropping to search snippets; a snippet is a lead, not a source.
+ 
+ ---
+ 
+
+commit c776e3f2b6af52e254b85cabc638e30449aea806
+Author: Author 7 [25528d]
+Date:   2026-09-10 20:32:37 +0200
+
+    fix(outcome,interview): glob the full <company>_<role> stem in the CV fallback (#444)
+    
+    When a tracker row's cv_file/cover_letter_file columns are empty, /outcome
+    and /interview fell back to a company-prefix glob (cv/main_<company>*.tex).
+    /apply names drafts main_<company>_<role><CV_EXT>, so two roles at one
+    company both match that glob. /outcome copied whichever the filesystem
+    returned first into the archive as cv_draft.tex - the file whose stated
+    purpose is to record what was actually submitted - and its own "leave an
+    existing archived file" rule then made the wrong copy permanent.
+    
+    Both fallbacks now glob cv/main_<company>_<role>.* and
+    cover_letters/cover_<company>_<role>.*, deriving the stem by the Subfolder
+    naming rule in documents/README.md rather than restating it, and skip with
+    a note instead of widening the search. Dropping the hardcoded .tex also
+    makes a template registered by /add-template findable.
+    
+    The dot before the extension wildcard matters: a bare trailing * also
+    absorbs a longer role, so ML Engineer and ML Engineer II at one company
+    would collide the same way the company-prefix glob did.
+
+diff --git a/.claude/commands/interview.md b/.claude/commands/interview.md
+index 560c387..0446c5b 100644
+--- a/.claude/commands/interview.md
++++ b/.claude/commands/interview.md
+@@ -25,7 +25,7 @@ v1 preps for a **specific application**. Generic no-target practice is out of sc
+    - `job_posting.md` - the exact posting the user applied to
+    - `cv_draft.tex` and `cover_letter.tex` - what was actually submitted. **These are what the interviewer read**; every talking point must be consistent with their claims.
+    - `outcome.md` - the stage reached so far and any recorded feedback from earlier stages. Feedback from stage N is the highest-value input for stage N+1 prep.
+-2. **Fallbacks** (the application may predate `/outcome`): posting via WebFetch on the tracker row's `source` URL, or ask the user to paste it; CV via `cv/main_<company>*.tex` and cover letter via `cover_letters/cover_<company>_*.tex`. State plainly which context is missing rather than guessing - and suggest `/outcome <company>` to build the archive for next time.
++2. **Fallbacks** (the application may predate `/outcome`): posting via WebFetch on the tracker row's `source` URL, or ask the user to paste it; CV via `cv/main_<company>_<role>.*` and cover letter via `cover_letters/cover_<company>_<role>.*`, deriving `<company>_<role>` by the **Subfolder naming** rule in `documents/README.md`. **Never widen those globs to the company alone**: with two roles at one company it would prep you from the sibling role's documents. State plainly which context is missing rather than guessing - and suggest `/outcome <company>` to build the archive for next time.
+ 3. **Ask the user what this interview is** (skip anything `outcome.md` already records): stage (phone screen / technical / case / final round), date, format (phone, video, onsite), and who is interviewing (names and titles, if known).
+ 4. **Read the frameworks once** - do not re-read them in later steps:
+    - `.claude/skills/job-application-assistant/07-interview-prep.md`
+
+commit becdc5dfd70f67f841dde39ae0e6ffa196ecee84
+Author: Author 9 [12a422]
+Date:   2026-08-22 06:21:34 -0300
+
+    feat(apply,interview): cache company research to skip repeat lookups (#349)
+    
+    /apply Step 3's reviewer agent and /interview Step 2 each independently
+    execute the Company Research Checklist (04-job-evaluation.md) for the
+    same company - applying to a role and later prepping for its interview
+    researches the company twice from scratch, same WebSearch/WebFetch cost
+    both times, no sharing between the two commands.
+    
+    Adds a company_research/<normalized-name>.json cache (30-day TTL) that
+    either consumer checks before researching and writes after a fresh
+    pass. Defined once in 04-job-evaluation.md, next to the checklist it
+    mirrors, so both commands point at one source instead of restating the
+    schema. Does not change the verification model: 03-writing-style.md
+    rule 5 already treats reviewer-agent research as a lead, not a source,
+    requiring independent re-confirmation before any company claim ships
+    in a final artifact - the cache stores source URLs alongside each
+    fact so that re-confirmation stays cheap, but the requirement itself
+    is untouched and restated in both consumers.
+    
+    company_research/*.json added to .gitignore and security_guards.py's
+    REQUIRED_IGNORE_RULES as a plain rooted pattern (not **/-prefixed):
+    the cache is referenced from commands, not a skill, so it resolves
+    against the repo root normally, unlike job_scraper/upskill's
+    skill-relative paths.
+    
+    Pinned by tests/test_company_research_cache.py, mirroring the
+    spec-pinning pattern in test_rank_command.py and test_onboarding_privacy.py.
+    The write-back assertions for both apply.md and interview.md were
+    verified to actually fail against the regression they guard (the
+    instruction stripped, confirmed the test catches it, restored) before
+    being considered done - the write half is the one most likely to be
+    dropped silently in a future edit, since the read half is the more
+    obvious change to make.
+    
+    framework_version bumped 1.2.4 -> 1.2.5 in 04-job-evaluation.md, the
+    only touched file inside the tracked skill set.
+
+diff --git a/.claude/commands/interview.md b/.claude/commands/interview.md
+index cad2a86..560c387 100644
+--- a/.claude/commands/interview.md
++++ b/.claude/commands/interview.md
+@@ -37,7 +37,9 @@ v1 preps for a **specific application**. Generic no-target practice is out of sc
+ 
+ ## Step 2: Research the Company (Interview-Focused)
+ 
+-Execute the Company Research Checklist that `04-job-evaluation.md` defines: company website (mission, values, recent news), review sites, LinkedIn (team size, recent hires), and media coverage (growth, restructuring, workplace issues).
++**First, check the cache**: read `company_research/<normalized-company-name>.json` per the Company Research Cache section in `04-job-evaluation.md` (normalize the company name the same way). If it exists and is within the documented TTL, start from it instead of researching from scratch — `/apply` may already have populated it for this same application. The verification rule below still applies regardless of source.
++
++If the cache is missing or stale, execute the Company Research Checklist that `04-job-evaluation.md` defines: company website (mission, values, recent news), review sites, LinkedIn (team size, recent hires), and media coverage (growth, restructuring, workplace issues). Afterward, write (or overwrite) the cache file with the fresh findings per the schema in `04-job-evaluation.md`, so a later `/apply` or `/interview` run for the same company can reuse them.
+ 
+ Additions for interview purposes:
+ 
+
+commit 2ff10852549e93ffb531e53adeca4a99679c10ff
+Author: Author 1 [e84f22]
+Date:   2026-08-18 20:03:16 +0100
+
+    fix(archive): derive <company>_<role> as a single path component (#329)
+    
+    Extends the canonical Subfolder-naming rule by citation to all six archive derivation sites (apply, gmail-sync, interview, notion-sync, outcome, assistant SKILL.md), adds a fail-closed guard for an empty derived name, and pins every site with mutation-verified tests. framework_version 1.3.3 -> 1.3.4.
+    
+    Author 7 [25528d] independently specified the same fix in his fork's issue #22 before this PR's rework.
+    
+    Co-authored-by: Author 8 [e932b1]
+
+diff --git a/.claude/commands/interview.md b/.claude/commands/interview.md
+index 2f466c5..cad2a86 100644
+--- a/.claude/commands/interview.md
++++ b/.claude/commands/interview.md
+@@ -21,7 +21,7 @@ v1 preps for a **specific application**. Generic no-target practice is out of sc
+ 
+ ## Step 1: Load the Application Context
+ 
+-1. **The archive** (started by `/apply`, maintained by `/outcome`): `documents/applications/<company>_<role>/`
++1. **The archive** (started by `/apply`, maintained by `/outcome`): derive `<company>_<role>` by the **Subfolder naming** rule in `documents/README.md`, then use `documents/applications/<company>_<role>/`.
+    - `job_posting.md` - the exact posting the user applied to
+    - `cv_draft.tex` and `cover_letter.tex` - what was actually submitted. **These are what the interviewer read**; every talking point must be consistent with their claims.
+    - `outcome.md` - the stage reached so far and any recorded feedback from earlier stages. Feedback from stage N is the highest-value input for stage N+1 prep.
+@@ -76,7 +76,7 @@ Pick 4-6 from `07`'s categories, customized to the research and the stage: role
+ ### 6. Logistics
+ The phone/video tips from `07` when the format calls for them, plus date and interviewer names as a header.
+ 
+-Save the pack to `documents/applications/<company>_<role>/interview_prep_<stage>.md` (create the folder if this application predates `/outcome`). The folder is gitignored, so the pack stays personal; one file per stage, so earlier packs remain as history. Present the pack in chat as well - the file is the artifact, the conversation is the delivery.
++Save the pack in the archive folder derived in Step 1 as `interview_prep_<stage>.md` (create the folder if this application predates `/outcome`). The folder is gitignored, so the pack stays personal; one file per stage, so earlier packs remain as history. Present the pack in chat as well - the file is the artifact, the conversation is the delivery.
+ 
+ ---
+ 
+@@ -104,6 +104,6 @@ If Step 3 drafted new STAR answers the user approved for keeps, remind them thos
+ 2. **Honesty on gaps.** Weak matches get bridge answers (acknowledge → adjacent experience → learning path), never invented experience. Same rule as everywhere else in this repo.
+ 3. **Verified research only.** Company specifics go in the pack only after independent confirmation. Interviewer notes stick to public professional information.
+ 4. **Stage-appropriate prep.** A phone screen pack and a final-round pack are different documents; recorded feedback from earlier stages takes priority over generic question lists.
+-5. **Write only to the application archive** — with one exception. The prep pack lands in `documents/applications/<company>_<role>/`; framework files are not edited, except appending user-approved STAR examples to `07-interview-prep.md` on explicit request.
++5. **Write only to the application archive** — with one exception. The prep pack lands in the archive folder derived in Step 1; framework files are not edited, except appending user-approved STAR examples to `07-interview-prep.md` on explicit request.
+ 
+    **The exception is `01-candidate-profile.md`.** Interview prep is where new facts surface most often: the user recalls a metric, corrects a scope, or fills in a STAR stub. When that happens, write the fact into the profile, as well as putting it in the prep pack. A fact recorded only in prep material reads as unsupported to a later drafting session and gets stripped from CVs as a fabrication. Prep files are not a substitute for the profile.
+
+commit 0e1a895c4efe27f975df220474b63fd28b04a55a
+Author: Author 7 [25528d]
+Date:   2026-08-09 20:26:58 +0200
+
+    fix(apply): archive the job posting while /apply still holds it (#306) (#307)
+    
+    /apply drafted two documents and a tracker row from the full posting, then
+    let the text die with the session. /outcome Step 3.2 tried to recover it by
+    re-fetching a `source` URL the spec itself expects to be dead, and a posting
+    pasted from an email or a PDF had no `source` to re-fetch at all.
+    
+    Step 6b gains item 7: write the posting verbatim to
+    documents/applications/<company>_<role>/job_posting.md, never a re-fetch or a
+    reconstruction from memory. The folder is derived by citing /outcome Step 1.4
+    rather than restating the rule, so the two cannot drift. An existing file is
+    left alone and named in the report.
+    
+    Step 0 and the /scrape path (job-application-assistant SKILL.md Step 1) now
+    retain the full posting text rather than a summary, so item 7 has something
+    verbatim to write.
+    
+    Pinned by tests/test_apply_records_application.py.
+
+diff --git a/.claude/commands/interview.md b/.claude/commands/interview.md
+index 149f17f..2f466c5 100644
+--- a/.claude/commands/interview.md
++++ b/.claude/commands/interview.md
+@@ -21,7 +21,7 @@ v1 preps for a **specific application**. Generic no-target practice is out of sc
+ 
+ ## Step 1: Load the Application Context
+ 
+-1. **The archive** (maintained by `/outcome`): `documents/applications/<company>_<role>/`
++1. **The archive** (started by `/apply`, maintained by `/outcome`): `documents/applications/<company>_<role>/`
+    - `job_posting.md` - the exact posting the user applied to
+    - `cv_draft.tex` and `cover_letter.tex` - what was actually submitted. **These are what the interviewer read**; every talking point must be consistent with their claims.
+    - `outcome.md` - the stage reached so far and any recorded feedback from earlier stages. Feedback from stage N is the highest-value input for stage N+1 prep.
+
+commit e09d3eb37b11a5bfbb63dae3c3c502a108b23f3c
+Author: Author 6 [64cc52]
+Date:   2026-08-07 13:47:24 -0500
+
+    fix(workflow): define tracker status enum once in /outcome, normalise readers (#299)
+    
+    * fix(workflow): define tracker status enum once in /outcome, normalise readers (#298)
+    
+    The tracker CSV status column had no single authoritative definition.
+    Six command files restated it with inconsistent spellings, producing two
+    concrete bugs:
+    
+    - /outcome Step 4 wrote
+    o response and offer declined (spaces).
+      /html-report normalised only the underscore forms, so those rows matched
+      no bucket and were silently dropped from the rejection-rate denominator.
+    - /gmail-sync Step 2 hardcoded the final-status set with space spellings,
+      so a row written with underscores was never recognised as final and the
+      sync kept chasing closed applications.
+    - /html-report included interview_only in its tracker bucket map; that
+      value belongs to the archive outcome.md Status: field, not the CSV
+      status column.
+    
+    Fix: add a '## Tracker status vocabulary' block in /outcome (the only
+    CSV writer) defining the canonical underscore spellings once.  Every
+    reader now references that block or explicitly lists both spelling forms
+    as read-tolerance for existing trackers.  /outcome Step 4 writes
+    no_response and offer_declined.  /html-report loses interview_only and
+    gains offer declined as a read-tolerance variant.  /notion-sync Step 3
+    Status select options are aligned to the canonical spellings.
+    
+    Pinned by tests/test_tracker_status_vocab.py (9 new cases following the
+    DraftedMeansDraftedToEveryReader CASES-table pattern).  All 205 tests pass.
+    
+    framework_version: 1.3.0 -> 1.3.1
+    
+    * fix(workflow): address review findings on the tracker status enum (#298)
+    
+    Follow-up to ca40df2, incorporating the maintainer and issue-author reviews.
+    
+    Blockers fixed:
+    - CHANGELOG: the #298 entry had replaced the opening line of the #286 robots
+      entry, leaving its body dangling under the new fork heads-up. Restored the
+      deleted line and made the #298 entry self-contained above it (MadsLorentzen).
+    - /notion-sync Step 4 now normalises legacy space spellings to the canonical
+      underscore forms before setting the Status property. A raw push would
+      auto-create a separate Notion select option per unique string, splitting
+      closed applications across two filter buckets in an existing database
+      (MadsLorentzen).
+    
+    Issue-author findings:
+    - The vocabulary block now states that the space spellings are the same
+      values as the underscore forms, not separate statuses, equally Final.
+      Previously a reader applying the Open/Final lists literally landed on
+      "not Final, not Open, undefined" for `offer declined`, and /apply Step 6b
+      would refresh a closed application's row instead of appending (Author 7 [25528d]).
+    - The block moved below Step 1's closing --- as its own section: it was
+      splitting Step 1's numbered list and silently truncating section-scoped
+      reads of Step 1 to item 1 (Author 7 [25528d]).
+    - Open is derived by exclusion from the one explicit Final list, so a new
+      status needs updating in a single place (Author 7 [25528d]).
+    - /html-report's bucket map gains a case-insensitive catch-all that maps
+      unrecognised values to Rejected/Closed and names them once in the status
+      breakdown - the #298 failure mode with a different input (Author 7 [25528d]).
+    - /apply Step 6b and /interview Step 0 anchor their final/open decisions to
+      the vocabulary block (Author 7 [25528d]).
+    - /gmail-sync and /html-report drop their local restatements of the
+      read-tolerance rule (Author 7 [25528d]).
+    
+    Tests: html-report bucket assertions scoped to the Step 1 section; new pins
+    for the equivalence clause, open-by-exclusion, block placement, the Notion
+    normalisation, and the apply/interview anchors.
+
+diff --git a/.claude/commands/interview.md b/.claude/commands/interview.md
+index 98370da..149f17f 100644
+--- a/.claude/commands/interview.md
++++ b/.claude/commands/interview.md
+@@ -13,7 +13,7 @@ Follow these steps **in order**.
+ `$ARGUMENTS` may contain a company name (optionally with a role), e.g. `/interview acme`.
+ 
+ - **With an argument:** match against `job_search_tracker.csv` rows (case-insensitive on company, then role). One match → proceed. Several → list and ask. None → this application isn't tracked; suggest `/outcome <company>` to register it first, or accept the posting and role details directly if the user wants to prep anyway.
+-- **Without an argument:** list tracker rows whose status suggests a live process (`interview`, `offer`, or recently `applied`) and ask which one. If the tracker is empty, ask for the company, role, and posting.
++- **Without an argument:** list tracker rows whose status suggests a live process — an open status per the **Tracker status vocabulary** in `/outcome` (`interview`, `offer`, or recently `applied`; `drafted` is open but nothing was sent, so it never qualifies) — and ask which one. If the tracker is empty, ask for the company, role, and posting.
+ 
+ v1 preps for a **specific application**. Generic no-target practice is out of scope - if asked, prep against a real tracked application instead.
+ 
+
+commit fcefb8150fb073ae0d86b5b7a6f09e94aa5976ee
+Author: Author 4 [a1120d]
+Date:   2026-08-04 20:36:55 +0200
+
+    fix(web-research): stop treating a WebFetch 403 as a dead posting (#277)
+    
+    * fix(web-research): stop treating a WebFetch 403 as a dead posting
+    
+    WebFetch sends a bot user agent, and many bank and corporate sites answer
+    with HTTP 403 while serving the same page to a browser normally. Every
+    command treated that as "page unavailable" and degraded silently rather
+    than failing loudly:
+    
+    - /rank marked live postings `expired`
+    - /apply fell back to search snippets, or to vague cover-letter prose
+    - /scrape stored listing-page `#fragment` URLs, which fetch fine and
+      return unrelated jobs, so every later /rank and /apply run on that
+      entry failed
+    
+    Adds 09-web-research.md as the single reference: the trust boundary, a
+    curl browser-header retry with a tag-stripping extractor, a four-step
+    escalation order, the login-wall case, why the employer's own careers
+    posting beats an aggregator listing (the requisition ID and the grade
+    survive there), and the rule that a search-result snippet is a lead
+    rather than a source.
+    
+    Wires it into /apply, /rank, /interview, /outcome, /notion-sync, the
+    job-scraper skill, and writing-style rule 5. Bumps 03-writing-style.md
+    to 1.2.0; 09-web-research.md starts at 1.0.0.
+    
+    Aggregator examples are given generically (LinkedIn, Indeed, national
+    job boards) so the guidance holds in any market.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    * fix(web-research): gate the browser-header retry on robots.txt
+    
+    Addresses review feedback on #277.
+    
+    WebFetch identifies itself as Claude-User and honors robots.txt, so a 403 has
+    two very different causes and they must not be treated the same: a WAF default
+    on a site whose published policy allows access, or a site that has actually
+    declined. Retrying with browser headers in the second case circumvents the very
+    opt-out mechanism site owners are told they can rely on, and the core framework
+    cannot hold a looser standard than it asks of community forks.
+    
+    The escalation now runs tools/robots_check.py before the retry. A disallow for
+    "*" or for "Claude-User" skips the retry entirely and goes to step 3 (find the
+    employer's own posting). The rule is stated plainly in 09-web-research.md so
+    later edits do not erode it: the retry exists to get past bot-filtering
+    firewalls on sites whose robots.txt permits access; it is never used to
+    override a site that has said no.
+    
+    Two findings from testing the gate against live sites, both pinned by
+    tests/test_robots_check.py (15 offline cases):
+    
+    - The WAF usually blocks robots.txt too. privatebank.barclays.com returns 403
+      on the policy file to Claude-User and 200 to a browser, so a naive gate would
+      block the retry on exactly the sites the retry is for. The checker reads the
+      policy as a browser when the honest request is refused, then obeys it
+      strictly - a policy you are prevented from reading cannot be honored, and
+      robots.txt is not the protected resource.
+    - urllib.robotparser cannot be used. It ends a record at a blank line and
+      matches rules in file order, so Barclays' real file (blank lines between
+      "User-agent: *" and its rules, "Allow: /" before "Disallow: /cs/") reads as
+      everything-allowed. That fails open, in the one direction that matters. The
+      checker implements RFC 9309 longest-match instead, with ties resolved to
+      Disallow rather than Allow.
+    
+    Verified live: barclays /careers/ allowed and /cs/ blocked, ubs.com allowed,
+    jobup.ch /api/ blocked while /en/jobs/ stays allowed. 09-web-research.md
+    1.0.0 to 1.1.0.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 5 [d73f7b]
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/.claude/commands/interview.md b/.claude/commands/interview.md
+index 5c84112..98370da 100644
+--- a/.claude/commands/interview.md
++++ b/.claude/commands/interview.md
+@@ -44,7 +44,7 @@ Additions for interview purposes:
+ - **Interviewer angle:** if interviewer names are known (from Step 1 or the tracker's `contact_person`), look up their public professional profile. A hiring manager probes team fit and motivation; a senior engineer probes technical depth; HR probes the CV timeline. Note the likely angle per interviewer - do not speculate beyond public information.
+ - **Conversation hooks:** 2-3 recent, verifiable company specifics (a product launch, a stated strategic priority) the user can reference naturally in answers and in the "why this company" moment.
+ 
+-**Verify before using:** every company claim that will appear in the prep pack must be independently confirmed via WebFetch/WebSearch - same rule the repo applies to cover-letter claims. An unverified "fact" delivered confidently in an interview is worse than no fact.
++**Verify before using:** every company claim that will appear in the prep pack must be independently confirmed via WebFetch/WebSearch - same rule the repo applies to cover-letter claims. An unverified "fact" delivered confidently in an interview is worse than no fact. On a 403, retry with browser headers per `.claude/skills/job-application-assistant/09-web-research.md` rather than dropping to search snippets; a snippet is a lead, not a source.
+ 
+ ---
+ 
+
+commit 1969d0ea70a5d8dd017f09f9e4e45212d92ad0a3
+Author: Author 3 [67f17a]
+Date:   2026-07-27 00:04:23 +1000
+
+    feat(apply,interview): write confirmed facts back to the profile in the same turn (#211)
+    
+    * feat(apply,interview): write confirmed facts back to the profile in the same turn
+    
+    The grounding audit added in #185 removes any claim the three sources do
+    not support. That is right, and it has a consequence the framework did
+    not close: the audit cannot tell a fabrication from a real fact the user
+    stated out loud in an earlier session. Both look identical to it - absent
+    from the sources - and both get stripped.
+    
+    So a fact that surfaces in conversation and is never written down is lost
+    silently. A real metric the user confirmed disappears from every
+    subsequent CV, and nothing reports that it happened.
+    
+    Adds a standing rule to /apply: when the user confirms, corrects or
+    supplies a fact not already in 01-candidate-profile.md, write it there in
+    the same turn and bump framework_version. 01 is one of the audit's three
+    sources, so the fact is grounded on the next run.
+    
+    Adds the same exception to /interview rule 5, which previously forbade
+    touching profile files outright. Interview prep is where new facts
+    surface most often - a recalled metric, a corrected scope, a filled-in
+    STAR stub - and prep files are not a substitute for the profile.
+    
+    Notes the source-consistency case explicitly: a fact added to 01 that
+    CLAUDE.md and the master CV do not mention is an absence, not a
+    contradiction, so it does not trip the audit's profile-consistency
+    warning. If the new fact corrects either of those, fix it there too.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * fixup(apply,interview): drop framework_version bump from write-back rule
+    
+    Bumping 01's framework_version on a personal fact write-back corrupts
+    check_upstream_updates.py's upstream_version > local_version signal, and
+    diverges from /setup and /expand precedent where version tracks the
+    file's structure, not personal-data edits to its content.
+    
+    Per MadsLorentzen review on PR #211.
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/.claude/commands/interview.md b/.claude/commands/interview.md
+index 5107512..5c84112 100644
+--- a/.claude/commands/interview.md
++++ b/.claude/commands/interview.md
+@@ -104,4 +104,6 @@ If Step 3 drafted new STAR answers the user approved for keeps, remind them thos
+ 2. **Honesty on gaps.** Weak matches get bridge answers (acknowledge → adjacent experience → learning path), never invented experience. Same rule as everywhere else in this repo.
+ 3. **Verified research only.** Company specifics go in the pack only after independent confirmation. Interviewer notes stick to public professional information.
+ 4. **Stage-appropriate prep.** A phone screen pack and a final-round pack are different documents; recorded feedback from earlier stages takes priority over generic question lists.
+-5. **Write only to the application archive.** The prep pack lands in `documents/applications/<company>_<role>/`; framework and profile files are never edited, except appending user-approved STAR examples to `07-interview-prep.md` on explicit request.
++5. **Write only to the application archive** — with one exception. The prep pack lands in `documents/applications/<company>_<role>/`; framework files are not edited, except appending user-approved STAR examples to `07-interview-prep.md` on explicit request.
++
++   **The exception is `01-candidate-profile.md`.** Interview prep is where new facts surface most often: the user recalls a metric, corrects a scope, or fills in a STAR stub. When that happens, write the fact into the profile, as well as putting it in the prep pack. A fact recorded only in prep material reads as unsupported to a later drafting session and gets stripped from CVs as a fabrication. Prep files are not a substitute for the profile.
+
+commit ac6a734e1697aa28950d6e5826a9dd2c1873031e
+Author: Author 2 [6a2a78]
+Date:   2026-07-17 14:26:04 -0500
+
+    fix(apply): name CVs main_<company>_<role> to avoid overwrites (#171)
+    
+    CVs from /apply were named cv/main_<company>.tex, so a second role at the same company overwrote the first (cover letters already carried the role). Aligns CV naming to main_<company>_<role>.tex across apply, add-template, the CV template guide, CLAUDE.md, and SETUP.md; /outcome and /interview fallbacks glob main_<company>*.tex to match both legacy and new names. framework_version bumped on both touched framework files.
+
+diff --git a/.claude/commands/interview.md b/.claude/commands/interview.md
+index 4d17edc..5107512 100644
+--- a/.claude/commands/interview.md
++++ b/.claude/commands/interview.md
+@@ -25,7 +25,7 @@ v1 preps for a **specific application**. Generic no-target practice is out of sc
+    - `job_posting.md` - the exact posting the user applied to
+    - `cv_draft.tex` and `cover_letter.tex` - what was actually submitted. **These are what the interviewer read**; every talking point must be consistent with their claims.
+    - `outcome.md` - the stage reached so far and any recorded feedback from earlier stages. Feedback from stage N is the highest-value input for stage N+1 prep.
+-2. **Fallbacks** (the application may predate `/outcome`): posting via WebFetch on the tracker row's `source` URL, or ask the user to paste it; CV via `cv/main_<company>.tex` and cover letter via `cover_letters/cover_<company>_*.tex`. State plainly which context is missing rather than guessing - and suggest `/outcome <company>` to build the archive for next time.
++2. **Fallbacks** (the application may predate `/outcome`): posting via WebFetch on the tracker row's `source` URL, or ask the user to paste it; CV via `cv/main_<company>*.tex` and cover letter via `cover_letters/cover_<company>_*.tex`. State plainly which context is missing rather than guessing - and suggest `/outcome <company>` to build the archive for next time.
+ 3. **Ask the user what this interview is** (skip anything `outcome.md` already records): stage (phone screen / technical / case / final round), date, format (phone, video, onsite), and who is interviewing (names and titles, if known).
+ 4. **Read the frameworks once** - do not re-read them in later steps:
+    - `.claude/skills/job-application-assistant/07-interview-prep.md`
+
+commit 75fbfc56e465d59bf87f5cfec5defc8c83207575
+Author: Author 1 [e84f22]
+Date:   2026-07-08 16:08:32 +0100
+
+    feat: add /interview command for stage-specific interview prep from the application archive (#58)
+    
+    07-interview-prep.md holds STAR examples, tough-question patterns,
+    questions to ask, and a roleplay protocol - and the job-application-
+    assistant skill names interview preparation as its Step 4 - but no
+    command operationalizes any of it. /apply ends at 'files ready', and the
+    moment an interview is scheduled, nothing picks the thread back up.
+    /interview does, drawing on the archive /outcome now maintains.
+    
+    /apply optimizes what the company reads; /interview optimizes what the
+    company hears. The bridge is consistency: the interviewer read the
+    submitted CV and cover letter, so prep must match what they claim.
+    
+    How it works:
+    
+    - Loads the application context from documents/applications/
+      <company>_<role>/: the exact posting, the submitted drafts, and
+      outcome.md's stage + recorded feedback (stage-N feedback is the
+      highest-priority input for stage-N+1 prep). Graceful fallbacks for
+      applications that predate /outcome, stating plainly what is missing
+    - Runs the Company Research Checklist that 04-job-evaluation.md defines
+      but nothing executes, plus interviewer-angle notes from public
+      professional info only. Every company claim is independently verified
+      before it enters the pack - same rule as cover-letter claims
+    - Builds a stage-specific prep pack: likely questions (earlier-stage
+      feedback first, then fit-evaluation gaps with honest bridge answers
+      per 07's you-don't-have-X pattern, then posting requirements, then
+      stage type), STAR mapping via 07's Use-for tags with new drafts
+      grounded strictly in profile facts, a consistency brief of the
+      submitted documents' probeable claims, customized tough questions,
+      4-6 questions to ask, logistics tips
+    - Saves the pack to documents/applications/<company>_<role>/
+      interview_prep_<stage>.md - one per stage, kept as history,
+      gitignored with the rest of the archive
+    - Offers a mock interview following 07's Roleplay Guidelines verbatim,
+      with feedback calibrated against the behavioral profile (same
+      voice-consistency rule the /apply reviewer applies)
+    - Never edits framework or profile files, except appending
+      user-approved STAR examples to 07 on explicit request
+    
+    Integration: /outcome suggests /interview when an interview stage is
+    recorded; documents/README.md documents the interview_prep_<stage>.md
+    files (and that /setup ignores them); README commands list and file
+    tree.
+
+diff --git a/.claude/commands/interview.md b/.claude/commands/interview.md
+new file mode 100644
+index 0000000..4d17edc
+--- /dev/null
++++ b/.claude/commands/interview.md
+@@ -0,0 +1,107 @@
++# /interview - Prepare for an Interview on a Tracked Application
++
++You are preparing the user for a real, scheduled interview on one of their applications. The frameworks for this already exist - `07-interview-prep.md` (STAR examples, tough questions, questions to ask, roleplay protocol) and the Company Research Checklist in `04-job-evaluation.md` - and the `/outcome` archive records which stage the user is at and what earlier stages surfaced. This command wires them together into a stage-specific prep pack and an optional mock interview.
++
++`/apply` optimizes what the company reads; `/interview` optimizes what the company hears. The bridge between them is consistency: the interviewer has read the submitted CV and cover letter, so everything prepared here must match what those documents claim.
++
++Follow these steps **in order**.
++
++---
++
++## Step 0: Parse Input
++
++`$ARGUMENTS` may contain a company name (optionally with a role), e.g. `/interview acme`.
++
++- **With an argument:** match against `job_search_tracker.csv` rows (case-insensitive on company, then role). One match → proceed. Several → list and ask. None → this application isn't tracked; suggest `/outcome <company>` to register it first, or accept the posting and role details directly if the user wants to prep anyway.
++- **Without an argument:** list tracker rows whose status suggests a live process (`interview`, `offer`, or recently `applied`) and ask which one. If the tracker is empty, ask for the company, role, and posting.
++
++v1 preps for a **specific application**. Generic no-target practice is out of scope - if asked, prep against a real tracked application instead.
++
++---
++
++## Step 1: Load the Application Context
++
++1. **The archive** (maintained by `/outcome`): `documents/applications/<company>_<role>/`
++   - `job_posting.md` - the exact posting the user applied to
++   - `cv_draft.tex` and `cover_letter.tex` - what was actually submitted. **These are what the interviewer read**; every talking point must be consistent with their claims.
++   - `outcome.md` - the stage reached so far and any recorded feedback from earlier stages. Feedback from stage N is the highest-value input for stage N+1 prep.
++2. **Fallbacks** (the application may predate `/outcome`): posting via WebFetch on the tracker row's `source` URL, or ask the user to paste it; CV via `cv/main_<company>.tex` and cover letter via `cover_letters/cover_<company>_*.tex`. State plainly which context is missing rather than guessing - and suggest `/outcome <company>` to build the archive for next time.
++3. **Ask the user what this interview is** (skip anything `outcome.md` already records): stage (phone screen / technical / case / final round), date, format (phone, video, onsite), and who is interviewing (names and titles, if known).
++4. **Read the frameworks once** - do not re-read them in later steps:
++   - `.claude/skills/job-application-assistant/07-interview-prep.md`
++   - `.claude/skills/job-application-assistant/01-candidate-profile.md`
++   - `.claude/skills/job-application-assistant/02-behavioral-profile.md`
++   - `.claude/skills/job-application-assistant/04-job-evaluation.md`
++
++---
++
++## Step 2: Research the Company (Interview-Focused)
++
++Execute the Company Research Checklist that `04-job-evaluation.md` defines: company website (mission, values, recent news), review sites, LinkedIn (team size, recent hires), and media coverage (growth, restructuring, workplace issues).
++
++Additions for interview purposes:
++
++- **Interviewer angle:** if interviewer names are known (from Step 1 or the tracker's `contact_person`), look up their public professional profile. A hiring manager probes team fit and motivation; a senior engineer probes technical depth; HR probes the CV timeline. Note the likely angle per interviewer - do not speculate beyond public information.
++- **Conversation hooks:** 2-3 recent, verifiable company specifics (a product launch, a stated strategic priority) the user can reference naturally in answers and in the "why this company" moment.
++
++**Verify before using:** every company claim that will appear in the prep pack must be independently confirmed via WebFetch/WebSearch - same rule the repo applies to cover-letter claims. An unverified "fact" delivered confidently in an interview is worse than no fact.
++
++---
++
++## Step 3: Build the Prep Pack
++
++Assemble a stage-appropriate prep document with these sections:
++
++### 1. Likely questions
++Derive from four sources, in priority order:
++1. **Recorded feedback from earlier stages** (`outcome.md`) - anything flagged, doubted, or left unresolved will come back
++2. **The fit evaluation's gaps** - the requirements where the profile is weakest are the likeliest probes. For each, prepare an honest bridge answer per `07`'s "You don't have [X]" pattern: acknowledge, connect adjacent experience, show the learning path. **Never prepare an answer that invents experience.**
++3. **The posting's stated requirements** - competency by competency
++4. **The stage type** - phone screens get motivation and timeline questions; technical rounds get the posting's stack; final rounds get values, salary, and "any reservations" questions
++
++### 2. STAR answer mapping
++Match the ready-made STAR examples in `07-interview-prep.md` to the likely questions using their "Use for" tags. Then:
++- For likely questions **no existing STAR example covers**, draft a new STAR answer grounded strictly in facts from `01-candidate-profile.md` - profile facts arranged into S/T/A/R, not embellished. Include these drafts in the prep pack; offer to append them to `07-interview-prep.md` only if the user explicitly approves.
++- If `/setup` left incomplete STAR stubs relevant to this role, surface them: the user should fill in the details before the interview.
++
++### 3. Consistency brief
++A short list of the specific claims the submitted CV and cover letter make (achievements, numbers, skills emphasized) that the interviewer is most likely to probe. The rule stated plainly: **no claim in the room that isn't on the paper, and every claim on the paper must be defensible in depth.**
++
++### 4. Tough questions, customized
++The relevant entries from `07`'s tough-question list with per-application answers - "Why this company specifically?" must use the verified hooks from Step 2, never a generic line.
++
++### 5. Questions to ask
++Pick 4-6 from `07`'s categories, customized to the research and the stage: role and team questions at screens, tech and growth questions at technical rounds, culture and leadership questions by the final round (that is the last chance to detect a deal-breaker). Cut any question the research already answers publicly - asking it signals you didn't look.
++
++### 6. Logistics
++The phone/video tips from `07` when the format calls for them, plus date and interviewer names as a header.
++
++Save the pack to `documents/applications/<company>_<role>/interview_prep_<stage>.md` (create the folder if this application predates `/outcome`). The folder is gitignored, so the pack stays personal; one file per stage, so earlier packs remain as history. Present the pack in chat as well - the file is the artifact, the conversation is the delivery.
++
++---
++
++## Step 4: Offer a Mock Interview
++
++Ask if the user wants to practice. If yes, run the roleplay **in this conversation** following the Roleplay Guidelines in `07-interview-prep.md` exactly: warm-up first, then role-specific technical questions, 1-2 behavioral questions tied to the posting's competencies, and one tough question or curveball. After each answer, give brief feedback - what worked, what to sharpen, and which STAR example from the pack would have served better.
++
++Calibrate feedback against `02-behavioral-profile.md`: coach toward the user's natural register, not a generic ideal - the same voice-consistency rule the `/apply` reviewer applies to cover letters.
++
++---
++
++## Step 5: Close the Loop
++
++End with:
++
++> Good luck. After the interview, run `/outcome <company>` to log the stage and any feedback - it sharpens the prep for the next round, and once the process resolves it feeds your fit-framework calibration via `/setup`.
++
++If Step 3 drafted new STAR answers the user approved for keeps, remind them those were appended to `07-interview-prep.md` (or offer again if they deferred).
++
++---
++
++## Important Rules
++
++1. **Consistency with the submitted documents.** The interviewer read the archived CV and cover letter; prep must never contradict them or coach claims beyond them.
++2. **Honesty on gaps.** Weak matches get bridge answers (acknowledge → adjacent experience → learning path), never invented experience. Same rule as everywhere else in this repo.
++3. **Verified research only.** Company specifics go in the pack only after independent confirmation. Interviewer notes stick to public professional information.
++4. **Stage-appropriate prep.** A phone screen pack and a final-round pack are different documents; recorded feedback from earlier stages takes priority over generic question lists.
++5. **Write only to the application archive.** The prep pack lands in `documents/applications/<company>_<role>/`; framework and profile files are never edited, except appending user-approved STAR examples to `07-interview-prep.md` on explicit request.

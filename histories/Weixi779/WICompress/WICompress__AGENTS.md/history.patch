@@ -1,0 +1,2397 @@
+commit a40da296ff0a4a76e907d6144fe3e02b49f6943e
+Author: Author 1 [c8dd9b]
+Date:   2026-08-02 20:08:40 +0800
+
+    docs: publish 2.0 architecture and guides
+    
+    Replace the evolving V2 drafts with bilingual architecture, migration, README, DocC, and benchmark documentation.\n\nClarify same-name async overload migration and the file-backed ImageIO lifecycle, and regenerate the public compression preview from repository fixtures.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 667d999..40ddff2 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -43,16 +43,24 @@ identity; physical paths do not repeat the `WI` brand.
+ 
+ ## Architecture Boundaries
+ 
+-```text
+-                    WIImageDomain
+-                  ↑       ↑       ↑
+-       WIImageIO  WIImageRendering  WICompressDomain
+-                  ↖      ↑      ↗
+-                WICompressExecution
+-                         ↑
+-                     WICompress
++```mermaid
++flowchart TD
++    Compress["WICompress"] --> ImageDomain["WIImageDomain"]
++    Compress --> CompressDomain["WICompressDomain"]
++    Compress --> Execution["WICompressExecution"]
++
++    Execution --> ImageDomain
++    Execution --> CompressDomain
++    Execution --> ImageIO["WIImageIO"]
++    Execution --> Rendering["WIImageRendering"]
++
++    CompressDomain --> ImageDomain
++    ImageIO --> ImageDomain
++    Rendering --> ImageDomain
+ ```
+ 
++Arrows mean imports.
++
+ - `WIImageDomain` owns shared image vocabulary and no execution lifecycle.
+ - `WIImageIO` owns synchronous inspection, decode, transcode, and encode. It
+   re-exports canonical Image Domain values instead of defining aliases.
+@@ -68,10 +76,12 @@ Keep dependencies one-way. Do not introduce mirrored Core models, global
+ registries, public Pipeline stages, or a second execution owner. `ImagePipeline`
+ is internal orchestration; pure helpers receive only the values they need.
+ 
+-Current V2 decisions live in `docs/V2_*`. Update the relevant decision document
+-when a frozen contract changes. Do not duplicate complete Process/Target flows
+-or algorithm details in this file; a consolidated architecture document will
+-replace the evolving design set after the refactor is complete.
++Current architecture lives in `docs/architecture/`. Update the document owned by
++the affected module or execution boundary when a contract changes. Keep usage in
++README/DocC, migration in `docs/guides/`, and confirmed future work in
++`docs/ROADMAP.md`. Refactoring retrospectives belong in a separate article
++rather than product documentation. Do not duplicate complete Process/Target
++flows or algorithm details in this file.
+ 
+ ## Code Style
+ 
+
+commit 9122a3f5cf7c552b79748fb38ecec3eff29ce54c
+Author: Author 1 [c8dd9b]
+Date:   2026-08-02 11:51:04 +0800
+
+    refactor(rendering): replace raster boundary
+    
+    Model rendering as a resolved request executed by ImageRenderer and an internal BitmapCanvas instead of the WIImageRaster namespace.
+    
+    Centralize orientation-aware pixel sizing, reconnect ImagePipeline, and align package tests and V2 design documentation with the Rendering boundary.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e6d499e..667d999 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -32,7 +32,7 @@ are grouped by product context and mapped to target names in `Package.swift`:
+ ```text
+ Sources/image/domain       -> WIImageDomain
+ Sources/image/io           -> WIImageIO
+-Sources/image/raster       -> WIImageRaster
++Sources/image/rendering    -> WIImageRendering
+ Sources/compress/domain    -> WICompressDomain
+ Sources/compress/execution -> WICompressExecution
+ Sources/WICompress         -> WICompress
+@@ -46,7 +46,7 @@ identity; physical paths do not repeat the `WI` brand.
+ ```text
+                     WIImageDomain
+                   ↑       ↑       ↑
+-         WIImageIO  WIImageRaster  WICompressDomain
++       WIImageIO  WIImageRendering  WICompressDomain
+                   ↖      ↑      ↗
+                 WICompressExecution
+                          ↑
+@@ -56,8 +56,8 @@ identity; physical paths do not repeat the `WI` brand.
+ - `WIImageDomain` owns shared image vocabulary and no execution lifecycle.
+ - `WIImageIO` owns synchronous inspection, decode, transcode, and encode. It
+   re-exports canonical Image Domain values instead of defining aliases.
+-- `WIImageRaster` owns package-only pixel rendering primitives until a public
+-  Raster API is explicitly designed.
++- `WIImageRendering` owns package-only single-image bitmap rendering until a
++  public Rendering API is explicitly designed.
+ - `WICompressDomain` owns public Process, Target, Output, Result, and compression
+   error contracts.
+ - `WICompressExecution` owns the request-scoped `ImagePipeline`, calculations,
+
+commit dc04e1799dcb12cfd1f0a0f1b4d08da2c377c743
+Author: Author 1 [c8dd9b]
+Date:   2026-08-01 13:54:06 +0800
+
+    docs(agents): focus repository guidance
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 231c93f..e6d499e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,47 +1,33 @@
+ # AGENTS.md
+ 
+ This file is the single source of truth for coding-agent guidance in this
+-repository. Other agent-specific entry files should point here instead of
+-duplicating the same instructions.
++repository. Keep execution constraints here; keep evolving design rationale and
++complete architecture documentation under `docs/`.
+ 
+-## Project Overview
++## Project
+ 
+-WICompress is a lightweight ImageIO-based image compression library for JPEG,
+-PNG, and HEIC/HEIF data. It uses the Luban resize strategy, preserves the source
+-container format by default, supports explicit JPEG/PNG/HEIC output control, and
+-exposes a UIKit/AppKit-free core API. The package targets iOS 14+, macOS 11+,
+-Mac Catalyst 14+, tvOS 14+, watchOS 7+, and visionOS 1+.
++WICompress is a Swift 6.2 ImageIO-based image processing and compression
++package. It publishes the high-level `WICompress` product and the lower-level
++`WIImageIO` product. The core is UIKit/AppKit-free and supports iOS 14+, macOS
++11+, Mac Catalyst 14+, tvOS 14+, watchOS 7+, and visionOS 1+.
+ 
+-## Development Commands
++## Commands
+ 
+-### Building
+ ```bash
+ swift build
+-```
+-
+-### Testing
+-```bash
+ swift test
+-```
+-
+-### Package Resolution
+-```bash
+ swift package resolve
+ ```
+ 
+-### Continuous Integration
+-
+-GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and on
+-pull requests: `swift build` + `swift test` on macOS, the package test suite on
+-an iOS Simulator, and build-only jobs for tvOS/watchOS/visionOS simulators.
++GitHub Actions runs macOS build/tests, iOS Simulator package tests, and
++build-only gates for the remaining supported Apple platforms.
+ 
+ ## Repository Layout
+ 
+ Use capitalized names for Swift/package roots (`Sources`, `Tests`, `Example`)
+-and lowercase names for auxiliary repository directories (`docs`, `scripts`).
+-The public umbrella source keeps its branded `Sources/WICompress` directory.
+-Internal source directories are grouped first by image or compression context,
+-then mapped to their Swift target names explicitly in `Package.swift`:
++and lowercase names for auxiliary directories (`docs`, `scripts`). The public
++umbrella keeps its branded `Sources/WICompress` path. Supporting source paths
++are grouped by product context and mapped to target names in `Package.swift`:
+ 
+ ```text
+ Sources/image/domain       -> WIImageDomain
+@@ -49,42 +35,13 @@ Sources/image/io           -> WIImageIO
+ Sources/image/raster       -> WIImageRaster
+ Sources/compress/domain    -> WICompressDomain
+ Sources/compress/execution -> WICompressExecution
++Sources/WICompress         -> WICompress
+ ```
+ 
+-Nested organizational directories are also lowercase. For example,
+-`Sources/image/domain/public`, `Sources/compress/domain/public`,
+-`Sources/compress/execution/algorithm`, and
+-`Sources/compress/execution/pipeline`. Target names remain the module identity;
+-physical directory names do not repeat the `WI` brand unless the directory is
+-the public umbrella.
+-
+-## CodeGraph
+-
+-This repository is initialized for CodeGraph. The `.codegraph/` directory is a
+-local index and is ignored by git.
+-
+-Use CodeGraph for structural questions:
+-
+-| Question | Tool |
+-|---|---|
+-| Where is a symbol defined? | `codegraph_search` |
+-| What calls a symbol? | `codegraph_callers` |
+-| What does a symbol call? | `codegraph_callees` |
+-| How does one symbol reach another? | `codegraph_trace` |
+-| What changes if this symbol changes? | `codegraph_impact` |
+-| Show symbol signature/source/context | `codegraph_node`, `codegraph_context`, `codegraph_explore` |
+-| What files exist under a path? | `codegraph_files` |
+-
+-Prefer `codegraph_context` first for architecture, feature, or bug-context
+-questions. Prefer `codegraph_trace` for flow questions. Use `rg` for literal
+-text, comments, log messages, or string contents. If CodeGraph reports pending
+-sync for edited files, read those specific files directly before relying on the
+-stale snippets.
++Nested organizational directories are lowercase. Target names are the module
++identity; physical paths do not repeat the `WI` brand.
+ 
+-## Architecture
+-
+-The package exposes `WICompress` and the lower-level `WIImageIO` product over
+-five supporting targets:
++## Architecture Boundaries
+ 
+ ```text
+                     WIImageDomain
+@@ -96,173 +53,79 @@ five supporting targets:
+                      WICompress
+ ```
+ 
+-`WIImageDomain` is the shared image vocabulary and owns pixel size, color,
+-format, metadata, orientation, and geometry. `WICompressDomain` owns the public
+-Process, Target, Output, crop, resizing, result, and error contracts plus Luban.
+-There are no mirrored Core models.
+-`WIImageIO` is an independent synchronous product with `Reader`, `Descriptor`,
+-`Frame`, scoped options, and `WIImageIO.Error`. `WICompressExecution` owns the
+-request-scoped `ImagePipeline`, pure Process/Target calculations, and
+-ImageIO/Raster error mapping; it publishes no product models.
+-`WICompress` re-exports the public contracts and contains only
+-`WICompressor`, whose terminals call the package-only `ImagePipeline` directly.
+-
+-Process is the deterministic `Data`/`URL` in, `WIResult` out path:
+-
+-```text
+-Data / URL + WIImageProcess
+-  -> ImagePipeline
+-       inspect source
+-       crop -> WIImageResizing -> concrete geometry
+-       resolve output and choose return-original / source-transcode / render
+-       no crop shrink -> two-axis-safe ImageIO thumbnail
+-       axis upscaling -> full source
+-       crop -> oriented source + WIImageRaster
+-       encode -> WIImageIO
+-       encoded Data -> result inspection -> WIResult
+-```
+-
+-The Process file terminal keeps a file-backed `WIImageIO.Reader`. It reads the
+-complete original bytes only when a return-original operation needs them.
+-
+-Target-based `compress(_:to:)` declares an output contract (`maxBytes` plus
+-sizing/output) and returns a `WIResult`:
+-
+-```text
+-Data / URL + WICompressionTarget
+-  -> ImagePipeline
+-       inspect source and resolve fixed crop/base size/output
+-       passthrough when the original already satisfies every requirement
+-       otherwise run feedback search: shrink (outer) + quality (inner)
+-       reuse one rendered image while searching quality at fixed geometry
+-       use Algorithm/ math for size estimation and candidate ranking
+-       hard byte check: never return data above maxBytes
+-       encoded Data -> result inspection -> WIResult
+-```
+-
+-Key types:
+-
+-1. **WICompressor** - public Process `process(_:using:)` and Target
+-   `compress(_:to:)` terminals for `Data` and file `URL`.
+-2. **WIImageProcess** - immutable forward-processing description with sizing,
+-   optional aspect-ratio crop, fixed lossy quality, and `WIImageOutput`.
+-3. **WIImageResizing** / **WIImageResize** - complete pixel-size decision slot
+-   and built-in Luban, boundary, scale, and exact-size implementations.
+-4. **WIImageOutput** - shared representation, composable
+-   `WIImageMetadataOptions`, and color-space requirements used by both Process
+-   and Target.
+-5. **ImagePipeline** - request-scoped owner of one `WIImageIO.Reader`, its
+-   `Descriptor`, original-byte lifecycle, and
+-   Process/Target decisions, Target candidate search, and ImageIO/Raster
+-   execution. Its package terminals are called directly by `WICompressor`;
+-   there is no second terminal forwarding type.
+-6. **WIImageFormat** - public Domain value (JPEG/PNG/HEIF/unknown); ImageIO owns
+-   detection from encoded sources and platform type identifiers.
+-7. **WILuban** - internal `WICompressDomain` ratio math
+-   (`ratio(width:height:)`, `ensureEven`).
+-8. **WICompressError** - public compression failure model (`LocalizedError`);
+-   the only error thrown by construction, resizing, and compressor terminals.
+-   `WIImageIO` exposes its own typed `WIImageIO.Error`, which Execution maps at
+-   the product boundary.
+-9. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
+-   (`maxBytes` / `WICompressionSizing` / shared `WIImageOutput`) returning
+-   `WIResult`. A throwing Target initializer establishes its hard byte invariant;
+-   `ImagePipeline` owns passthrough and the
+-   byte-budget feedback search, and performs the final hard-limit check.
+-   Pure math lives in `Algorithm/`: Process/Target geometry (fixed crop + base
+-   candidate), `WICompressionSizeEstimation` (shrink + quality
+-   profile), and `WICompressionRanking` (internal deterministic candidate
+-   selection).
+-
+-## Key Implementation Details
+-
+-- **Resolved operations**: `transcodeSource` preserves metadata/orientation tags
+-  and can remove location metadata without decoding pixels;
+-  `render` bakes orientation, crop, sizing, color conversion, and backgrounds
+-  into pixels; `returnOriginal` is used only when every observable requirement
+-  already holds.
+-- **Explicit format conversion**: JPEG/PNG/HEIC output always rewrites the
+-  image. JPEG conversion rejects transparent sources by default; callers choose
+-  `.jpeg(background: .white/.black)` to flatten alpha intentionally.
+-- **UIKit-free / cross-platform core**: no `#if os(iOS)`, no UIKit/CoreImage.
+-  Builds and is fully tested on macOS via `swift test`.
+-- **Typed throws**: compressor terminals and request construction use
+-  `throws(WICompressError)`; the standalone ImageIO product uses
+-  `throws(WIImageIO.Error)`. Builds cleanly under Swift 6 language mode and
+-  strict concurrency; cross-task public values are `Sendable`.
+-- **Image resizing**: Luban ratio is computed from EXIF-oriented display
+-  dimensions. The default long-image branch constrains the short side
+-  (`ceil(shortSide / 1280)`), matching original Luban. Dividing the long side
+-  over-shrinks panoramas and long screenshots. `maximumPixelSize(_:)` caps the
+-  longest display side and never upscales.
+-- **Format/quality coupling**: quality is only written for lossy destinations
+-  (JPEG/HEIC). PNG ignores it. Writability is checked at runtime via
+-  `CGImageDestinationCopyTypeIdentifiers()`.
+-- **Passthrough**: never returns the original if it would violate Process or
+-  Target output requirements.
+-- **Error handling**: neither public surface returns optional/nil for failures;
+-  Execution maps `WIImageIO.Error` to `WICompressError` at the Pipeline boundary.
++- `WIImageDomain` owns shared image vocabulary and no execution lifecycle.
++- `WIImageIO` owns synchronous inspection, decode, transcode, and encode. It
++  re-exports canonical Image Domain values instead of defining aliases.
++- `WIImageRaster` owns package-only pixel rendering primitives until a public
++  Raster API is explicitly designed.
++- `WICompressDomain` owns public Process, Target, Output, Result, and compression
++  error contracts.
++- `WICompressExecution` owns the request-scoped `ImagePipeline`, calculations,
++  and lower-level error mapping. It publishes no product models.
++- `WICompress` is the public umbrella and terminal surface.
++
++Keep dependencies one-way. Do not introduce mirrored Core models, global
++registries, public Pipeline stages, or a second execution owner. `ImagePipeline`
++is internal orchestration; pure helpers receive only the values they need.
++
++Current V2 decisions live in `docs/V2_*`. Update the relevant decision document
++when a frozen contract changes. Do not duplicate complete Process/Target flows
++or algorithm details in this file; a consolidated architecture document will
++replace the evolving design set after the refactor is complete.
+ 
+ ## Code Style
+ 
+-Comments are minimalist:
+-
+-- Start Swift source files with the standard repository header:
+-  filename, code scope, `Created by weixi on YYYY/M/D.`, and a one-line
+-  copyright + Apache-2.0 license notice. Skip this header in `Package.swift`,
+-  where `// swift-tools-version` must stay first. Use this shape:
+-
+-  ```swift
+-  //
+-  //  SomeFile.swift
+-  //  WICompress
+-  //
+-  //  Created by weixi on 2026/6/22.
+-  //  Copyright © 2024 weixi. Licensed under Apache-2.0.
+-  //
+-  ```
+-
+-- Document public API with a single-sentence `///` summary. Skip it when the
+-  signature is already self-explanatory.
+-- Do not add `- Parameter` / `- Returns` / `- Throws` boilerplate unless it states
+-  something the signature does not.
+-- Comment the non-obvious *why* (rationale, platform quirks, gotchas), never the
+-  *what*. If a comment just restates the code, delete it or rename the code.
+-- No decorative ASCII banners, extra dates, or changelog comments in source.
+-- Prefer a clearer name over a comment.
+-
+-## Testing Framework
+-
+-Uses Swift Testing framework, not XCTest. Tests are located in
+-`Tests/WICompressTests/`.
+-
+-### Test Organization
+-
+-Tests are organized by `@Suite` and filtered by `@Tag`:
+-
+-| Tag | Scope |
+-|---|---|
+-| `.luban` | Luban algorithm logic (`WILuban.ratio`, `WILuban.ensureEven`) |
+-| `.compression` | Process and Target behavior (`WICompressor` public API) |
+-| `.imageIOCore` | ImageIO core: execution resolution, encoder, real-image contracts |
+-| `.publicAPI` | Public surface: defaults, error mapping, entry points |
+-| `.edgeCase` | Boundary values and edge inputs |
+-| `.algorithm` | Pure target-search math (`WICompressionSizeEstimation`, `WICompressionRanking`) |
+-
+-Tag definitions live in `Tests/WICompressTests/Support/Tags.swift`.
+-
+-### Running Tests
++Start Swift source files with this header. Skip it in `Package.swift`, where the
++Swift tools version must remain first.
++
++```swift
++//
++//  SomeFile.swift
++//  WICompress
++//
++//  Created by weixi on 2026/6/22.
++//  Copyright © 2024 weixi. Licensed under Apache-2.0.
++//
++```
+ 
+-The core is UIKit-free, so the entire suite runs on `swift test` on macOS,
+-including the real-image fixture tests. This is the fastest daily gate:
++- Document public API with a concise `///` summary when the signature does not
++  already explain itself.
++- Avoid `- Parameter`, `- Returns`, and `- Throws` boilerplate unless it adds
++  information absent from the signature.
++- Comment the non-obvious reason, platform quirk, or invariant. Never restate
++  the code; prefer a clearer name.
++- Do not add decorative banners, changelog comments, or extra source dates.
++- Prefer immutable public configuration values and construction-time
++  normalization when invalid numeric states do not need to interrupt execution.
++
++### Line Wrapping
++
++- Treat 100 characters as a soft limit and 120 as a hard limit. Long indivisible
++  strings may exceed it.
++- Keep a complete declaration, call, or other semantic unit on one line when it
++  fits and remains readable. Do not wrap merely because it has parameters.
++- Keep single-argument calls on one line unless the argument is itself multiline
++  or a closure.
++- When a declaration or call must wrap, put one parameter or argument per line
++  and place the closing delimiter consistently on its own line.
++- Keep short ternary expressions on one line. Prefer Swift `if`/`switch`
++  expressions when a branch requires multiline formatting.
++- Break fluent transformations before the leading dot when the chain communicates
++  distinct steps.
++
++## Testing
++
++Tests use Swift Testing, not XCTest. Keep tests with the target they validate and
++load package fixtures through `Bundle.module`.
++
++The daily macOS gate is:
+ 
+ ```bash
+-swift test
++swift test -Xswiftc -warnings-as-errors
+ ```
+ 
+-Keep an iOS Simulator package test as the platform behavior gate before commits
+-that touch the core, fixtures, Package manifest, or public API. Do not hardcode
+-simulator names or OS versions; discover devices first and use the UDID:
++Before commits that touch core behavior, fixtures, `Package.swift`, or public
++API, discover an available simulator and run the package gate by UDID:
+ 
+ ```bash
+ xcrun simctl list devices available
+@@ -272,18 +135,10 @@ xcodebuild test \
+   CODE_SIGNING_ALLOWED=NO
+ ```
+ 
+-Run `xcodebuild` from the package root; it resolves SPM packages directly, so no
+-`-workspace` argument is needed (`.swiftpm/` is untracked local state). If the
+-scheme changes, inspect it instead of guessing:
+-
+-```bash
+-xcodebuild -list
+-```
+-
+-`CODE_SIGNING_ALLOWED=NO` is required when testing SPM packages directly through
+-`xcodebuild` to avoid CodeSign failures.
++Do not hardcode simulator names, OS versions, or UDIDs. Run `xcodebuild` from the
++package root and inspect `xcodebuild -list` if the scheme changes.
+ 
+-For the example app, use a generic simulator build destination:
++When public API or package integration changes, also build the example:
+ 
+ ```bash
+ xcodebuild build \
+@@ -292,24 +147,3 @@ xcodebuild build \
+   -destination 'generic/platform=iOS Simulator' \
+   CODE_SIGNING_ALLOWED=NO
+ ```
+-
+-### Test Categories
+-
+-All suites run under `swift test` on macOS; none depend on UIKit:
+-
+-- `WIImageDomainTests` - shared pixel, orientation, and metadata facts
+-- `WICompressDomainTests` - request normalization and construction invariants
+-- `LubanRatioTests` - Luban switch branches and `WILuban.ensureEven` edge cases
+-- `WIImageFormatTests` - `UTType`-based format detection (JPEG, PNG, unknown)
+-- `WICompressorPublicSurfaceTests` - defaults, passthrough, and error mapping
+-- `WICompressImageIOCoreTests` - write-path behavior on real fixtures: GPS strip
+-  vs preserve, orientation baking, PNG alpha, gain-map drop in `.preserve`,
+-  animated rejection, size-guard correctness
+-- `WICompressDataCharacterizationTests` - auto-discovers `Resources/` images and
+-  pins the format + display-dimension contract
+-
+-### Test Resources
+-
+-`Tests/WICompressTests/Resources/` is registered in `Package.swift` for real
+-image assets. Load fixtures via `Bundle.module.url(forResource:withExtension:)`
+-in tests.
+
+commit eeb84c0fd6e80735586a9a42ecf3074787e38e01
+Author: Author 1 [c8dd9b]
+Date:   2026-08-01 13:47:55 +0800
+
+    refactor(imageio)!: consolidate image package boundaries
+    
+    Group image and compression targets by context, expose canonical image domain values through WIImageIO, and isolate metadata handling.
+    
+    Normalize immutable ImageIO options and keep execution-only descriptor facts package-scoped.
+    
+    BREAKING CHANGE: Remove WIImageIO scoped domain aliases, make ImageIO option properties immutable, and hide Descriptor.hasUnmodeledMetadata from the public API.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f5dd3ce..231c93f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -40,22 +40,23 @@ an iOS Simulator, and build-only jobs for tvOS/watchOS/visionOS simulators.
+ Use capitalized names for Swift/package roots (`Sources`, `Tests`, `Example`)
+ and lowercase names for auxiliary repository directories (`docs`, `scripts`).
+ The public umbrella source keeps its branded `Sources/WICompress` directory.
+-Internal source directories use short responsibility names and are
+-mapped to their Swift target names explicitly in `Package.swift`:
++Internal source directories are grouped first by image or compression context,
++then mapped to their Swift target names explicitly in `Package.swift`:
+ 
+ ```text
+-Sources/imageDomain    -> WIImageDomain
+-Sources/compressDomain -> WICompressDomain
+-Sources/imageio        -> WIImageIO
+-Sources/raster         -> WIImageRaster
+-Sources/execution      -> WICompressExecution
++Sources/image/domain       -> WIImageDomain
++Sources/image/io           -> WIImageIO
++Sources/image/raster       -> WIImageRaster
++Sources/compress/domain    -> WICompressDomain
++Sources/compress/execution -> WICompressExecution
+ ```
+ 
+ Nested organizational directories are also lowercase. For example,
+-`Sources/imageDomain/public`, `Sources/compressDomain/public`,
+-`Sources/execution/algorithm`, and `Sources/execution/pipeline`. Target names
+-remain the module identity; physical directory names do not repeat the `WI`
+-brand unless the directory is the public umbrella.
++`Sources/image/domain/public`, `Sources/compress/domain/public`,
++`Sources/compress/execution/algorithm`, and
++`Sources/compress/execution/pipeline`. Target names remain the module identity;
++physical directory names do not repeat the `WI` brand unless the directory is
++the public umbrella.
+ 
+ ## CodeGraph
+ 
+
+commit 3529ff66161cb7b0471672f6882efdf075cc7511
+Author: Author 1 [c8dd9b]
+Date:   2026-08-01 12:54:57 +0800
+
+    refactor(domain): clarify model ownership
+
+diff --git a/AGENTS.md b/AGENTS.md
+index dbbf25d..f5dd3ce 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -40,19 +40,19 @@ an iOS Simulator, and build-only jobs for tvOS/watchOS/visionOS simulators.
+ Use capitalized names for Swift/package roots (`Sources`, `Tests`, `Example`)
+ and lowercase names for auxiliary repository directories (`docs`, `scripts`).
+ The public umbrella source keeps its branded `Sources/WICompress` directory.
+-Internal source directories use short lowercase responsibility names and are
++Internal source directories use short responsibility names and are
+ mapped to their Swift target names explicitly in `Package.swift`:
+ 
+ ```text
+-Sources/domain     -> WIImageDomain
+-Sources/compress-domain -> WICompressDomain
+-Sources/imageio    -> WIImageIO
+-Sources/raster     -> WIImageRaster
+-Sources/execution  -> WICompressExecution
++Sources/imageDomain    -> WIImageDomain
++Sources/compressDomain -> WICompressDomain
++Sources/imageio        -> WIImageIO
++Sources/raster         -> WIImageRaster
++Sources/execution      -> WICompressExecution
+ ```
+ 
+ Nested organizational directories are also lowercase. For example,
+-`Sources/domain/public`, `Sources/compress-domain/public`,
++`Sources/imageDomain/public`, `Sources/compressDomain/public`,
+ `Sources/execution/algorithm`, and `Sources/execution/pipeline`. Target names
+ remain the module identity; physical directory names do not repeat the `WI`
+ brand unless the directory is the public umbrella.
+@@ -95,13 +95,14 @@ five supporting targets:
+                      WICompress
+ ```
+ 
+-`WIImageDomain` owns shared image facts: pixel size, color, format, metadata,
+-orientation, and geometry. `WICompressDomain` owns Process, Target, Output,
+-crop, resizing, Luban, and `WICompressError`. There are no mirrored Core models.
++`WIImageDomain` is the shared image vocabulary and owns pixel size, color,
++format, metadata, orientation, and geometry. `WICompressDomain` owns the public
++Process, Target, Output, crop, resizing, result, and error contracts plus Luban.
++There are no mirrored Core models.
+ `WIImageIO` is an independent synchronous product with `Reader`, `Descriptor`,
+ `Frame`, scoped options, and `WIImageIO.Error`. `WICompressExecution` owns the
+-request-scoped `ImagePipeline`, pure Process/Target calculations, ImageIO/Raster
+-error mapping, and `WIResult`.
++request-scoped `ImagePipeline`, pure Process/Target calculations, and
++ImageIO/Raster error mapping; it publishes no product models.
+ `WICompress` re-exports the public contracts and contains only
+ `WICompressor`, whose terminals call the package-only `ImagePipeline` directly.
+ 
+
+commit 6f9394e3a0970c38a121fe194ef507f65459ef46
+Author: Author 1 [c8dd9b]
+Date:   2026-08-01 10:14:15 +0800
+
+    refactor(imageio)!: rename source copy to transcode
+    
+    Expose Reader.transcode and TranscodeOptions, keep capability checks package-only, and reserve source-copy terminology for the underlying lossless ImageIO mechanism.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5ae7034..dbbf25d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -112,7 +112,7 @@ Data / URL + WIImageProcess
+   -> ImagePipeline
+        inspect source
+        crop -> WIImageResizing -> concrete geometry
+-       resolve output and choose return-original / source-copy / render
++       resolve output and choose return-original / source-transcode / render
+        no crop shrink -> two-axis-safe ImageIO thumbnail
+        axis upscaling -> full source
+        crop -> oriented source + WIImageRaster
+@@ -174,7 +174,7 @@ Key types:
+ 
+ ## Key Implementation Details
+ 
+-- **Resolved operations**: `copyFromSource` preserves metadata/orientation tags
++- **Resolved operations**: `transcodeSource` preserves metadata/orientation tags
+   and can remove location metadata without decoding pixels;
+   `render` bakes orientation, crop, sizing, color conversion, and backgrounds
+   into pixels; `returnOriginal` is used only when every observable requirement
+
+commit f32db9b7d3c09f69f454bdf839712b2644a8d6c2
+Author: Author 1 [c8dd9b]
+Date:   2026-08-01 01:29:12 +0800
+
+    feat(imageio): publish typed reader and frame API
+    
+    Expose WIImageIO as a standalone product with scoped inspection, decode, copy, encode, and error contracts. Route compression through the same Reader/Frame chain while mapping errors at the Pipeline boundary. Snapshot frame metadata independently of source lifetime and keep canCopy aligned with complete CopyOptions.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 80a5cfb..5ae7034 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -82,8 +82,8 @@ stale snippets.
+ 
+ ## Architecture
+ 
+-The package is split into five supporting targets and one public umbrella
+-product target:
++The package exposes `WICompress` and the lower-level `WIImageIO` product over
++five supporting targets:
+ 
+ ```text
+                     WIImageDomain
+@@ -96,11 +96,12 @@ product target:
+ ```
+ 
+ `WIImageDomain` owns shared image facts: pixel size, color, format, metadata,
+-orientation, geometry, and the currently shared public error. `WICompressDomain`
+-owns Process, Target, Output, crop, resizing, and Luban request semantics. There
+-are no mirrored Core models. `WIImageIO` owns format detection and all package-only
+-ImageIO primitives. `WICompressExecution` owns the request-scoped `ImagePipeline`,
+-pure Process/Target calculations, and `WIResult`.
++orientation, and geometry. `WICompressDomain` owns Process, Target, Output,
++crop, resizing, Luban, and `WICompressError`. There are no mirrored Core models.
++`WIImageIO` is an independent synchronous product with `Reader`, `Descriptor`,
++`Frame`, scoped options, and `WIImageIO.Error`. `WICompressExecution` owns the
++request-scoped `ImagePipeline`, pure Process/Target calculations, ImageIO/Raster
++error mapping, and `WIResult`.
+ `WICompress` re-exports the public contracts and contains only
+ `WICompressor`, whose terminals call the package-only `ImagePipeline` directly.
+ 
+@@ -119,7 +120,7 @@ Data / URL + WIImageProcess
+        encoded Data -> result inspection -> WIResult
+ ```
+ 
+-The Process file terminal keeps a file-backed ImageIO source. It reads the
++The Process file terminal keeps a file-backed `WIImageIO.Reader`. It reads the
+ complete original bytes only when a return-original operation needs them.
+ 
+ Target-based `compress(_:to:)` declares an output contract (`maxBytes` plus
+@@ -148,8 +149,8 @@ Key types:
+ 4. **WIImageOutput** - shared representation, composable
+    `WIImageMetadataOptions`, and color-space requirements used by both Process
+    and Target.
+-5. **ImagePipeline** - request-scoped owner of the encoded input,
+-   `WIImageIO.Descriptor`, original-byte lifecycle, and
++5. **ImagePipeline** - request-scoped owner of one `WIImageIO.Reader`, its
++   `Descriptor`, original-byte lifecycle, and
+    Process/Target decisions, Target candidate search, and ImageIO/Raster
+    execution. Its package terminals are called directly by `WICompressor`;
+    there is no second terminal forwarding type.
+@@ -157,8 +158,10 @@ Key types:
+    detection from encoded sources and platform type identifiers.
+ 7. **WILuban** - internal `WICompressDomain` ratio math
+    (`ratio(width:height:)`, `ensureEven`).
+-8. **WICompressError** - public Domain failure model (`LocalizedError`); the only
+-   error thrown by public construction, resizing, and terminal APIs.
++8. **WICompressError** - public compression failure model (`LocalizedError`);
++   the only error thrown by construction, resizing, and compressor terminals.
++   `WIImageIO` exposes its own typed `WIImageIO.Error`, which Execution maps at
++   the product boundary.
+ 9. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
+    (`maxBytes` / `WICompressionSizing` / shared `WIImageOutput`) returning
+    `WIResult`. A throwing Target initializer establishes its hard byte invariant;
+@@ -181,9 +184,10 @@ Key types:
+   `.jpeg(background: .white/.black)` to flatten alpha intentionally.
+ - **UIKit-free / cross-platform core**: no `#if os(iOS)`, no UIKit/CoreImage.
+   Builds and is fully tested on macOS via `swift test`.
+-- **Typed throws**: the whole throwing surface uses `throws(WICompressError)`.
+-  Builds cleanly under Swift 6 language mode and strict concurrency; public
+-  types are `Sendable`.
++- **Typed throws**: compressor terminals and request construction use
++  `throws(WICompressError)`; the standalone ImageIO product uses
++  `throws(WIImageIO.Error)`. Builds cleanly under Swift 6 language mode and
++  strict concurrency; cross-task public values are `Sendable`.
+ - **Image resizing**: Luban ratio is computed from EXIF-oriented display
+   dimensions. The default long-image branch constrains the short side
+   (`ceil(shortSide / 1280)`), matching original Luban. Dividing the long side
+@@ -194,7 +198,8 @@ Key types:
+   `CGImageDestinationCopyTypeIdentifiers()`.
+ - **Passthrough**: never returns the original if it would violate Process or
+   Target output requirements.
+-- **Error handling**: throws `WICompressError`, never returns optional/nil.
++- **Error handling**: neither public surface returns optional/nil for failures;
++  Execution maps `WIImageIO.Error` to `WICompressError` at the Pipeline boundary.
+ 
+ ## Code Style
+ 
+
+commit a2e7227f70b84b2df00bfa923b6af9ae0ab709a7
+Author: Author 1 [c8dd9b]
+Date:   2026-08-01 00:19:04 +0800
+
+    refactor(domain): separate compression request models
+    
+    Move Process, Target, Output, crop, resizing, and Luban semantics into WICompressDomain while keeping shared image facts in WIImageDomain. Preserve the WICompress umbrella surface and split domain tests by ownership.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 44e7000..80a5cfb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -45,13 +45,14 @@ mapped to their Swift target names explicitly in `Package.swift`:
+ 
+ ```text
+ Sources/domain     -> WIImageDomain
++Sources/compress-domain -> WICompressDomain
+ Sources/imageio    -> WIImageIO
+ Sources/raster     -> WIImageRaster
+ Sources/execution  -> WICompressExecution
+ ```
+ 
+ Nested organizational directories are also lowercase. For example,
+-`Sources/domain/public`, `Sources/domain/internal`,
++`Sources/domain/public`, `Sources/compress-domain/public`,
+ `Sources/execution/algorithm`, and `Sources/execution/pipeline`. Target names
+ remain the module identity; physical directory names do not repeat the `WI`
+ brand unless the directory is the public umbrella.
+@@ -81,25 +82,25 @@ stale snippets.
+ 
+ ## Architecture
+ 
+-The package is split into four supporting targets and one public umbrella
++The package is split into five supporting targets and one public umbrella
+ product target:
+ 
+ ```text
+-             WIImageDomain
+-               ↑       ↑
+-       WIImageIO       WIImageRaster
+-               ↑       ↑
+-           WICompressExecution
+-                   ↑
+-               WICompress
++                    WIImageDomain
++                  ↑       ↑       ↑
++         WIImageIO  WIImageRaster  WICompressDomain
++                  ↖      ↑      ↗
++                WICompressExecution
++                         ↑
++                     WICompress
+ ```
+ 
+-`WIImageDomain` owns the public Process, Target, Output, pixel-size, color,
+-format, and error values used directly by package execution. Package-only
+-`Rect`, `Orientation`, and trusted value construction live beside those values;
+-there are no mirrored Core models. `WIImageIO` owns format detection and all
+-package-only ImageIO primitives. `WICompressExecution` owns the request-scoped
+-`ImagePipeline`, pure Process/Target calculations, and `WIResult`.
++`WIImageDomain` owns shared image facts: pixel size, color, format, metadata,
++orientation, geometry, and the currently shared public error. `WICompressDomain`
++owns Process, Target, Output, crop, resizing, and Luban request semantics. There
++are no mirrored Core models. `WIImageIO` owns format detection and all package-only
++ImageIO primitives. `WICompressExecution` owns the request-scoped `ImagePipeline`,
++pure Process/Target calculations, and `WIResult`.
+ `WICompress` re-exports the public contracts and contains only
+ `WICompressor`, whose terminals call the package-only `ImagePipeline` directly.
+ 
+@@ -148,13 +149,14 @@ Key types:
+    `WIImageMetadataOptions`, and color-space requirements used by both Process
+    and Target.
+ 5. **ImagePipeline** - request-scoped owner of the encoded input,
+-   `WIImageIO.Source`, `Descriptor`, original-byte lifecycle, and
++   `WIImageIO.Descriptor`, original-byte lifecycle, and
+    Process/Target decisions, Target candidate search, and ImageIO/Raster
+    execution. Its package terminals are called directly by `WICompressor`;
+    there is no second terminal forwarding type.
+ 6. **WIImageFormat** - public Domain value (JPEG/PNG/HEIF/unknown); ImageIO owns
+    detection from encoded sources and platform type identifiers.
+-7. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
++7. **WILuban** - internal `WICompressDomain` ratio math
++   (`ratio(width:height:)`, `ensureEven`).
+ 8. **WICompressError** - public Domain failure model (`LocalizedError`); the only
+    error thrown by public construction, resizing, and terminal APIs.
+ 9. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
+@@ -288,6 +290,8 @@ xcodebuild build \
+ 
+ All suites run under `swift test` on macOS; none depend on UIKit:
+ 
++- `WIImageDomainTests` - shared pixel, orientation, and metadata facts
++- `WICompressDomainTests` - request normalization and construction invariants
+ - `LubanRatioTests` - Luban switch branches and `WILuban.ensureEven` edge cases
+ - `WIImageFormatTests` - `UTType`-based format detection (JPEG, PNG, unknown)
+ - `WICompressorPublicSurfaceTests` - defaults, passthrough, and error mapping
+
+commit fc1c1d79f3acb8002ad107e755ec80e9e35d2fdc
+Author: Author 1 [c8dd9b]
+Date:   2026-07-31 22:11:51 +0800
+
+    refactor(domain)!: establish request invariants at construction
+    
+    Move shared format and compression errors into the image domain. Normalize recoverable numeric preferences, make ambiguous invalid requests and resizing failures throw typed domain errors, and remove duplicate Process and Target validation from ImagePipeline.
+    
+    BREAKING CHANGE: WICompressionTarget, WIAspectRatio, and scaled resizing construction can throw; WIImageResizing now uses typed throws and the public compression error cases are consolidated.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d424ea7..44e7000 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -94,13 +94,13 @@ product target:
+                WICompress
+ ```
+ 
+-`WIImageDomain` owns the public Process, Target, Output, pixel-size, and color
+-values used directly by package execution. Package-only validation, `Rect`, and
+-`Orientation` live beside those values; there are no mirrored Core models.
+-`WIImageIO` owns the public result fact `WIImageFormat` and all package-only
+-ImageIO primitives. `WICompressExecution` owns the request-scoped
+-`ImagePipeline`, pure Process/Target calculations, `WICompressError`, and
+-`WIResult`. `WICompress` re-exports the public contracts and contains only
++`WIImageDomain` owns the public Process, Target, Output, pixel-size, color,
++format, and error values used directly by package execution. Package-only
++`Rect`, `Orientation`, and trusted value construction live beside those values;
++there are no mirrored Core models. `WIImageIO` owns format detection and all
++package-only ImageIO primitives. `WICompressExecution` owns the request-scoped
++`ImagePipeline`, pure Process/Target calculations, and `WIResult`.
++`WICompress` re-exports the public contracts and contains only
+ `WICompressor`, whose terminals call the package-only `ImagePipeline` directly.
+ 
+ Process is the deterministic `Data`/`URL` in, `WIResult` out path:
+@@ -108,7 +108,6 @@ Process is the deterministic `Data`/`URL` in, `WIResult` out path:
+ ```text
+ Data / URL + WIImageProcess
+   -> ImagePipeline
+-       validate source-independent Process facts before source creation
+        inspect source
+        crop -> WIImageResizing -> concrete geometry
+        resolve output and choose return-original / source-copy / render
+@@ -128,7 +127,6 @@ sizing/output) and returns a `WIResult`:
+ ```text
+ Data / URL + WICompressionTarget
+   -> ImagePipeline
+-       validate source-independent target facts before source creation
+        inspect source and resolve fixed crop/base size/output
+        passthrough when the original already satisfies every requirement
+        otherwise run feedback search: shrink (outer) + quality (inner)
+@@ -154,13 +152,15 @@ Key types:
+    Process/Target decisions, Target candidate search, and ImageIO/Raster
+    execution. Its package terminals are called directly by `WICompressor`;
+    there is no second terminal forwarding type.
+-6. **WIImageFormat** - public ImageIO-produced result fact
+-   (JPEG/PNG/HEIF/unknown); callers do not initialize it from arbitrary data.
++6. **WIImageFormat** - public Domain value (JPEG/PNG/HEIF/unknown); ImageIO owns
++   detection from encoded sources and platform type identifiers.
+ 7. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
+-8. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
++8. **WICompressError** - public Domain failure model (`LocalizedError`); the only
++   error thrown by public construction, resizing, and terminal APIs.
+ 9. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
+    (`maxBytes` / `WICompressionSizing` / shared `WIImageOutput`) returning
+-   `WIResult`. `ImagePipeline` validates the target, owns passthrough and the
++   `WIResult`. A throwing Target initializer establishes its hard byte invariant;
++   `ImagePipeline` owns passthrough and the
+    byte-budget feedback search, and performs the final hard-limit check.
+    Pure math lives in `Algorithm/`: Process/Target geometry (fixed crop + base
+    candidate), `WICompressionSizeEstimation` (shrink + quality
+
+commit 52dc85581c0d48075047b54408ff123c02efe8ec
+Author: Author 1 [c8dd9b]
+Date:   2026-07-31 16:11:35 +0800
+
+    refactor(package): simplify internal source paths
+    
+    Decouple internal Swift target names from their physical source directories. Keep the branded WICompress facade while organizing domain, imageio, raster, and execution sources by lowercase responsibility names.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3f7731c..d424ea7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -39,6 +39,22 @@ an iOS Simulator, and build-only jobs for tvOS/watchOS/visionOS simulators.
+ 
+ Use capitalized names for Swift/package roots (`Sources`, `Tests`, `Example`)
+ and lowercase names for auxiliary repository directories (`docs`, `scripts`).
++The public umbrella source keeps its branded `Sources/WICompress` directory.
++Internal source directories use short lowercase responsibility names and are
++mapped to their Swift target names explicitly in `Package.swift`:
++
++```text
++Sources/domain     -> WIImageDomain
++Sources/imageio    -> WIImageIO
++Sources/raster     -> WIImageRaster
++Sources/execution  -> WICompressExecution
++```
++
++Nested organizational directories are also lowercase. For example,
++`Sources/domain/public`, `Sources/domain/internal`,
++`Sources/execution/algorithm`, and `Sources/execution/pipeline`. Target names
++remain the module identity; physical directory names do not repeat the `WI`
++brand unless the directory is the public umbrella.
+ 
+ ## CodeGraph
+ 
+
+commit b0aa830b0d6928eca32730c65823285a4b002593
+Author: Author 1 [c8dd9b]
+Date:   2026-07-31 15:31:02 +0800
+
+    refactor(execution): make image pipeline the execution owner
+    
+    Move Process and Target terminals, validation, passthrough, and feedback search into the request-scoped ImagePipeline.\n\nRemove the forwarding execution facade and architecture-level solver, resolver, and plan types while retaining independently testable geometry and search math.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5250913..3f7731c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -83,16 +83,17 @@ values used directly by package execution. Package-only validation, `Rect`, and
+ `Orientation` live beside those values; there are no mirrored Core models.
+ `WIImageIO` owns the public result fact `WIImageFormat` and all package-only
+ ImageIO primitives. `WICompressExecution` owns the request-scoped
+-`ImagePipeline`, transitional Target resolver/plan/solver, `WICompressError`,
+-and `WIResult`. `WICompress` re-exports the public contracts and contains only
+-the terminal facade.
++`ImagePipeline`, pure Process/Target calculations, `WICompressError`, and
++`WIResult`. `WICompress` re-exports the public contracts and contains only
++`WICompressor`, whose terminals call the package-only `ImagePipeline` directly.
+ 
+ Process is the deterministic `Data`/`URL` in, `WIResult` out path:
+ 
+ ```text
+ Data / URL + WIImageProcess
+   -> ImagePipeline
+-       validate quality and source facts
++       validate source-independent Process facts before source creation
++       inspect source
+        crop -> WIImageResizing -> concrete geometry
+        resolve output and choose return-original / source-copy / render
+        no crop shrink -> two-axis-safe ImageIO thumbnail
+@@ -110,13 +111,15 @@ sizing/output) and returns a `WIResult`:
+ 
+ ```text
+ Data / URL + WICompressionTarget
+-  -> WICompressionTargetValidator   reject illegal targets up front
+-  -> passthrough check              return original when it already satisfies the target
+-  -> WICompressionSolver            iterative search: shrink (outer) + quality (inner)
+-       uses WICompressionTargetResolver to build each WIExecutionPlan
+-       uses Algorithm/ math (size estimation, layout, ranking)
+-  -> hard byte check                never return data above maxBytes
+-  -> WIResult
++  -> ImagePipeline
++       validate source-independent target facts before source creation
++       inspect source and resolve fixed crop/base size/output
++       passthrough when the original already satisfies every requirement
++       otherwise run feedback search: shrink (outer) + quality (inner)
++       reuse one rendered image while searching quality at fixed geometry
++       use Algorithm/ math for size estimation and candidate ranking
++       hard byte check: never return data above maxBytes
++       encoded Data -> result inspection -> WIResult
+ ```
+ 
+ Key types:
+@@ -132,23 +135,21 @@ Key types:
+    and Target.
+ 5. **ImagePipeline** - request-scoped owner of the encoded input,
+    `WIImageIO.Source`, `Descriptor`, original-byte lifecycle, and
+-   Process decisions plus ImageIO/Raster execution. Target decision types
+-   remain transitional until the next pipeline phase.
+-6. **WIExecutionPlan** - transitional Target candidate execution facts; Process
+-   no longer creates or consumes it.
+-7. **WIImageFormat** - public ImageIO-produced result fact
++   Process/Target decisions, Target candidate search, and ImageIO/Raster
++   execution. Its package terminals are called directly by `WICompressor`;
++   there is no second terminal forwarding type.
++6. **WIImageFormat** - public ImageIO-produced result fact
+    (JPEG/PNG/HEIF/unknown); callers do not initialize it from arbitrary data.
+-8. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
+-9. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
+-10. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
++7. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
++8. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
++9. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
+    (`maxBytes` / `WICompressionSizing` / shared `WIImageOutput`) returning
+-   `WIResult`.
+-   `WICompressionTargetValidator` checks legality, `WICompressionTargetResolver`
+-   produces shared `WIExecutionPlan` values, and `WICompressionSolver` runs the
+-   byte-budget search.
+-   Pure math lives in `Algorithm/`: `WICompressionSizingResolver` (fixed crop +
+-   base candidate), `WICompressionSizeEstimation` (shrink + quality profile),
+-   and `WICompressionRanking` (internal deterministic candidate selection).
++   `WIResult`. `ImagePipeline` validates the target, owns passthrough and the
++   byte-budget feedback search, and performs the final hard-limit check.
++   Pure math lives in `Algorithm/`: Process/Target geometry (fixed crop + base
++   candidate), `WICompressionSizeEstimation` (shrink + quality
++   profile), and `WICompressionRanking` (internal deterministic candidate
++   selection).
+ 
+ ## Key Implementation Details
+ 
+
+commit 18bb89c8a7e32ad53ce87175409694a8aca349b8
+Author: Author 1 [c8dd9b]
+Date:   2026-07-31 12:46:33 +0800
+
+    refactor(execution): move process decisions into image pipeline
+    
+    Let the request-scoped pipeline validate Process intent, resolve output facts, choose passthrough/copy/render, and produce WIResult directly. Remove the Process and output resolver types while leaving Target search on its transitional plan, and lock metadata-only source copy with decoded-pixel equality tests.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c3b7746..5250913 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -83,26 +83,23 @@ values used directly by package execution. Package-only validation, `Rect`, and
+ `Orientation` live beside those values; there are no mirrored Core models.
+ `WIImageIO` owns the public result fact `WIImageFormat` and all package-only
+ ImageIO primitives. `WICompressExecution` owns the request-scoped
+-`ImagePipeline`, transitional resolvers/plans/solver, `WICompressError`, and
+-`WIResult`. `WICompress` re-exports the public contracts and contains only the
+-terminal facade.
++`ImagePipeline`, transitional Target resolver/plan/solver, `WICompressError`,
++and `WIResult`. `WICompress` re-exports the public contracts and contains only
++the terminal facade.
+ 
+ Process is the deterministic `Data`/`URL` in, `WIResult` out path:
+ 
+ ```text
+ Data / URL + WIImageProcess
+   -> ImagePipeline
+-  -> WIImageProcessResolver
+-       crop -> WIImageResizing -> resolved geometry
+-       output + quality -> WIExecutionPlan
+-  -> ImagePipeline.execute
++       validate quality and source facts
++       crop -> WIImageResizing -> concrete geometry
++       resolve output and choose return-original / source-copy / render
+        no crop shrink -> two-axis-safe ImageIO thumbnail
+        axis upscaling -> full source
+        crop -> oriented source + WIImageRaster
+        encode -> WIImageIO
+-  -> Data
+-  -> ImageIO inspection
+-  -> WIResult
++       encoded Data -> result inspection -> WIResult
+ ```
+ 
+ The Process file terminal keeps a file-backed ImageIO source. It reads the
+@@ -135,17 +132,15 @@ Key types:
+    and Target.
+ 5. **ImagePipeline** - request-scoped owner of the encoded input,
+    `WIImageIO.Source`, `Descriptor`, original-byte lifecycle, and
+-   ImageIO/Raster execution. Phase 1 has moved source and executor ownership
+-   here; Process and Target decision types remain transitional.
+-6. **WIExecutionPlan** - resolved Process execution facts; it contains no
+-   resizing algorithm, crop intent, or public Policy.
+-7. **WIImageProcessResolver** - resolves Process input into a shared
+-   `WIExecutionPlan`.
+-8. **WIImageFormat** - public ImageIO-produced result fact
++   Process decisions plus ImageIO/Raster execution. Target decision types
++   remain transitional until the next pipeline phase.
++6. **WIExecutionPlan** - transitional Target candidate execution facts; Process
++   no longer creates or consumes it.
++7. **WIImageFormat** - public ImageIO-produced result fact
+    (JPEG/PNG/HEIF/unknown); callers do not initialize it from arbitrary data.
+-9. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
+-10. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
+-11. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
++8. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
++9. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
++10. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
+    (`maxBytes` / `WICompressionSizing` / shared `WIImageOutput`) returning
+    `WIResult`.
+    `WICompressionTargetValidator` checks legality, `WICompressionTargetResolver`
+
+commit 4870174a515d66d45f2fe6e818b910693d41355d
+Author: Author 1 [c8dd9b]
+Date:   2026-07-31 12:19:56 +0800
+
+    refactor(execution): introduce request-scoped image pipeline
+    
+    Centralize source inspection, original/result handling, raster execution, and ImageIO encoding in one pipeline lifecycle. Remove the former source and executor wrappers while keeping Process and Target decisions unchanged for the next migration phases.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6781d6b..c3b7746 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -82,19 +82,20 @@ product target:
+ values used directly by package execution. Package-only validation, `Rect`, and
+ `Orientation` live beside those values; there are no mirrored Core models.
+ `WIImageIO` owns the public result fact `WIImageFormat` and all package-only
+-ImageIO primitives. `WICompressExecution` owns Source, resolvers, plans, encoder,
+-solver, `WICompressError`, and `WIResult`. `WICompress` re-exports the public
+-contracts and contains only the terminal facade.
++ImageIO primitives. `WICompressExecution` owns the request-scoped
++`ImagePipeline`, transitional resolvers/plans/solver, `WICompressError`, and
++`WIResult`. `WICompress` re-exports the public contracts and contains only the
++terminal facade.
+ 
+ Process is the deterministic `Data`/`URL` in, `WIResult` out path:
+ 
+ ```text
+ Data / URL + WIImageProcess
+-  -> WIImageSource
++  -> ImagePipeline
+   -> WIImageProcessResolver
+        crop -> WIImageResizing -> resolved geometry
+        output + quality -> WIExecutionPlan
+-  -> WIImageExecutor
++  -> ImagePipeline.execute
+        no crop shrink -> two-axis-safe ImageIO thumbnail
+        axis upscaling -> full source
+        crop -> oriented source + WIImageRaster
+@@ -132,20 +133,19 @@ Key types:
+ 4. **WIImageOutput** - shared representation, composable
+    `WIImageMetadataOptions`, and color-space requirements used by both Process
+    and Target.
+-5. **WIImageSource** - execution source wrapper over `WIImageIO.Source`; it
+-   consumes the ImageIO `Descriptor` directly instead of copying inspected facts
+-   (exact `UTType`, format, pixel size, orientation, frame count, alpha,
+-   metadata categories, and gain map).
++5. **ImagePipeline** - request-scoped owner of the encoded input,
++   `WIImageIO.Source`, `Descriptor`, original-byte lifecycle, and
++   ImageIO/Raster execution. Phase 1 has moved source and executor ownership
++   here; Process and Target decision types remain transitional.
+ 6. **WIExecutionPlan** - resolved Process execution facts; it contains no
+    resizing algorithm, crop intent, or public Policy.
+ 7. **WIImageProcessResolver** - resolves Process input into a shared
+    `WIExecutionPlan`.
+-8. **WIImageExecutor** - executes resolved plans through WIImageIO and WIImageRaster.
+-9. **WIImageFormat** - public ImageIO-produced result fact
++8. **WIImageFormat** - public ImageIO-produced result fact
+    (JPEG/PNG/HEIF/unknown); callers do not initialize it from arbitrary data.
+-10. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
+-11. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
+-12. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
++9. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
++10. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
++11. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
+    (`maxBytes` / `WICompressionSizing` / shared `WIImageOutput`) returning
+    `WIResult`.
+    `WICompressionTargetValidator` checks legality, `WICompressionTargetResolver`
+
+commit 271475b7ab077e6bcc9be26f87b29d6293215097
+Author: Author 1 [c8dd9b]
+Date:   2026-07-31 10:54:24 +0800
+
+    refactor(metadata)!: model selective ImageIO metadata
+    
+    Replace the binary metadata policy with composable categories shared by Process and Target. Keep ImageIO container types internal as UTType values, support lossless GPS removal, and force rewrites when unknown or excluded metadata would otherwise leak through passthrough.
+    
+    Inspection and encoding now share the same filtered projection, including independent Exif, MakerNote, TIFF, IPTC, and orientation semantics.
+    
+    BREAKING CHANGE: WIImageMetadata is replaced by WIImageMetadataOptions and WIImageOutput.metadata now accepts the option set.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9b5b859..6781d6b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -129,11 +129,13 @@ Key types:
+    optional aspect-ratio crop, fixed lossy quality, and `WIImageOutput`.
+ 3. **WIImageResizing** / **WIImageResize** - complete pixel-size decision slot
+    and built-in Luban, boundary, scale, and exact-size implementations.
+-4. **WIImageOutput** - shared representation, metadata, and color-space
+-   requirements used by both Process and Target.
++4. **WIImageOutput** - shared representation, composable
++   `WIImageMetadataOptions`, and color-space requirements used by both Process
++   and Target.
+ 5. **WIImageSource** - execution source wrapper over `WIImageIO.Source`; it
+    consumes the ImageIO `Descriptor` directly instead of copying inspected facts
+-   (format, pixel size, orientation, frame count, alpha, gain map, writability).
++   (exact `UTType`, format, pixel size, orientation, frame count, alpha,
++   metadata categories, and gain map).
+ 6. **WIExecutionPlan** - resolved Process execution facts; it contains no
+    resizing algorithm, crop intent, or public Policy.
+ 7. **WIImageProcessResolver** - resolves Process input into a shared
+@@ -155,7 +157,8 @@ Key types:
+ 
+ ## Key Implementation Details
+ 
+-- **Resolved operations**: `copyFromSource` preserves metadata/orientation tags;
++- **Resolved operations**: `copyFromSource` preserves metadata/orientation tags
++  and can remove location metadata without decoding pixels;
+   `render` bakes orientation, crop, sizing, color conversion, and backgrounds
+   into pixels; `returnOriginal` is used only when every observable requirement
+   already holds.
+
+commit 1006040ec0904c0dfbca770ef78026239613c449
+Author: Author 1 [c8dd9b]
+Date:   2026-07-30 22:50:26 +0800
+
+    refactor(execution): clarify pipeline ownership
+    
+    Remove the duplicate target solver entry, name the resolved-plan runner as the image executor, and keep color-space decisions in the output resolver.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 81edbea..9b5b859 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -94,7 +94,7 @@ Data / URL + WIImageProcess
+   -> WIImageProcessResolver
+        crop -> WIImageResizing -> resolved geometry
+        output + quality -> WIExecutionPlan
+-  -> WIImageEncoder
++  -> WIImageExecutor
+        no crop shrink -> two-axis-safe ImageIO thumbnail
+        axis upscaling -> full source
+        crop -> oriented source + WIImageRaster
+@@ -138,7 +138,7 @@ Key types:
+    resizing algorithm, crop intent, or public Policy.
+ 7. **WIImageProcessResolver** - resolves Process input into a shared
+    `WIExecutionPlan`.
+-8. **WIImageEncoder** - executes resolved plans through WIImageIO and WIImageRaster.
++8. **WIImageExecutor** - executes resolved plans through WIImageIO and WIImageRaster.
+ 9. **WIImageFormat** - public ImageIO-produced result fact
+    (JPEG/PNG/HEIF/unknown); callers do not initialize it from arbitrary data.
+ 10. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
+
+commit b55266b0870f8f9fc73ae4140c2ad99a0702eef4
+Author: Author 1 [c8dd9b]
+Date:   2026-07-30 19:37:51 +0800
+
+    refactor(architecture)!: modularize the v2 image pipeline
+    
+    Establish WIImageDomain and WICompressExecution as the canonical data and execution boundaries. Remove mirrored Core values, consume ImageIO descriptors directly, and keep WICompress as a thin umbrella facade.
+    
+    Unify Process and Target terminals on WIResult, then migrate tests, documentation, and the example app to the new result and format-inspection contracts.
+    
+    BREAKING CHANGE: Process and Target terminals now return WIResult. Public image domain types moved behind re-exported modules, and WICompressionResult, WISize, WIImageCore, and WIImageFormat(data:) were removed.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1e09d2d..81edbea 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -65,22 +65,28 @@ stale snippets.
+ 
+ ## Architecture
+ 
+-The package is split into three package-only infrastructure targets and one
+-public product target:
++The package is split into four supporting targets and one public umbrella
++product target:
+ 
+ ```text
+-WIImageCore
+-  ↑        ↑
+-WIImageIO  WIImageRaster
+-     ↑       ↑
+-       WICompress
++             WIImageDomain
++               ↑       ↑
++       WIImageIO       WIImageRaster
++               ↑       ↑
++           WICompressExecution
++                   ↑
++               WICompress
+ ```
+ 
+-`WIImageCore` owns shared package-level pixel facts: `PixelSize`, `Rect`,
+-`Orientation`, `ImageFormat`, `ColorSpace`, and `Color`. Public Domain values
+-remain in `WICompress` and convert once at the resolver/product boundary.
++`WIImageDomain` owns the public Process, Target, Output, pixel-size, and color
++values used directly by package execution. Package-only validation, `Rect`, and
++`Orientation` live beside those values; there are no mirrored Core models.
++`WIImageIO` owns the public result fact `WIImageFormat` and all package-only
++ImageIO primitives. `WICompressExecution` owns Source, resolvers, plans, encoder,
++solver, `WICompressError`, and `WIResult`. `WICompress` re-exports the public
++contracts and contains only the terminal facade.
+ 
+-Process is the deterministic `Data`/`URL` in, `Data` out path:
++Process is the deterministic `Data`/`URL` in, `WIResult` out path:
+ 
+ ```text
+ Data / URL + WIImageProcess
+@@ -94,13 +100,15 @@ Data / URL + WIImageProcess
+        crop -> oriented source + WIImageRaster
+        encode -> WIImageIO
+   -> Data
++  -> ImageIO inspection
++  -> WIResult
+ ```
+ 
+ The Process file terminal keeps a file-backed ImageIO source. It reads the
+ complete original bytes only when a return-original operation needs them.
+ 
+ Target-based `compress(_:to:)` declares an output contract (`maxBytes` plus
+-sizing/output) and returns a `WICompressionResult`:
++sizing/output) and returns a `WIResult`:
+ 
+ ```text
+ Data / URL + WICompressionTarget
+@@ -110,7 +118,7 @@ Data / URL + WICompressionTarget
+        uses WICompressionTargetResolver to build each WIExecutionPlan
+        uses Algorithm/ math (size estimation, layout, ranking)
+   -> hard byte check                never return data above maxBytes
+-  -> WICompressionResult
++  -> WIResult
+ ```
+ 
+ Key types:
+@@ -123,20 +131,21 @@ Key types:
+    and built-in Luban, boundary, scale, and exact-size implementations.
+ 4. **WIImageOutput** - shared representation, metadata, and color-space
+    requirements used by both Process and Target.
+-5. **WIImageSource** / **WIImageInfo** - product source wrapper over
+-   `WIImageIO.Source` and its inspected Core facts
++5. **WIImageSource** - execution source wrapper over `WIImageIO.Source`; it
++   consumes the ImageIO `Descriptor` directly instead of copying inspected facts
+    (format, pixel size, orientation, frame count, alpha, gain map, writability).
+ 6. **WIExecutionPlan** - resolved Process execution facts; it contains no
+    resizing algorithm, crop intent, or public Policy.
+ 7. **WIImageProcessResolver** - resolves Process input into a shared
+    `WIExecutionPlan`.
+ 8. **WIImageEncoder** - executes resolved plans through WIImageIO and WIImageRaster.
+-9. **WIImageFormat** - `UTType`-based container detection (JPEG/PNG/HEIF/unknown).
++9. **WIImageFormat** - public ImageIO-produced result fact
++   (JPEG/PNG/HEIF/unknown); callers do not initialize it from arbitrary data.
+ 10. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
+ 11. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
+ 12. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
+    (`maxBytes` / `WICompressionSizing` / shared `WIImageOutput`) returning
+-   `WICompressionResult`.
++   `WIResult`.
+    `WICompressionTargetValidator` checks legality, `WICompressionTargetResolver`
+    produces shared `WIExecutionPlan` values, and `WICompressionSolver` runs the
+    byte-budget search.
+@@ -210,7 +219,6 @@ Tests are organized by `@Suite` and filtered by `@Tag`:
+ | Tag | Scope |
+ |---|---|
+ | `.luban` | Luban algorithm logic (`WILuban.ratio`, `WILuban.ensureEven`) |
+-| `.format` | Image format detection (`WIImageFormat`) |
+ | `.compression` | Process and Target behavior (`WICompressor` public API) |
+ | `.imageIOCore` | ImageIO core: execution resolution, encoder, real-image contracts |
+ | `.publicAPI` | Public surface: defaults, error mapping, entry points |
+
+commit d8d8c5d80ea6c27ad3caddde444ed6eafe11fa6e
+Author: Author 1 [c8dd9b]
+Date:   2026-07-30 15:51:46 +0800
+
+    refactor(api)!: rename public terminal to WICompressor
+    
+    Keep the package and module named WICompress while exposing an uninhabited WICompressor namespace. Update tests, examples, DocC, scripts, and 2.0 migration guidance without preserving a compatibility facade.
+    
+    BREAKING CHANGE: Public terminal calls now use WICompressor; the WICompress facade is removed without an alias.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2e4865e..1e09d2d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -115,7 +115,7 @@ Data / URL + WICompressionTarget
+ 
+ Key types:
+ 
+-1. **WICompress** - public Process `process(_:using:)` and Target
++1. **WICompressor** - public Process `process(_:using:)` and Target
+    `compress(_:to:)` terminals for `Data` and file `URL`.
+ 2. **WIImageProcess** - immutable forward-processing description with sizing,
+    optional aspect-ratio crop, fixed lossy quality, and `WIImageOutput`.
+@@ -211,7 +211,7 @@ Tests are organized by `@Suite` and filtered by `@Tag`:
+ |---|---|
+ | `.luban` | Luban algorithm logic (`WILuban.ratio`, `WILuban.ensureEven`) |
+ | `.format` | Image format detection (`WIImageFormat`) |
+-| `.compression` | Process and Target behavior (`WICompress` public API) |
++| `.compression` | Process and Target behavior (`WICompressor` public API) |
+ | `.imageIOCore` | ImageIO core: execution resolution, encoder, real-image contracts |
+ | `.publicAPI` | Public surface: defaults, error mapping, entry points |
+ | `.edgeCase` | Boundary values and edge inputs |
+@@ -267,7 +267,7 @@ All suites run under `swift test` on macOS; none depend on UIKit:
+ 
+ - `LubanRatioTests` - Luban switch branches and `WILuban.ensureEven` edge cases
+ - `WIImageFormatTests` - `UTType`-based format detection (JPEG, PNG, unknown)
+-- `WICompressPublicSurfaceTests` - default options, no-op passthrough, error mapping
++- `WICompressorPublicSurfaceTests` - defaults, passthrough, and error mapping
+ - `WICompressImageIOCoreTests` - write-path behavior on real fixtures: GPS strip
+   vs preserve, orientation baking, PNG alpha, gain-map drop in `.preserve`,
+   animated rejection, size-guard correctness
+
+commit c80b5e6a7e35d66023084cd0d0ce2c597921398b
+Author: Author 1 [c8dd9b]
+Date:   2026-07-30 15:35:41 +0800
+
+    refactor(image-core): centralize shared image primitives
+    
+    Add a package-only WIImageCore target for validated pixel geometry, orientation, format, color space, and color facts shared by ImageIO, Raster, and the product pipeline.
+    
+    Keep public WI domain values unchanged, convert them at the product boundary, and remove the duplicated internal models and encoder field-by-field adapters.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 757c21f..2e4865e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -65,19 +65,21 @@ stale snippets.
+ 
+ ## Architecture
+ 
+-The core is a UIKit-free ImageIO pipeline under `Sources/WICompress/`, grouped
+-by role:
++The package is split into three package-only infrastructure targets and one
++public product target:
+ 
+ ```text
+-Sources/WICompress/
+-  WICompress.swift
+-  Model/
+-  Policies/
+-  Process/
+-  Pipeline/
+-  Algorithm/
++WIImageCore
++  ↑        ↑
++WIImageIO  WIImageRaster
++     ↑       ↑
++       WICompress
+ ```
+ 
++`WIImageCore` owns shared package-level pixel facts: `PixelSize`, `Rect`,
++`Orientation`, `ImageFormat`, `ColorSpace`, and `Color`. Public Domain values
++remain in `WICompress` and convert once at the resolver/product boundary.
++
+ Process is the deterministic `Data`/`URL` in, `Data` out path:
+ 
+ ```text
+@@ -121,7 +123,8 @@ Key types:
+    and built-in Luban, boundary, scale, and exact-size implementations.
+ 4. **WIImageOutput** - shared representation, metadata, and color-space
+    requirements used by both Process and Target.
+-5. **WIImageSource** / **WIImageInfo** - ImageIO source wrapper and inspected facts
++5. **WIImageSource** / **WIImageInfo** - product source wrapper over
++   `WIImageIO.Source` and its inspected Core facts
+    (format, pixel size, orientation, frame count, alpha, gain map, writability).
+ 6. **WIExecutionPlan** - resolved Process execution facts; it contains no
+    resizing algorithm, crop intent, or public Policy.
+
+commit 5622a5eccae867aa63a6fefe9b96b552c51cabf6
+Author: Author 1 [c8dd9b]
+Date:   2026-07-30 13:56:04 +0800
+
+    refactor(api)!: remove legacy policy pipeline
+    
+    Make Process and Target the only public 2.0 product domains. Remove the 1.x options terminal, policy types, write-plan resolver, and encoder adapter while migrating tests, examples, and current documentation.
+    
+    BREAKING CHANGE: WICompressOptions, legacy policy types, compress(_:options:), and the legacy write-plan API are removed.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index cce2486..757c21f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -78,9 +78,7 @@ Sources/WICompress/
+   Algorithm/
+ ```
+ 
+-During the 2.0 migration, the new Process entry and the two 1.x entry shapes
+-coexist. `process(_:using:)` is the forward, deterministic `Data`/`URL` in,
+-`Data` out path:
++Process is the deterministic `Data`/`URL` in, `Data` out path:
+ 
+ ```text
+ Data / URL + WIImageProcess
+@@ -99,26 +97,15 @@ Data / URL + WIImageProcess
+ The Process file terminal keeps a file-backed ImageIO source. It reads the
+ complete original bytes only when a return-original operation needs them.
+ 
+-The legacy Process-based `compress(_:options:)` remains temporarily:
+-
+-```text
+-Data / URL
+-  -> WIImageSource (Inspect)        decode source, read WIImageInfo (no UIKit)
+-  -> WIWritePlanResolver            map (options, info) -> WIWritePlan + write path
+-  -> WIImageEncoder (Execute)       run the chosen write path
+-  -> size guard                     return original if re-encode did not help and policy allows
+-  -> Data
+-```
+-
+ Target-based `compress(_:to:)` declares an output contract (`maxBytes` plus
+-geometry/output) and returns a `WICompressionResult`:
++sizing/output) and returns a `WICompressionResult`:
+ 
+ ```text
+ Data / URL + WICompressionTarget
+   -> WICompressionTargetValidator   reject illegal targets up front
+   -> passthrough check              return original when it already satisfies the target
+   -> WICompressionSolver            iterative search: shrink (outer) + quality (inner)
+-       uses WICompressionTargetResolver to build each WIWritePlan
++       uses WICompressionTargetResolver to build each WIExecutionPlan
+        uses Algorithm/ math (size estimation, layout, ranking)
+   -> hard byte check                never return data above maxBytes
+   -> WICompressionResult
+@@ -126,21 +113,20 @@ Data / URL + WICompressionTarget
+ 
+ Key types:
+ 
+-1. **WICompress** - public API: `process(_:using:)`, legacy
+-   `compress(_:options:)`, and target `compress(_:to:)`.
++1. **WICompress** - public Process `process(_:using:)` and Target
++   `compress(_:to:)` terminals for `Data` and file `URL`.
+ 2. **WIImageProcess** - immutable forward-processing description with sizing,
+    optional aspect-ratio crop, fixed lossy quality, and `WIImageOutput`.
+ 3. **WIImageResizing** / **WIImageResize** - complete pixel-size decision slot
+    and built-in Luban, boundary, scale, and exact-size implementations.
+-4. **WICompressOptions** - legacy `resize` / `format` / `metadata` / `quality` policies
+-   (see `WIResizePolicy`, `WIFormatPolicy`, `WIJPEGBackground`,
+-   `WIMetadataPolicy`, `WIQualityPolicy`).
++4. **WIImageOutput** - shared representation, metadata, and color-space
++   requirements used by both Process and Target.
+ 5. **WIImageSource** / **WIImageInfo** - ImageIO source wrapper and inspected facts
+    (format, pixel size, orientation, frame count, alpha, gain map, writability).
+ 6. **WIExecutionPlan** - resolved Process execution facts; it contains no
+    resizing algorithm, crop intent, or public Policy.
+-7. **WIWritePlanResolver** / **WIWritePlan** - the legacy Process decision core.
+-   Picks one of `returnOriginal` / `copyFromSource` / `redrawBitmap`.
++7. **WIImageProcessResolver** - resolves Process input into a shared
++   `WIExecutionPlan`.
+ 8. **WIImageEncoder** - executes resolved plans through WIImageIO and WIImageRaster.
+ 9. **WIImageFormat** - `UTType`-based container detection (JPEG/PNG/HEIF/unknown).
+ 10. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
+@@ -157,30 +143,28 @@ Key types:
+ 
+ ## Key Implementation Details
+ 
+-- **Two ImageIO write paths**: `copyFromSource` preserves metadata/orientation
+-  tags and is used for `.metadata(.preserve)`. `redrawBitmap` downsamples via
+-  `CGImageSourceCreateThumbnailAtIndex` with transform, bakes orientation, and
+-  resets the tag to 1; it is used for the default `.strip` upload path.
+-- **Explicit format conversion**: `.format(.jpeg/.png/.heic)` always uses
+-  `redrawBitmap` and never returns the original through the size guard. JPEG
+-  conversion rejects transparent sources by default; callers must choose
++- **Resolved operations**: `copyFromSource` preserves metadata/orientation tags;
++  `render` bakes orientation, crop, sizing, color conversion, and backgrounds
++  into pixels; `returnOriginal` is used only when every observable requirement
++  already holds.
++- **Explicit format conversion**: JPEG/PNG/HEIC output always rewrites the
++  image. JPEG conversion rejects transparent sources by default; callers choose
+   `.jpeg(background: .white/.black)` to flatten alpha intentionally.
+ - **UIKit-free / cross-platform core**: no `#if os(iOS)`, no UIKit/CoreImage.
+   Builds and is fully tested on macOS via `swift test`.
+ - **Typed throws**: the whole throwing surface uses `throws(WICompressError)`.
+   Builds cleanly under Swift 6 language mode and strict concurrency; public
+   types are `Sendable`.
+-- **Resize policies**: Luban ratio is computed from EXIF-oriented display
++- **Image resizing**: Luban ratio is computed from EXIF-oriented display
+   dimensions. The default long-image branch constrains the short side
+   (`ceil(shortSide / 1280)`), matching original Luban. Dividing the long side
+-  over-shrinks panoramas and long screenshots. `.maxPixel(Int)` caps the longest
+-  display side and never upscales.
++  over-shrinks panoramas and long screenshots. `maximumPixelSize(_:)` caps the
++  longest display side and never upscales.
+ - **Format/quality coupling**: quality is only written for lossy destinations
+   (JPEG/HEIC). PNG ignores it. Writability is checked at runtime via
+   `CGImageDestinationCopyTypeIdentifiers()`.
+-- **Size guard**: never returns the original if it would violate a policy, for
+-  example `.strip` must not hand back a GPS-bearing original, and explicit
+-  destination formats must not hand back source-format bytes.
++- **Passthrough**: never returns the original if it would violate Process or
++  Target output requirements.
+ - **Error handling**: throws `WICompressError`, never returns optional/nil.
+ 
+ ## Code Style
+@@ -224,9 +208,9 @@ Tests are organized by `@Suite` and filtered by `@Tag`:
+ |---|---|
+ | `.luban` | Luban algorithm logic (`WILuban.ratio`, `WILuban.ensureEven`) |
+ | `.format` | Image format detection (`WIImageFormat`) |
+-| `.compression` | Compression and resize behavior (`WICompress` public API) |
+-| `.imageIOCore` | ImageIO core: write-path resolution, encoder, real-image contracts |
+-| `.publicAPI` | Public surface: options defaults, error mapping, entry points |
++| `.compression` | Process and Target behavior (`WICompress` public API) |
++| `.imageIOCore` | ImageIO core: execution resolution, encoder, real-image contracts |
++| `.publicAPI` | Public surface: defaults, error mapping, entry points |
+ | `.edgeCase` | Boundary values and edge inputs |
+ | `.algorithm` | Pure target-search math (`WICompressionSizeEstimation`, `WICompressionRanking`) |
+ 
+
+commit 874742239541824fb0282574b5258d2e6d2f8410
+Author: Author 1 [c8dd9b]
+Date:   2026-07-30 12:10:44 +0800
+
+    feat(target)!: replace geometry with compression sizing
+    
+    Resolve optional maximum pixel size and aspect-ratio crop once before byte search, then let the solver vary only uniform scale and quality through the shared execution-plan boundary.
+    
+    Remove the public geometry, canvas-placement, and candidate-preference domain; preserve the previous balanced ranking internally and keep file URL inputs file-backed.
+    
+    BREAKING CHANGE: WICompressionTarget now accepts WICompressionSizing instead of geometry and preference. WICompressionGeometry, WICompressionPreference, WICropMode, and WIImagePlacement are removed.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9c6bc23..cce2486 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -139,22 +139,21 @@ Key types:
+    (format, pixel size, orientation, frame count, alpha, gain map, writability).
+ 6. **WIExecutionPlan** - resolved Process execution facts; it contains no
+    resizing algorithm, crop intent, or public Policy.
+-7. **WIWritePlanResolver** / **WIWritePlan** - the legacy/Target decision core. Picks one of
+-   `returnOriginal` / `copyFromSource` / `redrawBitmap` / `redrawCanvas`
+-   (the last bakes fit/fill/exact-canvas geometry for the target API).
++7. **WIWritePlanResolver** / **WIWritePlan** - the legacy Process decision core.
++   Picks one of `returnOriginal` / `copyFromSource` / `redrawBitmap`.
+ 8. **WIImageEncoder** - executes resolved plans through WIImageIO and WIImageRaster.
+ 9. **WIImageFormat** - `UTType`-based container detection (JPEG/PNG/HEIF/unknown).
+ 10. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
+ 11. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
+ 12. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
+-   (`geometry` / shared `WIImageOutput` / `preference`) returning
++   (`maxBytes` / `WICompressionSizing` / shared `WIImageOutput`) returning
+    `WICompressionResult`.
+    `WICompressionTargetValidator` checks legality, `WICompressionTargetResolver`
+-   temporarily adapts the shared output to `WIWritePlan`, and
+-   `WICompressionSolver` runs the byte-budget search.
+-   Pure math lives in `Algorithm/`: `WICompressionSizeEstimation` (shrink +
+-   quality profile), `WICompressionLayout` (canvas placement), and
+-   `WICompressionRanking` (preference-weighted candidate selection).
++   produces shared `WIExecutionPlan` values, and `WICompressionSolver` runs the
++   byte-budget search.
++   Pure math lives in `Algorithm/`: `WICompressionSizingResolver` (fixed crop +
++   base candidate), `WICompressionSizeEstimation` (shrink + quality profile),
++   and `WICompressionRanking` (internal deterministic candidate selection).
+ 
+ ## Key Implementation Details
+ 
+
+commit ce9e5a6825f478f978b825e90be73e45fbf0eac9
+Author: Author 1 [c8dd9b]
+Date:   2026-07-30 11:29:45 +0800
+
+    feat(target)!: share image output domain
+    
+    Replace the duplicate target output type with WIImageOutput while adapting the existing solver without changing its search behavior.
+    
+    Apply the frozen alpha-aware PNG/JPEG, stripped metadata, and sRGB target defaults, with execution-level coverage and updated public documentation.
+    
+    BREAKING CHANGE: WICompressionOutput is removed. Use WIImageOutput and its representation property instead.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9a692d2..9c6bc23 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -147,9 +147,11 @@ Key types:
+ 10. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
+ 11. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
+ 12. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
+-   (`geometry` / `output` / `preference`) returning `WICompressionResult`.
++   (`geometry` / shared `WIImageOutput` / `preference`) returning
++   `WICompressionResult`.
+    `WICompressionTargetValidator` checks legality, `WICompressionTargetResolver`
+-   builds the write plan, and `WICompressionSolver` runs the byte-budget search.
++   temporarily adapts the shared output to `WIWritePlan`, and
++   `WICompressionSolver` runs the byte-budget search.
+    Pure math lives in `Algorithm/`: `WICompressionSizeEstimation` (shrink +
+    quality profile), `WICompressionLayout` (canvas placement), and
+    `WICompressionRanking` (preference-weighted candidate selection).
+
+commit a59f95e73f413cd8561a65e142048c59284dee10
+Author: Author 1 [c8dd9b]
+Date:   2026-07-30 10:51:22 +0800
+
+    feat(process): add resolved image processing pipeline
+    
+    Introduce the WIImageProcess domain with resizing, oriented cropping, fixed quality, and shared output decisions.
+    
+    Resolve immutable execution plans over file-backed ImageIO sources and one-pass raster rendering while preserving the legacy Process and Target paths.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4ab7a72..9a692d2 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -73,12 +73,33 @@ Sources/WICompress/
+   WICompress.swift
+   Model/
+   Policies/
++  Process/
+   Pipeline/
+   Algorithm/
+ ```
+ 
+-There are two public entry points. Process-based `compress(_:options:)` is
+-`Data`/`URL` in, `Data` out:
++During the 2.0 migration, the new Process entry and the two 1.x entry shapes
++coexist. `process(_:using:)` is the forward, deterministic `Data`/`URL` in,
++`Data` out path:
++
++```text
++Data / URL + WIImageProcess
++  -> WIImageSource
++  -> WIImageProcessResolver
++       crop -> WIImageResizing -> resolved geometry
++       output + quality -> WIExecutionPlan
++  -> WIImageEncoder
++       no crop shrink -> two-axis-safe ImageIO thumbnail
++       axis upscaling -> full source
++       crop -> oriented source + WIImageRaster
++       encode -> WIImageIO
++  -> Data
++```
++
++The Process file terminal keeps a file-backed ImageIO source. It reads the
++complete original bytes only when a return-original operation needs them.
++
++The legacy Process-based `compress(_:options:)` remains temporarily:
+ 
+ ```text
+ Data / URL
+@@ -105,21 +126,27 @@ Data / URL + WICompressionTarget
+ 
+ Key types:
+ 
+-1. **WICompress** - public API: `compress(_:options:) throws(WICompressError) -> Data`
+-   and `compress(contentsOf:options:)`.
+-2. **WICompressOptions** - `resize` / `format` / `metadata` / `quality` policies
++1. **WICompress** - public API: `process(_:using:)`, legacy
++   `compress(_:options:)`, and target `compress(_:to:)`.
++2. **WIImageProcess** - immutable forward-processing description with sizing,
++   optional aspect-ratio crop, fixed lossy quality, and `WIImageOutput`.
++3. **WIImageResizing** / **WIImageResize** - complete pixel-size decision slot
++   and built-in Luban, boundary, scale, and exact-size implementations.
++4. **WICompressOptions** - legacy `resize` / `format` / `metadata` / `quality` policies
+    (see `WIResizePolicy`, `WIFormatPolicy`, `WIJPEGBackground`,
+    `WIMetadataPolicy`, `WIQualityPolicy`).
+-3. **WIImageSource** / **WIImageInfo** - ImageIO source wrapper and inspected facts
++5. **WIImageSource** / **WIImageInfo** - ImageIO source wrapper and inspected facts
+    (format, pixel size, orientation, frame count, alpha, gain map, writability).
+-4. **WIWritePlanResolver** / **WIWritePlan** - the decision core. Picks one of
++6. **WIExecutionPlan** - resolved Process execution facts; it contains no
++   resizing algorithm, crop intent, or public Policy.
++7. **WIWritePlanResolver** / **WIWritePlan** - the legacy/Target decision core. Picks one of
+    `returnOriginal` / `copyFromSource` / `redrawBitmap` / `redrawCanvas`
+    (the last bakes fit/fill/exact-canvas geometry for the target API).
+-5. **WIImageEncoder** - executes the plan via `CGImageDestination`.
+-6. **WIImageFormat** - `UTType`-based container detection (JPEG/PNG/HEIF/unknown).
+-7. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
+-8. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
+-9. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
++8. **WIImageEncoder** - executes resolved plans through WIImageIO and WIImageRaster.
++9. **WIImageFormat** - `UTType`-based container detection (JPEG/PNG/HEIF/unknown).
++10. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
++11. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
++12. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
+    (`geometry` / `output` / `preference`) returning `WICompressionResult`.
+    `WICompressionTargetValidator` checks legality, `WICompressionTargetResolver`
+    builds the write plan, and `WICompressionSolver` runs the byte-budget search.
+
+commit 1946d8b9a680044989632923155bb1d9a34be2f3
+Author: Author 1 [c8dd9b]
+Date:   2026-07-10 10:46:54 +0800
+
+    feat: add CI workflow, broaden platform support, and add docs packaging
+    
+    - Add GitHub Actions CI: macOS build+test, iOS Simulator test, and
+      build-only jobs for tvOS/watchOS/visionOS simulators
+    - Declare Mac Catalyst 14+, tvOS 14+, watchOS 7+, and visionOS 1+ in the
+      package manifest (core is pure ImageIO/CoreGraphics/UTType)
+    - Add a DocC catalog landing page and .spi.yml for Swift Package Index docs
+    - Add Requirements and Installation section plus CI badge to both READMEs
+    - Ignore all of .swiftpm/ and update AGENTS.md test commands accordingly
+    - Fill in the Apache-2.0 LICENSE copyright owner
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a50b3d2..4ab7a72 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -9,7 +9,8 @@ duplicating the same instructions.
+ WICompress is a lightweight ImageIO-based image compression library for JPEG,
+ PNG, and HEIC/HEIF data. It uses the Luban resize strategy, preserves the source
+ container format by default, supports explicit JPEG/PNG/HEIC output control, and
+-exposes a UIKit/AppKit-free core API. The package targets iOS 14+ and macOS 11+.
++exposes a UIKit/AppKit-free core API. The package targets iOS 14+, macOS 11+,
++Mac Catalyst 14+, tvOS 14+, watchOS 7+, and visionOS 1+.
+ 
+ ## Development Commands
+ 
+@@ -28,6 +29,12 @@ swift test
+ swift package resolve
+ ```
+ 
++### Continuous Integration
++
++GitHub Actions (`.github/workflows/ci.yml`) runs on every push to `main` and on
++pull requests: `swift build` + `swift test` on macOS, the package test suite on
++an iOS Simulator, and build-only jobs for tvOS/watchOS/visionOS simulators.
++
+ ## Repository Layout
+ 
+ Use capitalized names for Swift/package roots (`Sources`, `Tests`, `Example`)
+@@ -213,16 +220,17 @@ simulator names or OS versions; discover devices first and use the UDID:
+ ```bash
+ xcrun simctl list devices available
+ xcodebuild test \
+-  -workspace .swiftpm/xcode/package.xcworkspace \
+   -scheme WICompress-Package \
+   -destination 'id=<UDID>' \
+   CODE_SIGNING_ALLOWED=NO
+ ```
+ 
+-If the scheme changes, inspect it instead of guessing:
++Run `xcodebuild` from the package root; it resolves SPM packages directly, so no
++`-workspace` argument is needed (`.swiftpm/` is untracked local state). If the
++scheme changes, inspect it instead of guessing:
+ 
+ ```bash
+-xcodebuild -list -workspace .swiftpm/xcode/package.xcworkspace
++xcodebuild -list
+ ```
+ 
+ `CODE_SIGNING_ALLOWED=NO` is required when testing SPM packages directly through
+
+commit 5a5ef3d00af29cecf35d6cd1c7260133d2e27aee
+Author: Author 1 [c8dd9b]
+Date:   2026-06-28 17:48:25 +0800
+
+    docs: document target-based compression
+    
+    Cover the WICompressionTarget API in README / README_CN: entry points,
+    geometry intents, preference tie-breaking, result shape, and the deliberate
+    choice not to ship platform sharing presets.
+    
+    Update ROADMAP to replace the WITargetBytesPolicy sketch with the shipped
+    target API and follow-up questions, refresh the design draft, and regenerate
+    the comparison asset with a target-based sharing-thumbnail row. Extend
+    AGENTS.md with the target pipeline (validator, resolver, solver) and the
+    Algorithm/ math, plus the redrawCanvas write path.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b713133..a50b3d2 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -70,7 +70,8 @@ Sources/WICompress/
+   Algorithm/
+ ```
+ 
+-The public entry point is `Data`/`URL` in, `Data` out:
++There are two public entry points. Process-based `compress(_:options:)` is
++`Data`/`URL` in, `Data` out:
+ 
+ ```text
+ Data / URL
+@@ -81,6 +82,20 @@ Data / URL
+   -> Data
+ ```
+ 
++Target-based `compress(_:to:)` declares an output contract (`maxBytes` plus
++geometry/output) and returns a `WICompressionResult`:
++
++```text
++Data / URL + WICompressionTarget
++  -> WICompressionTargetValidator   reject illegal targets up front
++  -> passthrough check              return original when it already satisfies the target
++  -> WICompressionSolver            iterative search: shrink (outer) + quality (inner)
++       uses WICompressionTargetResolver to build each WIWritePlan
++       uses Algorithm/ math (size estimation, layout, ranking)
++  -> hard byte check                never return data above maxBytes
++  -> WICompressionResult
++```
++
+ Key types:
+ 
+ 1. **WICompress** - public API: `compress(_:options:) throws(WICompressError) -> Data`
+@@ -91,11 +106,19 @@ Key types:
+ 3. **WIImageSource** / **WIImageInfo** - ImageIO source wrapper and inspected facts
+    (format, pixel size, orientation, frame count, alpha, gain map, writability).
+ 4. **WIWritePlanResolver** / **WIWritePlan** - the decision core. Picks one of
+-   `returnOriginal` / `copyFromSource` / `redrawBitmap`.
++   `returnOriginal` / `copyFromSource` / `redrawBitmap` / `redrawCanvas`
++   (the last bakes fit/fill/exact-canvas geometry for the target API).
+ 5. **WIImageEncoder** - executes the plan via `CGImageDestination`.
+ 6. **WIImageFormat** - `UTType`-based container detection (JPEG/PNG/HEIF/unknown).
+ 7. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
+ 8. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
++9. **Target compression** - `compress(_:to:)` with `WICompressionTarget`
++   (`geometry` / `output` / `preference`) returning `WICompressionResult`.
++   `WICompressionTargetValidator` checks legality, `WICompressionTargetResolver`
++   builds the write plan, and `WICompressionSolver` runs the byte-budget search.
++   Pure math lives in `Algorithm/`: `WICompressionSizeEstimation` (shrink +
++   quality profile), `WICompressionLayout` (canvas placement), and
++   `WICompressionRanking` (preference-weighted candidate selection).
+ 
+ ## Key Implementation Details
+ 
+
+commit 4f6a0085eaa22b76f9871a659d5bc0a0fc846981
+Author: Author 1 [c8dd9b]
+Date:   2026-06-28 16:48:15 +0800
+
+    refactor: extract target-search algorithm and split target resolver
+    
+    Move the pure target-compression math out of the pipeline into Algorithm/:
+    - WICompressionSizeEstimation: area-proportional shrink + lossy quality profile
+    - WICompressionRanking: preference-weighted candidate selection
+    - WICompressionLayout: canvas placement/anchor geometry
+    
+    Split WICompressionTargetResolver into validation
+    (WICompressionTargetValidator) and write-plan assembly. Move WIPixelSize
+    and WIRect to Model/ so Algorithm no longer depends on Pipeline types.
+    
+    Add isolated unit tests for the extracted math (.algorithm tag), and fix a
+    crash where a WISize at the Double(Int.max) rounding boundary passed
+    validation and trapped in WIPixelSize.init; it now validates via Int(exactly:).
+    
+    Behavior-preserving; macOS suite green (87 tests).
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 882158f..b713133 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -170,6 +170,7 @@ Tests are organized by `@Suite` and filtered by `@Tag`:
+ | `.imageIOCore` | ImageIO core: write-path resolution, encoder, real-image contracts |
+ | `.publicAPI` | Public surface: options defaults, error mapping, entry points |
+ | `.edgeCase` | Boundary values and edge inputs |
++| `.algorithm` | Pure target-search math (`WICompressionSizeEstimation`, `WICompressionRanking`) |
+ 
+ Tag definitions live in `Tests/WICompressTests/Support/Tags.swift`.
+ 
+
+commit c2d297d4c41a66f8bf7a32810a5ae50c2b0dcd9b
+Author: Author 1 [c8dd9b]
+Date:   2026-06-22 20:42:31 +0800
+
+    feat: add explicit output control for 1.1.0
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 630205e..882158f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,8 +8,8 @@ duplicating the same instructions.
+ 
+ WICompress is a lightweight ImageIO-based image compression library for JPEG,
+ PNG, and HEIC/HEIF data. It uses the Luban resize strategy, preserves the source
+-container format by default, and exposes a UIKit/AppKit-free core API. The
+-package targets iOS 14+ and macOS 11+.
++container format by default, supports explicit JPEG/PNG/HEIC output control, and
++exposes a UIKit/AppKit-free core API. The package targets iOS 14+ and macOS 11+.
+ 
+ ## Development Commands
+ 
+@@ -86,7 +86,8 @@ Key types:
+ 1. **WICompress** - public API: `compress(_:options:) throws(WICompressError) -> Data`
+    and `compress(contentsOf:options:)`.
+ 2. **WICompressOptions** - `resize` / `format` / `metadata` / `quality` policies
+-   (see `WIResizePolicy`, `WIFormatPolicy`, `WIMetadataPolicy`, `WIQualityPolicy`).
++   (see `WIResizePolicy`, `WIFormatPolicy`, `WIJPEGBackground`,
++   `WIMetadataPolicy`, `WIQualityPolicy`).
+ 3. **WIImageSource** / **WIImageInfo** - ImageIO source wrapper and inspected facts
+    (format, pixel size, orientation, frame count, alpha, gain map, writability).
+ 4. **WIWritePlanResolver** / **WIWritePlan** - the decision core. Picks one of
+@@ -102,20 +103,26 @@ Key types:
+   tags and is used for `.metadata(.preserve)`. `redrawBitmap` downsamples via
+   `CGImageSourceCreateThumbnailAtIndex` with transform, bakes orientation, and
+   resets the tag to 1; it is used for the default `.strip` upload path.
++- **Explicit format conversion**: `.format(.jpeg/.png/.heic)` always uses
++  `redrawBitmap` and never returns the original through the size guard. JPEG
++  conversion rejects transparent sources by default; callers must choose
++  `.jpeg(background: .white/.black)` to flatten alpha intentionally.
+ - **UIKit-free / cross-platform core**: no `#if os(iOS)`, no UIKit/CoreImage.
+   Builds and is fully tested on macOS via `swift test`.
+ - **Typed throws**: the whole throwing surface uses `throws(WICompressError)`.
+   Builds cleanly under Swift 6 language mode and strict concurrency; public
+   types are `Sendable`.
+-- **Luban resize**: ratio is computed from EXIF-oriented display dimensions. The
+-  default long-image branch constrains the short side (`ceil(shortSide / 1280)`),
+-  matching original Luban. Dividing the long side over-shrinks panoramas and
+-  long screenshots.
++- **Resize policies**: Luban ratio is computed from EXIF-oriented display
++  dimensions. The default long-image branch constrains the short side
++  (`ceil(shortSide / 1280)`), matching original Luban. Dividing the long side
++  over-shrinks panoramas and long screenshots. `.maxPixel(Int)` caps the longest
++  display side and never upscales.
+ - **Format/quality coupling**: quality is only written for lossy destinations
+   (JPEG/HEIC). PNG ignores it. Writability is checked at runtime via
+   `CGImageDestinationCopyTypeIdentifiers()`.
+ - **Size guard**: never returns the original if it would violate a policy, for
+-  example `.strip` must not hand back a GPS-bearing original.
++  example `.strip` must not hand back a GPS-bearing original, and explicit
++  destination formats must not hand back source-format bytes.
+ - **Error handling**: throws `WICompressError`, never returns optional/nil.
+ 
+ ## Code Style
+
+commit 79c09a3a5d85fb02b8fd30bc766da58c44cca870
+Author: Author 1 [c8dd9b]
+Date:   2026-06-22 15:52:26 +0800
+
+    chore(release): prepare 1.0.0
+    
+    Reorganize sources by role, finalize the internal WILuban namespace, switch to Apache-2.0, add CHANGELOG.md, and remove planning docs.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 116cad1..630205e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -28,10 +28,49 @@ swift test
+ swift package resolve
+ ```
+ 
++## Repository Layout
++
++Use capitalized names for Swift/package roots (`Sources`, `Tests`, `Example`)
++and lowercase names for auxiliary repository directories (`docs`, `scripts`).
++
++## CodeGraph
++
++This repository is initialized for CodeGraph. The `.codegraph/` directory is a
++local index and is ignored by git.
++
++Use CodeGraph for structural questions:
++
++| Question | Tool |
++|---|---|
++| Where is a symbol defined? | `codegraph_search` |
++| What calls a symbol? | `codegraph_callers` |
++| What does a symbol call? | `codegraph_callees` |
++| How does one symbol reach another? | `codegraph_trace` |
++| What changes if this symbol changes? | `codegraph_impact` |
++| Show symbol signature/source/context | `codegraph_node`, `codegraph_context`, `codegraph_explore` |
++| What files exist under a path? | `codegraph_files` |
++
++Prefer `codegraph_context` first for architecture, feature, or bug-context
++questions. Prefer `codegraph_trace` for flow questions. Use `rg` for literal
++text, comments, log messages, or string contents. If CodeGraph reports pending
++sync for edited files, read those specific files directly before relying on the
++stale snippets.
++
+ ## Architecture
+ 
+-The core is a UIKit-free ImageIO pipeline under `Sources/WICompress/Core/`. The
+-public entry point is `Data`/`URL` in, `Data` out:
++The core is a UIKit-free ImageIO pipeline under `Sources/WICompress/`, grouped
++by role:
++
++```text
++Sources/WICompress/
++  WICompress.swift
++  Model/
++  Policies/
++  Pipeline/
++  Algorithm/
++```
++
++The public entry point is `Data`/`URL` in, `Data` out:
+ 
+ ```text
+ Data / URL
+@@ -54,7 +93,7 @@ Key types:
+    `returnOriginal` / `copyFromSource` / `redrawBitmap`.
+ 5. **WIImageEncoder** - executes the plan via `CGImageDestination`.
+ 6. **WIImageFormat** - `UTType`-based container detection (JPEG/PNG/HEIF/unknown).
+-7. **WIImageUtils** - Luban ratio math (`calculateLubanRatio`, `ensureEven`).
++7. **WILuban** - internal Luban ratio math (`ratio(width:height:)`, `ensureEven`).
+ 8. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
+ 
+ ## Key Implementation Details
+@@ -79,6 +118,34 @@ Key types:
+   example `.strip` must not hand back a GPS-bearing original.
+ - **Error handling**: throws `WICompressError`, never returns optional/nil.
+ 
++## Code Style
++
++Comments are minimalist:
++
++- Start Swift source files with the standard repository header:
++  filename, code scope, `Created by weixi on YYYY/M/D.`, and a one-line
++  copyright + Apache-2.0 license notice. Skip this header in `Package.swift`,
++  where `// swift-tools-version` must stay first. Use this shape:
++
++  ```swift
++  //
++  //  SomeFile.swift
++  //  WICompress
++  //
++  //  Created by weixi on 2026/6/22.
++  //  Copyright © 2024 weixi. Licensed under Apache-2.0.
++  //
++  ```
++
++- Document public API with a single-sentence `///` summary. Skip it when the
++  signature is already self-explanatory.
++- Do not add `- Parameter` / `- Returns` / `- Throws` boilerplate unless it states
++  something the signature does not.
++- Comment the non-obvious *why* (rationale, platform quirks, gotchas), never the
++  *what*. If a comment just restates the code, delete it or rename the code.
++- No decorative ASCII banners, extra dates, or changelog comments in source.
++- Prefer a clearer name over a comment.
++
+ ## Testing Framework
+ 
+ Uses Swift Testing framework, not XCTest. Tests are located in
+@@ -90,7 +157,7 @@ Tests are organized by `@Suite` and filtered by `@Tag`:
+ 
+ | Tag | Scope |
+ |---|---|
+-| `.luban` | Luban algorithm logic (`calculateLubanRatio`, `ensureEven`) |
++| `.luban` | Luban algorithm logic (`WILuban.ratio`, `WILuban.ensureEven`) |
+ | `.format` | Image format detection (`WIImageFormat`) |
+ | `.compression` | Compression and resize behavior (`WICompress` public API) |
+ | `.imageIOCore` | ImageIO core: write-path resolution, encoder, real-image contracts |
+@@ -144,7 +211,7 @@ xcodebuild build \
+ 
+ All suites run under `swift test` on macOS; none depend on UIKit:
+ 
+-- `LubanRatioTests` - Luban switch branches and `ensureEven` edge cases
++- `LubanRatioTests` - Luban switch branches and `WILuban.ensureEven` edge cases
+ - `WIImageFormatTests` - `UTType`-based format detection (JPEG, PNG, unknown)
+ - `WICompressPublicSurfaceTests` - default options, no-op passthrough, error mapping
+ - `WICompressImageIOCoreTests` - write-path behavior on real fixtures: GPS strip
+
+commit e4232dfc156c2aa4264a9122b53da8501d3a29e7
+Author: Author 1 [c8dd9b]
+Date:   2026-06-22 02:22:51 +0800
+
+    feat: prepare v1 data API release
+    
+    Document the Data-first API and migration path, add reproducible docs assets, expose typed WICompressError throws, and correct the Luban long-image ratio branch.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7b7d3cf..116cad1 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,10 +1,15 @@
+ # AGENTS.md
+ 
+-This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
++This file is the single source of truth for coding-agent guidance in this
++repository. Other agent-specific entry files should point here instead of
++duplicating the same instructions.
+ 
+ ## Project Overview
+ 
+-WICompress is a lightweight iOS image compression library that supports JPEG, PNG, and HEIC formats using the Luban algorithm for intelligent compression. It's implemented as a Swift Package Manager library targeting iOS 14+.
++WICompress is a lightweight ImageIO-based image compression library for JPEG,
++PNG, and HEIC/HEIF data. It uses the Luban resize strategy, preserves the source
++container format by default, and exposes a UIKit/AppKit-free core API. The
++package targets iOS 14+ and macOS 11+.
+ 
+ ## Development Commands
+ 
+@@ -25,29 +30,131 @@ swift package resolve
+ 
+ ## Architecture
+ 
+-The library consists of three main components:
++The core is a UIKit-free ImageIO pipeline under `Sources/WICompress/Core/`. The
++public entry point is `Data`/`URL` in, `Data` out:
+ 
+-1. **WICompress.swift** - Main public API providing static methods for image compression
+-   - `resizeImage(_:)` - Resizes images using Luban algorithm
+-   - `compressImage(_:quality:formatData:)` - Compresses images with quality control
+-
+-2. **WIImageProcessor.swift** - Core image processing implementation
+-   - Handles resize operations by ratio or target size
+-   - Manages format-specific compression (JPEG, PNG, HEIC)
+-   - Contains HEIC conversion using CGImageDestination
++```text
++Data / URL
++  -> WIImageSource (Inspect)        decode source, read WIImageInfo (no UIKit)
++  -> WIWritePlanResolver            map (options, info) -> WIWritePlan + write path
++  -> WIImageEncoder (Execute)       run the chosen write path
++  -> size guard                     return original if re-encode did not help and policy allows
++  -> Data
++```
+ 
+-3. **WIImageFormat.swift** - Image format detection and enumeration
+-   - Automatically detects format from Data using UTType
+-   - Supports JPEG, PNG, HEIF/HEIC, and unknown formats
++Key types:
++
++1. **WICompress** - public API: `compress(_:options:) throws(WICompressError) -> Data`
++   and `compress(contentsOf:options:)`.
++2. **WICompressOptions** - `resize` / `format` / `metadata` / `quality` policies
++   (see `WIResizePolicy`, `WIFormatPolicy`, `WIMetadataPolicy`, `WIQualityPolicy`).
++3. **WIImageSource** / **WIImageInfo** - ImageIO source wrapper and inspected facts
++   (format, pixel size, orientation, frame count, alpha, gain map, writability).
++4. **WIWritePlanResolver** / **WIWritePlan** - the decision core. Picks one of
++   `returnOriginal` / `copyFromSource` / `redrawBitmap`.
++5. **WIImageEncoder** - executes the plan via `CGImageDestination`.
++6. **WIImageFormat** - `UTType`-based container detection (JPEG/PNG/HEIF/unknown).
++7. **WIImageUtils** - Luban ratio math (`calculateLubanRatio`, `ensureEven`).
++8. **WICompressError** - strongly typed error (`LocalizedError`); the only thrown type.
+ 
+ ## Key Implementation Details
+ 
+-- **Luban Algorithm**: Calculates optimal compression ratios based on aspect ratio and dimensions
+-- **iOS-only**: Code is wrapped in `#if os(iOS)` conditionals
+-- **HEIC Support**: Uses CGImageDestination for HEIC compression with quality control
+-- **Format Detection**: Relies on UTType and CGImageSource for automatic format detection
+-- **Error Handling**: Returns optional values (nil) when operations fail
++- **Two ImageIO write paths**: `copyFromSource` preserves metadata/orientation
++  tags and is used for `.metadata(.preserve)`. `redrawBitmap` downsamples via
++  `CGImageSourceCreateThumbnailAtIndex` with transform, bakes orientation, and
++  resets the tag to 1; it is used for the default `.strip` upload path.
++- **UIKit-free / cross-platform core**: no `#if os(iOS)`, no UIKit/CoreImage.
++  Builds and is fully tested on macOS via `swift test`.
++- **Typed throws**: the whole throwing surface uses `throws(WICompressError)`.
++  Builds cleanly under Swift 6 language mode and strict concurrency; public
++  types are `Sendable`.
++- **Luban resize**: ratio is computed from EXIF-oriented display dimensions. The
++  default long-image branch constrains the short side (`ceil(shortSide / 1280)`),
++  matching original Luban. Dividing the long side over-shrinks panoramas and
++  long screenshots.
++- **Format/quality coupling**: quality is only written for lossy destinations
++  (JPEG/HEIC). PNG ignores it. Writability is checked at runtime via
++  `CGImageDestinationCopyTypeIdentifiers()`.
++- **Size guard**: never returns the original if it would violate a policy, for
++  example `.strip` must not hand back a GPS-bearing original.
++- **Error handling**: throws `WICompressError`, never returns optional/nil.
+ 
+ ## Testing Framework
+ 
+-Uses Swift Testing framework (not XCTest) - tests are located in `Tests/WICompressTests/`
+\ No newline at end of file
++Uses Swift Testing framework, not XCTest. Tests are located in
++`Tests/WICompressTests/`.
++
++### Test Organization
++
++Tests are organized by `@Suite` and filtered by `@Tag`:
++
++| Tag | Scope |
++|---|---|
++| `.luban` | Luban algorithm logic (`calculateLubanRatio`, `ensureEven`) |
++| `.format` | Image format detection (`WIImageFormat`) |
++| `.compression` | Compression and resize behavior (`WICompress` public API) |
++| `.imageIOCore` | ImageIO core: write-path resolution, encoder, real-image contracts |
++| `.publicAPI` | Public surface: options defaults, error mapping, entry points |
++| `.edgeCase` | Boundary values and edge inputs |
++
++Tag definitions live in `Tests/WICompressTests/Support/Tags.swift`.
++
++### Running Tests
++
++The core is UIKit-free, so the entire suite runs on `swift test` on macOS,
++including the real-image fixture tests. This is the fastest daily gate:
++
++```bash
++swift test
++```
++
++Keep an iOS Simulator package test as the platform behavior gate before commits
++that touch the core, fixtures, Package manifest, or public API. Do not hardcode
++simulator names or OS versions; discover devices first and use the UDID:
++
++```bash
++xcrun simctl list devices available
++xcodebuild test \
++  -workspace .swiftpm/xcode/package.xcworkspace \
++  -scheme WICompress-Package \
++  -destination 'id=<UDID>' \
++  CODE_SIGNING_ALLOWED=NO
++```
++
++If the scheme changes, inspect it instead of guessing:
++
++```bash
++xcodebuild -list -workspace .swiftpm/xcode/package.xcworkspace
++```
++
++`CODE_SIGNING_ALLOWED=NO` is required when testing SPM packages directly through
++`xcodebuild` to avoid CodeSign failures.
++
++For the example app, use a generic simulator build destination:
++
++```bash
++xcodebuild build \
++  -project Example/WICompressExample/WICompressExample.xcodeproj \
++  -scheme WICompressExample \
++  -destination 'generic/platform=iOS Simulator' \
++  CODE_SIGNING_ALLOWED=NO
++```
++
++### Test Categories
++
++All suites run under `swift test` on macOS; none depend on UIKit:
++
++- `LubanRatioTests` - Luban switch branches and `ensureEven` edge cases
++- `WIImageFormatTests` - `UTType`-based format detection (JPEG, PNG, unknown)
++- `WICompressPublicSurfaceTests` - default options, no-op passthrough, error mapping
++- `WICompressImageIOCoreTests` - write-path behavior on real fixtures: GPS strip
++  vs preserve, orientation baking, PNG alpha, gain-map drop in `.preserve`,
++  animated rejection, size-guard correctness
++- `WICompressDataCharacterizationTests` - auto-discovers `Resources/` images and
++  pins the format + display-dimension contract
++
++### Test Resources
++
++`Tests/WICompressTests/Resources/` is registered in `Package.swift` for real
++image assets. Load fixtures via `Bundle.module.url(forResource:withExtension:)`
++in tests.
+
+commit 631ba2b962ee5ae480d2298ae4c76adb36cc00d2
+Author: Author 1 [c8dd9b]
+Date:   2026-04-28 11:29:17 +0800
+
+    docs: add AGENTS.md for Codex guidance
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..7b7d3cf
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,53 @@
++# AGENTS.md
++
++This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
++
++## Project Overview
++
++WICompress is a lightweight iOS image compression library that supports JPEG, PNG, and HEIC formats using the Luban algorithm for intelligent compression. It's implemented as a Swift Package Manager library targeting iOS 14+.
++
++## Development Commands
++
++### Building
++```bash
++swift build
++```
++
++### Testing
++```bash
++swift test
++```
++
++### Package Resolution
++```bash
++swift package resolve
++```
++
++## Architecture
++
++The library consists of three main components:
++
++1. **WICompress.swift** - Main public API providing static methods for image compression
++   - `resizeImage(_:)` - Resizes images using Luban algorithm
++   - `compressImage(_:quality:formatData:)` - Compresses images with quality control
++
++2. **WIImageProcessor.swift** - Core image processing implementation
++   - Handles resize operations by ratio or target size
++   - Manages format-specific compression (JPEG, PNG, HEIC)
++   - Contains HEIC conversion using CGImageDestination
++
++3. **WIImageFormat.swift** - Image format detection and enumeration
++   - Automatically detects format from Data using UTType
++   - Supports JPEG, PNG, HEIF/HEIC, and unknown formats
++
++## Key Implementation Details
++
++- **Luban Algorithm**: Calculates optimal compression ratios based on aspect ratio and dimensions
++- **iOS-only**: Code is wrapped in `#if os(iOS)` conditionals
++- **HEIC Support**: Uses CGImageDestination for HEIC compression with quality control
++- **Format Detection**: Relies on UTType and CGImageSource for automatic format detection
++- **Error Handling**: Returns optional values (nil) when operations fail
++
++## Testing Framework
++
++Uses Swift Testing framework (not XCTest) - tests are located in `Tests/WICompressTests/`
+\ No newline at end of file

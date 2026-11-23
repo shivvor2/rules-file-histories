@@ -1,0 +1,877 @@
+commit d9de4344dc5b305af3dd1ef62a851cf53de07d88
+Author: Author 1 [c85438]
+Date:   2026-08-19 18:32:16 -0500
+
+    Log Dataset A ITGPT 128-ep vs DDCL on M-slot48
+    
+    ITGPT last [email] is 0.710 vs DDCL 0.680 on the same 81/9 split. DDC is still M-ddc-20ms, so the 3-way table is not ready yet.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2fc5f16..f040af7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,7 +8,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | **Research** (experiments, design, pipeline; log runs in EXPERIMENT_LOG) | [docs/research/README.md](docs/research/README.md) |
+ | **Paper draft / citations** (related work, BibTeX keys, claim ledger) | [docs/research/PAPER_LEDGER.md](docs/research/PAPER_LEDGER.md) · [paper.bib](docs/research/paper.bib) · [PAPER_OUTLINE.md](docs/research/PAPER_OUTLINE.md) |
+ | **DDC placement recreation** (Dataset A, `M-ddc-20ms`) | [configs/ddc/placement_fraxtil.json](configs/ddc/placement_fraxtil.json) · `scripts/train_ddc_placement.py` |
+-| **DDCL / ITGPT recreation** (then incremental claims) | [PAPER_LEDGER.md](docs/research/PAPER_LEDGER.md) · [configs/ddc/ddcl_placement_fraxtil.json](configs/ddc/ddcl_placement_fraxtil.json) · [configs/ddc/itgpt_placement_fraxtil_exp.json](configs/ddc/itgpt_placement_fraxtil_exp.json) · [configs/ddc/itgpt_placement_fraxtil_exp_128ep.json](configs/ddc/itgpt_placement_fraxtil_exp_128ep.json) · `scripts/train_ddcl_placement.py` · `scripts/train_itgpt_placement.py` |
++| **DDCL / ITGPT recreation** (then incremental claims) | [PAPER_LEDGER.md](docs/research/PAPER_LEDGER.md) · [configs/ddc/ddcl_placement_fraxtil.json](configs/ddc/ddcl_placement_fraxtil.json) · [configs/ddc/itgpt_placement_fraxtil_exp.json](configs/ddc/itgpt_placement_fraxtil_exp.json) · [configs/ddc/itgpt_placement_fraxtil_exp_128ep.json](configs/ddc/itgpt_placement_fraxtil_exp_128ep.json) · [configs/ddc/itgpt_placement_fraxtil_orig_128ep.json](configs/ddc/itgpt_placement_fraxtil_orig_128ep.json) · `scripts/train_ddcl_placement.py` · `scripts/train_itgpt_placement.py` |
+ | **Onset metrics** (`timing_match`, F1, gates) | [docs/research/ONSET_METRICS.md](docs/research/ONSET_METRICS.md) |
+ | **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **Scaling AR training** (how to add songs and keep numbers comparable) | [docs/research/AR_SCALING_LADDER.md](docs/research/AR_SCALING_LADDER.md) |
+
+commit 7790efa7d2340d71d4dbb95881ca5bf243d5d959
+Author: Author 1 [c85438]
+Date:   2026-08-19 13:34:18 -0500
+
+    Hold Dataset B ITGPT placement at 128-ep mixed-fp16
+    
+    fp32 paper-width training OOM'd on 8 GB, so mixed-fp16 is required. 128-ep last [email] is 0.735 vs null 0.390; stop there because val_loss already turned up after epoch 107.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index dc5c650..2fc5f16 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,7 +8,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | **Research** (experiments, design, pipeline; log runs in EXPERIMENT_LOG) | [docs/research/README.md](docs/research/README.md) |
+ | **Paper draft / citations** (related work, BibTeX keys, claim ledger) | [docs/research/PAPER_LEDGER.md](docs/research/PAPER_LEDGER.md) · [paper.bib](docs/research/paper.bib) · [PAPER_OUTLINE.md](docs/research/PAPER_OUTLINE.md) |
+ | **DDC placement recreation** (Dataset A, `M-ddc-20ms`) | [configs/ddc/placement_fraxtil.json](configs/ddc/placement_fraxtil.json) · `scripts/train_ddc_placement.py` |
+-| **DDCL / ITGPT recreation** (then incremental claims) | [PAPER_LEDGER.md](docs/research/PAPER_LEDGER.md) · [configs/ddc/ddcl_placement_fraxtil.json](configs/ddc/ddcl_placement_fraxtil.json) · [configs/ddc/itgpt_placement_fraxtil_exp.json](configs/ddc/itgpt_placement_fraxtil_exp.json) · `scripts/train_ddcl_placement.py` · `scripts/train_itgpt_placement.py` |
++| **DDCL / ITGPT recreation** (then incremental claims) | [PAPER_LEDGER.md](docs/research/PAPER_LEDGER.md) · [configs/ddc/ddcl_placement_fraxtil.json](configs/ddc/ddcl_placement_fraxtil.json) · [configs/ddc/itgpt_placement_fraxtil_exp.json](configs/ddc/itgpt_placement_fraxtil_exp.json) · [configs/ddc/itgpt_placement_fraxtil_exp_128ep.json](configs/ddc/itgpt_placement_fraxtil_exp_128ep.json) · `scripts/train_ddcl_placement.py` · `scripts/train_itgpt_placement.py` |
+ | **Onset metrics** (`timing_match`, F1, gates) | [docs/research/ONSET_METRICS.md](docs/research/ONSET_METRICS.md) |
+ | **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **Scaling AR training** (how to add songs and keep numbers comparable) | [docs/research/AR_SCALING_LADDER.md](docs/research/AR_SCALING_LADDER.md) |
+
+commit d5ecc24b17bcafd4e49ac3d7b51c6022399209fd
+Author: Author 1 [c85438]
+Date:   2026-08-19 02:24:52 -0500
+
+    Add ITGPT hierarchical placement on Dataset B
+    
+    Port onset.py as a Keras 48-slot model with M-slot48 eval, smoke and paper configs, and the 1-ep smoke numbers.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c07c5c4..dc5c650 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,7 +8,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | **Research** (experiments, design, pipeline; log runs in EXPERIMENT_LOG) | [docs/research/README.md](docs/research/README.md) |
+ | **Paper draft / citations** (related work, BibTeX keys, claim ledger) | [docs/research/PAPER_LEDGER.md](docs/research/PAPER_LEDGER.md) · [paper.bib](docs/research/paper.bib) · [PAPER_OUTLINE.md](docs/research/PAPER_OUTLINE.md) |
+ | **DDC placement recreation** (Dataset A, `M-ddc-20ms`) | [configs/ddc/placement_fraxtil.json](configs/ddc/placement_fraxtil.json) · `scripts/train_ddc_placement.py` |
+-| **DDCL / ITGPT recreation** (then incremental claims) | [PAPER_LEDGER.md](docs/research/PAPER_LEDGER.md) · [configs/ddc/ddcl_placement_fraxtil.json](configs/ddc/ddcl_placement_fraxtil.json) · `scripts/train_ddcl_placement.py` |
++| **DDCL / ITGPT recreation** (then incremental claims) | [PAPER_LEDGER.md](docs/research/PAPER_LEDGER.md) · [configs/ddc/ddcl_placement_fraxtil.json](configs/ddc/ddcl_placement_fraxtil.json) · [configs/ddc/itgpt_placement_fraxtil_exp.json](configs/ddc/itgpt_placement_fraxtil_exp.json) · `scripts/train_ddcl_placement.py` · `scripts/train_itgpt_placement.py` |
+ | **Onset metrics** (`timing_match`, F1, gates) | [docs/research/ONSET_METRICS.md](docs/research/ONSET_METRICS.md) |
+ | **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **Scaling AR training** (how to add songs and keep numbers comparable) | [docs/research/AR_SCALING_LADDER.md](docs/research/AR_SCALING_LADDER.md) |
+
+commit 16b28b4286e569b64406a81c4f2f1c9fc51fdff0
+Author: Author 1 [c85438]
+Date:   2026-08-16 23:16:48 -0500
+
+    Add DDCL ConvLSTM 48-slot placement on Dataset A
+    
+    Port O'Malley's beat-grid PRE and branched ConvLSTM as a cited baseline (omalley2025ddcl), with M-slot48 eval kept separate from M-ddc-20ms.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 44be1e5..c07c5c4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,6 +8,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | **Research** (experiments, design, pipeline; log runs in EXPERIMENT_LOG) | [docs/research/README.md](docs/research/README.md) |
+ | **Paper draft / citations** (related work, BibTeX keys, claim ledger) | [docs/research/PAPER_LEDGER.md](docs/research/PAPER_LEDGER.md) · [paper.bib](docs/research/paper.bib) · [PAPER_OUTLINE.md](docs/research/PAPER_OUTLINE.md) |
+ | **DDC placement recreation** (Dataset A, `M-ddc-20ms`) | [configs/ddc/placement_fraxtil.json](configs/ddc/placement_fraxtil.json) · `scripts/train_ddc_placement.py` |
++| **DDCL / ITGPT recreation** (then incremental claims) | [PAPER_LEDGER.md](docs/research/PAPER_LEDGER.md) · [configs/ddc/ddcl_placement_fraxtil.json](configs/ddc/ddcl_placement_fraxtil.json) · `scripts/train_ddcl_placement.py` |
+ | **Onset metrics** (`timing_match`, F1, gates) | [docs/research/ONSET_METRICS.md](docs/research/ONSET_METRICS.md) |
+ | **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **Scaling AR training** (how to add songs and keep numbers comparable) | [docs/research/AR_SCALING_LADDER.md](docs/research/AR_SCALING_LADDER.md) |
+
+commit 0e8bcf47722989814c963615a05369a47fc31d0c
+Author: Author 1 [c85438]
+Date:   2026-08-15 01:54:54 -0500
+
+    Add DDC C-LSTM step placement on original Fraxtil
+    
+    Recreate Donahue et al. placement (multi-scale log-mel, Hamming +/-20 ms F-score, C-LSTM) on Dataset A, and drop edit charts so the scoreboard is the paper 450 standard charts.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c8be99d..44be1e5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -7,6 +7,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | A **procedure** (train, overfit, WSL, log EXP/NOTE, debug playbooks) | [.cursor/skills/README.md](.cursor/skills/README.md) |
+ | **Research** (experiments, design, pipeline; log runs in EXPERIMENT_LOG) | [docs/research/README.md](docs/research/README.md) |
+ | **Paper draft / citations** (related work, BibTeX keys, claim ledger) | [docs/research/PAPER_LEDGER.md](docs/research/PAPER_LEDGER.md) · [paper.bib](docs/research/paper.bib) · [PAPER_OUTLINE.md](docs/research/PAPER_OUTLINE.md) |
++| **DDC placement recreation** (Dataset A, `M-ddc-20ms`) | [configs/ddc/placement_fraxtil.json](configs/ddc/placement_fraxtil.json) · `scripts/train_ddc_placement.py` |
+ | **Onset metrics** (`timing_match`, F1, gates) | [docs/research/ONSET_METRICS.md](docs/research/ONSET_METRICS.md) |
+ | **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **Scaling AR training** (how to add songs and keep numbers comparable) | [docs/research/AR_SCALING_LADDER.md](docs/research/AR_SCALING_LADDER.md) |
+
+commit 80ef012ab5360c2e27f9449077bc5c66725dc560
+Author: Author 1 [c85438]
+Date:   2026-08-15 00:20:41 -0500
+
+    Add a paper ledger and BibTeX catalog for citing prior art
+    
+    Research notes named DDC, DDCL, and ITGPT without citation keys. Track papers, claims, datasets, and metrics in PAPER_LEDGER.md plus paper.bib, and require a ledger row when a work is used as a baseline or method.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8849a59..c8be99d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,6 +6,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | --------------- | ----- |
+ | A **procedure** (train, overfit, WSL, log EXP/NOTE, debug playbooks) | [.cursor/skills/README.md](.cursor/skills/README.md) |
+ | **Research** (experiments, design, pipeline; log runs in EXPERIMENT_LOG) | [docs/research/README.md](docs/research/README.md) |
++| **Paper draft / citations** (related work, BibTeX keys, claim ledger) | [docs/research/PAPER_LEDGER.md](docs/research/PAPER_LEDGER.md) · [paper.bib](docs/research/paper.bib) · [PAPER_OUTLINE.md](docs/research/PAPER_OUTLINE.md) |
+ | **Onset metrics** (`timing_match`, F1, gates) | [docs/research/ONSET_METRICS.md](docs/research/ONSET_METRICS.md) |
+ | **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **Scaling AR training** (how to add songs and keep numbers comparable) | [docs/research/AR_SCALING_LADDER.md](docs/research/AR_SCALING_LADDER.md) |
+
+commit cf291dab0741d09b93c59e278baa2c17f03b7b51
+Author: Author 1 [c85438]
+Date:   2026-08-01 21:39:49 -0700
+
+    feat(agents): add whats-next orientation skill and status script.
+    
+    Introduce project_status.py for local git/GPU/manifest checks plus a compact Current phase block in EXPERIMENT_LOG. The whats-next skill merges strategic routing with machine state, defines an If-you-say-do-it execute contract, and routes from AGENTS.md.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index aa09e2c..8849a59 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -9,7 +9,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | **Onset metrics** (`timing_match`, F1, gates) | [docs/research/ONSET_METRICS.md](docs/research/ONSET_METRICS.md) |
+ | **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **Scaling AR training** (how to add songs and keep numbers comparable) | [docs/research/AR_SCALING_LADDER.md](docs/research/AR_SCALING_LADDER.md) |
+-| **What's next** (current phase) | [docs/research/EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase |
++| **What's next** / **what to do now** / orientation | [.cursor/skills/whats-next/SKILL.md](.cursor/skills/whats-next/SKILL.md) → [EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase |
+ | **Research autoresearch** (one-prompt goal + budget loop) | [.cursor/skills/autoresearch/SKILL.md](.cursor/skills/autoresearch/SKILL.md) |
+ | **AR tide overfit** (gate **PASS** — champion v8) | [EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase · champion: [configs/ar/tide_overfit.json](configs/ar/tide_overfit.json) |
+ | GPU training, WSL, overfit smoke tests | [.cursor/skills/wsl-gpu-stepcovnet/SKILL.md](.cursor/skills/wsl-gpu-stepcovnet/SKILL.md) |
+
+commit 91dcb88fc949b5468d8555a3e253b82465cf358c
+Author: Author 1 [c85438]
+Date:   2026-07-26 00:44:43 -0500
+
+    docs(research): add AR scaling ladder protocol with R0 and R1 results.
+    
+    Prior AR scale-up rungs were each scored on a different val set, so the apparent 10/50/200-song plateau was never a real finding. The ladder fixes one frozen val set, nests train sets, pins the source manifest, and selects checkpoints on F1 rather than val_loss; rungs R0 through R5 with configs for 10, 50, 200, and 300 train rows.
+    
+    R0: re-extracted tide MERT features are bit-identical to the known-good copy, eliminating feature drift as a cause of the 50t/50v rebuild gap, but the graduated v8 champion was overwritten on 2026-07-02 so the 634/634 bar is unverifiable from stored weights.
+    
+    R1: 10 train rows reach val Hungarian F1 0.178 at epoch 497 and are still climbing. The val_loss optimum at epoch 104 scores 0.0055, thirty-two times worse, which quantifies how badly earlier runs selected checkpoints.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 546cd4f..aa09e2c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,6 +8,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | **Research** (experiments, design, pipeline; log runs in EXPERIMENT_LOG) | [docs/research/README.md](docs/research/README.md) |
+ | **Onset metrics** (`timing_match`, F1, gates) | [docs/research/ONSET_METRICS.md](docs/research/ONSET_METRICS.md) |
+ | **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
++| **Scaling AR training** (how to add songs and keep numbers comparable) | [docs/research/AR_SCALING_LADDER.md](docs/research/AR_SCALING_LADDER.md) |
+ | **What's next** (current phase) | [docs/research/EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase |
+ | **Research autoresearch** (one-prompt goal + budget loop) | [.cursor/skills/autoresearch/SKILL.md](.cursor/skills/autoresearch/SKILL.md) |
+ | **AR tide overfit** (gate **PASS** — champion v8) | [EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase · champion: [configs/ar/tide_overfit.json](configs/ar/tide_overfit.json) |
+
+commit ef6e7f60e5c9525ad9eeef0d271fb04e2790fa4a
+Author: Author 1 [c85438]
+Date:   2026-07-03 14:34:36 -0500
+
+    docs: add TRAINING_DATA_SETUP guide for SMO downloads and final_data prep
+    
+    Document StepMania Online pack pages and direct download URLs for the three
+    raw bundles, plus preprocess, manifest, and MERT steps to recreate final_data.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7864fb7..546cd4f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -14,6 +14,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | GPU training, WSL, overfit smoke tests | [.cursor/skills/wsl-gpu-stepcovnet/SKILL.md](.cursor/skills/wsl-gpu-stepcovnet/SKILL.md) |
+ | Repo layout (`src/`, `scripts/`, `configs/`, data) | [docs/agents/project-layout.md](docs/agents/project-layout.md) |
+ | Dataset prep / `final_data` pipeline | [docs/research/DATASET_PREP_PIPELINE.md](docs/research/DATASET_PREP_PIPELINE.md) |
++| **Recreate training data** (SMO downloads → prep) | [docs/research/TRAINING_DATA_SETUP.md](docs/research/TRAINING_DATA_SETUP.md) |
+ | Pre-push validation (same as CI) | [pre_submit.py](pre_submit.py) · [`.github/workflows/pre-submit.yml`](.github/workflows/pre-submit.yml) |
+ | Steering correction — how the agent decides / promotes lessons | [.cursor/skills/steering-correction-promotion/SKILL.md](.cursor/skills/steering-correction-promotion/SKILL.md) |
+ | **Refresh agent brain** / **refresh all rules** — audit rules, skills, catalogs | [.cursor/skills/agent-brain-refresh/SKILL.md](.cursor/skills/agent-brain-refresh/SKILL.md) |
+
+commit 9bc821be1e11ec21816565b270753bf32efe48f8
+Author: Author 1 [c85438]
+Date:   2026-07-03 14:34:36 -0500
+
+    docs: add TRAINING_DATA_SETUP guide for SMO downloads and final_data prep
+    
+    Document StepMania Online pack pages and direct download URLs for the three
+    raw bundles, plus preprocess, manifest, and MERT steps to recreate final_data.
+    
+    Co-authored-by: Cursor
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7864fb7..546cd4f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -14,6 +14,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | GPU training, WSL, overfit smoke tests | [.cursor/skills/wsl-gpu-stepcovnet/SKILL.md](.cursor/skills/wsl-gpu-stepcovnet/SKILL.md) |
+ | Repo layout (`src/`, `scripts/`, `configs/`, data) | [docs/agents/project-layout.md](docs/agents/project-layout.md) |
+ | Dataset prep / `final_data` pipeline | [docs/research/DATASET_PREP_PIPELINE.md](docs/research/DATASET_PREP_PIPELINE.md) |
++| **Recreate training data** (SMO downloads → prep) | [docs/research/TRAINING_DATA_SETUP.md](docs/research/TRAINING_DATA_SETUP.md) |
+ | Pre-push validation (same as CI) | [pre_submit.py](pre_submit.py) · [`.github/workflows/pre-submit.yml`](.github/workflows/pre-submit.yml) |
+ | Steering correction — how the agent decides / promotes lessons | [.cursor/skills/steering-correction-promotion/SKILL.md](.cursor/skills/steering-correction-promotion/SKILL.md) |
+ | **Refresh agent brain** / **refresh all rules** — audit rules, skills, catalogs | [.cursor/skills/agent-brain-refresh/SKILL.md](.cursor/skills/agent-brain-refresh/SKILL.md) |
+
+commit fdbaa576399ad3ac9d771dcecd8c31ac8c7fd7a4
+Author: Author 1 [c85438]
+Date:   2026-06-30 23:43:35 -0700
+
+    Refresh docs: tide gate PASS, iter175 v8 champion, next 10-song smoke.
+    
+    Update EXPERIMENT_LOG current phase, EXP-20260630-01, design/checklist gates, iter log closure, and AGENTS routing.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1e7435b..7864fb7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -10,7 +10,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **What's next** (current phase) | [docs/research/EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase |
+ | **Research autoresearch** (one-prompt goal + budget loop) | [.cursor/skills/autoresearch/SKILL.md](.cursor/skills/autoresearch/SKILL.md) |
+-| **AR tide overfit overnight** (634/634 free-run) | [docs/agents/ar-tide-overnight-prompt.md](docs/agents/ar-tide-overnight-prompt.md) · profile: [autoresearch/profiles/ar-tide-overfit.md](.cursor/skills/autoresearch/profiles/ar-tide-overfit.md) |
++| **AR tide overfit** (gate **PASS** — champion v8) | [EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase · champion: [configs/ar/tide_overfit.json](configs/ar/tide_overfit.json) |
+ | GPU training, WSL, overfit smoke tests | [.cursor/skills/wsl-gpu-stepcovnet/SKILL.md](.cursor/skills/wsl-gpu-stepcovnet/SKILL.md) |
+ | Repo layout (`src/`, `scripts/`, `configs/`, data) | [docs/agents/project-layout.md](docs/agents/project-layout.md) |
+ | Dataset prep / `final_data` pipeline | [docs/research/DATASET_PREP_PIPELINE.md](docs/research/DATASET_PREP_PIPELINE.md) |
+
+commit 56be02662adc607f2ad1523dafae1c7ca88fc330
+Author: Author 1 [c85438]
+Date:   2026-06-30 09:46:46 -0700
+
+    Require autoresearch sessions to consume the full time budget.
+    
+    Documents budget discipline so agents replan until deadline or goal, not stop when a finite queue empties. Updates ar-tide profile, AGENTS commit cleanup note, and JRN-20260630-02.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5b29270..1e7435b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -36,6 +36,8 @@ North star: [PIPELINE_ARCHITECTURE.md](docs/research/PIPELINE_ARCHITECTURE.md).
+ 
+ `pre_submit.py --fast` is the same as `--skip-install --skip-tests --skip-nbmake`. Full `pre_submit.py` mirrors [`.github/workflows/pre-submit.yml`](.github/workflows/pre-submit.yml).
+ 
++**Agent commits:** Clean up the change set before `git commit` — review `git status` / `git diff`, drop unrelated or local-only files (e.g. iter `experiments.json`, `AR_TIDE_OVERFIT_ITER_LOG.md`, `logs/` unless explicitly requested), fix lint in staged code, keep docs in sync with the harness diff. Do not commit a messy working tree.
++
+ **When adding or changing CI/pre-submit tooling**, fix existing violations that tooling enforces *in the same change set* — do not land hooks or workflows on a still-red tree.
+ 
+ Optional hooks (once): `pre-commit install --install-hooks --hook-type pre-commit` — ruff on commit only. Pre-push full-suite hook stays disabled (too slow); run full `pre_submit.py` manually before push when it matters.
+
+commit b1f4003a69fe6d429dd0f69d7c1c418f77d054c7
+Author: Author 1 [c85438]
+Date:   2026-06-29 12:54:23 -0700
+
+    Generalize autoresearch skill with profiles and gotchas.
+    
+    Add autoresearch loop for any goal+budget; ar-tide-overfit and experiment-log profiles; redirect ar-tide-autoresearch stub; document common failure modes.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4c5474a..5b29270 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -9,7 +9,8 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | **Onset metrics** (`timing_match`, F1, gates) | [docs/research/ONSET_METRICS.md](docs/research/ONSET_METRICS.md) |
+ | **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **What's next** (current phase) | [docs/research/EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase |
+-| **AR tide overfit overnight loop** (634/634 free-run) | [docs/agents/ar-tide-overnight-prompt.md](docs/agents/ar-tide-overnight-prompt.md) · skill: [.cursor/skills/ar-tide-autoresearch/SKILL.md](.cursor/skills/ar-tide-autoresearch/SKILL.md) |
++| **Research autoresearch** (one-prompt goal + budget loop) | [.cursor/skills/autoresearch/SKILL.md](.cursor/skills/autoresearch/SKILL.md) |
++| **AR tide overfit overnight** (634/634 free-run) | [docs/agents/ar-tide-overnight-prompt.md](docs/agents/ar-tide-overnight-prompt.md) · profile: [autoresearch/profiles/ar-tide-overfit.md](.cursor/skills/autoresearch/profiles/ar-tide-overfit.md) |
+ | GPU training, WSL, overfit smoke tests | [.cursor/skills/wsl-gpu-stepcovnet/SKILL.md](.cursor/skills/wsl-gpu-stepcovnet/SKILL.md) |
+ | Repo layout (`src/`, `scripts/`, `configs/`, data) | [docs/agents/project-layout.md](docs/agents/project-layout.md) |
+ | Dataset prep / `final_data` pipeline | [docs/research/DATASET_PREP_PIPELINE.md](docs/research/DATASET_PREP_PIPELINE.md) |
+
+commit 7ff1149b04b3adfb4277ef34d6fd316b0344ae18
+Author: Author 1 [c85438]
+Date:   2026-06-29 12:48:38 -0700
+
+    Add ar-tide-autoresearch skill for agent-driven overnight research.
+    
+    Documents tiered hypotheses, anti-spam rules, and --once loop; routes AGENTS and overnight handoff away from planner-only --hours runs.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2742d4e..4c5474a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -9,7 +9,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | **Onset metrics** (`timing_match`, F1, gates) | [docs/research/ONSET_METRICS.md](docs/research/ONSET_METRICS.md) |
+ | **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **What's next** (current phase) | [docs/research/EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase |
+-| **AR tide overfit overnight loop** (634/634 free-run) | [docs/agents/ar-tide-overnight-prompt.md](docs/agents/ar-tide-overnight-prompt.md) |
++| **AR tide overfit overnight loop** (634/634 free-run) | [docs/agents/ar-tide-overnight-prompt.md](docs/agents/ar-tide-overnight-prompt.md) · skill: [.cursor/skills/ar-tide-autoresearch/SKILL.md](.cursor/skills/ar-tide-autoresearch/SKILL.md) |
+ | GPU training, WSL, overfit smoke tests | [.cursor/skills/wsl-gpu-stepcovnet/SKILL.md](.cursor/skills/wsl-gpu-stepcovnet/SKILL.md) |
+ | Repo layout (`src/`, `scripts/`, `configs/`, data) | [docs/agents/project-layout.md](docs/agents/project-layout.md) |
+ | Dataset prep / `final_data` pipeline | [docs/research/DATASET_PREP_PIPELINE.md](docs/research/DATASET_PREP_PIPELINE.md) |
+
+commit a43e59223bd3b4c1646b2681f55656a1318e33ed
+Author: Author 1 [c85438]
+Date:   2026-06-29 02:40:57 -0700
+
+    docs(agents): AR tide overnight handoff prompt and iteration harness
+    
+    Add scripts/ar_tide_iter for train/eval loops, show_status for gitignored logs, and close iteration session at 614/634 best with iter31 start.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b24f8e5..2742d4e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -9,6 +9,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | **Onset metrics** (`timing_match`, F1, gates) | [docs/research/ONSET_METRICS.md](docs/research/ONSET_METRICS.md) |
+ | **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **What's next** (current phase) | [docs/research/EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase |
++| **AR tide overfit overnight loop** (634/634 free-run) | [docs/agents/ar-tide-overnight-prompt.md](docs/agents/ar-tide-overnight-prompt.md) |
+ | GPU training, WSL, overfit smoke tests | [.cursor/skills/wsl-gpu-stepcovnet/SKILL.md](.cursor/skills/wsl-gpu-stepcovnet/SKILL.md) |
+ | Repo layout (`src/`, `scripts/`, `configs/`, data) | [docs/agents/project-layout.md](docs/agents/project-layout.md) |
+ | Dataset prep / `final_data` pipeline | [docs/research/DATASET_PREP_PIPELINE.md](docs/research/DATASET_PREP_PIPELINE.md) |
+
+commit 4ad537d5013e39bff5bc1f313a9b86da98145c7e
+Author: Author 1 [c85438]
+Date:   2026-06-28 18:18:47 -0700
+
+    Document onset timing_match metrics and cross-link from research index.
+    
+    Add ONSET_METRICS.md as the canonical reference for ordered match, gates, and Hungarian F1 aux; update pipeline and config docs to point at it.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 13654ce..b24f8e5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,6 +6,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | --------------- | ----- |
+ | A **procedure** (train, overfit, WSL, log EXP/NOTE, debug playbooks) | [.cursor/skills/README.md](.cursor/skills/README.md) |
+ | **Research** (experiments, design, pipeline; log runs in EXPERIMENT_LOG) | [docs/research/README.md](docs/research/README.md) |
++| **Onset metrics** (`timing_match`, F1, gates) | [docs/research/ONSET_METRICS.md](docs/research/ONSET_METRICS.md) |
+ | **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **What's next** (current phase) | [docs/research/EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase |
+ | GPU training, WSL, overfit smoke tests | [.cursor/skills/wsl-gpu-stepcovnet/SKILL.md](.cursor/skills/wsl-gpu-stepcovnet/SKILL.md) |
+
+commit bb959f94a7bc367144f12030bc01e835986c5a9e
+Author: Author 1 [c85438]
+Date:   2026-06-28 14:01:38 -0700
+
+    Clarify refresh all rules in agent-brain-refresh skill.
+    
+    Document that full refresh means re-reading every .mdc from disk, reconciling the whole brain, and allowing a clean no-edit outcome.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4b0bfd8..13654ce 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -13,7 +13,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | Dataset prep / `final_data` pipeline | [docs/research/DATASET_PREP_PIPELINE.md](docs/research/DATASET_PREP_PIPELINE.md) |
+ | Pre-push validation (same as CI) | [pre_submit.py](pre_submit.py) · [`.github/workflows/pre-submit.yml`](.github/workflows/pre-submit.yml) |
+ | Steering correction — how the agent decides / promotes lessons | [.cursor/skills/steering-correction-promotion/SKILL.md](.cursor/skills/steering-correction-promotion/SKILL.md) |
+-| **Refresh agent brain** — audit rules, skills, catalogs | [.cursor/skills/agent-brain-refresh/SKILL.md](.cursor/skills/agent-brain-refresh/SKILL.md) |
++| **Refresh agent brain** / **refresh all rules** — audit rules, skills, catalogs | [.cursor/skills/agent-brain-refresh/SKILL.md](.cursor/skills/agent-brain-refresh/SKILL.md) |
+ 
+ North star: [PIPELINE_ARCHITECTURE.md](docs/research/PIPELINE_ARCHITECTURE.md).
+ 
+
+commit 4225d37a3fc36404df38023486c4bec110456cb1
+Author: Author 1 [c85438]
+Date:   2026-06-28 12:46:57 -0700
+
+    Prefer scoped rules and skills over always-on context bloat.
+    
+    Merge console/temp guidance into scripts-execution.mdc, add steering-correction-promotion and agent-brain-refresh skills, slim AGENTS.md to a router with agent-brain catalog link, and ignore repo-root tmp_* scratch files.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index cba2e24..4b0bfd8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -12,22 +12,12 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | Repo layout (`src/`, `scripts/`, `configs/`, data) | [docs/agents/project-layout.md](docs/agents/project-layout.md) |
+ | Dataset prep / `final_data` pipeline | [docs/research/DATASET_PREP_PIPELINE.md](docs/research/DATASET_PREP_PIPELINE.md) |
+ | Pre-push validation (same as CI) | [pre_submit.py](pre_submit.py) · [`.github/workflows/pre-submit.yml`](.github/workflows/pre-submit.yml) |
++| Steering correction — how the agent decides / promotes lessons | [.cursor/skills/steering-correction-promotion/SKILL.md](.cursor/skills/steering-correction-promotion/SKILL.md) |
++| **Refresh agent brain** — audit rules, skills, catalogs | [.cursor/skills/agent-brain-refresh/SKILL.md](.cursor/skills/agent-brain-refresh/SKILL.md) |
+ 
+ North star: [PIPELINE_ARCHITECTURE.md](docs/research/PIPELINE_ARCHITECTURE.md).
+ 
+----
+-
+-## Always-on rules (`.cursor/rules/`)
+-
+-| Rule file | Topic |
+-| --------- | ----- |
+-| `agents-entry.mdc` | Route through this file; one index per task |
+-| `state-and-paths.mdc` | Refresh repo state; no machine-specific paths in tracked files |
+-| `python-environment.mdc` | CPU `python` (project venv) vs WSL GPU |
+-| `python-style.mdc` | Ruff (`ruff check .`, incl. `PLC0415` top-level imports), pydoclint, pyright |
+-| `python-tests.mdc` | Tests + coverage for code changes |
+-| `research-logging.mdc` | EXP/NOTE in `EXPERIMENT_LOG` / `DISCUSSION_NOTES`; paper outline optional |
+-| `long-running-console.mdc` | Training/long GPU jobs stream to visible terminal, not log-only |
++**Rules catalog** (always vs scoped — Cursor loads `alwaysApply` automatically): [docs/agents/agent-brain.md](docs/agents/agent-brain.md).
+ 
+ ---
+ 
+
+commit cf43ed51a3e6040ff9181fd7e0c63c7400efe5a3
+Author: Author 1 [c85438]
+Date:   2026-06-28 11:54:48 -0700
+
+    Add agent rules for visible training output and remember-this.
+    
+    Long-running GPU jobs must stream to the terminal as well as optional log files. Document the remember-this phrase as a trigger to persist conventions via journal entries and rules.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 08eee7c..cba2e24 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -27,6 +27,7 @@ North star: [PIPELINE_ARCHITECTURE.md](docs/research/PIPELINE_ARCHITECTURE.md).
+ | `python-style.mdc` | Ruff (`ruff check .`, incl. `PLC0415` top-level imports), pydoclint, pyright |
+ | `python-tests.mdc` | Tests + coverage for code changes |
+ | `research-logging.mdc` | EXP/NOTE in `EXPERIMENT_LOG` / `DISCUSSION_NOTES`; paper outline optional |
++| `long-running-console.mdc` | Training/long GPU jobs stream to visible terminal, not log-only |
+ 
+ ---
+ 
+
+commit be08a5db537b3de0378932d295cfdc92b17c7a40
+Author: Author 1 [c85438]
+Date:   2026-06-27 18:50:05 -0700
+
+    Fix AR attention masks and log gate-tide-overfit debug findings.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3440cf4..08eee7c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,7 +6,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | --------------- | ----- |
+ | A **procedure** (train, overfit, WSL, log EXP/NOTE, debug playbooks) | [.cursor/skills/README.md](.cursor/skills/README.md) |
+ | **Research** (experiments, design, pipeline; log runs in EXPERIMENT_LOG) | [docs/research/README.md](docs/research/README.md) |
+-| **AR onset design** (locked stack, gates; not implemented) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
++| **AR onset design** (locked stack, gates, debug notes) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **What's next** (current phase) | [docs/research/EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase |
+ | GPU training, WSL, overfit smoke tests | [.cursor/skills/wsl-gpu-stepcovnet/SKILL.md](.cursor/skills/wsl-gpu-stepcovnet/SKILL.md) |
+ | Repo layout (`src/`, `scripts/`, `configs/`, data) | [docs/agents/project-layout.md](docs/agents/project-layout.md) |
+
+commit d9cc47f5e18cb0ed2a38381d1d57c6329c90f5f4
+Author: Author 1 [c85438]
+Date:   2026-06-27 12:53:06 -0700
+
+    Add AR onset design doc and sync research routing docs.
+    
+    Capture locked autoregressive v1 stack, experiment gates, and slug registry; align EXPERIMENT_LOG, pipeline architecture, checklist, and agent entry points for dual-track dense vs AR work.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e7b1c67..3440cf4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,6 +6,7 @@ Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset p
+ | --------------- | ----- |
+ | A **procedure** (train, overfit, WSL, log EXP/NOTE, debug playbooks) | [.cursor/skills/README.md](.cursor/skills/README.md) |
+ | **Research** (experiments, design, pipeline; log runs in EXPERIMENT_LOG) | [docs/research/README.md](docs/research/README.md) |
++| **AR onset design** (locked stack, gates; not implemented) | [docs/research/AR_ONSET_DESIGN.md](docs/research/AR_ONSET_DESIGN.md) |
+ | **What's next** (current phase) | [docs/research/EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase |
+ | GPU training, WSL, overfit smoke tests | [.cursor/skills/wsl-gpu-stepcovnet/SKILL.md](.cursor/skills/wsl-gpu-stepcovnet/SKILL.md) |
+ | Repo layout (`src/`, `scripts/`, `configs/`, data) | [docs/agents/project-layout.md](docs/agents/project-layout.md) |
+
+commit 584cebc729545215a379897ff6c476339dec0d8e
+Author: Author 1 [c85438]
+Date:   2026-06-24 23:13:04 -0700
+
+    Update docs for final_data phase, portable commands, and README layout.
+    
+    Sync research and agent docs with P8/P9 completion and training_index_path wiring. Replace machine-specific venv paths with generic python, fix README structure to match git-tracked tree, and separate gitignored data/artifact dirs.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index aacfe31..e7b1c67 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -22,7 +22,7 @@ North star: [PIPELINE_ARCHITECTURE.md](docs/research/PIPELINE_ARCHITECTURE.md).
+ | --------- | ----- |
+ | `agents-entry.mdc` | Route through this file; one index per task |
+ | `state-and-paths.mdc` | Refresh repo state; no machine-specific paths in tracked files |
+-| `python-environment.mdc` | `venv\Scripts\python.exe` (CPU) vs WSL GPU venv |
++| `python-environment.mdc` | CPU `python` (project venv) vs WSL GPU |
+ | `python-style.mdc` | Ruff (`ruff check .`, incl. `PLC0415` top-level imports), pydoclint, pyright |
+ | `python-tests.mdc` | Tests + coverage for code changes |
+ | `research-logging.mdc` | EXP/NOTE in `EXPERIMENT_LOG` / `DISCUSSION_NOTES`; paper outline optional |
+@@ -36,8 +36,8 @@ North star: [PIPELINE_ARCHITECTURE.md](docs/research/PIPELINE_ARCHITECTURE.md).
+ | When | Command |
+ | ---- | ------- |
+ | **Every commit** (hook) | Ruff on staged files via `pre-commit` |
+-| **Quick local check** | `venv\Scripts\python.exe pre_submit.py --fast` (ruff only, ~seconds) |
+-| **Before push / PR** | `venv\Scripts\python.exe pre_submit.py --skip-install` (full CI mirror, ~30+ min) |
++| **Quick local check** | `python pre_submit.py --fast` (ruff only, ~seconds) |
++| **Before push / PR** | `python pre_submit.py --skip-install` (full CI mirror, ~30+ min) |
+ 
+ `pre_submit.py --fast` is the same as `--skip-install --skip-tests --skip-nbmake`. Full `pre_submit.py` mirrors [`.github/workflows/pre-submit.yml`](.github/workflows/pre-submit.yml).
+ 
+@@ -53,11 +53,8 @@ Optional hooks (once): `pre-commit install --install-hooks --hook-type pre-commi
+ 
+ | Kind | Pattern |
+ | ---- | ------- |
+-| Windows CPU | `venv\Scripts\python.exe` from repo root (clone anywhere) |
+-| WSL GPU | `"${STEPCOVNET_WSL_PYTHON:-$HOME/stepcovnet-venv-wsl/bin/python}"` after `source scripts/wsl_gpu_env.sh` — Linux `$HOME`, not a Windows user path |
+-| WSL venv override | `WSL_VENV` or `STEPCOVNET_WSL_PYTHON` |
++| CPU (pytest, lint, scripts) | `python` from repository root with project venv activated |
++| WSL GPU | `python` after `source scripts/wsl_gpu_env.sh` — override with `STEPCOVNET_WSL_PYTHON` or `WSL_VENV` |
+ | Data / artifacts | Repo-relative (`data/v2`, `data/final_data`, `models_wsl/`) |
+ 
+-GPU scripts on Windows auto-dispatch to WSL using the **current clone path** — never embed `/mnt/c/Users/...` or `C:\Users\...`.
+-
+-Scan tracked files: `git grep -E "C:\\\\Users|/mnt/c/Users/"` — expect no matches.
++GPU scripts on Windows auto-dispatch to WSL using the **current clone path** — do not commit machine-specific absolute paths (`C:\Users\...`, `/mnt/c/Users/...`).
+
+commit 40b3b28cec117468547d4c119753ddcd2559db7c
+Author: Author 1 [c85438]
+Date:   2026-06-22 10:01:32 -0700
+
+    Track agent routing docs and research notebook in repo.
+    
+    Add gitignore allowlists for docs/ and .cursor/ paths linked from AGENTS.md. Sync experiment log as authoritative run history, paper outline as optional draft, and dataset prep P8-next state.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 081d176..aacfe31 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,19 +1,22 @@
+ # StepCOVNet — agent entry
+ 
+-Open **one** index below. Do not load multiple.
++Open **one** index below. Do not load multiple. Specialized rows (e.g. dataset prep, what's next) are **alternatives** to the general research/skills index — not extra docs to load together.
+ 
+ | If the task is… | Index |
+ | --------------- | ----- |
+-| GPU training, WSL, overfit smoke tests | [.cursor/skills/wsl-gpu-stepcovnet/SKILL.md](.cursor/skills/wsl-gpu-stepcovnet/SKILL.md) (local) |
+-| Repo layout (`src/`, `scripts/`, `configs/`, data) | [docs/agents/project-layout.md](docs/agents/project-layout.md) (local) |
+-| Dataset prep / `final_data` pipeline | [docs/research/DATASET_PREP_PIPELINE.md](docs/research/DATASET_PREP_PIPELINE.md) (local) |
++| A **procedure** (train, overfit, WSL, log EXP/NOTE, debug playbooks) | [.cursor/skills/README.md](.cursor/skills/README.md) |
++| **Research** (experiments, design, pipeline; log runs in EXPERIMENT_LOG) | [docs/research/README.md](docs/research/README.md) |
++| **What's next** (current phase) | [docs/research/EXPERIMENT_LOG.md](docs/research/EXPERIMENT_LOG.md) § Current phase |
++| GPU training, WSL, overfit smoke tests | [.cursor/skills/wsl-gpu-stepcovnet/SKILL.md](.cursor/skills/wsl-gpu-stepcovnet/SKILL.md) |
++| Repo layout (`src/`, `scripts/`, `configs/`, data) | [docs/agents/project-layout.md](docs/agents/project-layout.md) |
++| Dataset prep / `final_data` pipeline | [docs/research/DATASET_PREP_PIPELINE.md](docs/research/DATASET_PREP_PIPELINE.md) |
+ | Pre-push validation (same as CI) | [pre_submit.py](pre_submit.py) · [`.github/workflows/pre-submit.yml`](.github/workflows/pre-submit.yml) |
+ 
+-`docs/` and `.cursor/` are gitignored but may exist locally — verify paths with `git ls-files` vs on-disk before linking from **tracked** files.
++North star: [PIPELINE_ARCHITECTURE.md](docs/research/PIPELINE_ARCHITECTURE.md).
+ 
+ ---
+ 
+-## Always-on rules (`.cursor/rules/`, local)
++## Always-on rules (`.cursor/rules/`)
+ 
+ | Rule file | Topic |
+ | --------- | ----- |
+@@ -22,7 +25,7 @@ Open **one** index below. Do not load multiple.
+ | `python-environment.mdc` | `venv\Scripts\python.exe` (CPU) vs WSL GPU venv |
+ | `python-style.mdc` | Ruff (`ruff check .`, incl. `PLC0415` top-level imports), pydoclint, pyright |
+ | `python-tests.mdc` | Tests + coverage for code changes |
+-| `research-logging.mdc` | EXP/NOTE logging under `docs/research/` |
++| `research-logging.mdc` | EXP/NOTE in `EXPERIMENT_LOG` / `DISCUSSION_NOTES`; paper outline optional |
+ 
+ ---
+ 
+
+commit 5810ee856303e108c4409e674cc82ffa91b66a3d
+Author: Author 1 [c85438]
+Date:   2026-06-22 00:57:12 -0700
+
+    Add final_data training loader (P9) and enforce top-level imports.
+    
+    P9: discover chart.json rows per chart_index, wire onset/dense parsers and
+    list_training_samples. Extract mel_onset to break ssl_features/datasets cycle.
+    
+    Import hygiene: move lazy imports to module top in pairing, datasets,
+    normalize, discovery, wsl_gpu; enable Ruff PLC0415 on src/.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2952995..081d176 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -20,7 +20,7 @@ Open **one** index below. Do not load multiple.
+ | `agents-entry.mdc` | Route through this file; one index per task |
+ | `state-and-paths.mdc` | Refresh repo state; no machine-specific paths in tracked files |
+ | `python-environment.mdc` | `venv\Scripts\python.exe` (CPU) vs WSL GPU venv |
+-| `python-style.mdc` | Ruff (`ruff check .`), pydoclint, pyright |
++| `python-style.mdc` | Ruff (`ruff check .`, incl. `PLC0415` top-level imports), pydoclint, pyright |
+ | `python-tests.mdc` | Tests + coverage for code changes |
+ | `research-logging.mdc` | EXP/NOTE logging under `docs/research/` |
+ 
+
+commit 9cab6f9f32c2c2d7eb18a7562e6482c730375e5b
+Author: Author 1 [c85438]
+Date:   2026-06-22 00:26:12 -0700
+
+    Add fast pre-submit mode and track portable WSL GPU scripts.
+    
+    Ruff-only --fast speeds daily checks; full pre_submit stays manual before push.
+    WSL helpers use wsl_common.sh so GPU setup works on any clone path.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2a0520f..2952995 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -28,20 +28,21 @@ Open **one** index below. Do not load multiple.
+ 
+ ## Before commit / push
+ 
+-**Gate:** Do not commit or push Python changes unless the same checks CI runs would pass locally. Never use `git push --no-verify` or `git commit --no-verify` to bypass hooks unless the user explicitly asks.
++**Gate:** Do not push Python changes unless CI would pass. Never use `--no-verify` to bypass hooks unless you explicitly ask.
+ 
+-From **repository root** (clone path arbitrary):
+-
+-```text
+-venv\Scripts\python.exe -m ruff check .
+-venv\Scripts\python.exe pre_submit.py
+-```
++| When | Command |
++| ---- | ------- |
++| **Every commit** (hook) | Ruff on staged files via `pre-commit` |
++| **Quick local check** | `venv\Scripts\python.exe pre_submit.py --fast` (ruff only, ~seconds) |
++| **Before push / PR** | `venv\Scripts\python.exe pre_submit.py --skip-install` (full CI mirror, ~30+ min) |
+ 
+-`pre_submit.py` mirrors [`.github/workflows/pre-submit.yml`](.github/workflows/pre-submit.yml): `ruff check .`, full `pytest`, `nbmake notebooks`.
++`pre_submit.py --fast` is the same as `--skip-install --skip-tests --skip-nbmake`. Full `pre_submit.py` mirrors [`.github/workflows/pre-submit.yml`](.github/workflows/pre-submit.yml).
+ 
+ **When adding or changing CI/pre-submit tooling**, fix existing violations that tooling enforces *in the same change set* — do not land hooks or workflows on a still-red tree.
+ 
+-Optional hooks (once): `pre-commit install --install-hooks --hook-type pre-commit` — ruff on commit only. Pre-push full-suite hook is disabled (too slow); run `pre_submit.py` manually before push when needed.
++Optional hooks (once): `pre-commit install --install-hooks --hook-type pre-commit` — ruff on commit only. Pre-push full-suite hook stays disabled (too slow); run full `pre_submit.py` manually before push when it matters.
++
++**WSL GPU:** `source scripts/wsl_gpu_env.sh` after `bash scripts/wsl_ensure_env.sh` — see tracked `scripts/wsl_*.sh`.
+ 
+ ---
+ 
+
+commit 354bd87e8239531812dea340ac41eb36c5559cc3
+Author: Author 1 [c85438]
+Date:   2026-06-21 22:45:51 -0700
+
+    Fix CI test deps and track portable wsl_gpu module.
+    
+    Add simfile to dev extras so dataset_prep tests collect on CI, check in wsl_gpu.py and tests, and disable the slow pre-push pre_submit hook (ruff-only on commit).
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 69799fd..2a0520f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -41,7 +41,7 @@ venv\Scripts\python.exe pre_submit.py
+ 
+ **When adding or changing CI/pre-submit tooling**, fix existing violations that tooling enforces *in the same change set* — do not land hooks or workflows on a still-red tree.
+ 
+-Optional hooks (once): `pre-commit install --install-hooks --hook-type pre-commit --hook-type pre-push` — pre-push runs the full `pre_submit.py` mirror; do not bypass it.
++Optional hooks (once): `pre-commit install --install-hooks --hook-type pre-commit` — ruff on commit only. Pre-push full-suite hook is disabled (too slow); run `pre_submit.py` manually before push when needed.
+ 
+ ---
+ 
+
+commit dadcd174f33df91c259aaca7ea1e2731fcf832fd
+Author: Author 1 [c85438]
+Date:   2026-06-21 19:42:53 -0700
+
+    Fix repo-wide Ruff PTH violations so CI pre-submit passes.
+    
+    Migrate os.path usage to pathlib across src, scripts, tests, and notebooks; coerce Path values at JSON and TensorFlow boundaries and update tests. Tighten AGENTS.md to require green ruff and pre_submit before commit.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c756458..69799fd 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -28,15 +28,20 @@ Open **one** index below. Do not load multiple.
+ 
+ ## Before commit / push
+ 
++**Gate:** Do not commit or push Python changes unless the same checks CI runs would pass locally. Never use `git push --no-verify` or `git commit --no-verify` to bypass hooks unless the user explicitly asks.
++
+ From **repository root** (clone path arbitrary):
+ 
+ ```text
++venv\Scripts\python.exe -m ruff check .
+ venv\Scripts\python.exe pre_submit.py
+ ```
+ 
+-Optional hooks (once): `pre-commit install --install-hooks --hook-type pre-commit --hook-type pre-push`
++`pre_submit.py` mirrors [`.github/workflows/pre-submit.yml`](.github/workflows/pre-submit.yml): `ruff check .`, full `pytest`, `nbmake notebooks`.
++
++**When adding or changing CI/pre-submit tooling**, fix existing violations that tooling enforces *in the same change set* — do not land hooks or workflows on a still-red tree.
+ 
+-CI workflow: [`.github/workflows/pre-submit.yml`](.github/workflows/pre-submit.yml) — `ruff check .`, full `pytest`, `nbmake notebooks`.
++Optional hooks (once): `pre-commit install --install-hooks --hook-type pre-commit --hook-type pre-push` — pre-push runs the full `pre_submit.py` mirror; do not bypass it.
+ 
+ ---
+ 
+
+commit 26f00e3d1300832d3c9f664e9adca4a08d0b048d
+Author: Author 1 [c85438]
+Date:   2026-06-21 15:58:37 -0700
+
+    Refresh AGENTS.md routing and portable path conventions.
+    
+    Replace stale rule links with current local paths, document pre_submit and repo-relative Windows/WSL executables, and drop broken docs/agents references from tracked routing.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3986edd..c756458 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,53 +1,54 @@
+-# StepCOVNet — agent entry point
++# StepCOVNet — agent entry
+ 
+-Read this file first. It routes you to topic context under `docs/agents/` — do not load everything at once.
++Open **one** index below. Do not load multiple.
+ 
+-**Living doc:** When the user establishes a new convention, work area, or routing need, update this table and add or extend a file under `docs/agents/`. Keep this file minimal (~routing only).
++| If the task is… | Index |
++| --------------- | ----- |
++| GPU training, WSL, overfit smoke tests | [.cursor/skills/wsl-gpu-stepcovnet/SKILL.md](.cursor/skills/wsl-gpu-stepcovnet/SKILL.md) (local) |
++| Repo layout (`src/`, `scripts/`, `configs/`, data) | [docs/agents/project-layout.md](docs/agents/project-layout.md) (local) |
++| Dataset prep / `final_data` pipeline | [docs/research/DATASET_PREP_PIPELINE.md](docs/research/DATASET_PREP_PIPELINE.md) (local) |
++| Pre-push validation (same as CI) | [pre_submit.py](pre_submit.py) · [`.github/workflows/pre-submit.yml`](.github/workflows/pre-submit.yml) |
+ 
+----
+-
+-## Quick routing
+-
+-| If the task involves… | Read first |
+-| --------------------- | ---------- |
+-| Matching playbook for tide overfit, ablations, WSL, logging, diagnostics | [docs/agents/skills-index.md](docs/agents/skills-index.md) |
+-| Agent mistakes, process improvements, skill gaps | [docs/agents/self-journal.md](docs/agents/self-journal.md) |
+-| What we're researching now, latest results, next steps | [docs/agents/current-focus.md](docs/agents/current-focus.md) |
+-| Experiments, discussion notes, paper, pipeline architecture | [docs/agents/research.md](docs/agents/research.md) |
+-| Training, overfit smoke tests, WSL GPU, configs | [docs/agents/training-gpu.md](docs/agents/training-gpu.md) |
+-| Python style, tests, imports, venv, docstrings | [docs/agents/code-conventions.md](docs/agents/code-conventions.md) |
+-| Repo layout (`src/`, `scripts/`, `configs/`, models) | [docs/agents/project-layout.md](docs/agents/project-layout.md) |
+-
+-Full index and extension guide: [docs/agents/README.md](docs/agents/README.md).
++`docs/` and `.cursor/` are gitignored but may exist locally — verify paths with `git ls-files` vs on-disk before linking from **tracked** files.
+ 
+ ---
+ 
+-## Always-on rules (Cursor)
+-
+-These apply in every session (`.cursor/rules/`, `alwaysApply: true`). Follow them; do not copy their full text here.
++## Always-on rules (`.cursor/rules/`, local)
+ 
+ | Rule file | Topic |
+ | --------- | ----- |
+-| `python-venv.mdc` | Use `venv\Scripts\python.exe` on Windows for CPU/pytest |
+-| `wsl-gpu.mdc` | GPU training via WSL + `~/stepcovnet-venv-wsl` |
+-| `research-notebook.mdc` | Log EXP/NOTE, timestamps, update paper outline |
+-| `tests-coverage.mdc` | Tests + coverage for code changes |
+-| `python-imports.mdc` | Module-level imports only |
+-| `python-docstrings.mdc` | Docstring conventions |
+-| `removed-features-no-backcompat.mdc` | No legacy/backcompat commentary |
++| `agents-entry.mdc` | Route through this file; one index per task |
++| `state-and-paths.mdc` | Refresh repo state; no machine-specific paths in tracked files |
++| `python-environment.mdc` | `venv\Scripts\python.exe` (CPU) vs WSL GPU venv |
++| `python-style.mdc` | Ruff (`ruff check .`), pydoclint, pyright |
++| `python-tests.mdc` | Tests + coverage for code changes |
++| `research-logging.mdc` | EXP/NOTE logging under `docs/research/` |
+ 
+ ---
+ 
+-## Session checklist (research / training work)
++## Before commit / push
+ 
+-0. **Skills** — check [skills-index.md](docs/agents/skills-index.md) for a matching playbook; read that skill before improvising.
+-1. **Route** — open the row from the table above that matches the task.
+-2. **Read** — load only the linked `docs/agents/*.md` and the specific research doc it points to (e.g. one EXP entry, not the whole log).
+-3. **Persist** — per `research-notebook.mdc`: log runs and insights; update `PAPER_OUTLINE.md` when findings land.
+-4. **Extend routing** — new recurring topic → new `docs/agents/<topic>.md` + row in this file.
++From **repository root** (clone path arbitrary):
++
++```text
++venv\Scripts\python.exe pre_submit.py
++```
++
++Optional hooks (once): `pre-commit install --install-hooks --hook-type pre-commit --hook-type pre-push`
++
++CI workflow: [`.github/workflows/pre-submit.yml`](.github/workflows/pre-submit.yml) — `ruff check .`, full `pytest`, `nbmake notebooks`.
+ 
+ ---
+ 
+-## North star
++## Path conventions (portable)
++
++| Kind | Pattern |
++| ---- | ------- |
++| Windows CPU | `venv\Scripts\python.exe` from repo root (clone anywhere) |
++| WSL GPU | `"${STEPCOVNET_WSL_PYTHON:-$HOME/stepcovnet-venv-wsl/bin/python}"` after `source scripts/wsl_gpu_env.sh` — Linux `$HOME`, not a Windows user path |
++| WSL venv override | `WSL_VENV` or `STEPCOVNET_WSL_PYTHON` |
++| Data / artifacts | Repo-relative (`data/v2`, `data/final_data`, `models_wsl/`) |
++
++GPU scripts on Windows auto-dispatch to WSL using the **current clone path** — never embed `/mnt/c/Users/...` or `C:\Users\...`.
+ 
+-Target system shape: [docs/research/PIPELINE_ARCHITECTURE.md](docs/research/PIPELINE_ARCHITECTURE.md) (audio → PRE → MODEL → POST → METRICS → training feedback). Structure code, tests, and experiments around swappable stages.
++Scan tracked files: `git grep -E "C:\\\\Users|/mnt/c/Users/"` — expect no matches.
+
+commit d11db275a57bea2076eb6120c7fccc958d7495f8
+Author: Author 1 [c85438]
+Date:   2026-06-13 21:03:38 -0700
+
+    Add research notebook, pipeline architecture docs, and agent routing
+    
+    Document onset/event research: experiment log, discussion notes, decisions checklist, paper outline, pipeline architecture (PRE/MODEL/POST/METRICS), and planning synthesis.
+    
+    Add AGENTS.md entry routing, docs/agents guides (current focus, layout, skills index, self-journal), and Cursor rules for research logging, imports, docstrings, and agent entry.
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..3986edd
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,53 @@
++# StepCOVNet — agent entry point
++
++Read this file first. It routes you to topic context under `docs/agents/` — do not load everything at once.
++
++**Living doc:** When the user establishes a new convention, work area, or routing need, update this table and add or extend a file under `docs/agents/`. Keep this file minimal (~routing only).
++
++---
++
++## Quick routing
++
++| If the task involves… | Read first |
++| --------------------- | ---------- |
++| Matching playbook for tide overfit, ablations, WSL, logging, diagnostics | [docs/agents/skills-index.md](docs/agents/skills-index.md) |
++| Agent mistakes, process improvements, skill gaps | [docs/agents/self-journal.md](docs/agents/self-journal.md) |
++| What we're researching now, latest results, next steps | [docs/agents/current-focus.md](docs/agents/current-focus.md) |
++| Experiments, discussion notes, paper, pipeline architecture | [docs/agents/research.md](docs/agents/research.md) |
++| Training, overfit smoke tests, WSL GPU, configs | [docs/agents/training-gpu.md](docs/agents/training-gpu.md) |
++| Python style, tests, imports, venv, docstrings | [docs/agents/code-conventions.md](docs/agents/code-conventions.md) |
++| Repo layout (`src/`, `scripts/`, `configs/`, models) | [docs/agents/project-layout.md](docs/agents/project-layout.md) |
++
++Full index and extension guide: [docs/agents/README.md](docs/agents/README.md).
++
++---
++
++## Always-on rules (Cursor)
++
++These apply in every session (`.cursor/rules/`, `alwaysApply: true`). Follow them; do not copy their full text here.
++
++| Rule file | Topic |
++| --------- | ----- |
++| `python-venv.mdc` | Use `venv\Scripts\python.exe` on Windows for CPU/pytest |
++| `wsl-gpu.mdc` | GPU training via WSL + `~/stepcovnet-venv-wsl` |
++| `research-notebook.mdc` | Log EXP/NOTE, timestamps, update paper outline |
++| `tests-coverage.mdc` | Tests + coverage for code changes |
++| `python-imports.mdc` | Module-level imports only |
++| `python-docstrings.mdc` | Docstring conventions |
++| `removed-features-no-backcompat.mdc` | No legacy/backcompat commentary |
++
++---
++
++## Session checklist (research / training work)
++
++0. **Skills** — check [skills-index.md](docs/agents/skills-index.md) for a matching playbook; read that skill before improvising.
++1. **Route** — open the row from the table above that matches the task.
++2. **Read** — load only the linked `docs/agents/*.md` and the specific research doc it points to (e.g. one EXP entry, not the whole log).
++3. **Persist** — per `research-notebook.mdc`: log runs and insights; update `PAPER_OUTLINE.md` when findings land.
++4. **Extend routing** — new recurring topic → new `docs/agents/<topic>.md` + row in this file.
++
++---
++
++## North star
++
++Target system shape: [docs/research/PIPELINE_ARCHITECTURE.md](docs/research/PIPELINE_ARCHITECTURE.md) (audio → PRE → MODEL → POST → METRICS → training feedback). Structure code, tests, and experiments around swappable stages.

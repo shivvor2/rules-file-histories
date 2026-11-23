@@ -1,0 +1,625 @@
+commit 21b0f98c8ca1e485a1b9c787c6213c0c0f99d7c8
+Author: Author 3 [ff53e0]
+Date:   2026-08-16 02:57:41 -0500
+
+    fix(upscale): honour target_height and refuse a collapsed scale (#102) (#109)
+    
+    Hosted upscale is a billed GPU door. The studio sends target_height: 1080
+    and no scale; the handler never read that key and collapsed scale to 2 or 4,
+    so a sized request returned 2x the source with ok:true. That is silent
+    wrong output we still charge for, and it only produced 1080 when the source
+    was exactly 540p.
+    
+    One function is now the sizing authority. target_height delivers that exact
+    height via the existing GPU interpolate. scale must be 2 or 4; anything
+    else is refused. An unsatisfiable height fails instead of substituting.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index de7ecc4..65c4449 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -34,16 +34,20 @@ do not freeze a single version here as current forever.
+ One typed in / one typed out, three dispatch modes (`handler(job)` branches on the input keys):
+ 
+ - **R2 finish-chain mode** (the endpoint reads/writes the shared bucket itself, no creds on the wire):
+-  `{ clip_key, output_key?, scale?, model? }`. Returns the new key as `clip_key` so the finish chain
+-  carries the upscaled clip downstream, with `applied:["upscale:<n>x"]`.
+-- **Presigned mode** (credentialless: the caller presigns R2): `{ video_url, output_url, output_key, scale?, model? }`.
++  `{ clip_key, output_key?, target_height?, scale?, model? }`. Returns the new key as `clip_key` so the
++  finish chain carries the upscaled clip downstream, with `applied:["upscale:<n>x"]` or
++  `applied:["upscale:<h>h"]` when a height was requested. Also reports `out_w` / `out_h`.
++- **Presigned mode** (credentialless: the caller presigns R2): `{ video_url, output_url, output_key, target_height?, scale?, model? }`.
+ - **Selftest:** `{ "selftest": true, "scale"? }` generates a real 720p24x3s clip, upscales it end to
+   end, and PROVES the result is GPU-bound: it reports the actual `encoder` + `nvenc_used`, the per-phase
+   wall-clock split (`phase_s`), sampled GPU/encoder util (`gpu_sample`), `peak_vram_mib`, and
+   `batch`/`fp16`. Doubles as the endpoint health check.
+ 
+-`scale` is `2` or `4` (the models are 4x native; a 2x is the 4x inference GPU-downscaled /2, no CPU
+-Lanczos). `model` is `realesr-animevideov3` (anime/fast, default) or `RealESRGAN_x4plus` (general).
++`target_height` is the studio contract (exact output height; 4x inference then GPU interpolate).
++`scale` is `2` or `4` only (the models are 4x native; a 2x is the 4x inference GPU-downscaled /2, no
++CPU Lanczos). A value that is not 2 or 4 is refused, never collapsed. An unsatisfiable height
++(beyond 4x, a downscale, a no-op, a long-edge cap that would change the request) is `ok: false`.
++`model` is `realesr-animevideov3` (anime/fast, default) or `RealESRGAN_x4plus` (general).
+ **A non-ok result is a soft-degrade signal** the module honors by passing the original clip through,
+ never a drop.
+ 
+
+commit de434885137595b08cd7f1b72319e5c2e5d75c66
+Author: Author 2 [4d6175]
+Date:   2026-08-07 11:31:10 -0500
+
+    ci(serve): publish the *-serve overlay to GHCR on every release tag (#91)
+    
+    Closes the build-side gap that made #88's fix unreachable by the boxes.
+    Nothing built a serve image here and nothing would have, so both live video
+    doors run HAND-BUILT local tags -- forbidden by our own rule that evidence must
+    be about a SHA, and unrollable by anyone but the operator who built them. The
+    selftest-forwarding fix merged in #90 therefore cannot reach a door until a
+    serve image exists and the doors are redeployed from it.
+    
+    build-image.yml now builds and pushes `<version>-serve`, `<major>.<minor>-serve`
+    and `sha-<short>-serve` from the SAME job as the release image, gated identically
+    (a bare merge to main smoke-builds and does not publish). Same job is not a
+    convenience: the overlay's FROM IS the release image, so the ordering is not
+    optional, the base is already in the local daemon (one thin layer instead of a
+    second tens-of-GB pull), and the published overlay and its base always come from
+    one source tree.
+    
+    PORTED FROM vivijure-audio-upscale#96, NOT COPIED, and the difference was
+    measured before writing any of it. That repo pins its CUDA base by TAG and so
+    needs plain `docker build` plus host prep; this one pins by DIGEST
+    (`FROM runpod/pytorch@sha256:263d4144...`), which is precisely why
+    build-push-action is correct here. Converting it to match the sibling would have
+    been the wrong reflex applied to a difference that is deliberate.
+    
+    So the release step keeps buildx and now states `load: true`, making "the
+    overlay's base is local" a CONTRACT rather than an accident of the default
+    driver. The overlay itself uses plain `docker build`, because it must resolve
+    its base from the LOCAL daemon and buildx would re-resolve the name against the
+    registry -- which on the smoke path does not exist yet, and on the tag path
+    could return a different image than the one this job just built.
+    
+    Two controls on the base, because that failure has no tell (the build succeeds
+    and the log is identical either way): the base must be one of the tags THIS job
+    built, matched whole-line, and it must already exist locally, or the step
+    refuses rather than letting docker pull a same-named image from the registry.
+    The derive step prints `derived N serve tags of M release tags` and floors on
+    it, so a zero is a harness failure and never a silent pass.
+    
+    `UPSCALE_IMAGE` loses its literal `:1.0.3` default (#89 item 2) -- two releases
+    behind `:1.0.5`, and the failure mode of a stale base is a door that WORKS,
+    which is the failure nobody investigates. Proved with a control pair on real
+    docker before shipping: no arg -> rc=1, `base name (${UPSCALE_IMAGE}) should not
+    be blank`, refused at parse before any pull; `--build-arg
+    UPSCALE_IMAGE=busybox:latest` -> rc=0, so the refusal is the missing arg and not
+    a malformed Dockerfile.
+    
+    SECURITY FIX, in the same file but NOT part of the bake, called out separately
+    so it can be rejected independently: the allowlist sync step passed
+    `${{ github.ref_name }}` INSIDE a `run:` block. A GitHub expression is
+    substituted into the shell source before bash parses it, so a tag name carrying
+    shell metacharacters would be executed in a step holding a privileged token. Now
+    passed via `env:` and validated against a SemVer pattern first, which is what
+    vivijure-audio-upscale already does.
+    
+    Docs: CLAUDE.md gains a serve-overlay section carrying the measured VRAM
+    behaviour that distinguishes this door from the speech one. This handler calls
+    `torch.cuda.empty_cache()` after upscale, so it returns to 192 MiB between jobs
+    with a transient 6392 MiB peak during one -- that peak is a property of the JOB,
+    not a resident footprint, and quoting it as one is how a co-residency budget
+    comes out 6x wrong. Also records that a default `{"selftest": true}` runs an R2
+    leg unless an explicit `model` is passed without `r2`.
+    
+    Refs #89, Refs #88, Refs skyphusion-labs/fleet-chezmoi#1592
+    
+    Files: .github/workflows/build-image.yml, Dockerfile.serve, CLAUDE.md, CHANGELOG.md
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4687146..de7ecc4 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -100,6 +100,45 @@ usable NVENC. **No `TORCH_CUDA_ARCH_LIST` to maintain here** (unlike the sibling
+ compiles from source, torch kernels come from the `runpod/pytorch` cu1281 base, so the image is
+ GPU-agnostic. GPU type is set on the endpoint, not in this repo.
+ 
++## Homelab serve overlay (the resident LOCAL_FINISH door)
++
++`Dockerfile.serve` + `serve.py` + `runpod_http_serve.py` layer a RunPod-compatible `/run` +
++`/status` HTTP server on the SAME base image the serverless worker ships, so the door runs resident
++on our own GPU boxes instead of paying a serverless cold start per job.
++
++- **Published, not hand-built.** `build-image.yml` publishes `<version>-serve`,
++  `<major>.<minor>-serve` and `sha-<short>-serve` alongside every release tag, from the same job,
++  with the base pinned to the release image that job just built. Evidence about a door has to be
++  evidence about a SHA; a locally-built tag cannot be re-pulled, re-verified or rolled back by
++  anyone else (#89 item 1). Before that bake existed, both live video doors ran hand-built local
++  tags.
++- **`UPSCALE_IMAGE` has no default** and a hand build must pass it. The old literal default drifted
++  two releases behind the current version, and its failure mode is a door that WORKS on a stale
++  base (#89 item 2). Docker refuses an empty `FROM` at parse time, before any pull. The resulting
++  `InvalidDefaultArgInFrom` warning is the intended shape, not a defect to "fix" back.
++- **Port 8012** by default (`PORT`); the speech door (`vivijure-audio-upscale`) is 8013, so both
++  can be resident on one card without a collision. Bind the published port to the VLAN address,
++  never `0.0.0.0`.
++- **`/health` is auth-free liveness only** and never touches the GPU, the model or the handler.
++  The deploy check that CAN fail is `POST /run {"selftest": true}`, which this overlay FORWARDS to
++  the handler (#88 -- it used to intercept it, which made the documented check structurally
++  incapable of failing). Use `/health` as the control that the door is reachable and the selftest
++  as the measurement.
++- **A default selftest also runs an R2 leg.** `_selftest` invokes `_selftest_r2` opportunistically
++  and skips it only when credentials are ABSENT, which on a door they are not. For a GPU check with
++  **zero bucket traffic**, pass an explicit model and no `r2` flag:
++  `{"selftest": true, "model": "realesr-animevideov3"}` -- with a `model` and without `r2`, the R2
++  leg is never called at all. Covered by a test asserting on a call recorder, so it stays true.
++
++**VRAM behaviour, measured on an RTX 4000 SFF Ada (20475 MiB) 2026-08-07.** Unlike the speech door,
++**this one gives its memory back**: `handler.py` calls `torch.cuda.empty_cache()` after upscale so
++the NVENC encoder (a separate CUDA context that cannot use torch's reserved pool) has room to
++initialise. Measured across a real job at 0.5s sampling: **192 MiB resident before, 6392 MiB at
++peak, 192 MiB after.** The peak is transient working memory proportional to frame size and batch,
++so it is a property of the JOB and not of the door -- do not quote it as a resident footprint. On a
++card shared with a resident speech door the concurrent peak was **18797 of 20475 MiB**, which is
++the number to check before co-tenanting anything else on that card.
++
+ ## Verifying changes
+ 
+ After any handler or Dockerfile change: build clean (the NVENC assert is a build-time fail-fast), then
+
+commit 1a806ee73276df047939024fb4dcaf6a45248328
+Author: Author 3 [ff53e0]
+Date:   2026-08-06 09:00:35 -0500
+
+    docs: pre-prod GPU test spend -- SecurePod or workersMin=1, restore 0 (#87)
+    
+    Author 3 [ff53e0] 2026-08-06: do not thrift pre-prod image proof. Use SecurePod or
+    serverless with active/min workers at 1; always restore workersMin to 0
+    when testing ends.
+    
+    Files: CLAUDE.md
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 49b2db8..4687146 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -103,9 +103,35 @@ GPU-agnostic. GPU type is set on the endpoint, not in this repo.
+ ## Verifying changes
+ 
+ After any handler or Dockerfile change: build clean (the NVENC assert is a build-time fail-fast), then
+-**SecurePod** `{"selftest": true}` on a real GPU and confirm `ok:true`, `nvenc_used:true`, and a
+-GPU-bound `gpu_sample` before cutting a release tag / repinning prod. Verify the **artifact**, not
+-only the pipeline. fp16 is effectively lossless here (PSNR ~66 dB vs fp32).
++run the **pre-prod GPU gate** below and confirm `ok:true`, `nvenc_used:true`, and a GPU-bound
++`gpu_sample` before cutting a release tag / repinning prod. Verify the **artifact**, not only the
++pipeline. fp16 is effectively lossless here (PSNR ~66 dB vs fp32).
++
++## Pre-prod GPU test spend (Author 3 [ff53e0], 2026-08-06) -- do not thrift here
++
++**Never hold back RunPod spend when proving an image before it is production-pinned.** A green bake is
++not a proven upscale. Pre-prod verification is **expected spend**, not an escalation. Community pods
++are not the gate. (This is the **video upscale** satellite image repo `vivijure-upscale`.)
++
++Pick **one** of these for the gate (either is fine; pick what fits the change):
++
++| Path | How | When |
++| --- | --- | --- |
++| **SecurePod** | Spin a SecurePod (or equivalent dedicated pod) on the candidate image; run `{"selftest": true}` (and a real short job if needed); verify the **artifact** (`ok:true`, `nvenc_used:true`, GPU-bound `gpu_sample`). | Prefer for isolated image proof without touching prod traffic. |
++| **Serverless endpoint** | Deploy/pin the candidate image on the upscale serverless endpoint, set **active workers (min idle / `workersMin`) to 1** so cold-start does not fake a hang or a false timeout, run the same selftest / short job, verify the artifact. | Prefer when the proof needs the real endpoint shape (env, network, R2). |
++
++### HARD: restore workers after serverless test
++
++If you raised the serverless endpoint's active / min workers **above 0** for testing, **bring it
++back to 0 when the test is done** (same session, before you walk away). Leaving `workersMin` /
++active workers at 1+ burns idle GPU money with no proof benefit. Max workers can stay at the
++prod pin; the restore rule is about the **floor that keeps a warm worker** (min/active = 0 in
++steady state unless Author 3 [ff53e0] ruled otherwise for prod capacity).
++
++Do **not** skip the restore because "we might test again tomorrow." Re-raise to 1 at the next
++test if needed. Document the before/after values in the PR or runlog when you change them.
++
++Never trust: CI green alone or bake green alone.
+ 
+ ## Source provenance
+ 
+@@ -131,6 +157,8 @@ Treat the image-extracted files as the source of truth they reconstruct.
+ - The FIRST command in any op is the member's own login shell: `sudo -u <member> bash -lc '<ops>'`
+   (loads their `$HOME`, their `~/dev/vivijure-upscale` clone, their gh / RunPod / R2 creds). Commits and
+   PRs land under the member's `skyphusion-<member>` identity, never Author 3 [ff53e0]'s.
++- **Pre-prod GPU proof spend is authorized** (SecurePod or serverless workersMin=1). Do not thrift
++  out of the proof. **Serverless min/active workers back to 0 when the test ends.**
+ - Operating memory for the vivijure family lives in the per-project memory under
+   `~/.claude/projects/-home-conrad-dev-vivijure/memory/` (`seg-vivijure-modules`); load it before acting.
+ - **HARD AUP line:** the CSAM bright line is absolute. Non-negotiable.
+
+commit 8ff183ddec43bc485473a79cfd3def2a125f7827
+Author: Author 3 [ff53e0]
+Date:   2026-08-06 00:02:02 -0500
+
+    ci: estate workflow standard (coverage, CodeQL, PR checks) (#86)
+    
+    * fix(ci): run adversarial audit on Dependabot PRs
+    
+    Remove the dependabot[bot] author skip so every same-repo PR to main
+    gets the K2.7 adversarial audit. Org Dependabot secrets now supply
+    ADVERSARIAL_AUDIT_CF_API_TOKEN (and CF_AIG_TOKEN). PR comment is
+    continue-on-error for Dependabot's read-only GITHUB_TOKEN.
+    
+    Files: .github/workflows/adversarial-audit.yml
+    
+    * ci: estate workflow standard (coverage, codeql, PR checks, deploy)
+    
+    - Rename coverage workflows to code-coverage.yml
+    - Unfilter pull_request (stacked PRs get checks)
+    - Drop standalone typecheck.yml when ci already typechecks
+    - Add CodeQL where missing (exclude vivijure hub, fleet-chezmoi,
+      crew-secrets, rockenhaus-litigation*)
+    - Separate tag-gated deploy.yml where deploy lived in ci (prism)
+    - Adversarial audit for prism-ios and prism-android
+    - CLAUDE.md release/tag doctrine where applicable
+    
+    Node versions left unchanged. No CodeQL/coverage on excluded repos.
+    
+    * ci: CodeQL python/actions only (no npm lockfile)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index de7ff51..49b2db8 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -141,3 +141,9 @@ Treat the image-extracted files as the source of truth they reconstruct.
+ Conventional Commits (`feat(scope):`, `fix(scope):`, `docs:`); body explains the why. SemVer-style
+ `0.MINOR.PATCH` while pre-1.0 (PATCH for fixes / backend tweaks, MINOR for features). A release is a
+ pushed `vMAJOR.MINOR.PATCH` git tag on `main` (CI publishes the matching immutable image tag).
++
++## Release / deploy
++
++**Tag-gated production deploy.** Merges to `main` run CI only; they do not ship production.
++Cut an annotated SemVer tag on `main` to release (`git tag -a vX.Y.Z -m "..." && git push origin vX.Y.Z`).
++Deploy workflows assert the tag commit is an ancestor of `origin/main`.
+
+commit d24bf8e9e159e45e8014e739995108ea5ddca93d
+Author: Author 3 [ff53e0]
+Date:   2026-08-04 20:46:22 -0500
+
+    docs: refresh CLAUDE.md for agents (#84)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f5e4727..de7ff51 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -13,27 +13,20 @@ BATCHES on the GPU (fp16) -> re-encode (NVENC), audio copied through when presen
+ roundtrip; the GPU is the bottleneck, not I/O. Finish-class: it raises the assembled film's resolution,
+ and is the natural partner that returns a MuseTalk-synced shot to delivery res.
+ 
+-This repo is the image + the RunPod handler; the studio-side `upscale` module worker (a thin CF Worker
+-behind the typed finish hook in `vivijure`) is what calls this endpoint. Image:
+-`ghcr.io/skyphusion-labs/vivijure-upscale` (the latest `v*` git tag is the immutable tag the
+-endpoint pins to; see the git tags).
++This repo is the image + the RunPod handler; the studio-side `upscale` module worker (thin module on
++`vivijure-cf` / `vivijure-local`, types from `vivijure-core`) is what calls this endpoint. Image:
++`ghcr.io/skyphusion-labs/vivijure-upscale`. Pin by versioned tag from git tags / GHCR (latest `v*`);
++do not freeze a single version here as current forever.
+ 
+-## The Vivijure constellation (the same map is in each repo)
++## The Vivijure constellation
+ 
+ ```
+-   friends + Slate (Discord)
++   vivijure-cf / vivijure-local  (panels; core: vivijure-core)
+             |
+             v
+-        slate  -->  vivijure (studio control plane / JSON API)
+-                        |
+-                        v
+-                  vivijure-backend (GPU render: keyframes -> i2v -> assemble)
+-                        |
+-            +-----------+-------------+-------------------+
+-            |           |             |                   |
+-   vivijure-musetalk  vivijure-   vivijure-audio-   vivijure-local-backend
+-   (lipsync module)   upscale     upscale           (self-host render path)
+-                      ^-- THIS REPO
++   vivijure-backend + finish satellites
++            |
++     musetalk | upscale (THIS) | audio-upscale | wan-train | local-12/16gb
+ ```
+ 
+ ## Handler contract (the job, `handler.py`)
+@@ -92,12 +85,11 @@ python -m py_compile handler.py
+ 1080p). See the README "Tunables" table.
+ 
+ **Release / deploy mechanics.** `.github/workflows/build-image.yml` builds + pushes to GHCR on a push to
+-`main` (touching the build inputs) as `:latest` + `:<sha>`; a pushed semver tag (`vMAJOR.MINOR.PATCH`)
+-ALSO publishes the matching bare `:MAJOR.MINOR.PATCH` (the immutable tag the endpoint pins to). PUBLIC repo, so CI runs on
+-GitHub-hosted `ubuntu-latest`. The RunPod endpoint's image tag, **GPU type, and R2 env are dashboard /
+-endpoint-config knobs** (RunPod's API does not honor them); **container-registry-auth IS now
+-MCP/API-manageable** (RunPod MCP `create-container-registry-auth` + attach via `containerRegistryAuthId`
+-on create/update-template, no dashboard step).
++`main` (touching the build inputs) as `:latest` + `:<sha>`; a pushed SemVer tag (`vMAJOR.MINOR.PATCH`)
++ALSO publishes the matching bare `:MAJOR.MINOR.PATCH` (pin prod to that immutable tag, not `:latest`
++alone). PUBLIC repo; CI on GitHub-hosted `ubuntu-latest`. Operator sets endpoint image tag, GPU type,
++and R2 env (**never freeze endpoint IDs here**). Registry-auth is MCP/API-manageable
++(`containerRegistryAuthId` on template).
+ 
+ ## RunPod GPU config
+ 
+@@ -111,8 +103,9 @@ GPU-agnostic. GPU type is set on the endpoint, not in this repo.
+ ## Verifying changes
+ 
+ After any handler or Dockerfile change: build clean (the NVENC assert is a build-time fail-fast), then
+-run `{"selftest": true}` on a real GPU and confirm `ok:true`, `nvenc_used:true`, and a GPU-bound
+-`gpu_sample` before cutting a release tag. fp16 is effectively lossless here (PSNR ~66 dB vs fp32).
++**SecurePod** `{"selftest": true}` on a real GPU and confirm `ok:true`, `nvenc_used:true`, and a
++GPU-bound `gpu_sample` before cutting a release tag / repinning prod. Verify the **artifact**, not
++only the pipeline. fp16 is effectively lossless here (PSNR ~66 dB vs fp32).
+ 
+ ## Source provenance
+ 
+@@ -140,7 +133,8 @@ Treat the image-extracted files as the source of truth they reconstruct.
+   PRs land under the member's `skyphusion-<member>` identity, never Author 3 [ff53e0]'s.
+ - Operating memory for the vivijure family lives in the per-project memory under
+   `~/.claude/projects/-home-conrad-dev-vivijure/memory/` (`seg-vivijure-modules`); load it before acting.
+-- **HARD AUP line:** the CSAM bright line is absolute (see the vivijure project memory). Non-negotiable.
++- **HARD AUP line:** the CSAM bright line is absolute. Non-negotiable.
++- **Ignore Cursor `AGENTS.md`.** No endpoint-ID freezes.
+ 
+ ## Commits & versioning
+ 
+
+commit c6f415e8b02b89a25a43177e4898d3c35875924d
+Author: Author 2 [4d6175]
+Date:   2026-07-11 17:04:09 +0200
+
+    docs: drop CHANGELOG.md ref (repo has none; releases are pushed v* tags only)
+    
+    This repo has no CHANGELOG.md; a release here is a pushed v* git tag (per the file own release
+    section). The earlier reword pointed at a nonexistent CHANGELOG.md, so trim it to the git tags only.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4fc773d..f5e4727 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -16,7 +16,7 @@ and is the natural partner that returns a MuseTalk-synced shot to delivery res.
+ This repo is the image + the RunPod handler; the studio-side `upscale` module worker (a thin CF Worker
+ behind the typed finish hook in `vivijure`) is what calls this endpoint. Image:
+ `ghcr.io/skyphusion-labs/vivijure-upscale` (the latest `v*` git tag is the immutable tag the
+-endpoint pins to; see CHANGELOG.md / the git tags).
++endpoint pins to; see the git tags).
+ 
+ ## The Vivijure constellation (the same map is in each repo)
+ 
+
+commit 513682b26af8492aa226e7ab4d4d4f0e14d0db37
+Author: Author 2 [4d6175]
+Date:   2026-07-11 17:01:43 +0200
+
+    fix(build): digest-pin base image; refresh CLAUDE.md branch/version drift (#27)
+    
+    The Dockerfile FROM was still the MUTABLE tag runpod/pytorch:1.0.2-cu1281-torch280-ubuntu2204,
+    the last unpinned build input flagged in #27. A rebuild from identical source on a later date could
+    resolve a different base, so the image was not byte-reproducible and provenance was defeated. Pin the
+    FROM to the base tag current manifest-list (multi-arch) digest
+    sha256:263d4144a3053f5125b04174e279d73b43768c5b798cd76c4871af7b737f0c84, keeping the human-readable
+    tag on a comment line just above (Dockerfile syntax has no inline comments). This matches the backend
+    digest-pinned-base posture. torch stays base-provided by design (requirements.txt does not pin it, per
+    its own header); requirements were already exact-pinned in v0.2.9 and are left as main has them.
+    
+    Doc-drift sweep (same PR): CLAUDE.md still said the default branch was master (it is main; no master
+    branch exists on the remote) and hard-coded "current release tag v0.2.6" (stale; reworded to "the
+    latest v* git tag" so it cannot go stale again, matching the vivijure core pattern). README + docs/
+    scanned; no other master/version staleness found.
+    
+    Verified: manifest-list digest resolved via the Docker Hub registry Docker-Content-Digest header
+    (content-type application/vnd.oci.image.index.v1+json confirms the LIST, not a per-arch manifest);
+    podman pull by digest succeeds; a full local podman build on the pinned FROM completes all 10 steps
+    green (the build-time h264_nvenc assert passed; dependabot-bumped pins install; torch base-provided).
+    
+    Closes #27
+    
+    Files: Dockerfile, CLAUDE.md
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 5e7a025..4fc773d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -2,7 +2,7 @@
+ 
+ Guidance for Claude Code (and the crew) working in this repo.
+ 
+-> Default branch is **`master`** (not `main`). Commit and push to `master`.
++> Default branch is **`main`**. Commit via PR (branch-protected, no direct pushes); CI must pass.
+ 
+ ## What this is
+ 
+@@ -15,8 +15,8 @@ and is the natural partner that returns a MuseTalk-synced shot to delivery res.
+ 
+ This repo is the image + the RunPod handler; the studio-side `upscale` module worker (a thin CF Worker
+ behind the typed finish hook in `vivijure`) is what calls this endpoint. Image:
+-`ghcr.io/skyphusion-labs/vivijure-upscale` (current release tag **v0.2.6**, the immutable tag the
+-endpoint pins to).
++`ghcr.io/skyphusion-labs/vivijure-upscale` (the latest `v*` git tag is the immutable tag the
++endpoint pins to; see CHANGELOG.md / the git tags).
+ 
+ ## The Vivijure constellation (the same map is in each repo)
+ 
+@@ -92,8 +92,8 @@ python -m py_compile handler.py
+ 1080p). See the README "Tunables" table.
+ 
+ **Release / deploy mechanics.** `.github/workflows/build-image.yml` builds + pushes to GHCR on a push to
+-`master` (touching the build inputs) as `:latest` + `:<sha>`; a pushed semver tag (`v0.2.6`) ALSO
+-publishes the bare `:0.2.6` (the immutable tag the endpoint pins to). PUBLIC repo, so CI runs on
++`main` (touching the build inputs) as `:latest` + `:<sha>`; a pushed semver tag (`vMAJOR.MINOR.PATCH`)
++ALSO publishes the matching bare `:MAJOR.MINOR.PATCH` (the immutable tag the endpoint pins to). PUBLIC repo, so CI runs on
+ GitHub-hosted `ubuntu-latest`. The RunPod endpoint's image tag, **GPU type, and R2 env are dashboard /
+ endpoint-config knobs** (RunPod's API does not honor them); **container-registry-auth IS now
+ MCP/API-manageable** (RunPod MCP `create-container-registry-auth` + attach via `containerRegistryAuthId`
+@@ -146,4 +146,4 @@ Treat the image-extracted files as the source of truth they reconstruct.
+ 
+ Conventional Commits (`feat(scope):`, `fix(scope):`, `docs:`); body explains the why. SemVer-style
+ `0.MINOR.PATCH` while pre-1.0 (PATCH for fixes / backend tweaks, MINOR for features). A release is a
+-pushed `vMAJOR.MINOR.PATCH` git tag on `master` (CI publishes the matching immutable image tag).
++pushed `vMAJOR.MINOR.PATCH` git tag on `main` (CI publishes the matching immutable image tag).
+
+commit 84df80b83e44dfa6fc906cae0290209e2d7c159c
+Author: Author 1 [326e36]
+Date:   2026-06-30 12:35:36 -0500
+
+    docs(claude): add CLAUDE.md for current operating state (#13)
+    
+    Captures the upscale GPU module: the three-mode handler contract, the GPU-bound-by-design invariants (batched fp16, GPU rescale, NVENC probe + honest libx264 fallback, output cap + wall-clock guards), no TORCH_CUDA_ARCH_LIST (GPU-agnostic base), the image-recovered source provenance, and the GHCR/RunPod release mechanics on master.
+    
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..5e7a025
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,149 @@
++# CLAUDE.md
++
++Guidance for Claude Code (and the crew) working in this repo.
++
++> Default branch is **`master`** (not `main`). Commit and push to `master`.
++
++## What this is
++
++**The GPU backend for Vivijure's `upscale` finish module (#191).** A single RunPod serverless image
++that upscales video with **Real-ESRGAN** run on PyTorch/CUDA via
++[spandrel](https://github.com/chaiNNer-org/spandrel): stream frames through ffmpeg pipes -> upscale in
++BATCHES on the GPU (fp16) -> re-encode (NVENC), audio copied through when present. No per-frame PNG disk
++roundtrip; the GPU is the bottleneck, not I/O. Finish-class: it raises the assembled film's resolution,
++and is the natural partner that returns a MuseTalk-synced shot to delivery res.
++
++This repo is the image + the RunPod handler; the studio-side `upscale` module worker (a thin CF Worker
++behind the typed finish hook in `vivijure`) is what calls this endpoint. Image:
++`ghcr.io/skyphusion-labs/vivijure-upscale` (current release tag **v0.2.6**, the immutable tag the
++endpoint pins to).
++
++## The Vivijure constellation (the same map is in each repo)
++
++```
++   friends + Slate (Discord)
++            |
++            v
++        slate  -->  vivijure (studio control plane / JSON API)
++                        |
++                        v
++                  vivijure-backend (GPU render: keyframes -> i2v -> assemble)
++                        |
++            +-----------+-------------+-------------------+
++            |           |             |                   |
++   vivijure-musetalk  vivijure-   vivijure-audio-   vivijure-local-backend
++   (lipsync module)   upscale     upscale           (self-host render path)
++                      ^-- THIS REPO
++```
++
++## Handler contract (the job, `handler.py`)
++
++One typed in / one typed out, three dispatch modes (`handler(job)` branches on the input keys):
++
++- **R2 finish-chain mode** (the endpoint reads/writes the shared bucket itself, no creds on the wire):
++  `{ clip_key, output_key?, scale?, model? }`. Returns the new key as `clip_key` so the finish chain
++  carries the upscaled clip downstream, with `applied:["upscale:<n>x"]`.
++- **Presigned mode** (credentialless: the caller presigns R2): `{ video_url, output_url, output_key, scale?, model? }`.
++- **Selftest:** `{ "selftest": true, "scale"? }` generates a real 720p24x3s clip, upscales it end to
++  end, and PROVES the result is GPU-bound: it reports the actual `encoder` + `nvenc_used`, the per-phase
++  wall-clock split (`phase_s`), sampled GPU/encoder util (`gpu_sample`), `peak_vram_mib`, and
++  `batch`/`fp16`. Doubles as the endpoint health check.
++
++`scale` is `2` or `4` (the models are 4x native; a 2x is the 4x inference GPU-downscaled /2, no CPU
++Lanczos). `model` is `realesr-animevideov3` (anime/fast, default) or `RealESRGAN_x4plus` (general).
++**A non-ok result is a soft-degrade signal** the module honors by passing the original clip through,
++never a drop.
++
++## GPU-bound by design (do not regress)
++
++The whole pipeline keeps the GPU fed and the CPU out of the hot path; these are load-bearing:
++- **No disk roundtrip; batched fp16.** Frames stream via ffmpeg `rawvideo` pipes; Real-ESRGAN runs on
++  BATCHES (`UPSCALE_BATCH`, default 16) in fp16 autocast (weights stay fp32, no `model.half()`). The
++  warm-worker model cache is `_MODELS`.
++- **GPU rescale + NVENC encode.** Final-size resize is a GPU `interpolate`; the re-encode uses
++  `h264_nvenc` when usable. NVENC is probed once per worker (listed AND a real test encode succeeds);
++  if not usable it falls back to bounded `libx264` and **reports which encoder ran** (`encoder`), so a
++  CPU fallback is never silent.
++- **Output cap + wall-clock guards.** Output long edge capped (`MAX_OUTPUT_LONG_EDGE`, default 3840 =
++  4K UHD); every ffmpeg phase has a hard `FFMPEG_TIMEOUT` (default 1200s) so a pathological clip
++  degrades instead of hanging to the RunPod execution-timeout.
++
++History: `:0.2.5` moved the encode off CPU `libx264` onto `h264_nvenc`; `:0.2.6` made the upscale loop
++GPU-bound by removing the per-frame PNG roundtrip and batching in fp16 (issue #7).
++
++## Commands
++
++This is a Python / RunPod image, NOT an npm package. There is no local test suite; verification is the
++build-time NVENC assert plus the GPU-gated selftest.
++
++```bash
++# Build the image locally (CI does this on push). The build FAILS if h264_nvenc is not compiled into ffmpeg.
++docker build -t vivijure-upscale:dev .
++
++# Lint the handler without a GPU.
++python -m py_compile handler.py
++
++# GPU verify: send {"selftest": true} on a pinned endpoint / live pod; assert ok:true AND nvenc_used:true.
++```
++
++**Tunables (endpoint env):** `MAX_OUTPUT_LONG_EDGE`, `FFMPEG_TIMEOUT`, `UPSCALE_BATCH`, `UPSCALE_TILE`,
++`UPSCALE_FP16`, plus the R2 creds (`R2_ENDPOINT_URL` / `R2_BUCKET` / `R2_ACCESS_KEY_ID` /
++`R2_SECRET_ACCESS_KEY`). Size `UPSCALE_BATCH` to the card's VRAM (B16 ~8.7 GiB at 720p, ~17 GiB at
++1080p). See the README "Tunables" table.
++
++**Release / deploy mechanics.** `.github/workflows/build-image.yml` builds + pushes to GHCR on a push to
++`master` (touching the build inputs) as `:latest` + `:<sha>`; a pushed semver tag (`v0.2.6`) ALSO
++publishes the bare `:0.2.6` (the immutable tag the endpoint pins to). PUBLIC repo, so CI runs on
++GitHub-hosted `ubuntu-latest`. The RunPod endpoint's image tag, **GPU type, and R2 env are dashboard /
++endpoint-config knobs** (RunPod's API does not honor them); **container-registry-auth IS now
++MCP/API-manageable** (RunPod MCP `create-container-registry-auth` + attach via `containerRegistryAuthId`
++on create/update-template, no dashboard step).
++
++## RunPod GPU config
++
++GPU-bound module, so the endpoint should pin a card with hardware NVENC and enough VRAM for the batch,
++NOT the cheapest card (GPU-rationing thesis: a faster card finishes in fewer billed seconds). Recommended:
++an Ada / Blackwell-Pro card with NVENC (L4 / L40S sm_89, or RTX PRO 6000 sm_120). Avoid cards without
++usable NVENC. **No `TORCH_CUDA_ARCH_LIST` to maintain here** (unlike the sibling musetalk image): nothing
++compiles from source, torch kernels come from the `runpod/pytorch` cu1281 base, so the image is
++GPU-agnostic. GPU type is set on the endpoint, not in this repo.
++
++## Verifying changes
++
++After any handler or Dockerfile change: build clean (the NVENC assert is a build-time fail-fast), then
++run `{"selftest": true}` on a real GPU and confirm `ok:true`, `nvenc_used:true`, and a GPU-bound
++`gpu_sample` before cutting a release tag. fp16 is effectively lossless here (PSNR ~66 dB vs fp32).
++
++## Source provenance
++
++`handler.py` + `requirements.txt` were RECOVERED verbatim from the published image
++`ghcr.io/skyphusion-labs/vivijure-upscale:0.2.2` (the original pod was terminated, never committed); the
++Dockerfile is reconstructed from `docker history` (functionally faithful, not byte-identical). The
++GPU-bound encode pipeline (NVENC, res cap, GPU rescale, wall-clock guards) was added on top in `:0.2.3`.
++Treat the image-extracted files as the source of truth they reconstruct.
++
++## Conventions
++
++- **No em-dashes (U+2014) or en-dashes (U+2013) anywhere.** Use commas, semicolons, parentheses, or `--`.
++- Handle / username is `skyphusion` across all services.
++- **A CPU fallback is never silent** (report `encoder`); **a degrade is never silent** (the #245 / #249
++  discipline): a non-ok result is the module's passthrough signal, never a drop, and never a fake tag.
++- Minimal deps; the engine choice (CUDA Real-ESRGAN via spandrel, NOT video2x/Vulkan -- RunPod has no
++  working Vulkan stack, proven 2026-06-20) is deliberate. Justify any new dependency.
++- Real-ESRGAN (BSD-3-Clause) + spandrel (MIT) + FFmpeg are listed in `THIRD_PARTY_NOTICES.md`; keep it
++  current.
++
++## Crew + identity
++
++- The FIRST command in any op is the member's own login shell: `sudo -u <member> bash -lc '<ops>'`
++  (loads their `$HOME`, their `~/dev/vivijure-upscale` clone, their gh / RunPod / R2 creds). Commits and
++  PRs land under the member's `skyphusion-<member>` identity, never Author 3 [ff53e0]'s.
++- Operating memory for the vivijure family lives in the per-project memory under
++  `~/.claude/projects/-home-conrad-dev-vivijure/memory/` (`seg-vivijure-modules`); load it before acting.
++- **HARD AUP line:** the CSAM bright line is absolute (see the vivijure project memory). Non-negotiable.
++
++## Commits & versioning
++
++Conventional Commits (`feat(scope):`, `fix(scope):`, `docs:`); body explains the why. SemVer-style
++`0.MINOR.PATCH` while pre-1.0 (PATCH for fixes / backend tweaks, MINOR for features). A release is a
++pushed `vMAJOR.MINOR.PATCH` git tag on `master` (CI publishes the matching immutable image tag).

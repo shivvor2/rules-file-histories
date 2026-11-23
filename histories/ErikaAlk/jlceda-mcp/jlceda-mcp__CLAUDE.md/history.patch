@@ -1,0 +1,1768 @@
+commit 575c6799d6f87ee83bb68e5801312523e7bdd845
+Author: Author 1 [112e2b]
+Date:   2026-09-30 08:44:32 +0800
+
+    移动、搬迁元件在 EDA 拒绝写入时报成功：改为 reset() 后 await 元件图元对象的 done() (#18)
+    
+    * reconnect-live 测试改为运行时现取空闲端口
+    
+    原来写死 18931。本机有别的程序占着这个端口时 broker 起不来（EADDRINUSE），
+    而且对方如果接受连接，「EDA 先起、端口上没有任何人」这一步的断言也不成立。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 导线线宽恒为 0：IPCB_PrimitiveLine 没有 getState_Width，要读 getState_LineWidth
+    
+    pcb_get_tracks 和 pcb_get_net_primitives 读线宽用的是 getState_Width()，
+    EDA 的导线图元没有这个方法，可选链调用返回 undefined，被 ?? 0 吞成 0。
+    已对照 EDA 安装目录 pro-api/0.3.4.b3076052/api-types.d.ts 核实 getter 列表。
+    
+    补了回归测试：模拟的导线行只带 IPCB_PrimitiveLine 的真实 getter，
+    断言两个命令返回的 width 等于 getState_LineWidth() 的值；修复前两处各自失败。
+    重新打包了 jlc-bridge.eext，需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 元件宽高恒为 0：IPCB_PrimitiveComponent 没有 getState_Width/Height，改取图元外框
+    
+    pcb_get_state 读元件尺寸用的是 getState_Width()/getState_Height()，
+    EDA 的器件图元没有这两个方法，可选链调用返回 undefined，被 ?? 0 吞成 0，
+    boardBounds 也就只剩元件中心点围成的框。已对照 EDA 安装目录
+    pro-api/0.3.4.b3076052/api-types.d.ts 核实 IPCB_PrimitiveComponent 的 getter 列表。
+    
+    现在宽高取自 pcb_Primitive.getPrimitivesBBox([primitiveId]) 的外框（mil），
+    boardBounds 按各元件外框的并集算；取不到外框时报错并写出位号。
+    在线 EDA 上用焊盘核对过：外框中心与图元坐标吻合，两者同为 mil。
+    
+    两份测试里元件 mock 去掉不存在的 getter，补上 pcb_Primitive；
+    新增回归测试按 IPCB_PrimitiveComponent 的真实 getter 构造元件，
+    修复前失败在「U1 的宽 0 !== 60」。重新打包了 jlc-bridge.eext，
+    需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 焊盘位号、所属元件、外形、孔径全读空：IPCB_PrimitivePad 没有这些 getter，改为从元件反查并读 getState_Pad/Hole
+    
+    pcb_get_pads 返回的 designator、parentPrimitiveId、shape 全是空串，没有孔径和焊盘尺寸，
+    按位号过滤一条都命中不了；pcb_get_net_primitives 里焊盘的 designator 也是空串。
+    读的 getState_Designator / ParentPrimitiveId / HoleDiameter / Shape 等方法焊盘图元上都不存在。
+    
+    - 位号和所属元件从 pcb_PrimitiveComponent.getAll() 的 getState_Pads() 反查。
+      那里的 primitiveId 只是后缀（pcb.js 序列化元件时 replace 掉了元件 ID），
+      焊盘完整 ID 是「元件 ID + 后缀」；一个都拼不上时直接报错
+    - 外形、尺寸、孔改读 getState_Pad() / getState_Hole()，补 padNumber、rotation
+    - 焊盘和元件的图元对象标成 IPCB_PrimitivePad / IPCB_PrimitiveComponent，
+      不存在的 getter 过不了类型检查
+    - 回归测试两条，测试数 44 → 46
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件的自动断线从不删线、丝印避让框读不存在的 getter：改用 getAllPinsByPrimitiveId 和图元外框
+    
+    relocateComponent 在 pcb_PrimitivePad.getAll() 的焊盘上读 getState_Designator /
+    getState_ParentPrimitiveId / getState_CenterX，IPCB_PrimitivePad 没有这些方法，
+    挑不出元件的焊盘，deletedTracks 恒为空。现在用 getAllPinsByPrimitiveId 拿元件焊盘，
+    只删同层（通孔焊盘各层都算）且端点落在焊盘中心 2 mil 内的走线，出错直接报错。
+    
+    silkscreen.ts 的焊盘避让备用框读不存在的 getState_Diameter / getState_PadDiameter，
+    读空后按 10 mil 见方判冲突。焊盘、过孔、丝印外框统一取 getPrimitivesBBox，取不到就报错；
+    丝印去掉恒为空的 parentPrimitiveId，只收顶层、底层丝印上的文本。
+    图元对象标成 IPCB_* 类型，补 3 条回归测试（共 49 项）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印工具看不到元件位号：丝印层上显示的元件属性一并纳入，挪动走 pcb_PrimitiveAttribute.modify
+    
+    pcb_PrimitiveString.getAll() 在 pcb.js 里按 !getParent() 过滤，只给不挂在元件上的文本，
+    位号、值这些元件属性图元不在里面，真机上摆了 11 个元件的板 pcb_get_silkscreens 返回 0 条。
+    现在从 pcb_PrimitiveAttribute.getAll() 取丝印层上显示出字的属性，条目带 kind、key、value、
+    parentPrimitiveId 和所属元件位号；外框取 getPrimitivesBBox，取不到就报错。
+    自动避让和 pcb_move_silkscreen 按图元种类分别走属性或文本的 modify，
+    pcb_move_silkscreen 找不到图元时直接报错。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件改用 EDA 的连接检查找连着焊盘的走线，圆弧、锁定、无网络焊盘一并处理
+    
+    按坐标凑「端点落在焊盘中心 2 mil 内」会漏删：真机板上通孔焊盘、晶振焊盘、
+    底层大焊盘的走线端点离中心 5 到几十 mil。现在用器件焊盘的 getConnectedPrimitives(false)，
+    删同网络的直线和圆弧走线，过孔、填充、别的网络的线不动；两个焊盘共用的线只删一次；
+    没有网络的焊盘也算；连着的走线有锁定的直接报错，一条不删、元件不动。
+    
+    丝印：外框校验四个值都是有限数；没有丝印时不去取焊盘、过孔外框。
+    补 3 条回归测试（共 52 项），README 更正「整版扫描」的错误说法。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印写回失败会被报成成功：改为 await 图元对象的 done()；缺位号直接报错
+    
+    api.js 里 pcb_PrimitiveString.modify / pcb_PrimitiveAttribute.modify 调 done() 时没有 await，
+    EDA 拒绝写入时抛的「对象参数不正确，无法应用到画布」没人接，modify 照样返回对象。
+    现在挪丝印时改完坐标直接 await 图元对象的 done()，写入失败抛到调用方；
+    类型包把 done() 当 @beta 裁掉了，照 EDA 安装目录的 api-types.d.ts 补在 eda-beta.d.ts。
+    属性所属元件没有位号时直接报错，不再拿空串顶上。
+    特性探测的 silkscreen.query 补上元件查询和 getPrimitivesBBox。
+    测试的图元对象补上写回用的方法，modify 照 api.js 实现成不等 done()。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件只删端点落在焊盘上的走线，横穿焊盘的同网络走线保留
+    
+    getConnectedPrimitives 按铜皮碰撞判定，会把从焊盘上横穿过去、两头连着别处的同网络走线也返回，
+    整条删掉会断开那条连接。现在只删端点落在焊盘外框内（放宽半个线宽）的直线和圆弧。
+    EDA 的连接检查本身只看同一网络（checkTrackPad 的 whetherCheckNet），去掉多余的网络比较。
+    primitiveBox 挪到 pcb-state.ts 共用。补圆弧锁定、NaN 外框、横穿走线、线头圆帽压焊盘的用例。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印写回前先 reset()：done() 发全部字段，旧对象会盖掉用户刚改的位号
+    
+    自动避让先查丝印，再查冲突、取外框、逐个打分，最后才写回；done() 把对象的全部字段写回画布，
+    用查询时的旧对象写回会把这段时间里用户改过的内容改回去。写回前先 reset() 读回画布现状，
+    图元已被删掉时 reset() 直接抛错。pcb_move_silkscreen 的 rotation 不是有限数时直接报错。
+    测试的画布改成每次 getAll 都造新对象，setState_* 在同步模式下照 api.js 顺手调 done()。
+    CLAUDE.md 更正：不 await done() 的是 14 个 PCB 图元类；类型包缺的是 reset()/done() 这些成员。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件先移动再删走线，移动失败时一条都不删
+    
+    pcb.js 的 component-modify 只改元件自己的位置和属性，不碰走线，
+    按移动前记下的 ID 照样删得到。焊盘外框改在连接查询之后取，拿到的是刷新过的外框。
+    README、注释写明外框比铜皮大时横穿走线仍可能被删。补「移动失败时一条都不删」用例（共 53 项）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 移动、搬迁元件在 EDA 拒绝写入时报成功：改为 reset() 后 await 元件图元对象的 done()
+    
+    api.js 里 pcb_PrimitiveComponent.modify 调 done() 时没有 await，EDA 拒绝写入时抛的
+    「对象参数不正确，无法应用到画布」没人接，pcb_move_component / pcb_relocate_component 照样报成功，
+    搬迁时元件没挪成，走线照删。现在取到元件图元对象后 toAsync()、reset() 读回画布现状，
+    按读回的状态判断锁定，改完坐标和角度再 await done()，写入失败直接抛到调用方。
+    没传 rotation 时保持画布上现在的角度；x/y/rotation 不是有限数时直接报错。
+    类型包 0.1.175 的 IPCB_PrimitiveComponent 已有 reset()/done()，eda-beta.d.ts 不用补。
+    CLAUDE.md 记下元件 reset() 读 BOM 标记和 otherProperty 的特点，更正「类型包里没有 reset()/done()」。
+    测试的元件对象改用 primitiveObject 造，modify 照 api.js 不等 done()，测试 63 项。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 元件写回前按属性表原值重设 BOM 标记：reset() 把 "no" 读成 true
+    
+    reset() 按 !!attrsMap['Add into BOM'] 读 BOM 标记，照这个值写回时 pcb.js 先把属性改成 "yes"、
+    再按 otherProperty 改回 "no"；元件挂着「Add into BOM」属性文字时改回这一步被 value setter 跳过，
+    不加入 BOM 的元件被改成加入 BOM。现在 reset() 之后按 otherProperty 里的原值重设 BOM 标记。
+    测试的元件对象照 api.js 区分 getAll()/reset() 的读法，角度照 Rr() 换算，reset() 遇到已删元件抛错；
+    补「不加入 BOM 的元件挪完仍然不加入 BOM」「搬迁途中元件被删掉」两条，-90° 返回 270°，测试 65 项。
+    更正「缺 x 时 EDA 什么都没改」：只是不改 x，y 照样写入。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 175d48e..50f81e5 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -194,9 +194,20 @@ EDA 安装目录 `resources/app/assets/pro-api/<版本>/api-types.d.ts` 写清
+ 
+ `api.js` 里 14 个 PCB 图元类（文本、属性、元件、导线、过孔等）的 `modify()` 调 `done()` 时没有 await：
+ EDA 拒绝写入时 `done()` 抛的「对象参数不正确，无法应用到画布」没人接，`modify()` 照样返回图元对象。
+-要让写入失败报出来，取到图元对象后先 `reset()` 读回画布现状，`setState_*` 之后 await 它的 `done()`
+-（见 `silkscreen.ts` 的 `writeMove()`）。`done()` 发的是对象的全部字段，不先 `reset()` 就会拿取对象时的旧值覆盖画布。
+-类型包里没有 `reset()` / `done()`，用到的声明照 EDA 安装目录的 `api-types.d.ts` 补在 `jlc-bridge/src/eda-beta.d.ts`。
++要让写入失败报出来，取到图元对象后先 `toAsync()`、再 `reset()` 读回画布现状，`setState_*` 之后 await 它的 `done()`
++（见 `silkscreen.ts` 的 `writeMove()`、`pcb-edit.ts` 的 `writeComponentMove()`）。`done()` 发的是对象的全部字段，不先 `reset()` 就会拿取对象时的旧值覆盖画布。
++`toAsync()` 要放在 `reset()` 前面：同步模式下 `reset()` 里每个 `setState_*` 都会调一次不 await 的 `done()`。
++类型包 0.1.175 里文本、属性两类图元没有 `reset()` / `done()`（元件、导线等有），这两类的声明照 EDA 安装目录的 `api-types.d.ts` 补在 `jlc-bridge/src/eda-beta.d.ts`。
++
++元件的 `reset()` 读回的对象和 `getAll()` 给的不一样：`otherProperty` 是完整的 `attrsMap`（`getAll()` 去掉了位号、名称、BOM 标记等 8 个标准键），
++BOM 标记按 `!!attrsMap['Add into BOM']` 算，值是 `"no"` 也读成 `true`。照这个值写回，`pcb.js` 的 `component-modify` 先把属性改成 `"yes"`，
++再按 `otherProperty` 改回 `"no"`；元件上挂着键为「Add into BOM」的属性图元时，改回这一步走属性文字的 value setter，
++它看到文字上的值没变就直接返回，`attrsMap` 停在 `"yes"`，不加入 BOM 的元件就被改成了加入 BOM。
++所以 `writeComponentMove()` 在 `reset()` 之后按 `otherProperty['Add into BOM'] === 'yes'` 重新设 BOM 标记。
++本机两个真实工程里三块 PCB 的元件都没挂这个属性图元：BOM 标记在器件上（`"yes"`），元件记录里只存改过的值（见过 `"no"`）。
++`done()` 不发封装和焊盘。
++
++元件 `get(单个 ID)` 查不到时返回 `undefined`；`reset()` 遇到已被删掉的元件时读空记录，抛 TypeError。
+ 
+ 文本、属性的 `x`、`y` 是对齐锚点，只有居中对齐（`getState_AlignMode()` 为 5）时才在外框中心。
+ `pcb.js` 的 TextModel 摆字时把字框按对齐方式放到锚点一侧，绕锚点转；底层上没勾镜像、顶层上勾了镜像的字
+@@ -222,4 +233,4 @@ EDA 拒绝写入时 `done()` 抛的「对象参数不正确，无法应用到画
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（64 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（70 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit 86dc1e9d36193ce2fd855cf54c44c9b4a42e23e9
+Author: Author 1 [112e2b]
+Date:   2026-09-30 08:40:45 +0800
+
+    重新导入改过代码的扩展后认不出旧链路状态：CODE_BUILD 加上构建时算出的代码哈希 (#17)
+    
+    * reconnect-live 测试改为运行时现取空闲端口
+    
+    原来写死 18931。本机有别的程序占着这个端口时 broker 起不来（EADDRINUSE），
+    而且对方如果接受连接，「EDA 先起、端口上没有任何人」这一步的断言也不成立。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 导线线宽恒为 0：IPCB_PrimitiveLine 没有 getState_Width，要读 getState_LineWidth
+    
+    pcb_get_tracks 和 pcb_get_net_primitives 读线宽用的是 getState_Width()，
+    EDA 的导线图元没有这个方法，可选链调用返回 undefined，被 ?? 0 吞成 0。
+    已对照 EDA 安装目录 pro-api/0.3.4.b3076052/api-types.d.ts 核实 getter 列表。
+    
+    补了回归测试：模拟的导线行只带 IPCB_PrimitiveLine 的真实 getter，
+    断言两个命令返回的 width 等于 getState_LineWidth() 的值；修复前两处各自失败。
+    重新打包了 jlc-bridge.eext，需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 元件宽高恒为 0：IPCB_PrimitiveComponent 没有 getState_Width/Height，改取图元外框
+    
+    pcb_get_state 读元件尺寸用的是 getState_Width()/getState_Height()，
+    EDA 的器件图元没有这两个方法，可选链调用返回 undefined，被 ?? 0 吞成 0，
+    boardBounds 也就只剩元件中心点围成的框。已对照 EDA 安装目录
+    pro-api/0.3.4.b3076052/api-types.d.ts 核实 IPCB_PrimitiveComponent 的 getter 列表。
+    
+    现在宽高取自 pcb_Primitive.getPrimitivesBBox([primitiveId]) 的外框（mil），
+    boardBounds 按各元件外框的并集算；取不到外框时报错并写出位号。
+    在线 EDA 上用焊盘核对过：外框中心与图元坐标吻合，两者同为 mil。
+    
+    两份测试里元件 mock 去掉不存在的 getter，补上 pcb_Primitive；
+    新增回归测试按 IPCB_PrimitiveComponent 的真实 getter 构造元件，
+    修复前失败在「U1 的宽 0 !== 60」。重新打包了 jlc-bridge.eext，
+    需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 焊盘位号、所属元件、外形、孔径全读空：IPCB_PrimitivePad 没有这些 getter，改为从元件反查并读 getState_Pad/Hole
+    
+    pcb_get_pads 返回的 designator、parentPrimitiveId、shape 全是空串，没有孔径和焊盘尺寸，
+    按位号过滤一条都命中不了；pcb_get_net_primitives 里焊盘的 designator 也是空串。
+    读的 getState_Designator / ParentPrimitiveId / HoleDiameter / Shape 等方法焊盘图元上都不存在。
+    
+    - 位号和所属元件从 pcb_PrimitiveComponent.getAll() 的 getState_Pads() 反查。
+      那里的 primitiveId 只是后缀（pcb.js 序列化元件时 replace 掉了元件 ID），
+      焊盘完整 ID 是「元件 ID + 后缀」；一个都拼不上时直接报错
+    - 外形、尺寸、孔改读 getState_Pad() / getState_Hole()，补 padNumber、rotation
+    - 焊盘和元件的图元对象标成 IPCB_PrimitivePad / IPCB_PrimitiveComponent，
+      不存在的 getter 过不了类型检查
+    - 回归测试两条，测试数 44 → 46
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件的自动断线从不删线、丝印避让框读不存在的 getter：改用 getAllPinsByPrimitiveId 和图元外框
+    
+    relocateComponent 在 pcb_PrimitivePad.getAll() 的焊盘上读 getState_Designator /
+    getState_ParentPrimitiveId / getState_CenterX，IPCB_PrimitivePad 没有这些方法，
+    挑不出元件的焊盘，deletedTracks 恒为空。现在用 getAllPinsByPrimitiveId 拿元件焊盘，
+    只删同层（通孔焊盘各层都算）且端点落在焊盘中心 2 mil 内的走线，出错直接报错。
+    
+    silkscreen.ts 的焊盘避让备用框读不存在的 getState_Diameter / getState_PadDiameter，
+    读空后按 10 mil 见方判冲突。焊盘、过孔、丝印外框统一取 getPrimitivesBBox，取不到就报错；
+    丝印去掉恒为空的 parentPrimitiveId，只收顶层、底层丝印上的文本。
+    图元对象标成 IPCB_* 类型，补 3 条回归测试（共 49 项）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印工具看不到元件位号：丝印层上显示的元件属性一并纳入，挪动走 pcb_PrimitiveAttribute.modify
+    
+    pcb_PrimitiveString.getAll() 在 pcb.js 里按 !getParent() 过滤，只给不挂在元件上的文本，
+    位号、值这些元件属性图元不在里面，真机上摆了 11 个元件的板 pcb_get_silkscreens 返回 0 条。
+    现在从 pcb_PrimitiveAttribute.getAll() 取丝印层上显示出字的属性，条目带 kind、key、value、
+    parentPrimitiveId 和所属元件位号；外框取 getPrimitivesBBox，取不到就报错。
+    自动避让和 pcb_move_silkscreen 按图元种类分别走属性或文本的 modify，
+    pcb_move_silkscreen 找不到图元时直接报错。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件改用 EDA 的连接检查找连着焊盘的走线，圆弧、锁定、无网络焊盘一并处理
+    
+    按坐标凑「端点落在焊盘中心 2 mil 内」会漏删：真机板上通孔焊盘、晶振焊盘、
+    底层大焊盘的走线端点离中心 5 到几十 mil。现在用器件焊盘的 getConnectedPrimitives(false)，
+    删同网络的直线和圆弧走线，过孔、填充、别的网络的线不动；两个焊盘共用的线只删一次；
+    没有网络的焊盘也算；连着的走线有锁定的直接报错，一条不删、元件不动。
+    
+    丝印：外框校验四个值都是有限数；没有丝印时不去取焊盘、过孔外框。
+    补 3 条回归测试（共 52 项），README 更正「整版扫描」的错误说法。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印写回失败会被报成成功：改为 await 图元对象的 done()；缺位号直接报错
+    
+    api.js 里 pcb_PrimitiveString.modify / pcb_PrimitiveAttribute.modify 调 done() 时没有 await，
+    EDA 拒绝写入时抛的「对象参数不正确，无法应用到画布」没人接，modify 照样返回对象。
+    现在挪丝印时改完坐标直接 await 图元对象的 done()，写入失败抛到调用方；
+    类型包把 done() 当 @beta 裁掉了，照 EDA 安装目录的 api-types.d.ts 补在 eda-beta.d.ts。
+    属性所属元件没有位号时直接报错，不再拿空串顶上。
+    特性探测的 silkscreen.query 补上元件查询和 getPrimitivesBBox。
+    测试的图元对象补上写回用的方法，modify 照 api.js 实现成不等 done()。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件只删端点落在焊盘上的走线，横穿焊盘的同网络走线保留
+    
+    getConnectedPrimitives 按铜皮碰撞判定，会把从焊盘上横穿过去、两头连着别处的同网络走线也返回，
+    整条删掉会断开那条连接。现在只删端点落在焊盘外框内（放宽半个线宽）的直线和圆弧。
+    EDA 的连接检查本身只看同一网络（checkTrackPad 的 whetherCheckNet），去掉多余的网络比较。
+    primitiveBox 挪到 pcb-state.ts 共用。补圆弧锁定、NaN 外框、横穿走线、线头圆帽压焊盘的用例。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印写回前先 reset()：done() 发全部字段，旧对象会盖掉用户刚改的位号
+    
+    自动避让先查丝印，再查冲突、取外框、逐个打分，最后才写回；done() 把对象的全部字段写回画布，
+    用查询时的旧对象写回会把这段时间里用户改过的内容改回去。写回前先 reset() 读回画布现状，
+    图元已被删掉时 reset() 直接抛错。pcb_move_silkscreen 的 rotation 不是有限数时直接报错。
+    测试的画布改成每次 getAll 都造新对象，setState_* 在同步模式下照 api.js 顺手调 done()。
+    CLAUDE.md 更正：不 await done() 的是 14 个 PCB 图元类；类型包缺的是 reset()/done() 这些成员。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件先移动再删走线，移动失败时一条都不删
+    
+    pcb.js 的 component-modify 只改元件自己的位置和属性，不碰走线，
+    按移动前记下的 ID 照样删得到。焊盘外框改在连接查询之后取，拿到的是刷新过的外框。
+    README、注释写明外框比铜皮大时横穿走线仍可能被删。补「移动失败时一条都不删」用例（共 53 项）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印自动避让把对齐锚点当外框中心：候选框改由真实外框绕锚点推出
+    
+    autoSilkscreen 原来用 translatedBox 以丝印的 x/y 为中心画框、换角度时交换宽高，
+    而 EDA 文本和元件属性的 x/y 是对齐锚点，字绕锚点转，冲突检测用的是 getPrimitivesBBox 的真实外框。
+    锚点不在外框中心时，原位没压焊盘的丝印会被挪走，挪完的位置在 EDA 里可能还压着焊盘。
+    
+    现在原位分数直接用真实外框；候选框把真实外框平移到新锚点，换角度时四个角绕锚点转过角度差取外接框。
+    旋转规则按 pcb.js 的 TextModel（getMatrix4、qE、Lc）核实：y 轴向上，逆时针为正，
+    底层没勾镜像、顶层勾了镜像的字 x 翻转，绕锚点转的方向相反。丝印条目新增 mirror。
+    删掉只被旧算法用到的 createBoxFromCenter / isVerticalAngle / normalizeAngle。
+    
+    测试的模拟 EDA 按 pcb.js 的公式现算文字外框、写回后重算，覆盖：锚点偏离外框中心、
+    顶层和底层各自勾不勾镜像、原角度不是 0、原地转不开要平移、先挪的丝印按新外框参与后面的避让。
+    CLAUDE.md 记下锚点和旋转规则，以及版本号不变时重新导入扩展后要点「立即重连」。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 重新导入改过代码的扩展后认不出旧链路状态：CODE_BUILD 加上构建时算出的代码哈希
+    
+    CODE_BUILD 只取 extension.json 的版本号。EDA 覆盖导入同 UUID 的扩展时先卸载旧的
+    （api.js 的 mw → $v：清掉 sys_Timer，摘掉监听再关 sys_WebSocket），再用新代码按 onStartupFinished 激活；
+    globalThis 上的 hub 还停在 online，版本号没变时新代码认不出，要等保活 ping 发送失败才重连。
+    
+    jlc-bridge/build/compile.js 替换 esbuild 命令行：先把 __CODE_HASH__ 定义成空串打包，
+    对产物取 SHA-256 前 12 位，再注入正式打包，CODE_BUILD 变成「版本号+代码哈希」。
+    固定 absWorkingDir，从哪个目录构建哈希都一样；watch 模式同样注入。
+    
+    tests/eda-sandbox.mjs 加上 EDA 导入时的两步：卸载旧扩展、换成新代码。
+    extension.test.mjs 加回归测试：同一份代码反复求值不重连；用 compile.js 打出改过一行的下一版，
+    导入后新代码立刻 hardReset、重新 register，新的 onMessage 能回 pong。
+    修复前这条测试红在「新代码应该认出 hub 是上一版留下的」。
+    
+    CLAUDE.md 的不变量 1 和「改了扩展」按 api.js 的导入流程改写；README 未发布补一条，
+    丝印锚点那条的生效说明改回和其他条目一致。测试 64 项。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 按真机验证改写重新导入的说明：扩展连着时 EDA 3.2.166 的覆盖导入会中断
+    
+    真机上用调试端口抓到：覆盖导入同 UUID 的扩展时，api.js 的 $v() 对扩展的每条
+    sys_WebSocket 连接调 WebSocket.close(undefined, 原因)，Chromium 报 InvalidAccessError
+    （关闭码 0 不合法），$v() 中断，新包没写进 IndexedDB，JLC MCP 菜单消失，只能重启 EDA。
+    卸载、停用扩展走同一个 $v()。
+    
+    先「暂停桥接」再导入、导入后「恢复桥接」，连续三次都成功：
+    0.2.0 → 0.2.0+851a2455ca4d → 0.2.0+00d6bc8f7563（只改一行）→ 0.2.0+851a2455ca4d，
+    运行日志都记下了「检测到扩展代码已更新」，恢复后链路由新代码接管。
+    示例工程 PCB 上 npm run live 5 项通过，元件宽高、线宽、焊盘位号过滤、丝印属性条目都读得出来。
+    
+    CLAUDE.md 不变量 1、「改了扩展」、环境坑（导入没反应、多窗口、调试端口、UI 自动化）按真机结果改写；
+    README 快速开始和常见情况补上更新扩展的步骤，未发布那条改成真机结论；
+    link.ts、测试和沙箱的注释去掉「卸载后 hub 停在 online」的说法。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 9a097ef..175d48e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -42,8 +42,17 @@ Claude Code ⇄(stdio) mcp-server ⇄(ws://127.0.0.1:18800/ws/bridge) JLC MCP 
+ 所以：**所有跨调用的状态一律挂在 `hub.ts` 的 `globalThis.__JLC_BRIDGE_HUB_V2__` 上**，
+ 每个导出函数第一件事都是 `boot()`（幂等）。别写 `let connected = false` 这种。
+ 
+-装了新版扩展之后，还活着的 `onMessage` 闭包是**上一版代码**的。
+-`link.ts` 靠 `hub.codeBuild !== CODE_BUILD` 发现这件事并推倒重连，让新代码接管。别删。
++在扩展管理器里覆盖导入同 UUID 的扩展时，EDA 先卸载旧的那份（`api.js` 的 `mw()` → `$v()`），再写入新包、加载新代码，
++已登录时紧接着按 `onStartupFinished` 激活（`dw()` → `Ig()`）。`$v()` 依次删菜单、清掉这个扩展的 `sys_Timer`，
++再对它的每条 `sys_WebSocket` 连接摘掉 message / open 监听、调 `WebSocket.close(undefined, 原因)`。
++3.2.166（`pro-api` 0.3.4.b3076052）里这一调用会被 Chromium 拒绝（`InvalidAccessError`，关闭码 0 不合法），`$v()` 在这里中断：
++新包没写进去，JLC MCP 菜单没了，旧扩展停在卸载了一半的状态，只能重启 EDA。卸载、停用扩展走的也是 `$v()`，一样会失败。
++所以**扩展连着的时候不能覆盖导入**：先点「暂停桥接」（`pause()` → `hardReset()` 用不带参数的 `close()` 把连接从 EDA 的连接表里摘掉），
++导入之后再点「恢复桥接」。这个顺序 2026-09-29 在真机上连续导入三次都成功，报错也是那天用调试端口抓到的（见「想看扩展里发生了什么」）。
++
++`globalThis` 上的 hub 不归 EDA 管，导入前后是同一份，新代码拿到的是上一版留下的状态。
++`link.ts` 靠 `hub.codeBuild !== CODE_BUILD` 发现这件事，推倒重连，并在运行日志里记一条「检测到扩展代码已更新（旧 → 新）」。别删。
++`CODE_BUILD` 是「版本号+代码哈希」，哈希由 `jlc-bridge/build/compile.js` 在构建时对打包产物取 SHA-256 注入，改了代码、版本号不动也会变。
+ 
+ ## ⚠ 不变量 2：`sys_WebSocket` 没有 close / error 回调
+ 
+@@ -123,28 +132,41 @@ eval Function fetch alert WebSocket XMLHttpRequest BroadcastChannel Worker …
+ 换算：`logical_x = 2560 + (physical_x - 2560) / 1.6`，`logical_y = physical_y / 1.6`。
+ 验证办法：`SetCursorPos` 之后用另一个 DPI 感知的工具读回光标位置对一下。
+ 
++顶部菜单栏和 JLC MCP 菜单里的项在 UI Automation 树里是 `Text` 元素，不算可交互控件：按名称找到元素，点它外框的中心。
++导入时的文件对话框：先把 `.eext` 的完整路径放进剪贴板，点「文件名」框，Ctrl+A、Ctrl+V，再点「打开」。
++
+ ### EDA 菜单栏会溢出
+ 
+ 窗口不够宽时扩展菜单会被收进菜单栏最右边那个 `˅` 里，
+ 所以「顶部菜单没看到 JLC MCP」不一定是扩展没装。
+ 
+-### EDA 扩展管理器可能整个卡住
++### 扩展管理器里导入、卸载没反应
++
++先看扩展是不是连着：连着的时候覆盖导入、卸载、停用都会在 `$v()` 里报错中断（见不变量 1），界面上没有任何提示。
++按「暂停桥接 → 导入 → 恢复桥接」来；已经点过导入、JLC MCP 菜单没了的，重启 EDA 之后再按这个顺序来。
++
++还有一种是 EDA 自己卡住：2026-09-29 连续导入几次之后，EDA 内部的 RPC（`/pro-mgr/api/other/getEditorVersion`、
++`/pro-mgr/api/project/get` 等）开始超时，JLC MCP 菜单点了不展开。重启 EDA 即可。
++
++判断导入有没有写进去：看 `%LOCALAPPDATA%\LCEDA-Pro\cache.x64.3\IndexedDB\https_pro.lceda.cn_0.indexeddb.blob\1\00\`
++里最新几个文件的时间戳和大小，真的装进去了会多出几个和 `jlc-bridge/dist/index.js` 一样大的文件。
+ 
+-2026-08-04 遇到过：扩展管理器的**导入和卸载都毫无反应**，
+-导入新包没反应，导入**已知能装的旧包**也没反应，卸载点了「确认」也没反应
+-（`取消` 有反应，说明点击本身是到位的），同时工程「自动备份失败」。
+-这是 EDA 那个会话的持久化子系统卡住了，不是包的问题。**重启 EDA 即可。**
++### 开了几个工程窗口时，命令只发给其中一个
+ 
+-判断办法：看 `%LOCALAPPDATA%\LCEDA-Pro\cache.x64.3\IndexedDB\https_pro.lceda.cn_0.indexeddb.blob\1\00\`
+-里那几个文件的时间戳，真的装进去了这些文件会更新。
++每个 EDA 窗口各跑一份扩展、各连一次 broker，broker 只把命令发给其中一个窗口。
++`npm run live` 读不到 PCB、`pcb_get_state` 报 `Cannot read properties of null (reading 'map')` 时，先看 PCB 是不是开在另一个窗口里。
+ 
+ ### 想看扩展里发生了什么
+ 
+-EDA 不给 console。三条路：
++EDA 界面上没有 console。四条路：
+ 
+ 1. 菜单「查看运行日志」，`hub.logs` 环形缓冲，最近 200 条
+ 2. `npm test` 的 `tests/extension.test.mjs`，把真实产物装进复刻的沙箱跑，能打断点
+ 3. `npm run live`，对着真 EDA 跑完整链路
++4. 带调试端口启动 EDA：`lceda-pro.exe --remote-debugging-port=9229 --remote-debugging-address=127.0.0.1`，
++   再用 Chrome 调试协议连 `http://127.0.0.1:9229/json/list` 里的页面。`api.js` 抛的错看得到，
++   `globalThis.__JLC_BRIDGE_HUB_V2__` 也能直接读；每个 EDA 窗口是一个单独的页面，各有一份 hub。
++   查完正常重启一次 EDA，把端口关掉
+ 
+ ### 图元 getter 以 `api-types.d.ts` 为准，焊盘 ID 是「元件 ID + 后缀」
+ 
+@@ -187,10 +209,9 @@ EDA 拒绝写入时 `done()` 抛的「对象参数不正确，无法应用到画
+ 
+ ## 常见任务
+ 
+-**改了扩展**：`npm run build:ext` → 在 EDA 里重新导入 `.eext`（同 UUID 会覆盖）→
+-点一次菜单「立即重连」→ `npm run live` 验证。菜单第一行的状态灯会自己变。
+-`CODE_BUILD` 只取 `extension.json` 的版本号，版本号没变时 `link.ts` 认不出代码更新，
+-已经连着的旧 `onMessage` 闭包会接着用旧代码处理命令；「立即重连」会关掉旧连接，用新代码重新注册。
++**改了扩展**：`npm run build:ext` → EDA 菜单「JLC MCP → 暂停桥接」→ 扩展管理器导入 `.eext`（同 UUID 会覆盖）→
++点掉「安全提示」→「JLC MCP → 恢复桥接」→ `npm run live` 验证。不先暂停的话导入必然失败（见不变量 1）。
++跑的是哪一版看运行日志里的「检测到扩展代码已更新（旧 → 新）」，导入有没有写进去看 IndexedDB 的时间戳（见「环境坑」）。
+ 
+ **改了 MCP server**：`npm run build` → **重启 Claude Code**（MCP 进程不会热重载）。
+ 
+@@ -201,4 +222,4 @@ EDA 拒绝写入时 `done()` 抛的「对象参数不正确，无法应用到画
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（63 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（64 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit ce20e8cc05d7a9a81071df975fa506c1fd570be5
+Author: Author 1 [112e2b]
+Date:   2026-09-30 08:38:48 +0800
+
+    丝印自动避让把对齐锚点当外框中心：候选框改由真实外框绕锚点推出 (#16)
+    
+    * reconnect-live 测试改为运行时现取空闲端口
+    
+    原来写死 18931。本机有别的程序占着这个端口时 broker 起不来（EADDRINUSE），
+    而且对方如果接受连接，「EDA 先起、端口上没有任何人」这一步的断言也不成立。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 导线线宽恒为 0：IPCB_PrimitiveLine 没有 getState_Width，要读 getState_LineWidth
+    
+    pcb_get_tracks 和 pcb_get_net_primitives 读线宽用的是 getState_Width()，
+    EDA 的导线图元没有这个方法，可选链调用返回 undefined，被 ?? 0 吞成 0。
+    已对照 EDA 安装目录 pro-api/0.3.4.b3076052/api-types.d.ts 核实 getter 列表。
+    
+    补了回归测试：模拟的导线行只带 IPCB_PrimitiveLine 的真实 getter，
+    断言两个命令返回的 width 等于 getState_LineWidth() 的值；修复前两处各自失败。
+    重新打包了 jlc-bridge.eext，需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 元件宽高恒为 0：IPCB_PrimitiveComponent 没有 getState_Width/Height，改取图元外框
+    
+    pcb_get_state 读元件尺寸用的是 getState_Width()/getState_Height()，
+    EDA 的器件图元没有这两个方法，可选链调用返回 undefined，被 ?? 0 吞成 0，
+    boardBounds 也就只剩元件中心点围成的框。已对照 EDA 安装目录
+    pro-api/0.3.4.b3076052/api-types.d.ts 核实 IPCB_PrimitiveComponent 的 getter 列表。
+    
+    现在宽高取自 pcb_Primitive.getPrimitivesBBox([primitiveId]) 的外框（mil），
+    boardBounds 按各元件外框的并集算；取不到外框时报错并写出位号。
+    在线 EDA 上用焊盘核对过：外框中心与图元坐标吻合，两者同为 mil。
+    
+    两份测试里元件 mock 去掉不存在的 getter，补上 pcb_Primitive；
+    新增回归测试按 IPCB_PrimitiveComponent 的真实 getter 构造元件，
+    修复前失败在「U1 的宽 0 !== 60」。重新打包了 jlc-bridge.eext，
+    需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 焊盘位号、所属元件、外形、孔径全读空：IPCB_PrimitivePad 没有这些 getter，改为从元件反查并读 getState_Pad/Hole
+    
+    pcb_get_pads 返回的 designator、parentPrimitiveId、shape 全是空串，没有孔径和焊盘尺寸，
+    按位号过滤一条都命中不了；pcb_get_net_primitives 里焊盘的 designator 也是空串。
+    读的 getState_Designator / ParentPrimitiveId / HoleDiameter / Shape 等方法焊盘图元上都不存在。
+    
+    - 位号和所属元件从 pcb_PrimitiveComponent.getAll() 的 getState_Pads() 反查。
+      那里的 primitiveId 只是后缀（pcb.js 序列化元件时 replace 掉了元件 ID），
+      焊盘完整 ID 是「元件 ID + 后缀」；一个都拼不上时直接报错
+    - 外形、尺寸、孔改读 getState_Pad() / getState_Hole()，补 padNumber、rotation
+    - 焊盘和元件的图元对象标成 IPCB_PrimitivePad / IPCB_PrimitiveComponent，
+      不存在的 getter 过不了类型检查
+    - 回归测试两条，测试数 44 → 46
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件的自动断线从不删线、丝印避让框读不存在的 getter：改用 getAllPinsByPrimitiveId 和图元外框
+    
+    relocateComponent 在 pcb_PrimitivePad.getAll() 的焊盘上读 getState_Designator /
+    getState_ParentPrimitiveId / getState_CenterX，IPCB_PrimitivePad 没有这些方法，
+    挑不出元件的焊盘，deletedTracks 恒为空。现在用 getAllPinsByPrimitiveId 拿元件焊盘，
+    只删同层（通孔焊盘各层都算）且端点落在焊盘中心 2 mil 内的走线，出错直接报错。
+    
+    silkscreen.ts 的焊盘避让备用框读不存在的 getState_Diameter / getState_PadDiameter，
+    读空后按 10 mil 见方判冲突。焊盘、过孔、丝印外框统一取 getPrimitivesBBox，取不到就报错；
+    丝印去掉恒为空的 parentPrimitiveId，只收顶层、底层丝印上的文本。
+    图元对象标成 IPCB_* 类型，补 3 条回归测试（共 49 项）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印工具看不到元件位号：丝印层上显示的元件属性一并纳入，挪动走 pcb_PrimitiveAttribute.modify
+    
+    pcb_PrimitiveString.getAll() 在 pcb.js 里按 !getParent() 过滤，只给不挂在元件上的文本，
+    位号、值这些元件属性图元不在里面，真机上摆了 11 个元件的板 pcb_get_silkscreens 返回 0 条。
+    现在从 pcb_PrimitiveAttribute.getAll() 取丝印层上显示出字的属性，条目带 kind、key、value、
+    parentPrimitiveId 和所属元件位号；外框取 getPrimitivesBBox，取不到就报错。
+    自动避让和 pcb_move_silkscreen 按图元种类分别走属性或文本的 modify，
+    pcb_move_silkscreen 找不到图元时直接报错。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件改用 EDA 的连接检查找连着焊盘的走线，圆弧、锁定、无网络焊盘一并处理
+    
+    按坐标凑「端点落在焊盘中心 2 mil 内」会漏删：真机板上通孔焊盘、晶振焊盘、
+    底层大焊盘的走线端点离中心 5 到几十 mil。现在用器件焊盘的 getConnectedPrimitives(false)，
+    删同网络的直线和圆弧走线，过孔、填充、别的网络的线不动；两个焊盘共用的线只删一次；
+    没有网络的焊盘也算；连着的走线有锁定的直接报错，一条不删、元件不动。
+    
+    丝印：外框校验四个值都是有限数；没有丝印时不去取焊盘、过孔外框。
+    补 3 条回归测试（共 52 项），README 更正「整版扫描」的错误说法。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印写回失败会被报成成功：改为 await 图元对象的 done()；缺位号直接报错
+    
+    api.js 里 pcb_PrimitiveString.modify / pcb_PrimitiveAttribute.modify 调 done() 时没有 await，
+    EDA 拒绝写入时抛的「对象参数不正确，无法应用到画布」没人接，modify 照样返回对象。
+    现在挪丝印时改完坐标直接 await 图元对象的 done()，写入失败抛到调用方；
+    类型包把 done() 当 @beta 裁掉了，照 EDA 安装目录的 api-types.d.ts 补在 eda-beta.d.ts。
+    属性所属元件没有位号时直接报错，不再拿空串顶上。
+    特性探测的 silkscreen.query 补上元件查询和 getPrimitivesBBox。
+    测试的图元对象补上写回用的方法，modify 照 api.js 实现成不等 done()。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件只删端点落在焊盘上的走线，横穿焊盘的同网络走线保留
+    
+    getConnectedPrimitives 按铜皮碰撞判定，会把从焊盘上横穿过去、两头连着别处的同网络走线也返回，
+    整条删掉会断开那条连接。现在只删端点落在焊盘外框内（放宽半个线宽）的直线和圆弧。
+    EDA 的连接检查本身只看同一网络（checkTrackPad 的 whetherCheckNet），去掉多余的网络比较。
+    primitiveBox 挪到 pcb-state.ts 共用。补圆弧锁定、NaN 外框、横穿走线、线头圆帽压焊盘的用例。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印写回前先 reset()：done() 发全部字段，旧对象会盖掉用户刚改的位号
+    
+    自动避让先查丝印，再查冲突、取外框、逐个打分，最后才写回；done() 把对象的全部字段写回画布，
+    用查询时的旧对象写回会把这段时间里用户改过的内容改回去。写回前先 reset() 读回画布现状，
+    图元已被删掉时 reset() 直接抛错。pcb_move_silkscreen 的 rotation 不是有限数时直接报错。
+    测试的画布改成每次 getAll 都造新对象，setState_* 在同步模式下照 api.js 顺手调 done()。
+    CLAUDE.md 更正：不 await done() 的是 14 个 PCB 图元类；类型包缺的是 reset()/done() 这些成员。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件先移动再删走线，移动失败时一条都不删
+    
+    pcb.js 的 component-modify 只改元件自己的位置和属性，不碰走线，
+    按移动前记下的 ID 照样删得到。焊盘外框改在连接查询之后取，拿到的是刷新过的外框。
+    README、注释写明外框比铜皮大时横穿走线仍可能被删。补「移动失败时一条都不删」用例（共 53 项）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印自动避让把对齐锚点当外框中心：候选框改由真实外框绕锚点推出
+    
+    autoSilkscreen 原来用 translatedBox 以丝印的 x/y 为中心画框、换角度时交换宽高，
+    而 EDA 文本和元件属性的 x/y 是对齐锚点，字绕锚点转，冲突检测用的是 getPrimitivesBBox 的真实外框。
+    锚点不在外框中心时，原位没压焊盘的丝印会被挪走，挪完的位置在 EDA 里可能还压着焊盘。
+    
+    现在原位分数直接用真实外框；候选框把真实外框平移到新锚点，换角度时四个角绕锚点转过角度差取外接框。
+    旋转规则按 pcb.js 的 TextModel（getMatrix4、qE、Lc）核实：y 轴向上，逆时针为正，
+    底层没勾镜像、顶层勾了镜像的字 x 翻转，绕锚点转的方向相反。丝印条目新增 mirror。
+    删掉只被旧算法用到的 createBoxFromCenter / isVerticalAngle / normalizeAngle。
+    
+    测试的模拟 EDA 按 pcb.js 的公式现算文字外框、写回后重算，覆盖：锚点偏离外框中心、
+    顶层和底层各自勾不勾镜像、原角度不是 0、原地转不开要平移、先挪的丝印按新外框参与后面的避让。
+    CLAUDE.md 记下锚点和旋转规则，以及版本号不变时重新导入扩展后要点「立即重连」。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7ac27dd..9a097ef 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -176,6 +176,11 @@ EDA 拒绝写入时 `done()` 抛的「对象参数不正确，无法应用到画
+ （见 `silkscreen.ts` 的 `writeMove()`）。`done()` 发的是对象的全部字段，不先 `reset()` 就会拿取对象时的旧值覆盖画布。
+ 类型包里没有 `reset()` / `done()`，用到的声明照 EDA 安装目录的 `api-types.d.ts` 补在 `jlc-bridge/src/eda-beta.d.ts`。
+ 
++文本、属性的 `x`、`y` 是对齐锚点，只有居中对齐（`getState_AlignMode()` 为 5）时才在外框中心。
++`pcb.js` 的 TextModel 摆字时把字框按对齐方式放到锚点一侧，绕锚点转；底层上没勾镜像、顶层上勾了镜像的字
++再把相对锚点的 x 取反（`Lc()`），这种字绕锚点转的方向相反。坐标 y 轴向上，角度逆时针为正，
++`api.js` 只把坐标乘 10、把弧度换成度。自动避让的候选框按这套规则从真实外框推（见 `silkscreen.ts` 的 `candidateBox()`）。
++
+ 运行中的 EDA 加载的是哪一版 `pcb.js` / `api.js`，看 `assets/pro-versions/<版本>/editor.ini`。
+ 
+ ---
+@@ -183,7 +188,9 @@ EDA 拒绝写入时 `done()` 抛的「对象参数不正确，无法应用到画
+ ## 常见任务
+ 
+ **改了扩展**：`npm run build:ext` → 在 EDA 里重新导入 `.eext`（同 UUID 会覆盖）→
+-`npm run live` 验证。菜单第一行的状态灯会自己变。
++点一次菜单「立即重连」→ `npm run live` 验证。菜单第一行的状态灯会自己变。
++`CODE_BUILD` 只取 `extension.json` 的版本号，版本号没变时 `link.ts` 认不出代码更新，
++已经连着的旧 `onMessage` 闭包会接着用旧代码处理命令；「立即重连」会关掉旧连接，用新代码重新注册。
+ 
+ **改了 MCP server**：`npm run build` → **重启 Claude Code**（MCP 进程不会热重载）。
+ 
+@@ -194,4 +201,4 @@ EDA 拒绝写入时 `done()` 抛的「对象参数不正确，无法应用到画
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（59 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（63 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit d1315c90199b9eb21441c239cf6d32b3359aa945
+Author: Author 1 [112e2b]
+Date:   2026-09-30 08:36:34 +0800
+
+    丝印工具看不到元件位号：丝印层上显示的元件属性一并纳入，挪动写回失败直接报错 (#15)
+    
+    * reconnect-live 测试改为运行时现取空闲端口
+    
+    原来写死 18931。本机有别的程序占着这个端口时 broker 起不来（EADDRINUSE），
+    而且对方如果接受连接，「EDA 先起、端口上没有任何人」这一步的断言也不成立。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 导线线宽恒为 0：IPCB_PrimitiveLine 没有 getState_Width，要读 getState_LineWidth
+    
+    pcb_get_tracks 和 pcb_get_net_primitives 读线宽用的是 getState_Width()，
+    EDA 的导线图元没有这个方法，可选链调用返回 undefined，被 ?? 0 吞成 0。
+    已对照 EDA 安装目录 pro-api/0.3.4.b3076052/api-types.d.ts 核实 getter 列表。
+    
+    补了回归测试：模拟的导线行只带 IPCB_PrimitiveLine 的真实 getter，
+    断言两个命令返回的 width 等于 getState_LineWidth() 的值；修复前两处各自失败。
+    重新打包了 jlc-bridge.eext，需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 元件宽高恒为 0：IPCB_PrimitiveComponent 没有 getState_Width/Height，改取图元外框
+    
+    pcb_get_state 读元件尺寸用的是 getState_Width()/getState_Height()，
+    EDA 的器件图元没有这两个方法，可选链调用返回 undefined，被 ?? 0 吞成 0，
+    boardBounds 也就只剩元件中心点围成的框。已对照 EDA 安装目录
+    pro-api/0.3.4.b3076052/api-types.d.ts 核实 IPCB_PrimitiveComponent 的 getter 列表。
+    
+    现在宽高取自 pcb_Primitive.getPrimitivesBBox([primitiveId]) 的外框（mil），
+    boardBounds 按各元件外框的并集算；取不到外框时报错并写出位号。
+    在线 EDA 上用焊盘核对过：外框中心与图元坐标吻合，两者同为 mil。
+    
+    两份测试里元件 mock 去掉不存在的 getter，补上 pcb_Primitive；
+    新增回归测试按 IPCB_PrimitiveComponent 的真实 getter 构造元件，
+    修复前失败在「U1 的宽 0 !== 60」。重新打包了 jlc-bridge.eext，
+    需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 焊盘位号、所属元件、外形、孔径全读空：IPCB_PrimitivePad 没有这些 getter，改为从元件反查并读 getState_Pad/Hole
+    
+    pcb_get_pads 返回的 designator、parentPrimitiveId、shape 全是空串，没有孔径和焊盘尺寸，
+    按位号过滤一条都命中不了；pcb_get_net_primitives 里焊盘的 designator 也是空串。
+    读的 getState_Designator / ParentPrimitiveId / HoleDiameter / Shape 等方法焊盘图元上都不存在。
+    
+    - 位号和所属元件从 pcb_PrimitiveComponent.getAll() 的 getState_Pads() 反查。
+      那里的 primitiveId 只是后缀（pcb.js 序列化元件时 replace 掉了元件 ID），
+      焊盘完整 ID 是「元件 ID + 后缀」；一个都拼不上时直接报错
+    - 外形、尺寸、孔改读 getState_Pad() / getState_Hole()，补 padNumber、rotation
+    - 焊盘和元件的图元对象标成 IPCB_PrimitivePad / IPCB_PrimitiveComponent，
+      不存在的 getter 过不了类型检查
+    - 回归测试两条，测试数 44 → 46
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件的自动断线从不删线、丝印避让框读不存在的 getter：改用 getAllPinsByPrimitiveId 和图元外框
+    
+    relocateComponent 在 pcb_PrimitivePad.getAll() 的焊盘上读 getState_Designator /
+    getState_ParentPrimitiveId / getState_CenterX，IPCB_PrimitivePad 没有这些方法，
+    挑不出元件的焊盘，deletedTracks 恒为空。现在用 getAllPinsByPrimitiveId 拿元件焊盘，
+    只删同层（通孔焊盘各层都算）且端点落在焊盘中心 2 mil 内的走线，出错直接报错。
+    
+    silkscreen.ts 的焊盘避让备用框读不存在的 getState_Diameter / getState_PadDiameter，
+    读空后按 10 mil 见方判冲突。焊盘、过孔、丝印外框统一取 getPrimitivesBBox，取不到就报错；
+    丝印去掉恒为空的 parentPrimitiveId，只收顶层、底层丝印上的文本。
+    图元对象标成 IPCB_* 类型，补 3 条回归测试（共 49 项）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印工具看不到元件位号：丝印层上显示的元件属性一并纳入，挪动走 pcb_PrimitiveAttribute.modify
+    
+    pcb_PrimitiveString.getAll() 在 pcb.js 里按 !getParent() 过滤，只给不挂在元件上的文本，
+    位号、值这些元件属性图元不在里面，真机上摆了 11 个元件的板 pcb_get_silkscreens 返回 0 条。
+    现在从 pcb_PrimitiveAttribute.getAll() 取丝印层上显示出字的属性，条目带 kind、key、value、
+    parentPrimitiveId 和所属元件位号；外框取 getPrimitivesBBox，取不到就报错。
+    自动避让和 pcb_move_silkscreen 按图元种类分别走属性或文本的 modify，
+    pcb_move_silkscreen 找不到图元时直接报错。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件改用 EDA 的连接检查找连着焊盘的走线，圆弧、锁定、无网络焊盘一并处理
+    
+    按坐标凑「端点落在焊盘中心 2 mil 内」会漏删：真机板上通孔焊盘、晶振焊盘、
+    底层大焊盘的走线端点离中心 5 到几十 mil。现在用器件焊盘的 getConnectedPrimitives(false)，
+    删同网络的直线和圆弧走线，过孔、填充、别的网络的线不动；两个焊盘共用的线只删一次；
+    没有网络的焊盘也算；连着的走线有锁定的直接报错，一条不删、元件不动。
+    
+    丝印：外框校验四个值都是有限数；没有丝印时不去取焊盘、过孔外框。
+    补 3 条回归测试（共 52 项），README 更正「整版扫描」的错误说法。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印写回失败会被报成成功：改为 await 图元对象的 done()；缺位号直接报错
+    
+    api.js 里 pcb_PrimitiveString.modify / pcb_PrimitiveAttribute.modify 调 done() 时没有 await，
+    EDA 拒绝写入时抛的「对象参数不正确，无法应用到画布」没人接，modify 照样返回对象。
+    现在挪丝印时改完坐标直接 await 图元对象的 done()，写入失败抛到调用方；
+    类型包把 done() 当 @beta 裁掉了，照 EDA 安装目录的 api-types.d.ts 补在 eda-beta.d.ts。
+    属性所属元件没有位号时直接报错，不再拿空串顶上。
+    特性探测的 silkscreen.query 补上元件查询和 getPrimitivesBBox。
+    测试的图元对象补上写回用的方法，modify 照 api.js 实现成不等 done()。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件只删端点落在焊盘上的走线，横穿焊盘的同网络走线保留
+    
+    getConnectedPrimitives 按铜皮碰撞判定，会把从焊盘上横穿过去、两头连着别处的同网络走线也返回，
+    整条删掉会断开那条连接。现在只删端点落在焊盘外框内（放宽半个线宽）的直线和圆弧。
+    EDA 的连接检查本身只看同一网络（checkTrackPad 的 whetherCheckNet），去掉多余的网络比较。
+    primitiveBox 挪到 pcb-state.ts 共用。补圆弧锁定、NaN 外框、横穿走线、线头圆帽压焊盘的用例。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 丝印写回前先 reset()：done() 发全部字段，旧对象会盖掉用户刚改的位号
+    
+    自动避让先查丝印，再查冲突、取外框、逐个打分，最后才写回；done() 把对象的全部字段写回画布，
+    用查询时的旧对象写回会把这段时间里用户改过的内容改回去。写回前先 reset() 读回画布现状，
+    图元已被删掉时 reset() 直接抛错。pcb_move_silkscreen 的 rotation 不是有限数时直接报错。
+    测试的画布改成每次 getAll 都造新对象，setState_* 在同步模式下照 api.js 顺手调 done()。
+    CLAUDE.md 更正：不 await done() 的是 14 个 PCB 图元类；类型包缺的是 reset()/done() 这些成员。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件先移动再删走线，移动失败时一条都不删
+    
+    pcb.js 的 component-modify 只改元件自己的位置和属性，不碰走线，
+    按移动前记下的 ID 照样删得到。焊盘外框改在连接查询之后取，拿到的是刷新过的外框。
+    README、注释写明外框比铜皮大时横穿走线仍可能被删。补「移动失败时一条都不删」用例（共 53 项）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a8a640e..7ac27dd 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -163,9 +163,18 @@ EDA 安装目录 `resources/app/assets/pro-api/<版本>/api-types.d.ts` 写清
+ （`pro-pcb/<版本>/js/pcb.js` 序列化元件时写的是 `pad.globalIndex.replace(component.globalIndex, '')`），
+ 焊盘的完整 ID 要拼成「元件 ID + 后缀」，列表里还混着封装自带的过孔。实现见 `mapPadOwners()`。
+ 
+-`pcb_PrimitiveString.getAll()` 只给不挂在元件上的文本（`pcb.js` 里按 `!getParent()` 过滤了），元件位号不在里面，
+-所以 `pcb_get_silkscreens` / `pcb_auto_silkscreen` 目前看不到位号，真机上一块摆满元件的板查出来是 0 条。
+-文本图元也没有父图元 ID 的 getter。
++丝印上的字有两种图元。`pcb_PrimitiveString.getAll()` 只给不挂在元件上的文本（`pcb.js` 里按 `!getParent()` 过滤了），
++文本图元没有父图元 ID 的 getter。位号、值这些挂在元件上的字是属性图元 `IPCB_PrimitiveAttribute`，
++从 `pcb_PrimitiveAttribute.getAll()` 取。
++这个列表里是全部元件的全部属性，多数是隐藏的（Key、Value 都不显示），隐藏属性可能没有摆放位置，这时坐标给的是原点，
++所以只收丝印层（3、4）上显示出字的属性，判断条件照 `pcb.js` 的 `modifyAttrPosition`（见 `silkscreen.ts`）。
++`pcb_PrimitiveAttribute.get(单个 ID)` 查不到时返回空数组（类型声明写的是 `undefined`），按 ID 分辨文本和属性要到两个 `getAll()` 里找。
++
++`api.js` 里 14 个 PCB 图元类（文本、属性、元件、导线、过孔等）的 `modify()` 调 `done()` 时没有 await：
++EDA 拒绝写入时 `done()` 抛的「对象参数不正确，无法应用到画布」没人接，`modify()` 照样返回图元对象。
++要让写入失败报出来，取到图元对象后先 `reset()` 读回画布现状，`setState_*` 之后 await 它的 `done()`
++（见 `silkscreen.ts` 的 `writeMove()`）。`done()` 发的是对象的全部字段，不先 `reset()` 就会拿取对象时的旧值覆盖画布。
++类型包里没有 `reset()` / `done()`，用到的声明照 EDA 安装目录的 `api-types.d.ts` 补在 `jlc-bridge/src/eda-beta.d.ts`。
+ 
+ 运行中的 EDA 加载的是哪一版 `pcb.js` / `api.js`，看 `assets/pro-versions/<版本>/editor.ini`。
+ 
+@@ -185,4 +194,4 @@ EDA 安装目录 `resources/app/assets/pro-api/<版本>/api-types.d.ts` 写清
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（53 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（59 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit ebc3873e5473af3deec765017c2bceef338a1972
+Author: Author 1 [112e2b]
+Date:   2026-09-30 08:33:46 +0800
+
+    搬迁元件自动断线从不删线、丝印避让读不存在的 getter：改用 EDA 连接检查和图元外框 (#14)
+    
+    * reconnect-live 测试改为运行时现取空闲端口
+    
+    原来写死 18931。本机有别的程序占着这个端口时 broker 起不来（EADDRINUSE），
+    而且对方如果接受连接，「EDA 先起、端口上没有任何人」这一步的断言也不成立。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 导线线宽恒为 0：IPCB_PrimitiveLine 没有 getState_Width，要读 getState_LineWidth
+    
+    pcb_get_tracks 和 pcb_get_net_primitives 读线宽用的是 getState_Width()，
+    EDA 的导线图元没有这个方法，可选链调用返回 undefined，被 ?? 0 吞成 0。
+    已对照 EDA 安装目录 pro-api/0.3.4.b3076052/api-types.d.ts 核实 getter 列表。
+    
+    补了回归测试：模拟的导线行只带 IPCB_PrimitiveLine 的真实 getter，
+    断言两个命令返回的 width 等于 getState_LineWidth() 的值；修复前两处各自失败。
+    重新打包了 jlc-bridge.eext，需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 元件宽高恒为 0：IPCB_PrimitiveComponent 没有 getState_Width/Height，改取图元外框
+    
+    pcb_get_state 读元件尺寸用的是 getState_Width()/getState_Height()，
+    EDA 的器件图元没有这两个方法，可选链调用返回 undefined，被 ?? 0 吞成 0，
+    boardBounds 也就只剩元件中心点围成的框。已对照 EDA 安装目录
+    pro-api/0.3.4.b3076052/api-types.d.ts 核实 IPCB_PrimitiveComponent 的 getter 列表。
+    
+    现在宽高取自 pcb_Primitive.getPrimitivesBBox([primitiveId]) 的外框（mil），
+    boardBounds 按各元件外框的并集算；取不到外框时报错并写出位号。
+    在线 EDA 上用焊盘核对过：外框中心与图元坐标吻合，两者同为 mil。
+    
+    两份测试里元件 mock 去掉不存在的 getter，补上 pcb_Primitive；
+    新增回归测试按 IPCB_PrimitiveComponent 的真实 getter 构造元件，
+    修复前失败在「U1 的宽 0 !== 60」。重新打包了 jlc-bridge.eext，
+    需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 焊盘位号、所属元件、外形、孔径全读空：IPCB_PrimitivePad 没有这些 getter，改为从元件反查并读 getState_Pad/Hole
+    
+    pcb_get_pads 返回的 designator、parentPrimitiveId、shape 全是空串，没有孔径和焊盘尺寸，
+    按位号过滤一条都命中不了；pcb_get_net_primitives 里焊盘的 designator 也是空串。
+    读的 getState_Designator / ParentPrimitiveId / HoleDiameter / Shape 等方法焊盘图元上都不存在。
+    
+    - 位号和所属元件从 pcb_PrimitiveComponent.getAll() 的 getState_Pads() 反查。
+      那里的 primitiveId 只是后缀（pcb.js 序列化元件时 replace 掉了元件 ID），
+      焊盘完整 ID 是「元件 ID + 后缀」；一个都拼不上时直接报错
+    - 外形、尺寸、孔改读 getState_Pad() / getState_Hole()，补 padNumber、rotation
+    - 焊盘和元件的图元对象标成 IPCB_PrimitivePad / IPCB_PrimitiveComponent，
+      不存在的 getter 过不了类型检查
+    - 回归测试两条，测试数 44 → 46
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件的自动断线从不删线、丝印避让框读不存在的 getter：改用 getAllPinsByPrimitiveId 和图元外框
+    
+    relocateComponent 在 pcb_PrimitivePad.getAll() 的焊盘上读 getState_Designator /
+    getState_ParentPrimitiveId / getState_CenterX，IPCB_PrimitivePad 没有这些方法，
+    挑不出元件的焊盘，deletedTracks 恒为空。现在用 getAllPinsByPrimitiveId 拿元件焊盘，
+    只删同层（通孔焊盘各层都算）且端点落在焊盘中心 2 mil 内的走线，出错直接报错。
+    
+    silkscreen.ts 的焊盘避让备用框读不存在的 getState_Diameter / getState_PadDiameter，
+    读空后按 10 mil 见方判冲突。焊盘、过孔、丝印外框统一取 getPrimitivesBBox，取不到就报错；
+    丝印去掉恒为空的 parentPrimitiveId，只收顶层、底层丝印上的文本。
+    图元对象标成 IPCB_* 类型，补 3 条回归测试（共 49 项）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件改用 EDA 的连接检查找连着焊盘的走线，圆弧、锁定、无网络焊盘一并处理
+    
+    按坐标凑「端点落在焊盘中心 2 mil 内」会漏删：真机板上通孔焊盘、晶振焊盘、
+    底层大焊盘的走线端点离中心 5 到几十 mil。现在用器件焊盘的 getConnectedPrimitives(false)，
+    删同网络的直线和圆弧走线，过孔、填充、别的网络的线不动；两个焊盘共用的线只删一次；
+    没有网络的焊盘也算；连着的走线有锁定的直接报错，一条不删、元件不动。
+    
+    丝印：外框校验四个值都是有限数；没有丝印时不去取焊盘、过孔外框。
+    补 3 条回归测试（共 52 项），README 更正「整版扫描」的错误说法。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件只删端点落在焊盘上的走线，横穿焊盘的同网络走线保留
+    
+    getConnectedPrimitives 按铜皮碰撞判定，会把从焊盘上横穿过去、两头连着别处的同网络走线也返回，
+    整条删掉会断开那条连接。现在只删端点落在焊盘外框内（放宽半个线宽）的直线和圆弧。
+    EDA 的连接检查本身只看同一网络（checkTrackPad 的 whetherCheckNet），去掉多余的网络比较。
+    primitiveBox 挪到 pcb-state.ts 共用。补圆弧锁定、NaN 外框、横穿走线、线头圆帽压焊盘的用例。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 搬迁元件先移动再删走线，移动失败时一条都不删
+    
+    pcb.js 的 component-modify 只改元件自己的位置和属性，不碰走线，
+    按移动前记下的 ID 照样删得到。焊盘外框改在连接查询之后取，拿到的是刷新过的外框。
+    README、注释写明外框比铜皮大时横穿走线仍可能被删。补「移动失败时一条都不删」用例（共 53 项）。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 22f767d..a8a640e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -152,10 +152,21 @@ EDA 安装目录 `resources/app/assets/pro-api/<版本>/api-types.d.ts` 写清
+ 读之前先对一遍。按猜的方法名读不会报错，只会静默拿到空值：线宽、元件宽高、焊盘位号都栽在这上面。
+ 图元对象标成类型包里的 `IPCB_*` 类型（见 `pcb-state.ts` 的焊盘部分），不存在的 getter 过不了类型检查。
+ 
+-焊盘图元没有位号和父元件 ID，只能拿元件的 `getState_Pads()` 反查。那里的 `primitiveId` 是去掉元件 ID 的后缀
++焊盘图元没有位号和父元件 ID。只要某一个元件的焊盘时，用 `pcb_PrimitiveComponent.getAllPinsByPrimitiveId(元件 ID)`，
++它给的是完整图元 ID 和画布坐标（mil），不含封装自带的过孔；元件没有焊盘、或者按这个 ID 找不到元件时返回 `undefined`。
++要知道哪些走线连着某个焊盘，用器件焊盘的 `getConnectedPrimitives()`（见 `relocateComponent()`）：`pcb.js` 里走的是 EDA 的连接检查，
++只看同一网络（`checkTrackPad` 里 `whetherCheckNet` 默认开着），贴片焊盘只看同层、通孔焊盘各层都算，铜皮碰到就算，
++走线端点不在焊盘中心也算。真机上通孔焊盘、大焊盘的走线端点常常离中心 5 到几十 mil，别按坐标去凑。
++从焊盘上横穿过去、两头连着别处的同网络走线它也会返回，要删线时得自己按端点再筛一遍。
++它的参数 `onlyCentreConnection` 只在 `api.js` 里决定要不要带上填充区域，根本没传给 `pcb.js`；类型包 0.1.175 只公开了 `false` 那个重载。
++要给全板焊盘找所属元件时，拿元件的 `getState_Pads()` 反查。那里的 `primitiveId` 是去掉元件 ID 的后缀
+ （`pro-pcb/<版本>/js/pcb.js` 序列化元件时写的是 `pad.globalIndex.replace(component.globalIndex, '')`），
+ 焊盘的完整 ID 要拼成「元件 ID + 后缀」，列表里还混着封装自带的过孔。实现见 `mapPadOwners()`。
+ 
++`pcb_PrimitiveString.getAll()` 只给不挂在元件上的文本（`pcb.js` 里按 `!getParent()` 过滤了），元件位号不在里面，
++所以 `pcb_get_silkscreens` / `pcb_auto_silkscreen` 目前看不到位号，真机上一块摆满元件的板查出来是 0 条。
++文本图元也没有父图元 ID 的 getter。
++
+ 运行中的 EDA 加载的是哪一版 `pcb.js` / `api.js`，看 `assets/pro-versions/<版本>/editor.ini`。
+ 
+ ---
+@@ -174,4 +185,4 @@ EDA 安装目录 `resources/app/assets/pro-api/<版本>/api-types.d.ts` 写清
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（46 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（53 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit dba264b9571b06962cf0134dc444472c72611a4f
+Author: Author 1 [112e2b]
+Date:   2026-09-30 08:30:43 +0800
+
+    焊盘位号、所属元件、外形、孔径全读空：改为从元件反查并读 getState_Pad/Hole (#13)
+    
+    * reconnect-live 测试改为运行时现取空闲端口
+    
+    原来写死 18931。本机有别的程序占着这个端口时 broker 起不来（EADDRINUSE），
+    而且对方如果接受连接，「EDA 先起、端口上没有任何人」这一步的断言也不成立。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 导线线宽恒为 0：IPCB_PrimitiveLine 没有 getState_Width，要读 getState_LineWidth
+    
+    pcb_get_tracks 和 pcb_get_net_primitives 读线宽用的是 getState_Width()，
+    EDA 的导线图元没有这个方法，可选链调用返回 undefined，被 ?? 0 吞成 0。
+    已对照 EDA 安装目录 pro-api/0.3.4.b3076052/api-types.d.ts 核实 getter 列表。
+    
+    补了回归测试：模拟的导线行只带 IPCB_PrimitiveLine 的真实 getter，
+    断言两个命令返回的 width 等于 getState_LineWidth() 的值；修复前两处各自失败。
+    重新打包了 jlc-bridge.eext，需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 元件宽高恒为 0：IPCB_PrimitiveComponent 没有 getState_Width/Height，改取图元外框
+    
+    pcb_get_state 读元件尺寸用的是 getState_Width()/getState_Height()，
+    EDA 的器件图元没有这两个方法，可选链调用返回 undefined，被 ?? 0 吞成 0，
+    boardBounds 也就只剩元件中心点围成的框。已对照 EDA 安装目录
+    pro-api/0.3.4.b3076052/api-types.d.ts 核实 IPCB_PrimitiveComponent 的 getter 列表。
+    
+    现在宽高取自 pcb_Primitive.getPrimitivesBBox([primitiveId]) 的外框（mil），
+    boardBounds 按各元件外框的并集算；取不到外框时报错并写出位号。
+    在线 EDA 上用焊盘核对过：外框中心与图元坐标吻合，两者同为 mil。
+    
+    两份测试里元件 mock 去掉不存在的 getter，补上 pcb_Primitive；
+    新增回归测试按 IPCB_PrimitiveComponent 的真实 getter 构造元件，
+    修复前失败在「U1 的宽 0 !== 60」。重新打包了 jlc-bridge.eext，
+    需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 焊盘位号、所属元件、外形、孔径全读空：IPCB_PrimitivePad 没有这些 getter，改为从元件反查并读 getState_Pad/Hole
+    
+    pcb_get_pads 返回的 designator、parentPrimitiveId、shape 全是空串，没有孔径和焊盘尺寸，
+    按位号过滤一条都命中不了；pcb_get_net_primitives 里焊盘的 designator 也是空串。
+    读的 getState_Designator / ParentPrimitiveId / HoleDiameter / Shape 等方法焊盘图元上都不存在。
+    
+    - 位号和所属元件从 pcb_PrimitiveComponent.getAll() 的 getState_Pads() 反查。
+      那里的 primitiveId 只是后缀（pcb.js 序列化元件时 replace 掉了元件 ID），
+      焊盘完整 ID 是「元件 ID + 后缀」；一个都拼不上时直接报错
+    - 外形、尺寸、孔改读 getState_Pad() / getState_Hole()，补 padNumber、rotation
+    - 焊盘和元件的图元对象标成 IPCB_PrimitivePad / IPCB_PrimitiveComponent，
+      不存在的 getter 过不了类型检查
+    - 回归测试两条，测试数 44 → 46
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1602708..22f767d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -146,6 +146,18 @@ EDA 不给 console。三条路：
+ 2. `npm test` 的 `tests/extension.test.mjs`，把真实产物装进复刻的沙箱跑，能打断点
+ 3. `npm run live`，对着真 EDA 跑完整链路
+ 
++### 图元 getter 以 `api-types.d.ts` 为准，焊盘 ID 是「元件 ID + 后缀」
++
++EDA 安装目录 `resources/app/assets/pro-api/<版本>/api-types.d.ts` 写清了每个图元类有哪些 `getState_*`，
++读之前先对一遍。按猜的方法名读不会报错，只会静默拿到空值：线宽、元件宽高、焊盘位号都栽在这上面。
++图元对象标成类型包里的 `IPCB_*` 类型（见 `pcb-state.ts` 的焊盘部分），不存在的 getter 过不了类型检查。
++
++焊盘图元没有位号和父元件 ID，只能拿元件的 `getState_Pads()` 反查。那里的 `primitiveId` 是去掉元件 ID 的后缀
++（`pro-pcb/<版本>/js/pcb.js` 序列化元件时写的是 `pad.globalIndex.replace(component.globalIndex, '')`），
++焊盘的完整 ID 要拼成「元件 ID + 后缀」，列表里还混着封装自带的过孔。实现见 `mapPadOwners()`。
++
++运行中的 EDA 加载的是哪一版 `pcb.js` / `api.js`，看 `assets/pro-versions/<版本>/editor.ini`。
++
+ ---
+ 
+ ## 常见任务
+@@ -162,4 +174,4 @@ EDA 不给 console。三条路：
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（44 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（46 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit ccfb0ff19f2165d8702bdb9287e0e58556a7e226
+Author: Author 1 [112e2b]
+Date:   2026-09-30 08:28:24 +0800
+
+    元件宽高恒为 0：改取 getPrimitivesBBox 的外框 (#12)
+    
+    * reconnect-live 测试改为运行时现取空闲端口
+    
+    原来写死 18931。本机有别的程序占着这个端口时 broker 起不来（EADDRINUSE），
+    而且对方如果接受连接，「EDA 先起、端口上没有任何人」这一步的断言也不成立。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 导线线宽恒为 0：IPCB_PrimitiveLine 没有 getState_Width，要读 getState_LineWidth
+    
+    pcb_get_tracks 和 pcb_get_net_primitives 读线宽用的是 getState_Width()，
+    EDA 的导线图元没有这个方法，可选链调用返回 undefined，被 ?? 0 吞成 0。
+    已对照 EDA 安装目录 pro-api/0.3.4.b3076052/api-types.d.ts 核实 getter 列表。
+    
+    补了回归测试：模拟的导线行只带 IPCB_PrimitiveLine 的真实 getter，
+    断言两个命令返回的 width 等于 getState_LineWidth() 的值；修复前两处各自失败。
+    重新打包了 jlc-bridge.eext，需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 元件宽高恒为 0：IPCB_PrimitiveComponent 没有 getState_Width/Height，改取图元外框
+    
+    pcb_get_state 读元件尺寸用的是 getState_Width()/getState_Height()，
+    EDA 的器件图元没有这两个方法，可选链调用返回 undefined，被 ?? 0 吞成 0，
+    boardBounds 也就只剩元件中心点围成的框。已对照 EDA 安装目录
+    pro-api/0.3.4.b3076052/api-types.d.ts 核实 IPCB_PrimitiveComponent 的 getter 列表。
+    
+    现在宽高取自 pcb_Primitive.getPrimitivesBBox([primitiveId]) 的外框（mil），
+    boardBounds 按各元件外框的并集算；取不到外框时报错并写出位号。
+    在线 EDA 上用焊盘核对过：外框中心与图元坐标吻合，两者同为 mil。
+    
+    两份测试里元件 mock 去掉不存在的 getter，补上 pcb_Primitive；
+    新增回归测试按 IPCB_PrimitiveComponent 的真实 getter 构造元件，
+    修复前失败在「U1 的宽 0 !== 60」。重新打包了 jlc-bridge.eext，
+    需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e77dbde..1602708 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -162,4 +162,4 @@ EDA 不给 console。三条路：
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（43 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（44 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit 51bfca2674a037070d3ae6ba18c981e0787a19df
+Author: Author 1 [112e2b]
+Date:   2026-09-30 08:25:42 +0800
+
+    导线线宽恒为 0：改读 getState_LineWidth (#11)
+    
+    * reconnect-live 测试改为运行时现取空闲端口
+    
+    原来写死 18931。本机有别的程序占着这个端口时 broker 起不来（EADDRINUSE），
+    而且对方如果接受连接，「EDA 先起、端口上没有任何人」这一步的断言也不成立。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * 导线线宽恒为 0：IPCB_PrimitiveLine 没有 getState_Width，要读 getState_LineWidth
+    
+    pcb_get_tracks 和 pcb_get_net_primitives 读线宽用的是 getState_Width()，
+    EDA 的导线图元没有这个方法，可选链调用返回 undefined，被 ?? 0 吞成 0。
+    已对照 EDA 安装目录 pro-api/0.3.4.b3076052/api-types.d.ts 核实 getter 列表。
+    
+    补了回归测试：模拟的导线行只带 IPCB_PrimitiveLine 的真实 getter，
+    断言两个命令返回的 width 等于 getState_LineWidth() 的值；修复前两处各自失败。
+    重新打包了 jlc-bridge.eext，需要在 EDA 里重新导入才生效。
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 86a629a..e77dbde 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -162,4 +162,4 @@ EDA 不给 console。三条路：
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（42 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（43 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit ed09c225b36220e755ae39d667eeaaad806b849b
+Author: Author 1 [112e2b]
+Date:   2026-08-25 22:06:49 +0800
+
+    docs: CLAUDE.md 的破折号清零 (#10)
+    
+    只动 CLAUDE.md（给 agent 看的那份），加粗和 emoji 标题一个没动：
+    那些标的是不变量和坑，是信号不是语气。README 的更新记录没加条目，
+    这条改动用户看不到。
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e185171..86a629a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -31,7 +31,7 @@ Claude Code ⇄(stdio) mcp-server ⇄(ws://127.0.0.1:18800/ws/bridge) JLC MCP 
+ 也就是说：
+ 
+ > **模块级的 `let` / 闭包变量，在两次菜单点击之间不保留。**
+-> 启动激活、点「状态」、点「暂停」——每一次都是一个全新的模块实例。
++> 启动激活、点「状态」、点「暂停」，每一次都是一个全新的模块实例。
+ 
+ 能跨越重新求值活下来的只有三样：
+ 
+@@ -56,13 +56,13 @@ Claude Code ⇄(stdio) mcp-server ⇄(ws://127.0.0.1:18800/ws/bridge) JLC MCP 
+ - **连不上时同样一个回调都不给**：对端不在时 `new WebSocket(...)` 照样构造成功，
+   失败是异步的，`onConnected` 永远不来。所以 `connecting` **必须有超时**
+   （`CONNECT_TIMEOUT_MS`），超了就 `hardReset` 重来。
+-  少了这条，phase 会永远停在 `connecting`、心跳再也不会重新 `register`——
++  少了这条，phase 会永远停在 `connecting`、心跳再也不会重新 `register`，
+   表现就是用户报的「先开 EDA、后开 Claude Code，必须手动点一次重连」。
+   所有重连判断集中在 `advance()` 一处，别再散出去。
+ - **连上之后扩展要主动 ping**（`KEEPALIVE_MS`）。往一个已关闭的 socket 上 `send` 会抛，
+   这是对端消失时唯一能快速察觉的信号；没有它就得干等 11 秒的接收超时。
+ - `register()` 遇到同 ID 且 readyState 是 **CONNECTING 或 OPEN** 的连接时，会
+-  **立刻同步调用 `onConnected` 然后返回**——注意 CONNECTING 也算。
++  **立刻同步调用 `onConnected` 然后返回**：注意 CONNECTING 也算。
+   所以「`onConnected` 被调了」≠「连上了」。phase 从 `connecting` 翻到 `online`
+   必须发生在**收到第一帧**的时候，不能在 `onConnected` 里。
+ - 反过来，这个复用语义让 `ensureLink()` 天然幂等：已经连着时再调就是个空操作。
+@@ -84,12 +84,12 @@ eval Function fetch alert WebSocket XMLHttpRequest BroadcastChannel Worker …
+ 旧版留了一条「原生 WebSocket 兜底」，那条路在 EDA 3.x 上永远走不通，已删。
+ 
+ `setTimeout` / `setInterval` 是有的（被代理到 `window.*`），但**心跳要用
+-`sys_Timer.setIntervalTimer` 并固定 ID** —— 同 ID 重复注册会替换旧的，
++`sys_Timer.setIntervalTimer` 并固定 ID**，同 ID 重复注册会替换旧的，
+ 正好抵消「每次求值都装一次」。
+ 
+ ## ⚠ 不变量 4：两份 protocol.ts 必须逐字一致
+ 
+-`src/protocol.ts`（服务端）和 `jlc-bridge/src/protocol.ts`（扩展）是同一份协议抄了两遍——
++`src/protocol.ts`（服务端）和 `jlc-bridge/src/protocol.ts`（扩展）是同一份协议抄了两遍，
+ 扩展跑在沙箱里，没法 import 服务端的包。改一边必须改另一边。
+ `PROTOCOL_VERSION` 对不上时 broker 会在日志里明说，不会静默乱跑。
+ 
+@@ -130,21 +130,21 @@ eval Function fetch alert WebSocket XMLHttpRequest BroadcastChannel Worker …
+ 
+ ### EDA 扩展管理器可能整个卡住
+ 
+-2026-08-04 遇到过：扩展管理器的**导入和卸载都毫无反应**——
++2026-08-04 遇到过：扩展管理器的**导入和卸载都毫无反应**，
+ 导入新包没反应，导入**已知能装的旧包**也没反应，卸载点了「确认」也没反应
+ （`取消` 有反应，说明点击本身是到位的），同时工程「自动备份失败」。
+ 这是 EDA 那个会话的持久化子系统卡住了，不是包的问题。**重启 EDA 即可。**
+ 
+ 判断办法：看 `%LOCALAPPDATA%\LCEDA-Pro\cache.x64.3\IndexedDB\https_pro.lceda.cn_0.indexeddb.blob\1\00\`
+-里那几个文件的时间戳——真的装进去了这些文件会更新。
++里那几个文件的时间戳，真的装进去了这些文件会更新。
+ 
+ ### 想看扩展里发生了什么
+ 
+ EDA 不给 console。三条路：
+ 
+-1. 菜单「查看运行日志」——`hub.logs` 环形缓冲，最近 200 条
+-2. `npm test` 的 `tests/extension.test.mjs`——把真实产物装进复刻的沙箱跑，能打断点
+-3. `npm run live`——对着真 EDA 跑完整链路
++1. 菜单「查看运行日志」，`hub.logs` 环形缓冲，最近 200 条
++2. `npm test` 的 `tests/extension.test.mjs`，把真实产物装进复刻的沙箱跑，能打断点
++3. `npm run live`，对着真 EDA 跑完整链路
+ 
+ ---
+ 
+@@ -157,7 +157,7 @@ EDA 不给 console。三条路：
+ 
+ **加一个新命令**：
+ `jlc-bridge/src/commands/` 里写实现 → `registry.ts` 里加一行 →
+-`src/tools/` 里加对应的 MCP 工具。**两边的参数名要对齐**——
++`src/tools/` 里加对应的 MCP 工具。**两边的参数名要对齐**，
+ 旧版栽过四次「参数名对不上，静默丢参数」，见 README 更新记录。
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+
+commit a1cb0e3d34b914e33efa5714e89dc4fe82cea1f3
+Author: Author 1 [112e2b]
+Date:   2026-08-04 20:40:02 -0700
+
+    网表改成可查询的，别把 35 万字符原样丢回来 (#8)
+    
+    真机验完前三条修复之后剩下的两个问题：
+    
+    1. sch_get_netlist 一口气返回整份网表 —— 真实板子上 356687 字符，
+       直接把调用方的上下文撑爆，等于这工具没法用。
+       网表里其实有完整的引脚→网络映射（每个元件一张 pinInfoMap），
+       这是拿连接关系最靠谱的一条路，可惜被体积埋了。
+       现在默认只给概览（有哪些网络、各挂几个引脚），要细节就传 nets 或
+       designators 点查，raw:true 才返回原文。
+    
+    2. includeProperties:false 时 value 全空 —— 值藏在 otherProperty 里
+       （EDA 没有 getState_Value()），不能因为「不要属性表」把值也一起吞掉。
+    
+    另外 sch_get_state 补了 totalComponents：过滤/截断之前一共多少个真元件，
+    不然没法判断返回的是不是全部。
+    
+    42 项全绿。
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 5472b23..e185171 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -162,4 +162,4 @@ EDA 不给 console。三条路：
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（40 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（42 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit 7dcac0676d34d5b1252d25be614afb107d9980e1
+Author: Author 1 [112e2b]
+Date:   2026-08-04 20:03:38 -0700
+
+    真机复测又揪出三条：切页竞态、网表接口卡死、网络得从标签取 (#7)
+    
+    装上修好的包之后对着真板子复测，位号/值/库引用/厂商型号都出来了，但还有三个错：
+    
+    1. 切页之后 delay(600) 就去读 —— 太早。实测切完读到 49 个元件，
+       等加载完是 164 个（少的是第 2 页那批）。这种「读到一半」不报错，
+       比读不到危险得多。现在轮询等「元件数连续三拍不变」才读。
+       注意不能只要两次一样就收工：加载中途的半截数据也可能连着两次一样。
+    
+    2. sch_Netlist.getNetlist() 调下去**永远不返回**，链路被占满 60 秒才被上层掐掉。
+       查了类型定义才发现官方已经把它标成 @deprecated，指定替代是
+       sch_ManufactureData.getNetlistFile()。改用新接口，并且**不退回**去用旧的。
+    
+    3. sch_Net.getAllNets() 在这版 EDA（3.2.166）上返回空数组（接口标着 @alpha），
+       所以网络还是 0 条。改成三条路依次兜底：sch_Net → 网络标签/标识/端口
+       （这些是「器件」，getAll 支持跨图页）→ 当前页导线（实测 83 根里 76 根带网络名）。
+       返回里带 netSource / netScope，说明这批网络是哪儿来的、覆盖多大范围。
+    
+    另外给命令加了 45 秒的扩展侧超时：EDA 的接口真会卡死，没这道闸一条命令能把
+    整条链路占满，而且超时消息还是上层那句笼统的「命令超时」，看不出是哪个动作。
+    
+    测试 40 项全绿，新增 4 条，其中「切页竞态」那条在改之前是红的（读到 1 而不是 3）。
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 83f10fa..5472b23 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -162,4 +162,4 @@ EDA 不给 console。三条路：
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（36 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（40 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit 38ca33795abd0d8ad850cb401bd126666caf32d5
+Author: Author 1 [112e2b]
+Date:   2026-08-04 19:44:44 -0700
+
+    修原理图那一整块：读不出位号和网络、DRC 被 doctype(3) 挡住 (#6)
+    
+    接上真机逐项量出来的，四个独立的错：
+    
+    1. sch_PrimitiveComponent.getAll() 不传器件类型，会把网络标识(netflag)、
+       网络端口(netport)、网络标签(netlabel)、图纸(sheet) 也当成元件返回。
+       真机上 311 条里只有 164 条有位号 —— 看着就像「元件字段全是空的」。
+       现在传 'part'，并把丢掉的条数报出来（skippedNonPartSymbols）。
+    
+    2. value 读的是 getState_Value()，EDA 根本没有这个方法。元件的自定义属性
+       （值/封装/精度…）全在 getState_OtherProperty() 里。
+    
+    3. 库引用读的是 getState_LibraryUuid() / getState_Uuid()，也不存在。
+       真接口是 getState_Component() → {libraryUuid, uuid, name}，封装同理。
+    
+    4. 网络读的是 sch_PrimitivePin.getAll()，那拿的是**符号编辑器里的引脚**，
+       在原理图页上恒为 0 条。网络要走 sch_Net.getAllNets()。
+    
+    另外：原理图的 API 只在「当前打开的是原理图页」时才工作。在 PCB 页上调
+    sch_Drc.check() 会被 EDA 直接挡回来（doctype(3) not support，3 就是 PCB），
+    光看那句话完全猜不到是标签页不对。现在 sch_get_state / sch_get_netlist /
+    sch_run_drc 都会先自动切到原理图第一页，并在返回值里说明切过。
+    
+    sch_get_state 加了按位号过滤和 limit —— 整板 164 个元件不加过滤的返回体
+    能到六万字符，直接把上下文撑爆。
+    
+    顺带把 activationEvents 加全（onProjectOpened / onEditorSymbol / onLogged …）：
+    EDA 会在某些操作后把扩展卸载掉，多挂几个激活事件能让它更容易被唤醒。
+    
+    测试加 5 条，fixture 照真机量到的形状造。36 项全绿。
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ffa212f..83f10fa 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -162,4 +162,4 @@ EDA 不给 console。三条路：
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（31 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（36 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit 00c1ca5bc76f64b528109239eddfd41b87226e2e
+Author: Author 1 [112e2b]
+Date:   2026-08-04 18:29:28 -0700
+
+    get_board_info 拿不到 schematicUuid：EDA 给的是 info.schematic.uuid (#5)
+    
+    接上真机第一次调用就发现的：schematicUuid 一直是空串。代码找的是
+    info.sch.uuid / info.schUuid，而 EDA 实际返回的键是 info.schematic.uuid。
+    后果是 sch_get_state / sch_get_netlist / 切到原理图这条路全都用不了 ——
+    又一个不报错但结果是错的字段名（和 drill、posNet、data.image 同类）。
+    
+    顺带把 projectUuid 和原理图分页也带出来：open_document 要的是**页的 uuid**，
+    不是原理图本身的，没有分页列表的话调用方拿不到能用的 uuid。
+    
+    测试的 fixture 直接用真机返回的原始 JSON，一字未改。31 项全绿。
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 522de0f..ffa212f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -162,4 +162,4 @@ EDA 不给 console。三条路：
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（30 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（31 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit 0c6312ac76cb34693c0d20bd5ea2496438a23a9a
+Author: Author 1 [112e2b]
+Date:   2026-08-04 18:06:23 -0700
+
+    修菜单自相矛盾：状态行写「已暂停」、动作项却是「暂停桥接」 (#4)
+    
+    用户截图里的样子。两处读了两个不同的变量：状态行读 hub.phase，
+    动作项读 hub.enabled，两者不同步就打架。
+    
+    根因链：
+    - boot() 里每次都 `hub.enabled = readEnabled()`，用存盘值盖掉内存里的开关；
+    - 而 saveEnabled() 是异步的、失败还被 .catch 吞掉。存盘一失败（用户那台 EDA
+      的 IndexedDB 写入本来就有问题，工程自动备份也在报错），点完「暂停」的下一次
+      调用就把 enabled 读回 true；
+    - 此时 phase 还停在 'paused'，而 advance() 的 switch **没有 paused 分支**，
+      落到 default 直接返回 —— 又一个进得去出不来的格子，和刚修的 connecting 同类。
+    
+    改法：
+    - hub.enabled 是唯一真源，存盘值只在 hub 刚创建时读一次（新增 enabledLoaded）；
+    - advance() 开头做归一：!enabled ⇒ phase='paused' 并返回；enabled 而 phase 是
+      'paused' ⇒ 改成 'offline' 让它去重连。两者从此不可能不一致；
+    - 菜单的状态行和动作项都从 `!hub.enabled` 一个量推导，物理上画不出矛盾的两行；
+    - pause() 里就地停心跳，不拖到下一拍 tick，避免 2 秒的中间态。
+    
+    测试加三条，其中「存盘失败时也不能把暂停冲掉」在改之前是红的（已验证）。
+    30 项全绿。
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 9552d61..522de0f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -162,4 +162,4 @@ EDA 不给 console。三条路：
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（27 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（30 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit aa79bbc8f05df63d19d50b80ac5e6234e5815d7c
+Author: Author 1 [112e2b]
+Date:   2026-08-04 17:52:16 -0700
+
+    先开 EDA、后开 Claude Code 也能自己连上，不用手动点重连 (#3)
+    
+    sys_WebSocket 连不上时**一个回调都不给**：对端不在时 WebSocket 照样构造成功，
+    失败是异步的，onConnected 永远不来。而心跳当时对 connecting 状态只会补发一次
+    hello（发失败还被吞掉），永远不会重新 register —— 于是 phase 永远停在
+    「正在连接」，只能人去点「立即重连」。
+    
+    修法：
+    - connecting 加超时（1.8 秒），超了就 hardReset 重来。配合 2 秒心跳 ⇒ 每 2 秒重试
+      一次，Claude Code 一起来最多 2 秒就接上。
+    - 所有重连判断收拢进 advance() 一处。上一版就是因为判断散在 tick 里、
+      而 tick 对 connecting 没有出口才卡死的。
+    - broker 收到 EDA 的 hello 立刻回一帧。扩展判「真的通了」的依据是收到过对端数据，
+      不马上回的话要等它下一次心跳 ping，白慢 3 秒。
+    - 连上之后扩展每 4 秒主动 ping 一次：往已关闭的 socket 上 send 会抛，这是对端
+      消失时唯一能快速察觉的信号。原来要干等 11 秒的接收超时。
+    - lastBlockedAttempt 从模块变量搬进 hub —— 模块变量活不过重新求值（不变量 1）。
+    
+    测试：
+    - 新增 tests/reconnect-live.test.mjs：**真实扩展产物 + 真 socket + 真 broker**，
+      按「先开 EDA、后开 Claude Code」的顺序跑通一条真命令，是目前保真度最高的一条。
+    - extension.test.mjs 加两条：状态机（快进时间）和真实计时器收敛各验一遍。
+    - 修了测试互相干扰：假 EDA 的心跳是真的 setInterval，用例跑完不清掉的话会继续跑，
+      而它 getHub() 拿到的是同一个 globalThis 上的 hub，去改下一个用例的状态。
+      加 dispose()，afterEach 统一收摊。
+    
+    27 项全绿。
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d65964e..9552d61 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -53,6 +53,14 @@ Claude Code ⇄(stdio) mcp-server ⇄(ws://127.0.0.1:18800/ws/bridge) JLC MCP 
+ 
+ - **判活只能靠「最近一次收到数据的时间」**（`hub.lastRxAt`）。broker 每 3 秒 ping 一次
+   就是为了喂这个判据；扩展收到 ping 回 pong。超过 `RX_TIMEOUT_MS` 没动静就判死重连。
++- **连不上时同样一个回调都不给**：对端不在时 `new WebSocket(...)` 照样构造成功，
++  失败是异步的，`onConnected` 永远不来。所以 `connecting` **必须有超时**
++  （`CONNECT_TIMEOUT_MS`），超了就 `hardReset` 重来。
++  少了这条，phase 会永远停在 `connecting`、心跳再也不会重新 `register`——
++  表现就是用户报的「先开 EDA、后开 Claude Code，必须手动点一次重连」。
++  所有重连判断集中在 `advance()` 一处，别再散出去。
++- **连上之后扩展要主动 ping**（`KEEPALIVE_MS`）。往一个已关闭的 socket 上 `send` 会抛，
++  这是对端消失时唯一能快速察觉的信号；没有它就得干等 11 秒的接收超时。
+ - `register()` 遇到同 ID 且 readyState 是 **CONNECTING 或 OPEN** 的连接时，会
+   **立刻同步调用 `onConnected` 然后返回**——注意 CONNECTING 也算。
+   所以「`onConnected` 被调了」≠「连上了」。phase 从 `connecting` 翻到 `online`
+@@ -154,4 +162,4 @@ EDA 不给 console。三条路：
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（23 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（27 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit cd43afdc12922fa6153bd6868a8b649469ab079d
+Author: Author 1 [112e2b]
+Date:   2026-08-04 11:13:38 -0700
+
+    兼容旧配置的 GATEWAY_WS_URL，并加 4 项 stdio 冒烟测试 (#2)
+    
+    旧版 ~/.claude.json 里配的是完整 URL（GATEWAY_WS_URL=ws://127.0.0.1:18800/ws/bridge），
+    新版只认 JLC_BRIDGE_PORT。改过端口的人会被静默退回 18800 —— 又是一个不报错
+    但结果是错的坑。现在从旧变量里把端口抠出来，换新版不用动配置。
+    
+    顺带把「构建产物真的能被 Claude Code 加载」这层补上测试：真起进程走 stdio，
+    断言 stdout 是干净的 JSON-RPC（日志漏进 stdout 会让 Claude Code 解析失败，
+    而报的错和真正原因八竿子打不着）、工具列得全、broker 自己起来了。
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8ae114e..d65964e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -154,4 +154,4 @@ EDA 不给 console。三条路：
+ 
+ **改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
+ 
+-**跑测试**：`npm test`（19 项）。每条断言都对应一个踩过的坑，别随手删。
++**跑测试**：`npm test`（23 项）。每条断言都对应一个踩过的坑，别随手删。
+
+commit 05a53794a2f8ef84ef5402d2f791f7d2311c029e
+Author: Author 1 [112e2b]
+Date:   2026-08-04 11:09:44 -0700
+
+    重构桥接链路：去掉手动 gateway，修好「点两下才生效」和「状态窗口卡 5 秒」 (#1)
+    
+    三个报障各有各的根因：
+    
+    1) 状态窗口要等很久 —— showStatus 里顺手跑了一遍建链，卡在 5 秒的
+       WebSocket 超时上。现在只读缓存，秒开；状态还直接写进菜单标题。
+    
+    2) 连不上 WebSocket —— 不是扩展的问题。旧架构是三段，中间那个 gateway
+       要手动双击 .bat 才启动；排查时 18800 端口上一个监听都没有。
+       现在 broker 内嵌进 mcp-server，起 Claude Code 就有，多会话自动竞选。
+       （扩展的「允许外部交互」权限一直是勾着的，排除了权限因素。）
+    
+    3) 必须点两下 Enable/Disable —— EDA 每次调用扩展函数（含每次点菜单）
+       都会把整个 bundle 重新读出来重新 eval 一遍，模块级变量在两次点击之间
+       不保留。旧代码按「模块常驻」写，于是内存开关恒为 false、存盘开关是 true，
+       第一下被判成关闭。现在跨调用状态挂 globalThis，连接走幂等 ensureLink，
+       装完即用。
+    
+    顺带修掉一批「不报错但结果是错的」：auto_silkscreen 调用未定义的 round3
+    （一调就 ReferenceError）、create_via 的 drill 参数被静默丢弃（钻孔全按
+    默认 10mil）、create_diff_pair 的 posNet/negNet 两端名字对不上、
+    get_pads 的 designator 被忽略、screenshot 字段名对不上从没返回过图片、
+    get_silkscreens 从不开冲突检测、文件轮询那条备用传输因为 sys_File.mkdir
+    在 EDA 3.x 不存在而一直是死的。
+    
+    菜单重做成「状态灯 + 写清楚结果的动作项」，全中文。扩展从 2765 行单文件
+    拆成 12 个模块。broker 挡掉网页来源的连接。新增 19 项自动化测试，其中扩展
+    那组是把真实打包产物装进复刻的 EDA 沙箱里跑的。
+    
+    Co-authored-by: Author 2 [219c8b]
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..8ae114e
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,157 @@
++# CLAUDE.md — jlceda-mcp
++
++新会话进来先读这份，再读 [README.md](README.md)（那份是给人看的用法）。
++这份是给 agent 看的：**架构、不许破坏的不变量、会浪费你半小时的坑**。
++
++## 两个组件
++
++| 目录 | 是什么 | 跑在哪 |
++|---|---|---|
++| `src/` | MCP server + 内嵌 broker | Claude Code 起的 node 进程 |
++| `jlc-bridge/` | 嘉立创EDA 扩展 | EDA 渲染进程的沙箱里 |
++
++```
++Claude Code ⇄(stdio) mcp-server ⇄(ws://127.0.0.1:18800/ws/bridge) JLC MCP 扩展 ⇄ EDA
++                       └─ broker 就长在这里
++```
++
++---
++
++## ⚠ 不变量 1：EDA 每次调用扩展都会把整个 bundle 重新求值一遍
++
++这是这个项目最反直觉的一条，**旧版三个 bug 里有两个是它造成的**。
++
++从 EDA 安装目录 `assets/pro-api/*/api.js` 的 `Ta()` 逆出来的事实：
++菜单点击走 `extensionApi.callFunctionInExtension` → `Ta(uuid, fnName)`，而 `Ta` 会
++
++1. **重新从 IndexedDB 读出 entry 文件的源码**
++2. 在末尾拼一段 `if (typeof fnName === 'function') { fnName(...) } else if (edaEsbuildExportName...)`
++3. 包进 `with (sandbox) { ... }`，用 `AsyncFunction` **整个重新 eval**
++
++也就是说：
++
++> **模块级的 `let` / 闭包变量，在两次菜单点击之间不保留。**
++> 启动激活、点「状态」、点「暂停」——每一次都是一个全新的模块实例。
++
++能跨越重新求值活下来的只有三样：
++
++- EDA 按 ID 托管的资源：`sys_Timer` 的定时器、`sys_WebSocket` 的连接、`sys_Storage` 的配置
++- `globalThis` 上挂的东西（沙箱没拦 `globalThis`，实测可读可写）
++- 已经跑起来的闭包（第一次求值时注册的 `onMessage` 回调会一直用那一版代码）
++
++所以：**所有跨调用的状态一律挂在 `hub.ts` 的 `globalThis.__JLC_BRIDGE_HUB_V2__` 上**，
++每个导出函数第一件事都是 `boot()`（幂等）。别写 `let connected = false` 这种。
++
++装了新版扩展之后，还活着的 `onMessage` 闭包是**上一版代码**的。
++`link.ts` 靠 `hub.codeBuild !== CODE_BUILD` 发现这件事并推倒重连，让新代码接管。别删。
++
++## ⚠ 不变量 2：`sys_WebSocket` 没有 close / error 回调
++
++`register(id, url, onMessage, onConnected)` 就这四个参数。对端死了扩展毫无感知。
++
++推论：
++
++- **判活只能靠「最近一次收到数据的时间」**（`hub.lastRxAt`）。broker 每 3 秒 ping 一次
++  就是为了喂这个判据；扩展收到 ping 回 pong。超过 `RX_TIMEOUT_MS` 没动静就判死重连。
++- `register()` 遇到同 ID 且 readyState 是 **CONNECTING 或 OPEN** 的连接时，会
++  **立刻同步调用 `onConnected` 然后返回**——注意 CONNECTING 也算。
++  所以「`onConnected` 被调了」≠「连上了」。phase 从 `connecting` 翻到 `online`
++  必须发生在**收到第一帧**的时候，不能在 `onConnected` 里。
++- 反过来，这个复用语义让 `ensureLink()` 天然幂等：已经连着时再调就是个空操作。
++  这正是「每次点菜单都调一遍」能成立的原因。
++
++## ⚠ 不变量 3：沙箱里没有 fetch / WebSocket / XHR / localStorage
++
++`xg()` 里把这些全设成了 `undefined`：
++
++```
++document indexedDB localStorage sessionStorage location navigator self window
++eval Function fetch alert WebSocket XMLHttpRequest BroadcastChannel Worker …
++```
++
++**联外网只有 `eda.sys_WebSocket` 一条路**，而且要「允许外部交互」权限
++（没有权限时 `register` / `send` / `close` 一律 `throw`，错误里带「外部交互」四个字，
++`eda.ts` 的 `isPermissionError()` 就是认这个）。
++
++旧版留了一条「原生 WebSocket 兜底」，那条路在 EDA 3.x 上永远走不通，已删。
++
++`setTimeout` / `setInterval` 是有的（被代理到 `window.*`），但**心跳要用
++`sys_Timer.setIntervalTimer` 并固定 ID** —— 同 ID 重复注册会替换旧的，
++正好抵消「每次求值都装一次」。
++
++## ⚠ 不变量 4：两份 protocol.ts 必须逐字一致
++
++`src/protocol.ts`（服务端）和 `jlc-bridge/src/protocol.ts`（扩展）是同一份协议抄了两遍——
++扩展跑在沙箱里，没法 import 服务端的包。改一边必须改另一边。
++`PROTOCOL_VERSION` 对不上时 broker 会在日志里明说，不会静默乱跑。
++
++## ⚠ 不变量 5：`extension.json` 的 `onChangeAllowExternalInteractions` 只能填 `"on"` / `"off"`
++
++它不是函数名。EDA 的加载代码是
++`_.extensionActivationEventListOnChangeAllowExternalInteractions[值].push(uuid)`，
++而那个对象只有 `{on: [], off: []}` 两个键。填别的（比如 `"activate"`）会
++**在扩展加载时抛 TypeError，整个扩展装不上**。
++
++其余激活事件（`onStartupFinished` / `onEditorPcb` / …）只判真假，填什么都行，
++实际调用的固定是 `activate('事件名')`。
++
++## ⚠ 不变量 6：stdout 是 MCP 的协议通道
++
++`src/` 里任何日志都必须走 stderr。往 stdout 写一个字节，Claude Code 那边就解析失败。
++`BridgeLink` 的 log 回调、broker 的 log 都是这么接的。
++
++---
++
++## 环境坑
++
++### 用 UI 自动化点 EDA 时：截图坐标和鼠标坐标不是一套
++
++这台机器左屏 2560×1440 @100%，右屏物理 3200×2000 / 逻辑 2000×1250 @160%。
++
++- `Graphics.CopyFromScreen` 拿到的是**物理像素**（截图上量到的就是这个）
++- `SetCursorPos` 吃的是**逻辑像素**（DPI 不感知的进程会被系统虚拟化）
++
++混着用会点到别的东西上（栽过：本来要点「高级」，结果点到通知铃铛，弹出了浏览器）。
++换算：`logical_x = 2560 + (physical_x - 2560) / 1.6`，`logical_y = physical_y / 1.6`。
++验证办法：`SetCursorPos` 之后用另一个 DPI 感知的工具读回光标位置对一下。
++
++### EDA 菜单栏会溢出
++
++窗口不够宽时扩展菜单会被收进菜单栏最右边那个 `˅` 里，
++所以「顶部菜单没看到 JLC MCP」不一定是扩展没装。
++
++### EDA 扩展管理器可能整个卡住
++
++2026-08-04 遇到过：扩展管理器的**导入和卸载都毫无反应**——
++导入新包没反应，导入**已知能装的旧包**也没反应，卸载点了「确认」也没反应
++（`取消` 有反应，说明点击本身是到位的），同时工程「自动备份失败」。
++这是 EDA 那个会话的持久化子系统卡住了，不是包的问题。**重启 EDA 即可。**
++
++判断办法：看 `%LOCALAPPDATA%\LCEDA-Pro\cache.x64.3\IndexedDB\https_pro.lceda.cn_0.indexeddb.blob\1\00\`
++里那几个文件的时间戳——真的装进去了这些文件会更新。
++
++### 想看扩展里发生了什么
++
++EDA 不给 console。三条路：
++
++1. 菜单「查看运行日志」——`hub.logs` 环形缓冲，最近 200 条
++2. `npm test` 的 `tests/extension.test.mjs`——把真实产物装进复刻的沙箱跑，能打断点
++3. `npm run live`——对着真 EDA 跑完整链路
++
++---
++
++## 常见任务
++
++**改了扩展**：`npm run build:ext` → 在 EDA 里重新导入 `.eext`（同 UUID 会覆盖）→
++`npm run live` 验证。菜单第一行的状态灯会自己变。
++
++**改了 MCP server**：`npm run build` → **重启 Claude Code**（MCP 进程不会热重载）。
++
++**加一个新命令**：
++`jlc-bridge/src/commands/` 里写实现 → `registry.ts` 里加一行 →
++`src/tools/` 里加对应的 MCP 工具。**两边的参数名要对齐**——
++旧版栽过四次「参数名对不上，静默丢参数」，见 README 更新记录。
++
++**改协议**：两份 `protocol.ts` 一起改，`PROTOCOL_VERSION` 加一。
++
++**跑测试**：`npm test`（19 项）。每条断言都对应一个踩过的坑，别随手删。

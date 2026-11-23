@@ -1,0 +1,408 @@
+commit 5a2cce22580b3effd98ff8b2a5da08c693c6baec
+Author: Author 1 [8448df]
+Date:   2026-09-15 15:45:19 +0000
+
+    feat(inverter): publish BMS fault bits, SOC thresholds and status text
+    
+    Decode the BMS fault words 33145/33146 into per-bit diagnostics, publish the
+    inverter's over-discharge and force-charge SOC thresholds (33213/33214), and
+    add a human-readable label for the 33095 status enum so a CAN_Comm_FAIL or
+    Alarm-BMS is visible in Home Assistant history.
+    
+    Poll block 2 widens from 54 to 93 registers (33122-33214), still under the
+    datalogger's 100-register cap, so no extra Modbus round trips are added. Both
+    production block widths were read live on 2026-09-15 (two identical
+    sequential passes, captured in fixtures/live-poll-blocks-2026-09-15.json) and
+    a fixture-driven test decodes that capture exactly as polled.
+    
+    Fifteen new read-only entities: two raw fault-word sensors, ten problem-class
+    binary sensors, two SOC-threshold sensors and status_text. The fault-bit
+    assignments come from the vendor protocol and are recorded as unconfirmed
+    live in docs/phase0/findings.md (both words read 0 in every capture).
+    
+    Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6183f57..3d3ed39 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -39,7 +39,7 @@ What ships today:
+   `internal/sidecarclient` (typed HTTP client), `internal/inverter` (the whole
+   register map: decode/encode, work-mode bitfield, RTC, timed slots),
+   `internal/publisher` (block collect + discovery/availability/state),
+-  `internal/homeassistant` (47 entities, discovery payloads, state document),
++  `internal/homeassistant` (62 entities, discovery payloads, state document),
+   `internal/mqtt` (autopaho, LWT, reconnect republish, command subscription),
+   `internal/controls` (read-before-write guard, command handlers, schedule
+   reconcile), `internal/schedule` (ToU windows, boost planning),
+@@ -49,7 +49,7 @@ What ships today:
+   single lock, reconnect-on-error), REST-ish generic register RPCs, `MODE=mock`
+   fixture server, pytest + ruff + Dockerfile; contract in
+   `docs/specs/01-sidecar-contract.md`.
+-- **Tests** — 28 Go unit/integration test files, a 30-scenario godog acceptance suite
++- **Tests** — 31 Go unit/integration test files, a 31-scenario godog acceptance suite
+   (`features/`, six feature files), fixture-driven decode tests off
+   `docs/phase0/fixtures/`, and the sidecar's pytest/ruff suite. See
+   `docs/specs/07-testing.md`.
+
+commit 7203edba9d8473c558252cc23f4c754506be2b3d
+Author: Author 1 [8448df]
+Date:   2026-09-15 12:46:20 +0000
+
+    feat(inverter): publish BMS and inverter current limits
+    
+    Add four read-only diagnostic sensors covering what the battery is allowed
+    to do, not just what it is doing:
+    
+    - bms_charge_current_limit / bms_discharge_current_limit (input 33143/33144)
+      — the ceilings the BMS advertises. The charge limit tapers towards 0 as the
+      pack fills, so it explains a slow or stalled charge.
+    - inverter_max_charge_current / inverter_max_discharge_current (holding
+      43117/43118) — the inverter's own configured ceiling, read and published but
+      never written.
+    
+    Both pairs already sit inside blocks the poller reads (33122-33175 and the
+    43110+61 setpoint block), so this adds no Modbus traffic.
+    
+    The BMS pair was unconfirmed, with 33206/33207 a competing candidate. A
+    read-only probe on 2026-09-15 settled it: 33143 moved 150 -> 0 as SOC went
+    99 -> 100 while 33206/33207 stayed byte-identical to the 7-day-old fixture,
+    and the capture matched the Solis app reading 0 A charge / 112.5 A discharge
+    exactly, confirming both addressing and the /10 scale.
+    
+    Also relabel the existing timed-slot setpoints (43141/43142) to "Timed
+    charge/discharge current" so the three current tiers are distinguishable in
+    the UI. Keys are unchanged, so unique_id, object_id and every entity id are
+    untouched.
+    
+    Entity catalogue: 43 -> 47 (42 read-only, 46 state tags).
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a9ad1e7..6183f57 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -39,7 +39,7 @@ What ships today:
+   `internal/sidecarclient` (typed HTTP client), `internal/inverter` (the whole
+   register map: decode/encode, work-mode bitfield, RTC, timed slots),
+   `internal/publisher` (block collect + discovery/availability/state),
+-  `internal/homeassistant` (43 entities, discovery payloads, state document),
++  `internal/homeassistant` (47 entities, discovery payloads, state document),
+   `internal/mqtt` (autopaho, LWT, reconnect republish, command subscription),
+   `internal/controls` (read-before-write guard, command handlers, schedule
+   reconcile), `internal/schedule` (ToU windows, boost planning),
+
+commit 0abc122ff146bb18844bab8f46a249dc9797280c
+Author: Author 1 [8448df]
+Date:   2026-09-15 11:59:27 +0000
+
+    docs(specs): enumerate REQ-RM/REQ-TS and reconcile the spec with the code
+    
+    Reconciling REQUIREMENTS.md against the implementation found the spec trailing
+    the code, not the reverse: no requirement was unimplemented, but two whole
+    prefixes had never been enumerated and ~30 shipped units traced to nothing.
+    
+    Adds 37 IDs (93 total, none renumbered): REQ-RM-01..14 covering the whole
+    internal/inverter package against the probe-confirmed rows in phase0/findings.md
+    — word order, scales, grid power as one S32, battery magnitudes signed from the
+    33135 flag, the 43110 bitfield, slot layout with the unconfirmed leading pairs
+    never touched — plus reserved and deferred entries so growing to full Modbus
+    coverage stays traceable; REQ-TS-01..07 for the suites that already existed,
+    including the Python one the spec never mentioned; and IDs for the setpoint
+    freshness gate, the test seams, CONTROLS_ENABLED, the compose stack and the CI
+    gate.
+    
+    Corrections where the spec was simply wrong: REQ-DP-06 claimed a
+    no-image-publish guardrail that release.yml has not honoured since v2.0.0 (the
+    same claim appeared in two more places in rebuild.md); work_mode is decoded from
+    the 33132 mirror, not 43110; state_topic is on stateful entities only, as
+    buttons have none; REQ-SD-01 is not a bind guarantee, since :8081 binds all
+    interfaces and loopback is pod topology; REQ-SD-07 omitted the internal_error
+    code; and REQ-SC-07 now matches the code, where Now drives drift and boost
+    planning, After drives backoff, and a ticker drives cadence.
+    
+    The skeleton banners are gone because the content behind them is authored.
+    CLAUDE.md no longer claims Phase 3 is next with seven implemented packages
+    described as doc-only stubs.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 9c0274d..a9ad1e7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -26,20 +26,40 @@ current status; live progress is tracked in GitHub **epic #25** (phase issues
+ 
+ ## Current status
+ 
+-- **Phase 0** (#17) ✅ — register map confirmed against the live inverter.
+-- **Phase 1** (#18) ✅ — Go scaffold: module `github.com/gsdevme/solis-inverter-manager`
+-  (go 1.27), cobra `serve`, `internal/config` (env catalog, `errors.Join`
+-  fail-fast, `MODE=mock|live`, slog with secret redaction), `internal/server`
+-  (`/healthz`, `/readyz`), Makefile, `.golangci.yml`, godog harness, `docs/specs`
+-  skeletons, `.env.dist`. The `internal/{mqtt,homeassistant,publisher,scheduler,
+-  mock,inverter,sidecarclient}` packages are doc-only stubs filled in by later
+-  phases.
+-- **Phase 2** (#19) ✅ — thin Python sidecar (`sidecar/`): `pysolarmanv5` transport
+-  (persistent socket, single lock, reconnect-on-error), REST-ish generic register
+-  RPCs, `MODE=mock` fixture server, pytest + Dockerfile; contract in
++**The rebuild is complete.** Phases 0–7 (#17–#24, epic #25) are all done, as is the
++post-rebuild Tariff & Boost work: #27 (Stage A — timed-slot layout probe) and #28
++(B1 derived schedule sensors, B2 the boost write path; live smoke passed 2026-09-14).
++Latest release `v2.3.0`. `docs/plans/rebuild.md` has the phase table.
++
++What ships today:
++
++- **Go manager** — `internal/config` (env catalog, `errors.Join` fail-fast,
++  `MODE=mock|live`, slog with secret redaction), `internal/server` (`/healthz`,
++  `/readyz`, HTML status page), `internal/cmd` (composition root, graceful shutdown),
++  `internal/sidecarclient` (typed HTTP client), `internal/inverter` (the whole
++  register map: decode/encode, work-mode bitfield, RTC, timed slots),
++  `internal/publisher` (block collect + discovery/availability/state),
++  `internal/homeassistant` (43 entities, discovery payloads, state document),
++  `internal/mqtt` (autopaho, LWT, reconnect republish, command subscription),
++  `internal/controls` (read-before-write guard, command handlers, schedule
++  reconcile), `internal/schedule` (ToU windows, boost planning),
++  `internal/scheduler` (serialised poll, backoff, last-good cache, readiness,
++  opt-in RTC auto-sync).
++- **Python sidecar** (`sidecar/`) — `pysolarmanv5` transport (persistent socket,
++  single lock, reconnect-on-error), REST-ish generic register RPCs, `MODE=mock`
++  fixture server, pytest + ruff + Dockerfile; contract in
+   `docs/specs/01-sidecar-contract.md`.
+-- **Phase 3** (#20) is next: the Go register map + decode, `internal/sidecarclient`,
+-  then delete the legacy Python monolith.
++- **Tests** — 28 Go unit/integration test files, a 30-scenario godog acceptance suite
++  (`features/`, six feature files), fixture-driven decode tests off
++  `docs/phase0/fixtures/`, and the sidecar's pytest/ruff suite. See
++  `docs/specs/07-testing.md`.
++- **Packaging** — both images published to ghcr on every release-please release
++  (approved since `v2.0.0`); `docker-compose.yml` runs the full local stack.
++
++Note: `internal/mock` was removed — it was a doc-only stub, superseded by the
++in-process Go fakes in `features/steps_test.go` (`stubReader`, `fakeHRW`,
++`publisher.RecordingPublisher`). The acceptance suite never needed a mock sidecar
++process.
+ 
+ ## Commands
+ 
+@@ -50,6 +70,11 @@ make test         # unit/integration (excludes the godog features suite)
+ make test-e2e     # godog acceptance suite (./features/...)
+ make lint         # golangci-lint (installs pinned binary into ./bin on first use)
+ 
++make sidecar-install  # pip install -r sidecar/requirements-dev.txt
++make sidecar-run      # MODE=mock python -m sidecar (fixture-backed, no hardware)
++make sidecar-test     # pytest sidecar
++make sidecar-lint     # ruff check + ruff format --check
++
+ gofmt -l .        # must be empty
+ go vet ./... && go build ./...
+ MODE=mock HEALTH_ADDR=:18080 go run ./cmd serve   # /healthz=200, /readyz=503 (not ready yet)
+@@ -60,8 +85,9 @@ MODE=mock HEALTH_ADDR=:18080 go run ./cmd serve   # /healthz=200, /readyz=503 (n
+ `internal/config` resolves a single `MODE` switch. `MODE=mock` drops the
+ inverter/MQTT requirements so the pipeline runs against canned data with no
+ hardware; `MODE=live` requires the real inverter/sidecar and MQTT values.
+-`.env.dist` ships `MODE=mock` — `cp .env.dist .env` to start. The `MODE=mock`
+-fake sidecar itself lands in **Phase 2**.
++`.env.dist` ships `MODE=mock` — `cp .env.dist .env` to start. The sidecar's own
++`MODE=mock` fixture server ships in `sidecar/mock.py`, so the whole stack runs with
++no hardware (`docker compose up`, or `make sidecar-run` alongside `make run`).
+ 
+ ## Conventions
+ 
+
+commit 75a51b9383aebab9d375ec836df68cfbe4a42e86
+Author: Author 1 [8448df]
+Date:   2026-09-14 15:37:54 +0100
+
+    build(release): publish images to ghcr and correct the release manifest
+    
+    Owner approval of the image-publish guardrail: the release workflow now
+    logs in to ghcr and pushes both multi-arch images on every release-please
+    release, tagged with the release tag and latest:
+    
+      ghcr.io/gsdevme/solis-inverter-manager
+      ghcr.io/gsdevme/solis-inverter-manager-sidecar
+    
+    The release manifest said 0.1.0, which no tag matches; release-please
+    would have fallen back to it and computed 1.0.0, colliding with the
+    existing v1.0.0 tag. Corrected to the last released version, 1.6.1.
+    
+    The sidecar image now runs as the numeric non-root user 65532 so the pod
+    can set runAsNonRoot, matching the manager and the house style.
+    
+    Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YGSieRXuf9mWX9EcEi3fo3
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b102a3d..9c0274d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -79,7 +79,9 @@ fake sidecar itself lands in **Phase 2**.
+   value differs — holding registers are flash-backed and needless writes wear
+   flash. Applies to setpoints (43141/43142 amps, 43110 work mode) and RTC sync
+   (43000–43005, only when drift exceeds a threshold).
+-- **No container image publish** until the owner approves. Branch pushes are fine.
++- **Container image publishing is approved** as of `v2.0.0`: `release.yml` pushes the
++  manager and sidecar images to ghcr on every release-please release. Branch pushes
++  never publish.
+ - Trust no register unconfirmed — the Phase 0 fixtures are the ground truth.
+ 
+ ## Live inverter access (Phase 0 lessons)
+
+commit 7303ec569c20c83cbf2f5e1b1c2fb1c82d22332c
+Author: Author 1 [8448df]
+Date:   2026-09-08 21:18:05 +0100
+
+    feat(sidecar): add thin Solarman V5 transport sidecar
+    
+    Introduce the Phase 2 (#19) Python sidecar under sidecar/: a dumb
+    Solarman-V5/Modbus transport exposing generic register RPCs over localhost
+    HTTP. Reads return raw uint16 words and write_holding is unconditional; all
+    decode/scale/sign and the read-before-write guard stay in the Go manager.
+    
+    - REST-ish endpoints on :8081: POST /read_input (fc04), /read_holding (fc03),
+      /write_holding (fc06), GET /health; JSON error envelope with typed codes.
+    - LiveTransport wraps pysolarmanv5 with a single persistent socket, one global
+      lock (one frame in flight), reconnect-on-error, and a per-call timeout,
+      carrying forward the proven logic from legacy solis/modbus.py minus decode.
+    - MockTransport seeds an addr->u16 map from a Phase 0 fixture so MODE=mock runs
+      the whole loop with no hardware; config mirrors the Go internal/config env
+      names with fail-fast validation.
+    - Own requirements(.txt/-dev.txt), Dockerfile, ruff config, README, and a
+      pytest suite covering endpoints, validation, error envelope and round-trips.
+    - Author docs/specs/01-sidecar-contract.md, enumerate REQ-SD-01..07, flip
+      Phase 2 to done in rebuild.md/CLAUDE.md, and resolve the RPC-shape note in
+      favour of the REST endpoints. Add sidecar-* Makefile targets.
+    
+    The legacy monolith is untouched (deleted in Phase 3). No image publish.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_015rugwpdCp8FdvgksLNmoNH
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f60fe40..b102a3d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -34,7 +34,12 @@ current status; live progress is tracked in GitHub **epic #25** (phase issues
+   skeletons, `.env.dist`. The `internal/{mqtt,homeassistant,publisher,scheduler,
+   mock,inverter,sidecarclient}` packages are doc-only stubs filled in by later
+   phases.
+-- **Phase 2** (#19) is next: the thin Python sidecar.
++- **Phase 2** (#19) ✅ — thin Python sidecar (`sidecar/`): `pysolarmanv5` transport
++  (persistent socket, single lock, reconnect-on-error), REST-ish generic register
++  RPCs, `MODE=mock` fixture server, pytest + Dockerfile; contract in
++  `docs/specs/01-sidecar-contract.md`.
++- **Phase 3** (#20) is next: the Go register map + decode, `internal/sidecarclient`,
++  then delete the legacy Python monolith.
+ 
+ ## Commands
+ 
+
+commit 2c8efd603847320eaeb8f98947dae5c50e8cfcfb
+Author: Author 1 [8448df]
+Date:   2026-09-08 19:37:54 +0100
+
+    docs: add rebuild plan and CLAUDE.md handoff pointer
+    
+    Add docs/plans/rebuild.md (durable multi-phase roadmap, architecture, decisions,
+    per-phase status, config catalog, verification, guardrails, and a "taking over"
+    section) and a CLAUDE.md entry pointer mirroring the sibling services, so another
+    agent or laptop can pick up the rebuild. Records the live-access prerequisites
+    learned in Phase 0 (LAN route; datalogger vs inverter serial).
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..f60fe40
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,87 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## What this is
++
++A spec-driven rebuild of `solis-inverter-manager`: a Go orchestrator + thin Python
++sidecar that reads a **Solis RHI-3.6K-48ES-5G** hybrid inverter over a **Solarman
++V5** datalogger (TCP `:8899`, `mb_slave_id=1`) and republishes telemetry to **MQTT**
++with **Home Assistant autodiscovery**, plus native HA controls (charge/discharge
++amps, work mode) written back to the inverter. Modelled on the sibling services
++`gsdevme/hyundai-bluelink-mqtt` and `gsdevme/unifi-ha-presence-mqtt`.
++
++The rebuild is **in progress**. See `docs/plans/rebuild.md` for the roadmap and
++current status; live progress is tracked in GitHub **epic #25** (phase issues
++#17–#24).
++
++## Start here (read first)
++
++1. `docs/plans/rebuild.md` — architecture, decisions, phase roadmap + status.
++2. `docs/specs/*.md` — the **source of truth** for behaviour (authored per phase).
++   `docs/specs/REQUIREMENTS.md` holds stable `REQ-*` IDs.
++3. `docs/phase0/findings.md` — the **probe-confirmed register map** (scale, sign,
++   endianness, the 43110 work-mode bitfield, write-path behaviour, RTC drift),
++   with raw live captures in `docs/phase0/fixtures/` that drive the decode tests.
++
++## Current status
++
++- **Phase 0** (#17) ✅ — register map confirmed against the live inverter.
++- **Phase 1** (#18) ✅ — Go scaffold: module `github.com/gsdevme/solis-inverter-manager`
++  (go 1.27), cobra `serve`, `internal/config` (env catalog, `errors.Join`
++  fail-fast, `MODE=mock|live`, slog with secret redaction), `internal/server`
++  (`/healthz`, `/readyz`), Makefile, `.golangci.yml`, godog harness, `docs/specs`
++  skeletons, `.env.dist`. The `internal/{mqtt,homeassistant,publisher,scheduler,
++  mock,inverter,sidecarclient}` packages are doc-only stubs filled in by later
++  phases.
++- **Phase 2** (#19) is next: the thin Python sidecar.
++
++## Commands
++
++```sh
++make build        # -> ./bin/solis-inverter-manager
++make vet          # go vet ./...
++make test         # unit/integration (excludes the godog features suite)
++make test-e2e     # godog acceptance suite (./features/...)
++make lint         # golangci-lint (installs pinned binary into ./bin on first use)
++
++gofmt -l .        # must be empty
++go vet ./... && go build ./...
++MODE=mock HEALTH_ADDR=:18080 go run ./cmd serve   # /healthz=200, /readyz=503 (not ready yet)
++```
++
++## Local run modes (MODE=live|mock)
++
++`internal/config` resolves a single `MODE` switch. `MODE=mock` drops the
++inverter/MQTT requirements so the pipeline runs against canned data with no
++hardware; `MODE=live` requires the real inverter/sidecar and MQTT values.
++`.env.dist` ships `MODE=mock` — `cp .env.dist .env` to start. The `MODE=mock`
++fake sidecar itself lands in **Phase 2**.
++
++## Conventions
++
++- **stdlib-first**, mirroring the siblings. External deps kept minimal: cobra,
++  autopaho (`paho.golang`, added in Phase 4), godotenv, godog (test-only).
++- Structured logging via `log/slog`; `config` redacts secrets (`INVERTER_SERIAL`,
++  `MQTT_PASSWORD`) — never log credentials.
++- Spec-driven: update the relevant `docs/specs/*.md` and `REQ-*` entry in the same
++  change as the behaviour.
++- The Go manager owns **all** register semantics; the sidecar is a dumb transport.
++
++## Guardrails (important)
++
++- **Read-before-write:** never issue a Modbus write (fc06) unless a read shows the
++  value differs — holding registers are flash-backed and needless writes wear
++  flash. Applies to setpoints (43141/43142 amps, 43110 work mode) and RTC sync
++  (43000–43005, only when drift exceeds a threshold).
++- **No container image publish** until the owner approves. Branch pushes are fine.
++- Trust no register unconfirmed — the Phase 0 fixtures are the ground truth.
++
++## Live inverter access (Phase 0 lessons)
++
++- The host needs a network route to the LAN; a sandbox times out on `:8899` /
++  `:1883`. Verify reachability before live work.
++- `INVERTER_SERIAL` must be the **datalogger (Solarman WiFi-stick) serial** — a
++  ~10-digit decimal number — not the inverter serial (alphanumeric; also readable
++  as ASCII at input registers 33004–33011).
++- `.env` is gitignored and holds real secrets locally only.

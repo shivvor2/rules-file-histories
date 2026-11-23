@@ -1,0 +1,828 @@
+commit b9e2684361c5a5a2501d920b0ec086be1d3433b7
+Author: Author 2 [60bc03]
+Date:   2026-07-27 21:59:32 -0700
+
+    Release 2.3.1: Foundry v14 compatibility, migration robustness, and fixes (#238)
+    
+    Foundry v14 compatibility, migration robustness, and bug fixes.
+    
+    system.json now declares verified: 14.365 with minimum unchanged at 13.345.
+    The system runs on both v13 and v14 with no version branching -- only
+    namespaced APIs and the chat-mode helpers in helpers/utils.mjs.
+    
+    Foundry v14 compatibility (#231, #234, #233)
+    - Actors failing to create or load: prepareBaseData() was not calling super,
+      so _clearData() never ran and applyActiveEffects() threw during _initialize.
+      Also the root cause of the NaN stat modifiers in #230.
+    - Private and blind rolls posting publicly: v14 renamed core.rollMode to
+      core.messageMode. The old key still exists but reads back null.
+    - Missing rolls on chat cards: the singular roll: field is no longer honoured;
+      rolls must be passed as rolls: [roll].
+    - Weapon sheets failing to open from a character sheet: the {{#select}} block
+      helper was removed in v14.
+    - Editing resources, custom currencies, and vehicle cargo throwing: the
+      duplicate global was removed in v14, not merely deprecated.
+    - Vehicle sheet descriptions, ship sensor roll, ship weapon migration, and
+      weapon creation on partial data.
+    - renderChatMessage -> renderChatMessageHTML, plus the globals removed in v15.
+    
+    Migration robustness (#232)
+    - migrateWorld() was called without await and the version was then set
+      unconditionally, so a migration that threw was still marked complete and
+      never retried.
+    - Upgrades with no applicable migrations skip the migration notifications.
+    
+    Fixes
+    - Ship, vehicle, mech and drone weapon attacks throwing with trauma enabled (#213)
+    - Stowed currency encumbrance counting uncarried currencies
+    - Ship end round not updating command points or actions taken (#212)
+    - Vacc suit and vacc skin descriptions
+    - Unskilled penalty setting not prompting a reload
+    
+    Features
+    - Right-click a chat roll to apply it as damage, modified damage, half damage,
+      or healing (#217)
+    - A third 'extra' item location with custom labels and a GM-set default
+    - World-level unskilled skill roll penalty with a per-character modifier
+    - Save modifiers on the character sheet
+    
+    Release tooling (#235)
+    - system.json's download field is now set before the zip is built; the 2.3.0
+      artifact shipped download: "" inside the package.
+    - The zip no longer ships src/, scripts/, docs/, lib/, or tooling config.
+    - Tags containing a hyphen publish as prereleases, so a release candidate
+      cannot become /releases/latest.
+    - actions/checkout and actions/setup-node moved from v2 to v4.
+    
+    Closes #230, #222, #213, #105.
+    
+    Co-authored-by: Author 3 [b94850]
+    Co-authored-by: Author 4 [121277]
+    Co-authored-by: Author 5 [00cdb3]
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 86e3990..d61e4d8 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -1,9 +1,15 @@
+ # GEMINI.md
+ 
+-Concise guidance for Gemini on this Foundry VTT v13 system.
++Concise guidance for Gemini on this Foundry VTT v13+/v14 system.
+ 
+-## V13 Essentials
+-- No jQuery; use native DOM APIs.
++## Core Version Target
++`system.json` declares `minimum: 13.345`, `verified: 14.365` — code must run on both.
++**See `CLAUDE.md` for the authoritative v13/v14 compatibility rules** (namespaced globals,
++`prepareBaseData` super call, chat message visibility and roll attachment). Those rules are
++maintained in one place to stop the agent docs drifting apart.
++
++## Essentials
++- Prefer native DOM APIs in new code.
+ - Don’t rely on `submitOnChange`; wire listeners in `_onRender()`.
+ - Static action handlers only.
+ - Templates need a single root element.
+
+commit 845c2df343f391af96b054bd168f3d756e9ee549
+Author: Author 1 [205be6]
+Date:   2025-09-30 14:25:19 -0500
+
+    Making Magic with Space Magic (#193)
+    
+    * fix refresh to correctly use config vice hard code
+    
+    * planning for refactor
+    
+    * refactor phase one
+    
+    * refresh refactor
+    
+    * Small dead code cleanup
+    
+    * update docs
+    
+    * fix commit list not clearing properly
+    
+    * so many tools
+    
+    * fix internal uses
+    
+    * doc updates
+    
+    * compendium work esp icons for wwn
+    
+    * fix localization, and add cadence indicator
+    
+    * added cancel button to day and scene commited powers
+    
+    * readme, versioning, and tiddy up the chat
+    
+    * NPC sheets now have effort tracking
+    
+    * added manual tracking
+    
+    * made refreshing and hiding the manual tracking happen
+    
+    * added cancel ability for internal uses
+    
+    * added ability to have multiple internal uses
+    
+    * added ability to expand and collapse pools when temp modifiers are active
+    
+    * refactoring to minimize duplicate code
+    
+    * refactored pools containers to use a consistent template
+    
+    * edge case bugs
+    
+    * refresh refactor
+    
+    * silly bug, and chat message improvement
+    
+    * nicer item method
+    
+    * best practices line up
+    
+    * fixed a css bug i introduced in last commit
+    
+    * readme update
+    
+    * changelog update
+    
+    * added some game-icon icons and cleaned up dev materials
+    
+    * Header fixes and beta version
+    
+    * got rid of icon bloat that I'm never going to use and added a better item consume pathway
+    
+    * fixing bad image links
+    
+    * "compendium organization"
+    
+    * Tiny Typo
+    
+    * add AE for all items, fix localization for AE
+    
+    * Clean up to compact side bar
+    
+    * make ready/stow bar red if over max
+    
+    * Fixed Movement vice Speed labels for vehicals
+    
+    * compendium fixes
+    
+    * fixed skill calculation bug
+    
+    * 2d6 default skill roll selection
+    
+    * wwn standard features
+    
+    * Allow generic resource consumption
+    
+    * fix spell and art subtyps
+    
+    * basics for autocreate resource pool on NPC working
+    
+    * Fixed a couple of things that broke on merge.
+    
+    * fixed duplicate lines in system json removed old  compendium scripts I won't be using anymore
+    
+    * better formating for pools in the header
+    
+    * fixed consume item dialog that broke during merge
+    
+    * colapsable character sheet selection persistent
+    
+    * fixed power tab vice header resource pool tweeks
+    
+    * fixed NPC sheet using seperate logic for pool commits
+    
+    * fixed header for npc sheet for cleaner display
+    
+    * ugh
+    
+    * full auto realse note
+    
+    * Keys on added for journal, needed for clit on split on !
+    
+    * notes now working.
+    
+    * placeholder
+    
+    * put content at the right indentation
+    
+    * adding a local-release command for building css, release notes, and packing compendium
+    
+    * adding release notes to gitignore
+    
+    * moving chat version notes to release notes.
+    
+    * change log updates
+    
+    * header and notes on 2.1.0
+    
+    * favorite powers
+    
+    * Allow powers in combat tab side bar
+    
+    * label for combat power toggle
+    
+    * chat speaker fix and adding Author 2 [60bc03] as a system author
+    
+    * changelog fixes for dates
+    
+    * wip on icons
+    
+    * more item img updates
+    
+    * images
+    
+    * AWN weapon img updates
+    
+    ---------
+    
+    Co-authored-by: Author 2 [60bc03]
+    Co-authored-by: Author 2 [60bc03]
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 2d904a8..86e3990 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -39,3 +39,12 @@ Consumable dialog
+ 
+ ## Refresh
+ - Internal `uses` may auto‑refresh by cadence (scene/day). Ensure chats reflect persisted changes.
++
++## CSS/SCSS Development
++- **NEVER edit `css/swnr.css` directly** - it's compiled from SCSS sources.
++- Make style changes in `src/scss/` files:
++  - Main file: `src/scss/swnr.scss`
++  - Components: `src/scss/components/*.scss`
++  - Utilities: `src/scss/utils/*.scss`
++- After SCSS changes, run `npm run build` to compile CSS.
++- For development, use `npm run watch` for auto-compilation.
+
+commit 4f3985ee51e0158c2db293841364a0ff6907e038
+Author: Author 1 [205be6]
+Date:   2025-09-07 12:32:37 -0500
+
+    Space magic beta (#184)
+    
+    * fix refresh to correctly use config vice hard code
+    
+    * planning for refactor
+    
+    * refactor phase one
+    
+    * refresh refactor
+    
+    * Small dead code cleanup
+    
+    * update docs
+    
+    * fix commit list not clearing properly
+    
+    * so many tools
+    
+    * fix internal uses
+    
+    * doc updates
+    
+    * compendium work esp icons for wwn
+    
+    * fix localization, and add cadence indicator
+    
+    * added cancel button to day and scene commited powers
+    
+    * readme, versioning, and tiddy up the chat
+    
+    * NPC sheets now have effort tracking
+    
+    * added manual tracking
+    
+    * made refreshing and hiding the manual tracking happen
+    
+    * added cancel ability for internal uses
+    
+    * added ability to have multiple internal uses
+    
+    * added ability to expand and collapse pools when temp modifiers are active
+    
+    * refactoring to minimize duplicate code
+    
+    * refactored pools containers to use a consistent template
+    
+    * edge case bugs
+    
+    * refresh refactor
+    
+    * silly bug, and chat message improvement
+    
+    * nicer item method
+    
+    * best practices line up
+    
+    * fixed a css bug i introduced in last commit
+    
+    * readme update
+    
+    * changelog update
+    
+    * added some game-icon icons and cleaned up dev materials
+    
+    * Header fixes and beta version
+    
+    ---------
+    
+    Co-authored-by: Author 2 [60bc03]
+    Co-authored-by: Author 2 [60bc03]
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 0e5b896..2d904a8 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -1,131 +1,41 @@
+ # GEMINI.md
+ 
+-This file provides focused guidance for me, Gemini, when working with this **Foundry VTT V13** Stars Without Number Redux (SWNR) system. The system supports most features of the Kevin Crawford suite of compatable games including WWN, CWN, and AWN.
++Concise guidance for Gemini on this Foundry VTT v13 system.
+ 
+-## 🚨 CRITICAL: Foundry V13 Context
++## V13 Essentials
++- No jQuery; use native DOM APIs.
++- Don’t rely on `submitOnChange`; wire listeners in `_onRender()`.
++- Static action handlers only.
++- Templates need a single root element.
++- Prefer `DialogV2` (avoid adding new legacy `Dialog`).
+ 
+-**This system is built for Foundry VTT V13 using the ApplicationV2 framework - NOT earlier versions!** I must adhere to the following V13-specific patterns.
++## Pools & Powers
++- Pools: `actor.system.pools` (computed), `actor._source.system.pools` (stored). Keys are `"Resource:SubResource"`.
++- Powers: use `power.system.resourceKey()` to build keys.
++- Update pattern: `await actor.update({ [\`system.pools.${key}.value\`]: newValue })` (batch when needed). Respect `_source` to preserve manual overrides when recalculating.
+ 
+-### V13 ApplicationV2 Requirements
+-- **NO jQuery**: I will use native DOM methods like `querySelector()`, `addEventListener()`, and `dispatchEvent()`.
+-- **NO `submitOnChange`**: I will handle form updates with manual event listeners, typically set up in the `_onRender()` method.
+-- **Static Action Handlers**: I will use the `static async _onActionHandler(event, target)` pattern for all sheet actions.
+-- **Single Root Templates**: All Handlebars templates must have exactly one root HTML element.
+-- **Modern Dialogs**: I will use `foundry.applications.api.DialogV2`, not the legacy `Dialog`.
++## Consumption Types & UX
++- `poolResource`: spends from pools; supports cadence and commitments.
++- `systemStrain`: adjusts `actor.system.systemStrain.value`.
++- `consumableItem`: spends item charges; if no `itemId`, show multi‑item selection dialog and spend exactly what the user chooses.
++- `uses`: internal per‑power counter; deduct 1 per use; optional cadence auto‑refresh.
+ 
+-### ApplicationV2 Sheet Pattern
+-I will follow this pattern for creating and modifying actor and item sheets:
+-```javascript
+-import { api } from "foundry";
++Consumable dialog
++- Template: `templates/dialogs/select-consumables.hbs`; attach +/- handlers on render.
++- Multi‑item spend: re‑fetch the item for each decrement and call `item.system.removeOneUse()`.
+ 
+-export default class SWNSheet extends api.HandlebarsApplicationMixin(api.ApplicationV2) {
+-  static DEFAULT_OPTIONS = {
+-    actions: { 
+-      actionName: this._onActionHandler 
+-    }
+-  };
+-  
+-  _onRender(context, options) {
+-    // I will set up manual event listeners here.
+-  }
+-  
+-  static async _onActionHandler(event, target) {
+-    // I will handle actions here.
+-  }
+-}
+-```
++## Embedded Item Updates
++- Never use flattened `items.{id}` paths. Use `actor.updateEmbeddedDocuments('Item', payload)` and batch.
+ 
+-## Key System Architecture
++## Containers
++- Items can be containers (`system.container.isContainer`, capacity `max/value`, `isOpen`).
++- Use `ContainerHelper` for drag/drop, capacity, and location propagation. No nested containers; only gear/weapon/armor.
+ 
+-### Pool System (CRITICAL)
+-Pools are computed dynamically. I must distinguish between stored and computed data:
++## Languages
++- GM config: `availableLanguages` string (with presets). Biography tab provides add/remove; add panel shows only if languages exist.
+ 
+-- **Document Data**: `actor._source.system.pools` (these are the raw, stored values).
+-- **Computed Data**: `actor.system.pools` (these are the calculated values, derived after data preparation).
+-- **Pool Keys**: Keys are strings in the format `"ResourceName:SubResource"` (e.g., `"Effort:Psychic"`, `"Slots:Lv3"`).
+-- **Pool Structure**: `{ value, max, cadence, committed?, commitments? }`.
++## Theming
++- Don’t toggle dark classes in JS. Style with `.swnr ...` and `.theme-dark .swnr ...`.
+ 
+-### Power Resource Integration (v2.1.0)
+-Powers have specific fields for resource management:
+-
+-- **Resource Fields**: `resourceName` (nullable) and `subResource` (nullable).
+-- **Resource Key Method**: I will use `power.system.resourceKey()` to get the combined `"ResourceName:SubResource"` key for pool lookups.
+-- **UI Integration**: Power sheets have a dedicated section for configuring these resources.
+-
+-### Pool Update Patterns
+-When updating actor pools, I will use one of the following methods:
+-
+-```javascript
+-// PREFERRED FOR POWERS: Use the power's resourceKey() method.
+-const poolKey = power.system.resourceKey();
+-await actor.update({ [`system.pools.${poolKey}.value`]: newValue });
+-
+-// PREFERRED FOR SINGLE CHANGES: Use a targeted update.
+-await actor.update({ [`system.pools.${poolKey}.value`]: newValue });
+-
+-// FOR FULL REPLACEMENT (like in refresh-helpers):
+-const pools = foundry.utils.deepClone(actor.system.pools);
+-pools[poolKey].value = newValue;
+-await actor.update({ "system.pools": pools });
+-
+-// REQUIRED FOR PRESERVING MANUAL CHANGES: When recalculating pools, I must respect user-entered overrides by checking the source data first.
+-const sourceValue = this.parent._source.system.pools?.[poolKey]?.value;
+-const currentValue = sourceValue !== undefined ? 
+-  Math.min(sourceValue, maxValue) : calculatedValue;
+-```
+-
+-## Common Commands
+-
+-- `npm run build`: I will run this to compile SCSS to CSS after making any changes to `.scss` files.
+-- `npm run watch`: I can use this to auto-compile SCSS during development.
+-
+-## Development Patterns
+-
+-- **Dev Documents**: Located in `docs/dev/`.
+-    - `knownIssues.md`: I will check this file for existing issues related to my current task and update it with any new, unaddressed problems I find.
+-    - `README.md`: This file explains how the dev documents are used.
+-    - I should use this directory for any planning documents I create.
+-
+-### DO (V13 Modern)
+-```javascript
+-// Native DOM methods
+-element.querySelector('.selector');
+-element.addEventListener('change', handler);
+-element.dispatchEvent(new Event('input'));
+-
+-// ApplicationV2 patterns
+-static DEFAULT_OPTIONS = { actions: { ... } };
+-_onRender(context, options) { /* setup */ }
+-
+-// Modern data handling
+-actor.update({ "system.property": value });
+-foundry.utils.deepClone(data);
+-```
+-
+-### DON'T (Legacy/jQuery)
+-```javascript
+-// jQuery (V13 incompatible)
+-$(element).find('.selector');     // ❌
+-$(element).trigger('change');     // ❌
+-
+-// Legacy patterns  
+-form: { submitOnChange: true };   // ❌
+-new Dialog({ ... });              // ❌
+-```
+-
+-## File Structure
+-- `module/data/`: Contains modern DataModel classes.
+-- `module/sheets/`: Contains ApplicationV2 sheet classes.
+-- `module/documents/`: Contains Document class extensions.
+-- `templates/`: Contains Handlebars templates (single root element required).
+-- `src/scss/`: Contains SCSS source files.
+-
+-## Power & Pool System Summary
+-- **Features grant pools** via the `poolsGranted` schema.
+-- **Powers consume pools** via the `consumptions` array.
+-- The **Character model** recalculates pools during its `prepareData()` method.
+-- **Manual changes are preserved** by reading from `_source` data before calculations.
+-
+----
+-
+-**My primary directive is to adhere to the Foundry V13 ApplicationV2 framework. When in doubt, I will check existing, working patterns in the codebase.**
++## Refresh
++- Internal `uses` may auto‑refresh by cadence (scene/day). Ensure chats reflect persisted changes.
+
+commit f10fba943f1bc53fcc9b3a2e82fe621bcebc5e35
+Author: Author 1 [205be6]
+Date:   2025-08-22 14:09:27 -0500
+
+    [draft] Space magic (#174)
+    
+    * dev prep
+    
+    * more prep
+    
+    * dev planning
+    
+    * porting over prep
+    
+    * phase 1
+    
+    * Sprint1 complete
+    
+    * sprint 2 midpoint
+    
+    * Powers Display Correctly
+    
+    * locallization
+    
+    * corect dispay of powers
+    
+    * clean up
+    
+    * ui and formula fixes
+    
+    * clean up
+    
+    * hybrid checkpoint
+    
+    * small ui fix
+    
+    * fix consume settings on power sheet
+    
+    * fixing pool manager check point
+    
+    * cleaning up old messes
+    
+    * Mostly functional
+    
+    * localization fixes
+    
+    * clean up docs
+    
+    * fixing chat card
+    
+    * fixing commit and release on chat card
+    
+    * moar chat card fixes
+    
+    * remove old effort
+    
+    * fix ss chat card not functioning correctly
+    
+    * allow cost to be payed by another actor (selected token)
+    
+    * version to 2.1.0
+    
+    * cleaning up a wierd rest mechanic I half added
+    
+    * migration fix for proper versioning
+    
+    * fixed token issue
+    
+    * fix refresh and show which powers commited the effort
+    
+    * stated fixing internal uses
+    
+    * basic container functional still need to fix weapons, armor and ammo going in
+    
+    * containers fully working
+    
+    * add item description functionality
+    
+    * fixed NPCs not showing gear type items
+    
+    * languages fully functional
+    
+    * small templat fix
+    
+    * cleaned up very old template for spell that was never used
+    
+    * better UI/UX for powers display
+    
+    * teatures tab reorg
+    
+    * better organization of features tab
+    
+    * stated fixing internal uses
+    
+    * basic container functional still need to fix weapons, armor and ammo going in
+    
+    * containers fully working
+    
+    * add item description functionality
+    
+    * fixed NPCs not showing gear type items
+    
+    * languages fully functional
+    
+    * small templat fix
+    
+    * fixing what I broke on the features tab
+    
+    * config update and additional commenting
+    
+    * adding compendium support
+    
+    * Re-add all compendium YAML files to git tracking
+    
+    - Added 843 compendium YAML files back to git tracking
+    - Files were previously removed when unpacking script deleted them
+    - Fixed unpack script to preserve git tracking going forward
+    - Includes all item types: powers, features, weapons, armor, etc.
+    
+    🤖 Generated with Claude Code
+    
+    * fix missing yamls
+    
+    * compedium add
+    
+    * Stop tracking packs/ directory
+    
+    * support for prepared spells
+    
+    * maybe fixing compendium issue
+    
+    * Revert "maybe fixing compendium issue"
+    
+    This reverts commit 088ce74d505b1dc1e1f14ae443a0d3a3caa24a89.
+    
+    * still tying to fix compendium tracking
+    
+    * fixed src/packs geting git ignored
+    
+    * AWN Compendium Adds
+    
+    * fixed git tracking issues
+    
+    * end of day stopping point working on compendium importing
+    
+    * csv to yaml working
+    
+    * git ignore
+    
+    * shorten welcome msg
+    
+    * use result message
+    
+    * cursor rules import and jsconfig to use main config
+    
+    * updated compendium for psi power consumption
+    
+    * added spend immediatly functionality
+    
+    * added spend immed function to csv-converter
+    
+    * WWN comp adding WIP
+    
+    * wwn imports working, check point before importing
+    
+    * compendium updating
+    
+    * compendium organization
+    
+    * wwn comp folders
+    
+    * wwn compendium fully imported
+    
+    * gitignore, remove psi training, change image for High Mage
+    
+    * show cadence cost in consume chat button
+    
+    * cursor rules update
+    
+    ---------
+    
+    Co-authored-by: Author 2 [60bc03]
+    Co-authored-by: Author 2 [60bc03]
+
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..0e5b896
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1,131 @@
++# GEMINI.md
++
++This file provides focused guidance for me, Gemini, when working with this **Foundry VTT V13** Stars Without Number Redux (SWNR) system. The system supports most features of the Kevin Crawford suite of compatable games including WWN, CWN, and AWN.
++
++## 🚨 CRITICAL: Foundry V13 Context
++
++**This system is built for Foundry VTT V13 using the ApplicationV2 framework - NOT earlier versions!** I must adhere to the following V13-specific patterns.
++
++### V13 ApplicationV2 Requirements
++- **NO jQuery**: I will use native DOM methods like `querySelector()`, `addEventListener()`, and `dispatchEvent()`.
++- **NO `submitOnChange`**: I will handle form updates with manual event listeners, typically set up in the `_onRender()` method.
++- **Static Action Handlers**: I will use the `static async _onActionHandler(event, target)` pattern for all sheet actions.
++- **Single Root Templates**: All Handlebars templates must have exactly one root HTML element.
++- **Modern Dialogs**: I will use `foundry.applications.api.DialogV2`, not the legacy `Dialog`.
++
++### ApplicationV2 Sheet Pattern
++I will follow this pattern for creating and modifying actor and item sheets:
++```javascript
++import { api } from "foundry";
++
++export default class SWNSheet extends api.HandlebarsApplicationMixin(api.ApplicationV2) {
++  static DEFAULT_OPTIONS = {
++    actions: { 
++      actionName: this._onActionHandler 
++    }
++  };
++  
++  _onRender(context, options) {
++    // I will set up manual event listeners here.
++  }
++  
++  static async _onActionHandler(event, target) {
++    // I will handle actions here.
++  }
++}
++```
++
++## Key System Architecture
++
++### Pool System (CRITICAL)
++Pools are computed dynamically. I must distinguish between stored and computed data:
++
++- **Document Data**: `actor._source.system.pools` (these are the raw, stored values).
++- **Computed Data**: `actor.system.pools` (these are the calculated values, derived after data preparation).
++- **Pool Keys**: Keys are strings in the format `"ResourceName:SubResource"` (e.g., `"Effort:Psychic"`, `"Slots:Lv3"`).
++- **Pool Structure**: `{ value, max, cadence, committed?, commitments? }`.
++
++### Power Resource Integration (v2.1.0)
++Powers have specific fields for resource management:
++
++- **Resource Fields**: `resourceName` (nullable) and `subResource` (nullable).
++- **Resource Key Method**: I will use `power.system.resourceKey()` to get the combined `"ResourceName:SubResource"` key for pool lookups.
++- **UI Integration**: Power sheets have a dedicated section for configuring these resources.
++
++### Pool Update Patterns
++When updating actor pools, I will use one of the following methods:
++
++```javascript
++// PREFERRED FOR POWERS: Use the power's resourceKey() method.
++const poolKey = power.system.resourceKey();
++await actor.update({ [`system.pools.${poolKey}.value`]: newValue });
++
++// PREFERRED FOR SINGLE CHANGES: Use a targeted update.
++await actor.update({ [`system.pools.${poolKey}.value`]: newValue });
++
++// FOR FULL REPLACEMENT (like in refresh-helpers):
++const pools = foundry.utils.deepClone(actor.system.pools);
++pools[poolKey].value = newValue;
++await actor.update({ "system.pools": pools });
++
++// REQUIRED FOR PRESERVING MANUAL CHANGES: When recalculating pools, I must respect user-entered overrides by checking the source data first.
++const sourceValue = this.parent._source.system.pools?.[poolKey]?.value;
++const currentValue = sourceValue !== undefined ? 
++  Math.min(sourceValue, maxValue) : calculatedValue;
++```
++
++## Common Commands
++
++- `npm run build`: I will run this to compile SCSS to CSS after making any changes to `.scss` files.
++- `npm run watch`: I can use this to auto-compile SCSS during development.
++
++## Development Patterns
++
++- **Dev Documents**: Located in `docs/dev/`.
++    - `knownIssues.md`: I will check this file for existing issues related to my current task and update it with any new, unaddressed problems I find.
++    - `README.md`: This file explains how the dev documents are used.
++    - I should use this directory for any planning documents I create.
++
++### DO (V13 Modern)
++```javascript
++// Native DOM methods
++element.querySelector('.selector');
++element.addEventListener('change', handler);
++element.dispatchEvent(new Event('input'));
++
++// ApplicationV2 patterns
++static DEFAULT_OPTIONS = { actions: { ... } };
++_onRender(context, options) { /* setup */ }
++
++// Modern data handling
++actor.update({ "system.property": value });
++foundry.utils.deepClone(data);
++```
++
++### DON'T (Legacy/jQuery)
++```javascript
++// jQuery (V13 incompatible)
++$(element).find('.selector');     // ❌
++$(element).trigger('change');     // ❌
++
++// Legacy patterns  
++form: { submitOnChange: true };   // ❌
++new Dialog({ ... });              // ❌
++```
++
++## File Structure
++- `module/data/`: Contains modern DataModel classes.
++- `module/sheets/`: Contains ApplicationV2 sheet classes.
++- `module/documents/`: Contains Document class extensions.
++- `templates/`: Contains Handlebars templates (single root element required).
++- `src/scss/`: Contains SCSS source files.
++
++## Power & Pool System Summary
++- **Features grant pools** via the `poolsGranted` schema.
++- **Powers consume pools** via the `consumptions` array.
++- The **Character model** recalculates pools during its `prepareData()` method.
++- **Manual changes are preserved** by reading from `_source` data before calculations.
++
++---
++
++**My primary directive is to adhere to the Foundry V13 ApplicationV2 framework. When in doubt, I will check existing, working patterns in the codebase.**

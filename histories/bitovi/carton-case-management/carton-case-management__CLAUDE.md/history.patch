@@ -1,0 +1,795 @@
+commit 99ec8aea95277fc9c54fce2495ae6a1073d81c96
+Author: Author 6 [6b8049]
+Date:   2026-08-05 15:46:38 -0400
+
+    chore: unify env config, dedupe agent docs, and remove dead tooling
+    
+    Consolidates accumulated drift in this training repo. Every run mode now resolves the
+    database to the same file, the AI-assistant docs have one source of truth, the test
+    suite is warning-free, and unreferenced tooling is gone.
+    
+    No dependency changes. An existing clone needs `git pull` only - not `npm install`.
+    package-lock.json changes by exactly one metadata line (hasInstallScript).
+    
+    Database and environment
+    - Unify DATABASE_URL on `file:../../server/db/dev.db` across .env.example, all four
+      compose files, both Dockerfiles, devcontainer.json, CI, and infra/ecs.tf. Prisma
+      resolves relative `file:` paths against the schema directory (packages/shared/prisma/),
+      not the repo root - the old values silently created strays such as
+      packages/shared/prisma/packages/server/db/dev.db.
+    - Repair the production volume mount so it matches the image WORKDIR; verified data
+      survives a restart.
+    - Delete packages/server/.env(.example); the root .env is now the only one, and the
+      server loads it via `--env-file-if-exists`.
+    
+    Self-healing setup (new scripts/)
+    - ensure-env.mjs: creates .env from .env.example, and migrates a DATABASE_URL left over
+      from an older version of this repo. Custom values are left alone.
+    - ensure-prisma-client.mjs: regenerates Prisma Client when missing or stale. @prisma/client's
+      own postinstall only finds a schema at the default path, so every `npm install` used to
+      reset it, surfacing as "@prisma/client did not initialize yet" plus TS7006 implicit-any
+      as tRPC inference collapsed.
+    - ensure-db.mjs: creates and seeds the database if the one DATABASE_URL points at is absent.
+    - Wired into postinstall, pretest, predev and predev:server, so a stale checkout heals itself.
+    
+    Agent documentation
+    - Package CLAUDE.md files are canonical; .github/instructions/*.instructions.md are now
+      generated from them by scripts/sync-agent-docs.mjs, with `sync:agent-docs:check` enforced
+      in CI. Removes .github/copilot-instructions.md, which had drifted by 51 lines and pointed
+      at a .github/skills/ directory that never existed.
+    - Move Figma and Cascade skills into optional plugins/ (loaded with --plugin-dir); the five
+      skills that describe this codebase stay in .claude/skills/.
+    
+    Playwright and test performance
+    - Drop `--with-deps` from test:e2e and test:e2e:watch. On Linux it runs `apt-get update`
+      plus `apt-get install` unconditionally, for libraries both Dockerfiles already install
+      and whose apt lists they then delete - a network round trip and a flake source on every
+      single run. Both Dockerfiles keep providing the libraries; README documents the one-liner
+      for a bare Linux host.
+    - Add test:e2e:ci (no browser check) and use it in docker-compose.test.yaml, whose image
+      already bakes the browser into a layer.
+    - Install only the headless shell in Dockerfile.test (`--only-shell`): the image's browser
+      payload drops from 910MB to 321MB, and the full headed browser was never used.
+    - Pre-install browsers in the devcontainer's postCreateCommand so the ~511MB download
+      happens at container creation instead of on someone's first test run.
+    
+    Test suite: 826 passing, zero warnings
+    - Fix 94 act() warnings: replace sleeps that waited out Radix's openDelay with findBy*
+      (which polls inside act), and wrap raw .focus() calls.
+    - Single shared MSW server (packages/client/src/test/server.ts); a second setupServer()
+      double-intercepted and logged unhandled-request warnings on passing tests.
+    - Give obra Dialog and Sheet a real accessible name. This was a genuine defect, not just
+      a warning: every dialog in the app was unnamed to screen readers while the unused
+      DialogTitle/DialogDescription components sat exported. Assertions upgraded to
+      getByRole('dialog', { name }).
+    - Fix nested-button DOM nesting in Popover fixtures.
+    - Replace the deprecated `optional=true` in .npmrc with `include=optional`; identical
+      resolved config, minus a four-line npm warning before every script.
+    
+    Production image and CI
+    - Add `RUN npm run build` to the root Dockerfile so packages/client/dist exists and
+      `docker compose up` serves the UI at / instead of 404. CMD deliberately still starts
+      both processes: infra/ecs.tf points the ALB target group at container port 5173 and
+      infra/alb.tf health-checks it, so the deployed app is served by Vite.
+    - Standardize Node on 24: CI reads .nvmrc instead of hardcoding '20', matching all three
+      node:24 images.
+    - CI: correct the E2E job's DATABASE_URL, add the agent-docs drift check, bump
+      configure-aws-credentials v1 to v4 and amazon-ecr-login v1 to v2.
+    - Annotate the unused CloudFormation IaC-generator export in infra/ and correct its stale
+      DATABASE_URL; deployments run Terraform from infra/*.tf.
+    
+    Removals (verified unreferenced by CI, compose, scripts, and config)
+    - spec-kit tooling: .specify/, 9 speckit agents, 9 speckit prompts, and specs/
+    - Dockerfile.aws (byte-identical to Dockerfile) and Dockerfile.original
+    - superconnect.old.toml, TODO.md, ARCHITECTURE.md, AI_RULES.md
+    
+    Docs
+    - README gains a run-mode table, the E2E and browser-cache mechanics, and notes on the
+      shared compose project name. Fixes stale instructions: `cd packages/client` before
+      `npm run test:e2e` (a root script), the client's port (5173, not 3000), and
+      MOCK_USER_EMAIL's location.
+    - Add a HomePage so / is a real landing page.
+    
+    Verification
+    - 826 unit tests, 84/84 E2E locally and in Docker, lint, typecheck, build, and
+      sync:agent-docs:check all clean.
+    - Docker test compose exits 0 with 826 unit + 84 E2E inside the container.
+    - Production image: / returns 200 with built assets, /trpc serves seeded data, and data
+      survives a restart.
+    - Upgrade path tested in a clone of the previous commit: stale .env migrates, the database
+      moves to the canonical path, and the full toolchain passes with no npm install.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 726dded..ef6acbd 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,22 +7,34 @@ Before implementing any feature:
+ 2. Apply skills that match your task (e.g., component-reuse before creating UI)
+ 3. Follow skill workflows to prevent common mistakes
+ 
+-This project uses Agent Skills for specialized workflows. See `.claude/skills/`:
++This project uses Agent Skills for specialized workflows. See `.claude/skills/`. Every skill in
++that directory is listed below - if it isn't in this table, it isn't an active skill.
++
++Agent Skills are an open standard, so `.claude/skills/` is read by both Claude Code and GitHub
++Copilot. There is no second copy to keep in sync.
+ 
+ | Skill | Purpose | When to Use |
+ |-------|---------|-------------|
+ | `component-reuse` | Ensure existing UI components are reused before creating new ones | Before implementing any UI from Figma, tickets, or mockups |
+ | `validate-implementation` | Validate implementations for runtime errors, accessibility, and API compliance | Before marking any feature complete or committing code |
+-| `figma-implement-component` | Implement React components from Figma designs | After component-reuse confirms no existing component, use to build new components from Figma |
+-| `figma-design-react` | Design React components from Figma files | When analyzing Figma designs to propose component architecture and props API |
+-| `figma-component-sync` | Check React components against Figma design source | When reviewing implementations, syncing designs, or auditing visual accuracy |
+-| `figma-connect-component` | Generate Figma Code Connect mapping for components | When linking React components to their Figma counterparts |
+-| `figma-connect-shadcn` | Connect shadcn/ui components to Figma | After adding shadcn components via `npx shadcn@latest add` |
+-| `figma-explore` | Explore Figma files to discover pages and components | When you need to list components in a Figma file or find component node IDs |
+ | `create-react-modlet` | Create React components following the modlet pattern | When creating any component in `packages/client/src/components/` |
+ | `cross-package-types` | Type flow between shared, server, and client packages | When working with types across package boundaries |
+ | `create-skill` | How to create new Agent Skills for this project | When asked to document a workflow or teach the agent a new capability |
+ 
++### Optional plugins
++
++Workflow skills that are not about this codebase live in `plugins/` and are dormant - nothing
++loads them unless you ask. See each plugin's README for what it needs.
++
++Plugins are a **Claude Code** feature. Copilot does not scan `plugins/`, so these are invisible to
++it; the `SKILL.md` files inside are portable, but you would have to copy one into `.claude/skills/`
++(which both tools read) to use it from Copilot.
++
++| Plugin | Contains | Load with |
++|--------|----------|-----------|
++| `figma-workflow` | Figma-to-React skills (6): design analysis, implementation, design sync, Code Connect. Requires Figma access. | `claude --plugin-dir ./plugins/figma-workflow` |
++| `cascade-workflow` | Jira story writing and Figma design-question skills (13). Requires Cascade + Atlassian MCP servers. | `claude --plugin-dir ./plugins/cascade-workflow` |
++
+ ## Package-Specific Instructions
+ 
+ Each package has detailed instructions in its own `CLAUDE.md` file:
+@@ -33,9 +45,25 @@ Each package has detailed instructions in its own `CLAUDE.md` file:
+ | `@carton/server` | `packages/server/CLAUDE.md` | tRPC router, API definitions, database operations |
+ | `@carton/client` | `packages/client/CLAUDE.md` | React components, UI, tRPC client usage |
+ 
++### How these reach GitHub Copilot
++
++Copilot reads this root `CLAUDE.md` directly, so there is no `.github/copilot-instructions.md` -
++a root mirror would just be a second copy to keep in sync. Do not add one back.
++
++What Copilot does not do is scope a nested `packages/<pkg>/CLAUDE.md` to just that package. That
++scoping comes from the `applyTo` frontmatter on `.github/instructions/*.instructions.md`, which are
++**generated** from the package CLAUDE.md files:
++
++```bash
++npm run sync:agent-docs         # regenerate after editing a package CLAUDE.md
++npm run sync:agent-docs:check   # fails if they are stale - wire into CI if you add a workflow
++```
++
++Edit the `CLAUDE.md` files. Never edit anything in `.github/instructions/` - it will be overwritten.
++
+ ## Active Technologies
+ - TypeScript 5.x, React 18.3.x + Shadcn UI components (Input, Select, Button), Radix UI primitives, Lucide icons, Tailwind CSS, Zod (validation)
+-- TypeScript 5.x / Node.js 22+ + React 18, tRPC 11, @tanstack/react-query 5, Vite 6, Prisma (ORM)
++- TypeScript 5.x / Node.js 24 + React 18, tRPC 11, @tanstack/react-query 5, Vite 6, Prisma (ORM)
+ 
+ ## Project Structure
+ 
+@@ -50,8 +78,9 @@ packages/
+ 
+ ### Running Tests
+ - **Unit Tests**: `npm test` - Runs all unit tests across workspaces (client, server, shared)
+-- **E2E Tests**: `npm run test:e2e` - Runs Playwright end-to-end tests
++- **E2E Tests**: `npm run test:e2e` - Runs Playwright end-to-end tests (installs Chromium first if missing)
+ - **E2E Tests (UI mode)**: `npm run test:e2e:watch` - Opens Playwright UI for interactive test debugging
++- **E2E Tests (pre-provisioned browsers)**: `npm run test:e2e:ci` - Skips the browser check; used by `docker-compose.test.yaml`, whose image already contains Chromium
+ - **Linting**: `npm run lint` - Runs ESLint across all packages
+ - **Type Checking**: `npm run typecheck` - Runs TypeScript type checking
+ 
+@@ -63,7 +92,7 @@ npm test && npm run test:e2e && npm run lint
+ 
+ ## Code Style
+ 
+-TypeScript 5.x / Node.js 22+: Follow standard conventions
++TypeScript 5.x / Node.js 24: Follow standard conventions
+ 
+ ## Coding Standards
+ 
+@@ -137,5 +166,8 @@ TypeScript 5.x / Node.js 22+: Follow standard conventions
+   - `npm run db:seed` - Seed the database with test data
+   - `npm run db:setup` - Combined push + seed (use for initial setup or reset)
+   - `npm run db:studio` - Open Prisma Studio to browse data
+-- **Environment Config**: Single `.env` file at project root with `DATABASE_URL` pointing to `packages/server/db/dev.db`
++- **Environment Config**: Single `.env` file at project root. `DATABASE_URL` must be `file:../../server/db/dev.db`, which points at `packages/server/db/dev.db`.
++- **DATABASE_URL is schema-relative**: Prisma resolves relative `file:` paths against the directory holding the schema (`packages/shared/prisma/`) — **not** the project root and **not** the process CWD. This is the single most common source of "why is there a stray `dev.db`?" confusion in this repo. A value like `file:./packages/server/db/dev.db` silently creates `packages/shared/prisma/packages/server/db/dev.db` instead of failing, so mistakes are easy to miss.
++  - Use the same value in **every** environment (host, devcontainer, `docker-compose*.yaml`, `Dockerfile*`, CI). Because the path is relative to the schema file, one value is correct regardless of the absolute root — `/workspaces/carton-case-management` and `/app` both work.
++  - When a container persists the database via a volume, mount it at `<WORKDIR>/packages/server/db` and confirm `<WORKDIR>` matches the `WORKDIR` in the Dockerfile being built.
+ - **Cascading Deletes**: Always configure cascading deletes (`onDelete: Cascade`) in Prisma schema when an entity has related data that should be removed when the parent is deleted
+
+commit 70a897ba69173968a8a956f8de80f04b0f9f6e13
+Author: Author 4 [99940e]
+Date:   2026-05-13 22:36:40 -0500
+
+    feat: consolidate to .claude skills and add cascade-mcp skills
+    
+    - Remove duplicate .github/skills and .github/agents folders
+    - Update skill descriptions to use 'agent' instead of tool names (Claude/Copilot)
+    - Add 13 cascade-mcp skills for Jira/Figma workflows
+    - Skills include: cascade-analyze-*, cascade-answer-*, generate-behavior-questions, write-jira-story, write-shell-stories, etc.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c9e8fae..726dded 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -21,7 +21,7 @@ This project uses Agent Skills for specialized workflows. See `.claude/skills/`:
+ | `figma-explore` | Explore Figma files to discover pages and components | When you need to list components in a Figma file or find component node IDs |
+ | `create-react-modlet` | Create React components following the modlet pattern | When creating any component in `packages/client/src/components/` |
+ | `cross-package-types` | Type flow between shared, server, and client packages | When working with types across package boundaries |
+-| `create-skill` | How to create new Agent Skills for this project | When asked to document a workflow or teach Claude a new capability |
++| `create-skill` | How to create new Agent Skills for this project | When asked to document a workflow or teach the agent a new capability |
+ 
+ ## Package-Specific Instructions
+ 
+
+commit 9c47c37d8d11c701e507155d5b967a59563cafc5
+Author: Author 5 [b660de]
+Date:   2026-04-13 22:28:40 +0200
+
+    chore: migrate agents skills and instructions to claude format
+
+diff --git a/.github/copilot-instructions.md b/CLAUDE.md
+similarity index 80%
+copy from .github/copilot-instructions.md
+copy to CLAUDE.md
+index f81cba1..c9e8fae 100644
+--- a/.github/copilot-instructions.md
++++ b/CLAUDE.md
+@@ -1,15 +1,13 @@
+ # carton-case-management Development Guidelines
+ 
+-Auto-generated from all feature plans. Last updated: 2025-12-24
+-
+ ## Skills
+ 
+ Before implementing any feature:
+-1. Review the skills table below and read relevant documentation in `.github/skills/`
++1. Review the skills table below and read relevant documentation in `.claude/skills/`
+ 2. Apply skills that match your task (e.g., component-reuse before creating UI)
+ 3. Follow skill workflows to prevent common mistakes
+ 
+-This project uses Agent Skills for specialized workflows. See `.github/skills/`:
++This project uses Agent Skills for specialized workflows. See `.claude/skills/`:
+ 
+ | Skill | Purpose | When to Use |
+ |-------|---------|-------------|
+@@ -23,32 +21,29 @@ This project uses Agent Skills for specialized workflows. See `.github/skills/`:
+ | `figma-explore` | Explore Figma files to discover pages and components | When you need to list components in a Figma file or find component node IDs |
+ | `create-react-modlet` | Create React components following the modlet pattern | When creating any component in `packages/client/src/components/` |
+ | `cross-package-types` | Type flow between shared, server, and client packages | When working with types across package boundaries |
+-| `create-skill` | How to create new Agent Skills for this project | When asked to document a workflow or teach Copilot a new capability |
++| `create-skill` | How to create new Agent Skills for this project | When asked to document a workflow or teach Claude a new capability |
+ 
+ ## Package-Specific Instructions
+ 
+-Each package has detailed instructions in `.github/instructions/`:
++Each package has detailed instructions in its own `CLAUDE.md` file:
+ 
+-| File | Applies To | Purpose |
+-|------|-----------|---------|
+-| `shared.instructions.md` | `packages/shared/**` | Prisma schema, generated types, browser-safe utilities |
+-| `server.instructions.md` | `packages/server/**` | tRPC router, API definitions, database operations |
+-| `client.instructions.md` | `packages/client/**` | React components, UI, tRPC client usage |
++| Package | CLAUDE.md Location | Purpose |
++|---------|-------------------|---------|
++| `@carton/shared` | `packages/shared/CLAUDE.md` | Prisma schema, generated types, browser-safe utilities |
++| `@carton/server` | `packages/server/CLAUDE.md` | tRPC router, API definitions, database operations |
++| `@carton/client` | `packages/client/CLAUDE.md` | React components, UI, tRPC client usage |
+ 
+ ## Active Technologies
+-- TypeScript 5.x, React 18.3.x + Shadcn UI components (Input, Select, Button), Radix UI primitives, Lucide icons, Tailwind CSS, Zod (validation) (004-inline-edit-components)
+-- N/A (components are presentational; save handled by consumer callbacks) (004-inline-edit-components)
+-
+-- TypeScript 5.x (via Node.js runtime in devcontainer) + React 18, Vite, tRPC, React Query, Shadcn UI, Tailwind CSS (002-header-menu-components)
+-- N/A (UI components only, no data persistence required) (002-header-menu-components)
+-
+-- TypeScript 5.x / Node.js 22+ + React 18, tRPC 11, @tanstack/react-query 5, Vite 6, Prisma (ORM) (001-trpc-react-query)
++- TypeScript 5.x, React 18.3.x + Shadcn UI components (Input, Select, Button), Radix UI primitives, Lucide icons, Tailwind CSS, Zod (validation)
++- TypeScript 5.x / Node.js 22+ + React 18, tRPC 11, @tanstack/react-query 5, Vite 6, Prisma (ORM)
+ 
+ ## Project Structure
+ 
+ ```text
+-src/
+-tests/
++packages/
++  client/   # React frontend
++  server/   # Express/tRPC backend
++  shared/   # Shared types, Prisma schema, utilities
+ ```
+ 
+ ## Commands
+@@ -72,7 +67,7 @@ TypeScript 5.x / Node.js 22+: Follow standard conventions
+ 
+ ## Coding Standards
+ 
+-- When creating new React files ensure to follow the details specified in .github/prompts/modlet.prompt.md.
++- When creating new React files ensure to follow the modlet pattern in `packages/client/CLAUDE.md`.
+ - No tsx or ts files should have inline comments.
+ - All styling should be done using Tailwind CSS classes in an external CSS file.
+ - Responsive designing should be implemented using Tailwind CSS utilities.
+@@ -144,13 +139,3 @@ TypeScript 5.x / Node.js 22+: Follow standard conventions
+   - `npm run db:studio` - Open Prisma Studio to browse data
+ - **Environment Config**: Single `.env` file at project root with `DATABASE_URL` pointing to `packages/server/db/dev.db`
+ - **Cascading Deletes**: Always configure cascading deletes (`onDelete: Cascade`) in Prisma schema when an entity has related data that should be removed when the parent is deleted
+-
+-## Recent Changes
+-- 004-inline-edit-components: Added TypeScript 5.x, React 18.3.x + Shadcn UI components (Input, Select, Button), Radix UI primitives, Lucide icons, Tailwind CSS, Zod (validation)
+-
+-- 002-header-menu-components: Added TypeScript 5.x (via Node.js runtime in devcontainer) + React 18, Vite, tRPC, React Query, Shadcn UI, Tailwind CSS
+-
+-- 001-trpc-react-query: Added TypeScript 5.x / Node.js 22+ + React 18, tRPC 11, @tanstack/react-query 5, Vite 6, Prisma (ORM)
+-
+-<!-- MANUAL ADDITIONS START -->
+-<!-- MANUAL ADDITIONS END -->
+
+commit 74680b5e8ca1675c0353ed5503e2121343c11d2c
+Author: Author 5 [b660de]
+Date:   2026-02-11 20:51:14 +0200
+
+    create domain wrapper component
+
+diff --git a/.github/copilot-instructions.md b/.github/copilot-instructions.md
+index c0ac645..f81cba1 100644
+--- a/.github/copilot-instructions.md
++++ b/.github/copilot-instructions.md
+@@ -96,6 +96,33 @@ TypeScript 5.x / Node.js 22+: Follow standard conventions
+   - If a needed component is not available, install the Shadcn equivalent using `npx shadcn@latest add [component-name]`
+   - Shadcn components should be installed to `packages/client/src/components/ui/` directory and exported via `packages/client/src/components/ui/index.ts`
+ - **Custom Components**: If a custom component must be built on top of underlying Shadcn components (e.g., EditableSelect, ConfirmationDialog), it should go in `packages/client/src/components/common/`
++- **Domain Wrapper Components**: When using generic/common components in a specific domain context:
++  - Create a domain-specific wrapper component in the domain's `components/` folder
++  - The wrapper encapsulates domain logic (hooks, state management, data fetching)
++  - The wrapper passes domain data to the generic component
++  - Example structure:
++    ```
++    components/common/GenericComponent/        # Generic, reusable
++    components/FeatureName/
++      components/FeatureGenericComponent/      # Domain wrapper
++    ```
++  - Example implementation:
++    ```tsx
++    // Domain wrapper
++    export function FeatureGenericComponent({ open, onOpenChange }) {
++      const { data, handleAction, handleClear } = useFeatureData();
++      return (
++        <GenericComponent
++          open={open}
++          onOpenChange={onOpenChange}
++          data={data}
++          onAction={handleAction}
++          onClear={handleClear}
++        />
++      );
++    }
++    ```
++  - Benefits: Generic components stay reusable, domain logic stays in domain folders, easier testing, clear separation of concerns
+ 
+ ### UX Patterns
+ 
+
+commit 83a8f24994b1cae35e9215bbb06ef053dcc9d3af
+Author: Author 5 [b660de]
+Date:   2026-02-10 20:16:51 +0200
+
+    breakdown skills
+
+diff --git a/.github/copilot-instructions.md b/.github/copilot-instructions.md
+index 2ac8818..c0ac645 100644
+--- a/.github/copilot-instructions.md
++++ b/.github/copilot-instructions.md
+@@ -4,16 +4,17 @@ Auto-generated from all feature plans. Last updated: 2025-12-24
+ 
+ ## Skills
+ 
+-**REQUIRED:** Before implementing any feature, you MUST:
+-1. **Analyze available skills** - Review the skills table below and read relevant skill documentation in `.github/skills/`
+-2. **Apply appropriate skills** - Use the skills that match your task (e.g., component-reuse before creating any UI, figma-implement-component when working from designs)
+-3. **Follow skill workflows** - Skills provide step-by-step processes that prevent common mistakes and ensure quality
++Before implementing any feature:
++1. Review the skills table below and read relevant documentation in `.github/skills/`
++2. Apply skills that match your task (e.g., component-reuse before creating UI)
++3. Follow skill workflows to prevent common mistakes
+ 
+ This project uses Agent Skills for specialized workflows. See `.github/skills/`:
+ 
+ | Skill | Purpose | When to Use |
+ |-------|---------|-------------|
+-| `component-reuse` | Ensure existing UI components are reused before creating new ones | **REQUIRED** before implementing any UI from Figma, tickets, or mockups |
++| `component-reuse` | Ensure existing UI components are reused before creating new ones | Before implementing any UI from Figma, tickets, or mockups |
++| `validate-implementation` | Validate implementations for runtime errors, accessibility, and API compliance | Before marking any feature complete or committing code |
+ | `figma-implement-component` | Implement React components from Figma designs | After component-reuse confirms no existing component, use to build new components from Figma |
+ | `figma-design-react` | Design React components from Figma files | When analyzing Figma designs to propose component architecture and props API |
+ | `figma-component-sync` | Check React components against Figma design source | When reviewing implementations, syncing designs, or auditing visual accuracy |
+@@ -84,6 +85,12 @@ TypeScript 5.x / Node.js 22+: Follow standard conventions
+   - Every component must have accompanying tests (`.test.tsx` files)
+   - Every component should have Storybook stories (`.stories.tsx` files) for documentation and visual testing
+   - Tests should cover main functionality, edge cases, and user interactions
++- **Custom Hooks - when**:
++  - Component has >3 pieces of related state
++  - Logic involves complex calculations/transformations
++  - Logic could be reused elsewhere
++  - Component file exceeds ~100 lines
++  - Examples: `useCaseFilters`, `useFormValidation`, `useDebounce`
+ - **Shadcn UI Components**:
+   - Always prioritize using Shadcn UI components over native HTML elements (e.g., use Shadcn Select instead of `<select>`, Shadcn Input instead of `<input>`, etc.)
+   - If a needed component is not available, install the Shadcn equivalent using `npx shadcn@latest add [component-name]`
+
+commit d7b7bc1e4a69c89bcbcfbcc20b33d74316593943
+Author: Author 5 [b660de]
+Date:   2026-02-10 16:51:30 +0200
+
+    skills polishing
+
+diff --git a/.github/copilot-instructions.md b/.github/copilot-instructions.md
+index 2645765..2ac8818 100644
+--- a/.github/copilot-instructions.md
++++ b/.github/copilot-instructions.md
+@@ -75,6 +75,7 @@ TypeScript 5.x / Node.js 22+: Follow standard conventions
+ - No tsx or ts files should have inline comments.
+ - All styling should be done using Tailwind CSS classes in an external CSS file.
+ - Responsive designing should be implemented using Tailwind CSS utilities.
++- Extract complex logic into custom hooks when it can be reused or when it bloats the component file.
+ 
+ ### Component Architecture
+ 
+
+commit 08d0e5e29880f762532d1c39848331fb461c3f29
+Author: Author 5 [b660de]
+Date:   2026-02-02 18:16:15 +0200
+
+    move copilot instructions file
+
+diff --git a/.github/agents/copilot-instructions.md b/.github/copilot-instructions.md
+similarity index 100%
+rename from .github/agents/copilot-instructions.md
+rename to .github/copilot-instructions.md
+
+commit 92d3241d818b68d6ac6d1e3d2b8fc2c78d36e469
+Author: Author 5 [b660de]
+Date:   2026-02-02 18:01:29 +0200
+
+    update copilot instructions to use skills
+
+diff --git a/.github/agents/copilot-instructions.md b/.github/agents/copilot-instructions.md
+index 45bd510..2645765 100644
+--- a/.github/agents/copilot-instructions.md
++++ b/.github/agents/copilot-instructions.md
+@@ -4,12 +4,25 @@ Auto-generated from all feature plans. Last updated: 2025-12-24
+ 
+ ## Skills
+ 
++**REQUIRED:** Before implementing any feature, you MUST:
++1. **Analyze available skills** - Review the skills table below and read relevant skill documentation in `.github/skills/`
++2. **Apply appropriate skills** - Use the skills that match your task (e.g., component-reuse before creating any UI, figma-implement-component when working from designs)
++3. **Follow skill workflows** - Skills provide step-by-step processes that prevent common mistakes and ensure quality
++
+ This project uses Agent Skills for specialized workflows. See `.github/skills/`:
+ 
+-| Skill | Purpose |
+-|-------|---------|
+-| `cross-package-types` | Type flow between shared, server, and client packages |
+-| `create-skill` | How to create new Agent Skills for this project |
++| Skill | Purpose | When to Use |
++|-------|---------|-------------|
++| `component-reuse` | Ensure existing UI components are reused before creating new ones | **REQUIRED** before implementing any UI from Figma, tickets, or mockups |
++| `figma-implement-component` | Implement React components from Figma designs | After component-reuse confirms no existing component, use to build new components from Figma |
++| `figma-design-react` | Design React components from Figma files | When analyzing Figma designs to propose component architecture and props API |
++| `figma-component-sync` | Check React components against Figma design source | When reviewing implementations, syncing designs, or auditing visual accuracy |
++| `figma-connect-component` | Generate Figma Code Connect mapping for components | When linking React components to their Figma counterparts |
++| `figma-connect-shadcn` | Connect shadcn/ui components to Figma | After adding shadcn components via `npx shadcn@latest add` |
++| `figma-explore` | Explore Figma files to discover pages and components | When you need to list components in a Figma file or find component node IDs |
++| `create-react-modlet` | Create React components following the modlet pattern | When creating any component in `packages/client/src/components/` |
++| `cross-package-types` | Type flow between shared, server, and client packages | When working with types across package boundaries |
++| `create-skill` | How to create new Agent Skills for this project | When asked to document a workflow or teach Copilot a new capability |
+ 
+ ## Package-Specific Instructions
+ 
+
+commit a285acbedd6e111fd35e649630db055c9d0d2be3
+Author: Author 4 [99940e]
+Date:   2026-01-15 11:31:46 -0600
+
+    progress on new inline components
+
+diff --git a/.github/agents/copilot-instructions.md b/.github/agents/copilot-instructions.md
+index 6498a82..45bd510 100644
+--- a/.github/agents/copilot-instructions.md
++++ b/.github/agents/copilot-instructions.md
+@@ -22,6 +22,8 @@ Each package has detailed instructions in `.github/instructions/`:
+ | `client.instructions.md` | `packages/client/**` | React components, UI, tRPC client usage |
+ 
+ ## Active Technologies
++- TypeScript 5.x, React 18.3.x + Shadcn UI components (Input, Select, Button), Radix UI primitives, Lucide icons, Tailwind CSS, Zod (validation) (004-inline-edit-components)
++- N/A (components are presentational; save handled by consumer callbacks) (004-inline-edit-components)
+ 
+ - TypeScript 5.x (via Node.js runtime in devcontainer) + React 18, Vite, tRPC, React Query, Shadcn UI, Tailwind CSS (002-header-menu-components)
+ - N/A (UI components only, no data persistence required) (002-header-menu-components)
+@@ -96,6 +98,7 @@ TypeScript 5.x / Node.js 22+: Follow standard conventions
+ - **Cascading Deletes**: Always configure cascading deletes (`onDelete: Cascade`) in Prisma schema when an entity has related data that should be removed when the parent is deleted
+ 
+ ## Recent Changes
++- 004-inline-edit-components: Added TypeScript 5.x, React 18.3.x + Shadcn UI components (Input, Select, Button), Radix UI primitives, Lucide icons, Tailwind CSS, Zod (validation)
+ 
+ - 002-header-menu-components: Added TypeScript 5.x (via Node.js runtime in devcontainer) + React 18, Vite, tRPC, React Query, Shadcn UI, Tailwind CSS
+ 
+
+commit 680dfb751540cb47be2266b14cc3bce5f01e4e8b
+Author: Author 4 [99940e]
+Date:   2026-01-14 21:31:14 -0600
+
+    consolidating env, getting docker to work, and making skills and instructions how types should flow
+
+diff --git a/.github/agents/copilot-instructions.md b/.github/agents/copilot-instructions.md
+index 3bcfbb4..6498a82 100644
+--- a/.github/agents/copilot-instructions.md
++++ b/.github/agents/copilot-instructions.md
+@@ -2,6 +2,25 @@
+ 
+ Auto-generated from all feature plans. Last updated: 2025-12-24
+ 
++## Skills
++
++This project uses Agent Skills for specialized workflows. See `.github/skills/`:
++
++| Skill | Purpose |
++|-------|---------|
++| `cross-package-types` | Type flow between shared, server, and client packages |
++| `create-skill` | How to create new Agent Skills for this project |
++
++## Package-Specific Instructions
++
++Each package has detailed instructions in `.github/instructions/`:
++
++| File | Applies To | Purpose |
++|------|-----------|---------|
++| `shared.instructions.md` | `packages/shared/**` | Prisma schema, generated types, browser-safe utilities |
++| `server.instructions.md` | `packages/server/**` | tRPC router, API definitions, database operations |
++| `client.instructions.md` | `packages/client/**` | React components, UI, tRPC client usage |
++
+ ## Active Technologies
+ 
+ - TypeScript 5.x (via Node.js runtime in devcontainer) + React 18, Vite, tRPC, React Query, Shadcn UI, Tailwind CSS (002-header-menu-components)
+@@ -67,7 +86,13 @@ TypeScript 5.x / Node.js 22+: Follow standard conventions
+ - **Database Operations in Server**: Database file (`dev.db`), seed script, and constants live in `packages/server/db/`
+ - **Prisma Client Import**: Server imports Prisma Client from `@carton/shared`, e.g., `import { prisma } from '@carton/shared'`
+ - **Zod Schemas from Prisma**: Use auto-generated Zod schemas from `@carton/shared` for validation - do not manually duplicate Prisma enums
+-- **Database Commands**: `npm run db:generate --workspace=packages/shared` for types, `npm run db:seed --workspace=packages/server` for data
++- **Database Commands** (all run from project root):
++  - `npm run db:generate` - Generate Prisma Client and Zod types
++  - `npm run db:push` - Push schema changes to the database
++  - `npm run db:seed` - Seed the database with test data
++  - `npm run db:setup` - Combined push + seed (use for initial setup or reset)
++  - `npm run db:studio` - Open Prisma Studio to browse data
++- **Environment Config**: Single `.env` file at project root with `DATABASE_URL` pointing to `packages/server/db/dev.db`
+ - **Cascading Deletes**: Always configure cascading deletes (`onDelete: Cascade`) in Prisma schema when an entity has related data that should be removed when the parent is deleted
+ 
+ ## Recent Changes
+
+commit d46aafb883cc257609ddf9606e26b335503871cc
+Author: Author 4 [99940e]
+Date:   2026-01-14 12:53:36 -0600
+
+    moving prisma
+
+diff --git a/.github/agents/copilot-instructions.md b/.github/agents/copilot-instructions.md
+index aa0e213..3bcfbb4 100644
+--- a/.github/agents/copilot-instructions.md
++++ b/.github/agents/copilot-instructions.md
+@@ -63,7 +63,12 @@ TypeScript 5.x / Node.js 22+: Follow standard conventions
+ 
+ ### Data Layer
+ 
+-- **Prisma/tRPC**: Always configure cascading deletes (`onDelete: Cascade`) in Prisma schema when an entity has related data that should be removed when the parent is deleted
++- **Prisma Schema in Shared**: Prisma schema lives in `packages/shared/prisma/schema.prisma` - the data model is a shared concern
++- **Database Operations in Server**: Database file (`dev.db`), seed script, and constants live in `packages/server/db/`
++- **Prisma Client Import**: Server imports Prisma Client from `@carton/shared`, e.g., `import { prisma } from '@carton/shared'`
++- **Zod Schemas from Prisma**: Use auto-generated Zod schemas from `@carton/shared` for validation - do not manually duplicate Prisma enums
++- **Database Commands**: `npm run db:generate --workspace=packages/shared` for types, `npm run db:seed --workspace=packages/server` for data
++- **Cascading Deletes**: Always configure cascading deletes (`onDelete: Cascade`) in Prisma schema when an entity has related data that should be removed when the parent is deleted
+ 
+ ## Recent Changes
+ 
+
+commit 3ddbf81aab6df885235e4bf91d5af29c3a610b53
+Author: Author 3 [c84607]
+Date:   2026-01-06 15:01:22 -0600
+
+    tests are passing again, setup CI, and updated copilot instructions
+
+diff --git a/.github/agents/copilot-instructions.md b/.github/agents/copilot-instructions.md
+index 91e6311..aa0e213 100644
+--- a/.github/agents/copilot-instructions.md
++++ b/.github/agents/copilot-instructions.md
+@@ -18,7 +18,18 @@ tests/
+ 
+ ## Commands
+ 
+-npm test && npm run lint
++### Running Tests
++- **Unit Tests**: `npm test` - Runs all unit tests across workspaces (client, server, shared)
++- **E2E Tests**: `npm run test:e2e` - Runs Playwright end-to-end tests
++- **E2E Tests (UI mode)**: `npm run test:e2e:watch` - Opens Playwright UI for interactive test debugging
++- **Linting**: `npm run lint` - Runs ESLint across all packages
++- **Type Checking**: `npm run typecheck` - Runs TypeScript type checking
++
++### Before Submitting Code
++Always ensure all tests pass before committing:
++```bash
++npm test && npm run test:e2e && npm run lint
++```
+ 
+ ## Code Style
+ 
+
+commit bba2f29736cb95546a9caa6a8ed856a042201644
+Author: Author 2 [794191]
+Date:   2026-01-01 00:52:00 +0000
+
+    refactoring + updating copilot instructions
+
+diff --git a/.github/agents/copilot-instructions.md b/.github/agents/copilot-instructions.md
+index eef2b8a..91e6311 100644
+--- a/.github/agents/copilot-instructions.md
++++ b/.github/agents/copilot-instructions.md
+@@ -30,8 +30,29 @@ TypeScript 5.x / Node.js 22+: Follow standard conventions
+ - No tsx or ts files should have inline comments.
+ - All styling should be done using Tailwind CSS classes in an external CSS file.
+ - Responsive designing should be implemented using Tailwind CSS utilities.
+-- **Always prioritize using Shadcn UI components over native HTML elements** (e.g., use Shadcn Select instead of `<select>`, Shadcn Input instead of `<input>`, etc.). Install new Shadcn components as needed using `npx shadcn@latest add [component-name]`.
+-- Shadcn components should be installed to `packages/client/src/ui/` directory and exported via `packages/client/src/ui/index.ts`.
++
++### Component Architecture
++
++- **Component Structure**: Follow the recursive modlet pattern (as demonstrated by CaseDetails component)
++- **Component Testing & Documentation**:
++  - Every component must have accompanying tests (`.test.tsx` files)
++  - Every component should have Storybook stories (`.stories.tsx` files) for documentation and visual testing
++  - Tests should cover main functionality, edge cases, and user interactions
++- **Shadcn UI Components**:
++  - Always prioritize using Shadcn UI components over native HTML elements (e.g., use Shadcn Select instead of `<select>`, Shadcn Input instead of `<input>`, etc.)
++  - If a needed component is not available, install the Shadcn equivalent using `npx shadcn@latest add [component-name]`
++  - Shadcn components should be installed to `packages/client/src/components/ui/` directory and exported via `packages/client/src/components/ui/index.ts`
++- **Custom Components**: If a custom component must be built on top of underlying Shadcn components (e.g., EditableSelect, ConfirmationDialog), it should go in `packages/client/src/components/common/`
++
++### UX Patterns
++
++- **Creating**: Use dedicated create pages (not modals) for creating new entities
++- **Editing**: Implement "click to edit" functionality on view pages with inline editing
++- **Deleting**: Always use a confirmation modal (ConfirmationDialog) before deleting entities
++
++### Data Layer
++
++- **Prisma/tRPC**: Always configure cascading deletes (`onDelete: Cascade`) in Prisma schema when an entity has related data that should be removed when the parent is deleted
+ 
+ ## Recent Changes
+ 
+
+commit 15e0e7b1a2c09891ee34752de2108eb0c14c182e
+Author: Author 2 [794191]
+Date:   2025-12-31 22:21:04 +0000
+
+    create cases, inline editables
+
+diff --git a/.github/agents/copilot-instructions.md b/.github/agents/copilot-instructions.md
+index 81fbf0f..eef2b8a 100644
+--- a/.github/agents/copilot-instructions.md
++++ b/.github/agents/copilot-instructions.md
+@@ -30,6 +30,8 @@ TypeScript 5.x / Node.js 22+: Follow standard conventions
+ - No tsx or ts files should have inline comments.
+ - All styling should be done using Tailwind CSS classes in an external CSS file.
+ - Responsive designing should be implemented using Tailwind CSS utilities.
++- **Always prioritize using Shadcn UI components over native HTML elements** (e.g., use Shadcn Select instead of `<select>`, Shadcn Input instead of `<input>`, etc.). Install new Shadcn components as needed using `npx shadcn@latest add [component-name]`.
++- Shadcn components should be installed to `packages/client/src/ui/` directory and exported via `packages/client/src/ui/index.ts`.
+ 
+ ## Recent Changes
+ 
+
+commit 3c90b48312c17f37297936f64c5194a9056c930c
+Author: Author 1 [4aa731]
+Date:   2025-12-30 22:54:16 +0530
+
+    Updated constitution file and added stories for latest changes
+
+diff --git a/.github/agents/copilot-instructions.md b/.github/agents/copilot-instructions.md
+index 17fa026..81fbf0f 100644
+--- a/.github/agents/copilot-instructions.md
++++ b/.github/agents/copilot-instructions.md
+@@ -27,7 +27,7 @@ TypeScript 5.x / Node.js 22+: Follow standard conventions
+ ## Coding Standards
+ 
+ - When creating new React files ensure to follow the details specified in .github/prompts/modlet.prompt.md.
+-- No tsx or tx files should have inline comments.
++- No tsx or ts files should have inline comments.
+ - All styling should be done using Tailwind CSS classes in an external CSS file.
+ - Responsive designing should be implemented using Tailwind CSS utilities.
+ 
+
+commit 3f50430f6f85907899cdccda639741628e42f0e0
+Author: Author 1 [4aa731]
+Date:   2025-12-30 03:43:24 +0530
+
+    Added header and nav bar
+
+diff --git a/.github/agents/copilot-instructions.md b/.github/agents/copilot-instructions.md
+index 9ae60aa..17fa026 100644
+--- a/.github/agents/copilot-instructions.md
++++ b/.github/agents/copilot-instructions.md
+@@ -4,6 +4,9 @@ Auto-generated from all feature plans. Last updated: 2025-12-24
+ 
+ ## Active Technologies
+ 
++- TypeScript 5.x (via Node.js runtime in devcontainer) + React 18, Vite, tRPC, React Query, Shadcn UI, Tailwind CSS (002-header-menu-components)
++- N/A (UI components only, no data persistence required) (002-header-menu-components)
++
+ - TypeScript 5.x / Node.js 22+ + React 18, tRPC 11, @tanstack/react-query 5, Vite 6, Prisma (ORM) (001-trpc-react-query)
+ 
+ ## Project Structure
+@@ -21,8 +24,17 @@ npm test && npm run lint
+ 
+ TypeScript 5.x / Node.js 22+: Follow standard conventions
+ 
++## Coding Standards
++
++- When creating new React files ensure to follow the details specified in .github/prompts/modlet.prompt.md.
++- No tsx or tx files should have inline comments.
++- All styling should be done using Tailwind CSS classes in an external CSS file.
++- Responsive designing should be implemented using Tailwind CSS utilities.
++
+ ## Recent Changes
+ 
++- 002-header-menu-components: Added TypeScript 5.x (via Node.js runtime in devcontainer) + React 18, Vite, tRPC, React Query, Shadcn UI, Tailwind CSS
++
+ - 001-trpc-react-query: Added TypeScript 5.x / Node.js 22+ + React 18, tRPC 11, @tanstack/react-query 5, Vite 6, Prisma (ORM)
+ 
+ <!-- MANUAL ADDITIONS START -->
+
+commit 11d3ac48fd02e25f10d625743424ed5a08434b4b
+Author: Author 1 [4aa731]
+Date:   2025-12-25 02:35:58 +0530
+
+    Updated usage of react-query through spec kit and updated trpc mocking pattern
+
+diff --git a/.github/agents/copilot-instructions.md b/.github/agents/copilot-instructions.md
+new file mode 100644
+index 0000000..9ae60aa
+--- /dev/null
++++ b/.github/agents/copilot-instructions.md
+@@ -0,0 +1,29 @@
++# carton-case-management Development Guidelines
++
++Auto-generated from all feature plans. Last updated: 2025-12-24
++
++## Active Technologies
++
++- TypeScript 5.x / Node.js 22+ + React 18, tRPC 11, @tanstack/react-query 5, Vite 6, Prisma (ORM) (001-trpc-react-query)
++
++## Project Structure
++
++```text
++src/
++tests/
++```
++
++## Commands
++
++npm test && npm run lint
++
++## Code Style
++
++TypeScript 5.x / Node.js 22+: Follow standard conventions
++
++## Recent Changes
++
++- 001-trpc-react-query: Added TypeScript 5.x / Node.js 22+ + React 18, tRPC 11, @tanstack/react-query 5, Vite 6, Prisma (ORM)
++
++<!-- MANUAL ADDITIONS START -->
++<!-- MANUAL ADDITIONS END -->

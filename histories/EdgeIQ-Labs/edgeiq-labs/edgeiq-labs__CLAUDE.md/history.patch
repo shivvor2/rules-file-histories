@@ -1,0 +1,179 @@
+commit 0b71c2b4528577881b43687ef890b00dd12d35d9
+Author: Author 2 [216c12]
+Date:   2026-09-03 14:26:11 -0400
+
+    Remove /play/rules page + add webhook subscription lifecycle handlers
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 332b895..0767711 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -9,7 +9,6 @@ The edgeiqlabs.com website. Hosted on Cloudflare Pages, auto-deploys from GitHub
+ | `/index.html` | Homepage — has announcement bar, paths cards, sister-services section |
+ | `/play/index.html` | Game server hosting storefront (green theme) |
+ | `/bots/index.html` | Discord bot hosting storefront (purple theme) |
+-| `/play/rules/index.html` | Community rules for EdgeIQ Public MC server |
+ | `/vps/index.html` | VPS hosting storefront (teal theme #2dd4bf) |
+ | `/terms.html` | Terms of service |
+ | `/privacy.html` | Privacy policy |
+
+commit 41069024f5f7815774911ccabf5196c591caba3a
+Author: Author 1 [c7713b]
+Date:   2026-05-25 13:42:47 -0400
+
+    Wire real Stripe payment links into VPS storefront
+    
+    - Created 4 Stripe products + monthly prices + payment links for VPS plans
+    - Nano $4/mo, Micro $7/mo, Basic $12/mo, Standard $22/mo
+    - Updated vps/index.html buttons to use buy.stripe.com links
+    - Added vps_*_monthly entries to stripe-payment-links.json
+    - Updated CLAUDE.md with price IDs for future reference
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b1e5873..332b895 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -60,7 +60,8 @@ git push origin master     # triggers Cloudflare Pages deploy
+ - Micro: $7/mo — 1 vCPU, 1GB RAM, 20GB SSD
+ - Basic: $12/mo — 2 vCPU, 2GB RAM, 40GB SSD
+ - Standard: $22/mo — 4 vCPU, 4GB RAM, 80GB SSD
+-- Stripe products not yet created — /vps/ uses mailto: links temporarily
++- Stripe price IDs: Nano price_1Tb2VFRC1NZ20yDTfhCJ6651 · Micro price_1Tb2VHRC1NZ20yDTPFoMZmhj · Basic price_1Tb2VJRC1NZ20yDTIFFVAmJb · Standard price_1Tb2VKRC1NZ20yDTawsJRCJ6
++- Payment links in stripe-payment-links.json (vps_nano_monthly → vps_standard_monthly)
+ 
+ ## VPS Infrastructure (Proxmox)
+ - NAT bridge: vmbr2 (10.10.0.1/24), MASQUERADE through vmbr0
+
+commit 1ed18128f9441e5d3bfa43fa34b05019a6a3c557
+Author: Author 1 [c7713b]
+Date:   2026-05-25 13:40:01 -0400
+
+    Add VPS hosting storefront and wire up homepage
+    
+    - New /vps/index.html storefront (teal theme, 4 plans: Nano $4 → Standard $22)
+    - Features: pricing grid, distros marquee, comparison table, FAQ, how-it-works
+    - Homepage: add VPS path card, update Cloud badge from Coming Soon to New
+    - Sitemap: add /vps/ and /play/rules/ entries
+    - CLAUDE.md: document VPS plans, infrastructure, and teal accent color
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c3502dd..b1e5873 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -10,6 +10,7 @@ The edgeiqlabs.com website. Hosted on Cloudflare Pages, auto-deploys from GitHub
+ | `/play/index.html` | Game server hosting storefront (green theme) |
+ | `/bots/index.html` | Discord bot hosting storefront (purple theme) |
+ | `/play/rules/index.html` | Community rules for EdgeIQ Public MC server |
++| `/vps/index.html` | VPS hosting storefront (teal theme #2dd4bf) |
+ | `/terms.html` | Terms of service |
+ | `/privacy.html` | Privacy policy |
+ | `/sitemap.xml` | Sitemap — update when adding pages |
+@@ -51,10 +52,25 @@ git push origin master     # triggers Cloudflare Pages deploy
+ - Blue accent: #3dd9ff (main site / MSP)
+ - Green accent: #4ade80 (Play / game servers)
+ - Purple accent: #7c6fef (Bots)
++- Teal accent: #2dd4bf (VPS / Cloud)
+ - Border: #233142
+ 
++## VPS Plans (manual provisioning for now — automation in progress)
++- Nano: $4/mo — 1 vCPU, 512MB RAM, 10GB SSD
++- Micro: $7/mo — 1 vCPU, 1GB RAM, 20GB SSD
++- Basic: $12/mo — 2 vCPU, 2GB RAM, 40GB SSD
++- Standard: $22/mo — 4 vCPU, 4GB RAM, 80GB SSD
++- Stripe products not yet created — /vps/ uses mailto: links temporarily
++
++## VPS Infrastructure (Proxmox)
++- NAT bridge: vmbr2 (10.10.0.1/24), MASQUERADE through vmbr0
++- Port ranges: 22000-22999 (SSH), 30000-39999 (general)
++- DNAT: iptables PREROUTING on Proxmox routes to LXC containers
++- Templates: ubuntu-24.04-standard on Tank (ZFS, 1.08TB free)
++
+ ## Pending Tasks
+-- [ ] Add more services to EdgeIQ brand
++- [ ] Create Stripe products for VPS plans and replace mailto: links
++- [ ] Build VPS automation (Proxmox API → LXC provisioning on payment)
+ - [ ] Post advertising: SpigotMC, Reddit r/admincraft, Facebook groups
+ - [ ] MSP cold email infrastructure
+ - [ ] findmcserver.com listing (pending review queue — workbook completed)
+
+commit 5f4884a16d43f70cba1ea620d807d32f793b8750
+Author: Author 1 [c7713b]
+Date:   2026-05-25 10:35:59 -0400
+
+    Add CLAUDE.md project context file
+    
+    Documents site structure, design system, Stripe price IDs, and pending tasks
+    for persistent context across Claude Code sessions.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..c3502dd
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,60 @@
++# EdgeIQ Site — Project Context
++
++## What This Repo Is
++The edgeiqlabs.com website. Hosted on Cloudflare Pages, auto-deploys from GitHub EdgeIQ-Labs/edgeiq-labs master branch.
++
++## Key Pages
++| Path | Description |
++|---|---|
++| `/index.html` | Homepage — has announcement bar, paths cards, sister-services section |
++| `/play/index.html` | Game server hosting storefront (green theme) |
++| `/bots/index.html` | Discord bot hosting storefront (purple theme) |
++| `/play/rules/index.html` | Community rules for EdgeIQ Public MC server |
++| `/terms.html` | Terms of service |
++| `/privacy.html` | Privacy policy |
++| `/sitemap.xml` | Sitemap — update when adding pages |
++| `/stripe-payment-links.json` | All Stripe payment links by plan name |
++
++## Webhook Folder
++`/webhook/` — source code for the automated onboarding server.
++- `server.js` — main webhook handler (Stripe → Pterodactyl → Resend email)
++- `package.json` — dependencies (express, stripe)
++- NOT deployed from this repo — deployed manually to /opt/edgeiq-webhook/ on VM
++
++## Stripe Payment Links (in stripe-payment-links.json)
++- play_starter_monthly, play_standard_monthly, play_pro_monthly
++- bots_basic_monthly, bots_standard_monthly, bots_pro_monthly
++
++## Stripe Price IDs (in webhook/server.js PLANS)
++### Game Plans (egg 1, nest 1, Paper MC)
++- Play Starter: price_1TaKiBRC1NZ20yDTRpsosVTW (monthly)
++- Play Standard: price_1TaKiBRC1NZ20yDTWpWHqkdB
++- Play Pro: price_1TaKiBRC1NZ20yDTzX0wj9FM
++
++### Bot Plans (egg 23, nest 6, Node.js)
++- Bots Basic: price_1Taf51RC1NZ20yDTAubMcjxY (monthly)
++- Bots Standard: price_1Taf5GRC1NZ20yDTL9GZToCI
++- Bots Pro: price_1Taf5GRC1NZ20yDTmWZBrxng
++
++## Git Workflow
++```bash
++git add <specific files>   # NEVER git add -u or git add .
++git commit -m "message"
++git push origin master     # triggers Cloudflare Pages deploy
++```
++
++## Design System
++- Background: #0b0f14
++- Card: #121923
++- Text: #e8eef7
++- Muted: #9fb0c7
++- Blue accent: #3dd9ff (main site / MSP)
++- Green accent: #4ade80 (Play / game servers)
++- Purple accent: #7c6fef (Bots)
++- Border: #233142
++
++## Pending Tasks
++- [ ] Add more services to EdgeIQ brand
++- [ ] Post advertising: SpigotMC, Reddit r/admincraft, Facebook groups
++- [ ] MSP cold email infrastructure
++- [ ] findmcserver.com listing (pending review queue — workbook completed)

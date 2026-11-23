@@ -1,0 +1,397 @@
+commit b884e42a39469f4186fef31f3450cfd1681c7dc0
+Author: Author 1 [7c074f]
+Date:   2026-07-23 13:42:06 +0700
+
+    Add the real og-image.png instead of the placeholder path
+    
+    Built as an HTML/CSS mockup (Fraunces + Inter, exact theme tokens) and
+    rendered via Playwright at 2x then downsampled to the declared 1200x630,
+    rather than reusing the in-app screenshot — a screenshot's fine text and
+    UI chrome go illegible at the ~400-500px width feeds actually render OG
+    images at, so this is wordmark + tagline + a stylized goal-tree motif
+    (rounded node blocks with progress bars in the app's real per-type accent
+    colors) instead. Updates the stale og:image:alt text and the code comment
+    that still described the file as not-yet-created.
+    
+    Verified served correctly (200) from the rebuilt container alongside the
+    existing SEO tag checks.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 324e3be..f4e8058 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -75,5 +75,5 @@ Endpoints/services only gather inputs and call these. New logic of this kind sho
+ - Node positions on the canvas use a dedicated `PATCH /goals/{id}/position` endpoint, deliberately separate from the main PATCH so drags can't race progress edits. `GoalGraphView.tsx`'s `<Controls>`/`<MiniMap>` only pan/zoom the camera (React Flow's viewport) — that's a completely separate concept from a node's `positionX`/`positionY`, so nothing about them should ever call `goalsApi.position()`; only `onNodeDragStop` does.
+ - Weekly attempts are one-per-goal-per-week upserts keyed on `weekOf`; the weekly progress window is the 4 most recent *recorded* weeks by `weekOf`, not list order.
+ - `GoalGraphView.tsx` keeps `typeColor` (plain hex, for `<MiniMap nodeColor>`) as a duplicate of the colors baked into `typeStyle`'s Tailwind arbitrary-value classes (for the node cards) — MiniMap needs a real color string, not a class name, so a new progressType or a recolor has to be updated in both places or the minimap dot silently falls out of sync with the card.
+-- **SEO is scoped to `index.html` + `LandingPage.tsx` only, on purpose.** This is a client-rendered SPA behind a login wall — `/dashboard`, `/goals/:id`, `/today`, `/week`, `/review`, `/settings` all redirect an unauthenticated request to `/login` before any real content renders (`RequireAuth` in `App.tsx`), so there is nothing for a crawler to index there even without `robots.txt`'s `Disallow` lines backing it up. The three placeholder production URLs (`https://bonsai.pages.dev/` in `index.html`'s canonical/OG/Twitter tags, `public/robots.txt`'s `Sitemap:` line, and every `<loc>` in `public/sitemap.xml`) all need updating together once a real domain exists (see DEPLOY.md) — grep for `bonsai.pages.dev` to find every spot. `public/og-image.png` is referenced but intentionally not created; drop a real 1200×630 image at that path when ready, no code change needed.
++- **SEO is scoped to `index.html` + `LandingPage.tsx` only, on purpose.** This is a client-rendered SPA behind a login wall — `/dashboard`, `/goals/:id`, `/today`, `/week`, `/review`, `/settings` all redirect an unauthenticated request to `/login` before any real content renders (`RequireAuth` in `App.tsx`), so there is nothing for a crawler to index there even without `robots.txt`'s `Disallow` lines backing it up. The three placeholder production URLs (`https://bonsai.pages.dev/` in `index.html`'s canonical/OG/Twitter tags, `public/robots.txt`'s `Sitemap:` line, and every `<loc>` in `public/sitemap.xml`) all need updating together once a real domain exists (see DEPLOY.md) — grep for `bonsai.pages.dev` to find every spot. `public/og-image.png` (1200×630, brand-colored card with a stylized goal-tree illustration, no screenshot text) already exists — regenerate by editing the HTML mockup and re-screenshotting at 2x with Playwright rather than hand-editing the PNG.
+ - Authenticated pages (`DashboardPage`, `GoalDetailPage`, `TodayPage`, `WeekPage`, `WeeklyReviewPage`, `SettingsPage`) are `React.lazy()`-loaded in `App.tsx` behind a `<Suspense>` per route — this keeps React Flow/Dagre (pulled in only by `GoalDetailPage`) out of the landing page's initial JS payload. Adding a new authenticated page should follow the same lazy pattern rather than a static import at the top of `App.tsx`.
+
+commit 5f514d5fc0c14c0c533396f4122ab2cd50337978
+Author: Author 1 [7c074f]
+Date:   2026-07-21 20:57:55 +0700
+
+    Add basic SEO for the landing page + code-split authenticated routes
+    
+    index.html: meaningful <title>/description, Open Graph + Twitter Card
+    (summary_large_image) so shared links render a preview card in LINE/X/
+    Discord/Facebook instead of a bare URL, canonical link. og-image.png is
+    referenced but intentionally not created — drop a real 1200x630 image in
+    at that path when ready. Three placeholder production URLs (canonical/OG/
+    Twitter in index.html, robots.txt's Sitemap line, every <loc> in
+    sitemap.xml) all use https://bonsai.pages.dev/ until a real domain exists.
+    
+    public/robots.txt + sitemap.xml: allow the three public routes, disallow
+    the authenticated ones — advisory only, not a security boundary, since
+    RequireAuth already redirects unauthenticated requests to /login
+    regardless of what a bot honors.
+    
+    LandingPage.tsx: Sign Up/Log In are now real <a> elements via Button's
+    asChild + <Link> (crawlable, keyboard/screen-reader correct) instead of
+    onClick-only buttons; Try Demo stays a <button> since it performs an
+    action (calls /auth/demo) before navigating. Single <h1> confirmed.
+    
+    App.tsx: every authenticated page (Dashboard, GoalDetail, Today, Week,
+    WeeklyReview, Settings) is now React.lazy() behind a per-route <Suspense>,
+    so the landing page doesn't pay for React Flow/Dagre before first paint —
+    cut the initial JS bundle from 713 kB to 292 kB (223 kB to 93 kB gzipped).
+    
+    Verified against the running stack: robots.txt/sitemap.xml/meta tags all
+    served correctly, Sign Up/Log In hrefs resolve to /register and /login,
+    single h1 confirmed, e2e-smoke.mjs still passes, bundle split confirmed
+    via build output (GoalDetailPage's chunk carries React Flow/Dagre, not
+    the main entry).
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 59e325e..324e3be 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -75,3 +75,5 @@ Endpoints/services only gather inputs and call these. New logic of this kind sho
+ - Node positions on the canvas use a dedicated `PATCH /goals/{id}/position` endpoint, deliberately separate from the main PATCH so drags can't race progress edits. `GoalGraphView.tsx`'s `<Controls>`/`<MiniMap>` only pan/zoom the camera (React Flow's viewport) — that's a completely separate concept from a node's `positionX`/`positionY`, so nothing about them should ever call `goalsApi.position()`; only `onNodeDragStop` does.
+ - Weekly attempts are one-per-goal-per-week upserts keyed on `weekOf`; the weekly progress window is the 4 most recent *recorded* weeks by `weekOf`, not list order.
+ - `GoalGraphView.tsx` keeps `typeColor` (plain hex, for `<MiniMap nodeColor>`) as a duplicate of the colors baked into `typeStyle`'s Tailwind arbitrary-value classes (for the node cards) — MiniMap needs a real color string, not a class name, so a new progressType or a recolor has to be updated in both places or the minimap dot silently falls out of sync with the card.
++- **SEO is scoped to `index.html` + `LandingPage.tsx` only, on purpose.** This is a client-rendered SPA behind a login wall — `/dashboard`, `/goals/:id`, `/today`, `/week`, `/review`, `/settings` all redirect an unauthenticated request to `/login` before any real content renders (`RequireAuth` in `App.tsx`), so there is nothing for a crawler to index there even without `robots.txt`'s `Disallow` lines backing it up. The three placeholder production URLs (`https://bonsai.pages.dev/` in `index.html`'s canonical/OG/Twitter tags, `public/robots.txt`'s `Sitemap:` line, and every `<loc>` in `public/sitemap.xml`) all need updating together once a real domain exists (see DEPLOY.md) — grep for `bonsai.pages.dev` to find every spot. `public/og-image.png` is referenced but intentionally not created; drop a real 1200×630 image at that path when ready, no code change needed.
++- Authenticated pages (`DashboardPage`, `GoalDetailPage`, `TodayPage`, `WeekPage`, `WeeklyReviewPage`, `SettingsPage`) are `React.lazy()`-loaded in `App.tsx` behind a `<Suspense>` per route — this keeps React Flow/Dagre (pulled in only by `GoalDetailPage`) out of the landing page's initial JS payload. Adding a new authenticated page should follow the same lazy pattern rather than a static import at the top of `App.tsx`.
+
+commit a552f7ee17a9584dbf038048bd1851c341d96411
+Author: Author 1 [7c074f]
+Date:   2026-07-21 17:16:41 +0700
+
+    Add public landing page at "/", move authenticated home to "/dashboard"
+    
+    Logged-out visitors now land on a marketing page (hero, Try Demo/Sign Up/
+    Log In, feature cards, screenshot preview with a graceful placeholder
+    until a real one is dropped in, footer) instead of bouncing straight to
+    the login form. Try Demo calls the existing POST /auth/demo flow directly.
+    
+    Routing split: "/" is LandingPage for logged-out visitors and redirects to
+    "/dashboard" for logged-in ones (App.tsx's RootRoute); the dashboard itself
+    moved from "/" to "/dashboard". /register is the same LoginPage component
+    with defaultMode="register" rather than a new page. Every navigate('/')/
+    Link to="/" that meant "go to the dashboard" (LoginPage after auth,
+    GoalDetailPage's back link and post-delete redirect, Layout's nav link)
+    now points at "/dashboard" — backend untouched, reuses /auth/demo,
+    /auth/login, /auth/register as-is.
+    
+    Fixed all five e2e-*.mjs scripts, which all waited on the old
+    `waitForURL(WEB + '/')` after login and would have hung forever against
+    the new redirect target. Also fixed a pre-existing "text= click is
+    ambiguous" issue in e2e-graph.mjs/e2e-design.mjs (same root cause already
+    fixed once in e2e-readme-screenshots.mjs): the dashboard's To Do section
+    breadcrumbs now also contain root goal titles, so text= matches were
+    landing on the wrong element. Verified against the running stack: "/"
+    shows the landing page while logged out, Try Demo lands on a populated
+    "/dashboard", "/" redirects straight to "/dashboard" once logged in, and
+    /register opens in register mode — desktop and mobile viewports both
+    checked.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f91f95d..59e325e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -70,6 +70,7 @@ Endpoints/services only gather inputs and call these. New logic of this kind sho
+ 
+ ## Gotchas
+ 
++- **Routing: `/` is the public `LandingPage`, not the dashboard.** `App.tsx`'s `RootRoute` renders `LandingPage` when logged out or redirects to `/dashboard` when a token exists; `LoginPage` (and `/register`, the same component with `defaultMode="register"`) navigate to `/dashboard` on success, not `/`. Any new code that used to assume "/" means "authenticated home" — links, `navigate('/')`, e2e scripts' `waitForURL(WEB + '/')` — needs `/dashboard` instead. This bit the existing Playwright scripts once already (`e2e-*.mjs` all had to be updated when this route split happened).
+ - Demo mode: a shared demo account is reseeded hourly and guarded against destructive requests (`DemoService`) — consider it when touching auth or delete paths.
+ - Node positions on the canvas use a dedicated `PATCH /goals/{id}/position` endpoint, deliberately separate from the main PATCH so drags can't race progress edits. `GoalGraphView.tsx`'s `<Controls>`/`<MiniMap>` only pan/zoom the camera (React Flow's viewport) — that's a completely separate concept from a node's `positionX`/`positionY`, so nothing about them should ever call `goalsApi.position()`; only `onNodeDragStop` does.
+ - Weekly attempts are one-per-goal-per-week upserts keyed on `weekOf`; the weekly progress window is the 4 most recent *recorded* weeks by `weekOf`, not list order.
+
+commit c29aa11c487d390909b1ae8e76b0202510eac309
+Author: Author 1 [7c074f]
+Date:   2026-07-21 16:47:13 +0700
+
+    Docs: document the graph-view MiniMap/Controls addition
+    
+    README: note the color-coded MiniMap and zoom/fit controls under the
+    graph-view feature bullet. CLAUDE.md: clarify that Controls/MiniMap only
+    pan/zoom the camera and must never call goalsApi.position(), and flag
+    typeColor as a hex-value duplicate of typeStyle that needs updating
+    alongside it for any new/recolored progressType.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 5d520bf..f91f95d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -71,5 +71,6 @@ Endpoints/services only gather inputs and call these. New logic of this kind sho
+ ## Gotchas
+ 
+ - Demo mode: a shared demo account is reseeded hourly and guarded against destructive requests (`DemoService`) — consider it when touching auth or delete paths.
+-- Node positions on the canvas use a dedicated `PATCH /goals/{id}/position` endpoint, deliberately separate from the main PATCH so drags can't race progress edits.
++- Node positions on the canvas use a dedicated `PATCH /goals/{id}/position` endpoint, deliberately separate from the main PATCH so drags can't race progress edits. `GoalGraphView.tsx`'s `<Controls>`/`<MiniMap>` only pan/zoom the camera (React Flow's viewport) — that's a completely separate concept from a node's `positionX`/`positionY`, so nothing about them should ever call `goalsApi.position()`; only `onNodeDragStop` does.
+ - Weekly attempts are one-per-goal-per-week upserts keyed on `weekOf`; the weekly progress window is the 4 most recent *recorded* weeks by `weekOf`, not list order.
++- `GoalGraphView.tsx` keeps `typeColor` (plain hex, for `<MiniMap nodeColor>`) as a duplicate of the colors baked into `typeStyle`'s Tailwind arbitrary-value classes (for the node cards) — MiniMap needs a real color string, not a class name, so a new progressType or a recolor has to be updated in both places or the minimap dot silently falls out of sync with the card.
+
+commit 2072fa0ec4b7e10bcc6dd996b93aae5ab07ab757
+Author: Author 1 [7c074f]
+Date:   2026-07-21 16:04:03 +0700
+
+    Hide a "done" goal's daily/weekly children from Today/This Week/To Do
+    
+    Marking a big rollup goal a success didn't stop its still-active daily
+    habits and weekly commitments from showing up asking to be checked off
+    every day — the "done" only ever affected the parent's own displayed
+    number. Adds ProgressCalculator.HasDoneAncestor(ancestorIds, statusById),
+    a pure check for whether any ancestor is marked done, and wires it into
+    every surface that asks the user to act:
+    
+    - GET /today filters out daily habits under a done ancestor, and its
+      habitCount denominator (the calendar heatmap) now excludes them too, so
+      a fully "successful" branch doesn't permanently look incomplete
+    - GET /goals/this-week filters out weekly commitments the same way
+    - the dashboard's To Do section applies the equivalent client-side filter
+    
+    This is a read-time filter, not a cascading write: the hidden goals are
+    never touched, deleted, or marked done themselves — GET /goals and the
+    graph view still show them at their real status/progress. Un-marking the
+    parent done makes them reappear immediately, nothing to reconcile.
+    
+    Verified against a real Mongo container: a daily habit and a weekly
+    commitment both disappear from /today and /goals/this-week the moment
+    their rollup parent is marked done, both remain "active" and untouched
+    in /goals, and both come back the moment the parent is un-marked.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 296d9c3..5d520bf 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -45,6 +45,8 @@ Endpoints/services only gather inputs and call these. New logic of this kind sho
+ 
+ **One manual override on top of that: `ProgressCalculator.Effective(status, computed)`.** A goal with `Status == "done"` always reads 100%, applied *after* the per-type switch in `ComputeTreeAsync`, regardless of type — including a rollup whose children aren't all finished. This is the "Success" button on a rollup goal's editor: it forces that goal's own number to 100 without touching its children's status/progress at all, and since parents read children's already-written `Progress`, the override composes correctly up the tree. Un-marking done reverts to the real computed value on the next recompute — nothing is persisted specially, so there's no separate "override" flag to keep in sync.
+ 
++**A "done" goal also hides its daily/weekly descendants from the surfaces that ask you to act on them.** `ProgressCalculator.HasDoneAncestor(ancestorIds, statusById)` is the shared pure check; `/today`, `/checkins` (the heatmap's `habitCount` denominator), and `/goals/this-week` all build a `goalId → status` map and filter it in, and the dashboard's client-side "To Do" section does the equivalent in `DashboardPage.tsx`. Nothing about the hidden goals themselves changes — they're not deleted, archived, or marked done; `GET /goals` (and the graph view) still shows them at their real status/progress. This is purely "don't nag me about a branch I've already called finished," so it's a filter at read time, not a cascading write.
++
+ **Time-series collections beyond checkins/attempts:** `progressSnapshots` (trend history, above) and `suggestionEvents` (what the user did with a next-goal suggestion: used/custom/skipped). Both are per-user and cascade-deleted on account delete.
+ 
+ **Endpoints** are minimal-API extension methods in `Endpoints/*.cs` (`MapGoalEndpoints` etc.), grouped under `RequireAuthorization()`. Every query filters by `user.UserId()` (extension on `ClaimsPrincipal`) — per-user isolation is enforced in every single query, not middleware. Rate limiting applies to auth and AI routes.
+
+commit 9f0c99f8f36618e7e6356ad1a9927d5290481c17
+Author: Author 1 [7c074f]
+Date:   2026-07-21 15:41:14 +0700
+
+    Add "Mark as success" override for rollup goals with unfinished children
+    
+    A rollup's own progress was always the average of its children with no way
+    to override it — marking a big goal "done" via status alone never changed
+    its displayed percentage, since ProgressCalculator.Rollup only ever reads
+    child progress. Adds ProgressCalculator.Effective(status, computed): a goal
+    with Status == "done" now always shows 100%, applied after the per-type
+    switch in ProgressService.ComputeTreeAsync for every type, not just rollup.
+    Children are never touched — they keep their own real status/progress — and
+    since parents read children's already-written Progress, the override
+    composes correctly up the tree. Un-marking done reverts to the real
+    computed value on the next recompute; nothing is stored as a separate flag.
+    
+    GoalEditor gets a dedicated "Mark as success" button for rollup goals
+    (replacing the small checkbox other leaf types use, and the previous
+    "hide the toggle entirely for rollup" behavior), showing a hint when
+    children aren't all finished and a "Success ✓ / Undo" state once marked.
+    
+    Verified against a real Mongo container: a rollup with a 20%-complete
+    numeric child reads 100% immediately after marking done, the child stays
+    at 20%/active untouched, and un-marking reverts the parent to 20%.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4d30135..296d9c3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -43,6 +43,8 @@ Endpoints/services only gather inputs and call these. New logic of this kind sho
+ 
+ **Progress is computed, never trusted from storage.** `ProgressService.ComputeTreeAsync` loads all of a user's goals and evaluates deepest-first so rollup parents see already-computed children. Endpoints that mutate goals recompute the tree before responding. It also writes a daily `ProgressSnapshot` per goal (idempotent upsert on userId+goalId+UTC-date) — `Goal.Progress` is overwritten each recompute and keeps no history, so the snapshot collection is the only time series (read via `GET /goals/{id}/history`, rendered as a sparkline).
+ 
++**One manual override on top of that: `ProgressCalculator.Effective(status, computed)`.** A goal with `Status == "done"` always reads 100%, applied *after* the per-type switch in `ComputeTreeAsync`, regardless of type — including a rollup whose children aren't all finished. This is the "Success" button on a rollup goal's editor: it forces that goal's own number to 100 without touching its children's status/progress at all, and since parents read children's already-written `Progress`, the override composes correctly up the tree. Un-marking done reverts to the real computed value on the next recompute — nothing is persisted specially, so there's no separate "override" flag to keep in sync.
++
+ **Time-series collections beyond checkins/attempts:** `progressSnapshots` (trend history, above) and `suggestionEvents` (what the user did with a next-goal suggestion: used/custom/skipped). Both are per-user and cascade-deleted on account delete.
+ 
+ **Endpoints** are minimal-API extension methods in `Endpoints/*.cs` (`MapGoalEndpoints` etc.), grouped under `RequireAuthorization()`. Every query filters by `user.UserId()` (extension on `ClaimsPrincipal`) — per-user isolation is enforced in every single query, not middleware. Rate limiting applies to auth and AI routes.
+
+commit 9cdd307a6a1d35987d00c8e0b0623dbf4e85a3ca
+Author: Author 1 [7c074f]
+Date:   2026-07-20 14:48:30 +0700
+
+    Block full-tree breakdown on goals that already have children (409)
+    
+    /goals/breakdown was "fire and append": clicking it on a goal that already
+    had a subtree called the LLM again and inserted whatever came back as new
+    siblings next to the existing children, with no dedup and no awareness of
+    what was already there. Now it checks for existing children before calling
+    the LLM at all and returns 409 (already_has_children) with no LLM call and
+    no insert. Growing an existing subtree is sub-breakdown's job now, which
+    already builds its prompt around the existing children specifically to
+    avoid this.
+    
+    Frontend disables "Break down with AI" once the goal's subtree has more
+    than itself, with an inline hint pointing at sub-breakdown, and a stale-state
+    409 (e.g. a race with another tab) surfaces the server's message instead of
+    crashing since the existing catch-all error handling already covers it.
+    
+    Verified the new integration test against a real Mongo container: 409 with
+    zero goals inserted when children exist, and the LLM-call path (llm_key_missing)
+    still reachable unchanged when they don't.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 80dbb9b..4d30135 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -51,6 +51,8 @@ Endpoints/services only gather inputs and call these. New logic of this kind sho
+ 
+ **Sub-breakdown** (`POST /goals/{nodeId}/sub-breakdown` + `/confirm`, `Endpoints/BreakdownEndpoints.cs`) reuses `ILlmProvider` and `BreakdownTreeBuilder` unchanged — the only new piece is `SubBreakdownPrompt`, which folds the node's ancestor path and existing children into the free-text `context` param `BreakdownPrompt.Build` already accepts. New children attach under the selected node's own `ancestors`, not a fresh root, because `BreakdownTreeBuilder.Build` is called with that node as `root` — this is why the ancestor-chain math (`[...node.Ancestors, node.Id]`) must never be reset to `[]` here. The preview step calls the LLM and validates but does not persist; the client resends the same flat `items` list to `/confirm`, which is the only step that touches the database — a confirm-time failure never needs a second LLM call.
+ 
++**Full-tree breakdown vs. sub-breakdown is a hard boundary, not a merge.** `POST /goals/breakdown` checks `db.Goals.Find(g => g.ParentId == existingRoot.Id).AnyAsync()` *before* calling the LLM and returns `409` (`code: "already_has_children"`) if the target already has any child — it never de-dupes or merges against an existing subtree. Once a goal has children, growing it further is sub-breakdown's job, which is deliberately given the existing-children list so the model can avoid recreating them. The frontend disables "Break down with AI" whenever the selected goal's subtree has more than just itself, so this 409 is normally only reachable via a stale-state race, not the happy path.
++
+ **Timezone handling.** The client computes and sends its local date / local Monday (`localDate()` / `localMonday()` in `web/src/lib/api.ts`); the server never derives "today" from UTC for user-facing tracking. `GET /me/weekly-review` (the in-app weekly digest, `WeeklyReviewEndpoints.cs`) likewise takes `?monday=&today=` from the client.
+ 
+ **Integration tests** (`ApiIntegrationTests.cs`) boot the real app via `WebApplicationFactory<Program>` against Mongo from `BONSAI_TEST_MONGO` (default `mongodb://localhost:27017`) in a throwaway DB, using `[SkippableFact]` to skip (not fail) when no Mongo is reachable. Everything else in `Bonsai.Api.Tests` is pure-logic and needs no DB.
+
+commit 3d035cdc77a12a999a32947476cbed09cd95f20a
+Author: Author 1 [7c074f]
+Date:   2026-07-20 14:36:40 +0700
+
+    Add sub-breakdown: AI-attach children under any existing rollup/weekly node
+    
+    New endpoints POST /goals/{nodeId}/sub-breakdown (preview) and its /confirm
+    sibling let a user pick any node already inside a tree and have the model
+    add children under it without touching the rest of the tree. Reuses
+    ILlmProvider and BreakdownTreeBuilder unchanged: the only new piece is
+    SubBreakdownPrompt, which folds the node's ancestor path and existing
+    children into the free-text context param BreakdownPrompt.Build already
+    accepts, so the model knows what's already there and doesn't recreate it.
+    BreakdownTreeBuilder.Build is called with the target node as root, so new
+    children correctly extend that node's own ancestors chain rather than
+    starting fresh, and the same 6-level depth cap applies from that node down.
+    
+    The preview step runs the LLM and validates but never persists; the client
+    resends the identical flat item list to /confirm, which is the only step
+    that touches the database, so a confirm-time failure never needs a second
+    model call. Nodes whose type doesn't aggregate children (daily, numeric,
+    stages, checklist, manual) get promoted to rollup on confirm — the preview
+    response flags this in advance so the dialog can warn before the user
+    commits. The button itself is restricted to rollup/weekly nodes only.
+    
+    Frontend: SubBreakdownButton/SubBreakdownDialog in the goal detail panel
+    show a review-and-confirm flow (instruction box -> preview list with a
+    type-change warning if applicable -> confirm), never auto-creating.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ee11ee4..80dbb9b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -47,7 +47,9 @@ Endpoints/services only gather inputs and call these. New logic of this kind sho
+ 
+ **Endpoints** are minimal-API extension methods in `Endpoints/*.cs` (`MapGoalEndpoints` etc.), grouped under `RequireAuthorization()`. Every query filters by `user.UserId()` (extension on `ClaimsPrincipal`) — per-user isolation is enforced in every single query, not middleware. Rate limiting applies to auth and AI routes.
+ 
+-**AI breakdown (BYOK).** `ILlmProvider` has one implementation per vendor (Anthropic/OpenAI/Gemini), each using its native structured-output mode; the schema is a *flat* list `{ tempId, parentTempId, title, progressType }` because no provider allows recursive schemas. User keys are validated live, encrypted with ASP.NET Data Protection (key ring persisted in Mongo via `MongoXmlRepository`), and only the last 4 chars are ever returned.
++**AI breakdown (BYOK).** `ILlmProvider` has one implementation per vendor (Anthropic/OpenAI/Gemini), each using its native structured-output mode; the schema is a *flat* list `{ tempId, parentTempId, title, description, progressType, weeklyTarget?, stages?, numericTarget?, numericUnit? }` because no provider allows recursive schemas — the model picks each node's type (stages get real step titles, numeric gets target+unit) instead of forcing everything into rollup→weekly→daily. User keys are validated live, encrypted with ASP.NET Data Protection (key ring persisted in Mongo via `MongoXmlRepository`), and only the last 4 chars are ever returned.
++
++**Sub-breakdown** (`POST /goals/{nodeId}/sub-breakdown` + `/confirm`, `Endpoints/BreakdownEndpoints.cs`) reuses `ILlmProvider` and `BreakdownTreeBuilder` unchanged — the only new piece is `SubBreakdownPrompt`, which folds the node's ancestor path and existing children into the free-text `context` param `BreakdownPrompt.Build` already accepts. New children attach under the selected node's own `ancestors`, not a fresh root, because `BreakdownTreeBuilder.Build` is called with that node as `root` — this is why the ancestor-chain math (`[...node.Ancestors, node.Id]`) must never be reset to `[]` here. The preview step calls the LLM and validates but does not persist; the client resends the same flat `items` list to `/confirm`, which is the only step that touches the database — a confirm-time failure never needs a second LLM call.
+ 
+ **Timezone handling.** The client computes and sends its local date / local Monday (`localDate()` / `localMonday()` in `web/src/lib/api.ts`); the server never derives "today" from UTC for user-facing tracking. `GET /me/weekly-review` (the in-app weekly digest, `WeeklyReviewEndpoints.cs`) likewise takes `?monday=&today=` from the client.
+ 
+
+commit 75511944bb8426c1f2d00d0918a6be84d1db3659
+Author: Author 1 [7c074f]
+Date:   2026-07-11 10:45:13 +0700
+
+    Add weekly review digest, next-goal suggestions, and progress history
+    
+    Introduces a weekly-review page summarizing the week's weekly/daily
+    goals and streaks, a rule+LLM "suggest next weekly goal" flow (direction
+    picked from recent results, optional LLM-generated content that degrades
+    gracefully), and per-goal progress snapshots rendered as a sparkline.
+    Also adds weekly streak tracking and an account data export endpoint.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..ee11ee4
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,67 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## What this is
++
++Bonsai — a hierarchical goal tracker. Goals form a tree (draggable React Flow canvas) down to daily habits and weekly commitments; parent progress is computed from children. Backend: .NET 10 minimal API + MongoDB. Frontend: React 19 + TypeScript + Vite + Tailwind v4 + shadcn/ui + TanStack Query, in `web/`.
++
++## Commands
++
++```sh
++# Backend (from api/)
++dotnet test Bonsai.Api.Tests                       # all xUnit tests
++dotnet test Bonsai.Api.Tests --filter "FullyQualifiedName~NextGoalSuggesterTests"  # one class
++dotnet run --project Bonsai.Api --launch-profile http   # API on http://localhost:5264
++# Secrets come from user-secrets: Mongo:ConnectionString, Jwt:Key (32+ chars),
++# optional Google:ClientId and Anthropic:ApiKey.
++
++# Frontend (from web/)
++npm run dev        # Vite dev server on http://localhost:5173
++npm run build      # tsc -b && vite build (this is the typecheck — run it before finishing)
++npm run lint       # oxlint
++
++# Full stack
++docker compose up --build    # mongo + api :8080 + nginx web :3000
++
++# Browser E2E (needs full stack running)
++node web/e2e-dashboard.mjs
++```
++
++## Architecture
++
++**Goal tree in MongoDB.** Each `Goal` stores both `parentId` (cheap child listing) and an `ancestors` array — all ids from root to parent — so fetching/deleting a whole subtree is a single indexed query (`ancestors: goalId`), no recursion. When creating a goal, set `Ancestors = [..parent.Ancestors, parent.Id]`. Hard delete cascades to checkins and weekly attempts.
++
++**Time-series in separate collections.** `Checkin` (userId+goalId+date) and `WeeklyAttempt` (userId+goalId+weekOf, Monday `yyyy-MM-dd`) are their own collections with unique indexes, written as idempotent upserts — never embedded arrays in the goal document.
++
++**Pure logic vs. I/O — the key pattern.** Decision/math logic lives in pure static classes with no I/O so tests need no Mongo mocks:
++- `Services/ProgressCalculator.cs` — progress math for all 7 progress types (stages, numeric, checklist, manual, rollup, daily, weekly) + streaks
++- `Services/Llm/BreakdownTreeBuilder.cs` — validates the LLM's flat item list (single root, no cycles, depth ≤ 6) and materialises it parents-first
++- `Services/WeeklySuggestionCalculator.cs` — layer 1 of "suggest next weekly goal": picks a `Direction` (harder/same/retry/easier) from recent results + child checkin rate. Layer 2 (optional LLM content) lives behind `BreakdownService.SuggestNextWeeklyAsync` and degrades to rule-only on any failure.
++
++Endpoints/services only gather inputs and call these. New logic of this kind should follow the same pattern, with tests in `api/Bonsai.Api.Tests/`.
++
++**Progress is computed, never trusted from storage.** `ProgressService.ComputeTreeAsync` loads all of a user's goals and evaluates deepest-first so rollup parents see already-computed children. Endpoints that mutate goals recompute the tree before responding. It also writes a daily `ProgressSnapshot` per goal (idempotent upsert on userId+goalId+UTC-date) — `Goal.Progress` is overwritten each recompute and keeps no history, so the snapshot collection is the only time series (read via `GET /goals/{id}/history`, rendered as a sparkline).
++
++**Time-series collections beyond checkins/attempts:** `progressSnapshots` (trend history, above) and `suggestionEvents` (what the user did with a next-goal suggestion: used/custom/skipped). Both are per-user and cascade-deleted on account delete.
++
++**Endpoints** are minimal-API extension methods in `Endpoints/*.cs` (`MapGoalEndpoints` etc.), grouped under `RequireAuthorization()`. Every query filters by `user.UserId()` (extension on `ClaimsPrincipal`) — per-user isolation is enforced in every single query, not middleware. Rate limiting applies to auth and AI routes.
++
++**AI breakdown (BYOK).** `ILlmProvider` has one implementation per vendor (Anthropic/OpenAI/Gemini), each using its native structured-output mode; the schema is a *flat* list `{ tempId, parentTempId, title, progressType }` because no provider allows recursive schemas. User keys are validated live, encrypted with ASP.NET Data Protection (key ring persisted in Mongo via `MongoXmlRepository`), and only the last 4 chars are ever returned.
++
++**Timezone handling.** The client computes and sends its local date / local Monday (`localDate()` / `localMonday()` in `web/src/lib/api.ts`); the server never derives "today" from UTC for user-facing tracking. `GET /me/weekly-review` (the in-app weekly digest, `WeeklyReviewEndpoints.cs`) likewise takes `?monday=&today=` from the client.
++
++**Integration tests** (`ApiIntegrationTests.cs`) boot the real app via `WebApplicationFactory<Program>` against Mongo from `BONSAI_TEST_MONGO` (default `mongodb://localhost:27017`) in a throwaway DB, using `[SkippableFact]` to skip (not fail) when no Mongo is reachable. Everything else in `Bonsai.Api.Tests` is pure-logic and needs no DB.
++
++## Frontend conventions
++
++- All API calls go through typed wrappers in `web/src/lib/api.ts` (`goalsApi`, `habitsApi`, …) using the shared `api<T>()` fetch helper (JWT header, 401 → login redirect).
++- Server state via TanStack Query; after mutations invalidate the relevant keys (`['goals']`, `['this-week']`, `['today']`).
++- Every user-facing string goes through `t('key')` from `web/src/lib/i18n.tsx` — add both `en` and `th` entries. No interpolation support; use `.replace()` in the component if needed.
++- UI primitives are shadcn/ui in `web/src/components/ui/`; styling is Tailwind with theme tokens (`bg-card`, `text-muted-foreground`, `border-border`, …) so dark mode works.
++
++## Gotchas
++
++- Demo mode: a shared demo account is reseeded hourly and guarded against destructive requests (`DemoService`) — consider it when touching auth or delete paths.
++- Node positions on the canvas use a dedicated `PATCH /goals/{id}/position` endpoint, deliberately separate from the main PATCH so drags can't race progress edits.
++- Weekly attempts are one-per-goal-per-week upserts keyed on `weekOf`; the weekly progress window is the 4 most recent *recorded* weeks by `weekOf`, not list order.

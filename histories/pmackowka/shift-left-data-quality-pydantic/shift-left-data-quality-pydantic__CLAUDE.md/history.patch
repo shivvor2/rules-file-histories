@@ -1,0 +1,540 @@
+commit 2655a5abc9030296a1aa1ee03f8464653bb9f2c4
+Author: Author 1 [31e520]
+Date:   2026-10-02 12:54:29 +0200
+
+    docs: rewrite the README as product documentation (#26)
+    
+    README rewritten as product documentation; CLAUDE.md marks all stages done.
+    
+    Closes #24
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2fca1c0..6051518 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -85,7 +85,8 @@ tabeli ręcznie.
+ 
+ Etapy numerujemy od 1. Realizacja idzie w tej kolejności, każdy etap kończy się działającą
+ komendą — jeśli czegoś nie da się uruchomić jedną komendą, etap nie jest zamknięty.
+-Pełny opis każdego etapu wraz z uzasadnieniem jest w README, sekcja „Etapy prac".
++Wszystkie etapy są zamknięte. README jest teraz dokumentacją produktu; historia etapów
++to tabela na jego końcu, a uzasadnienia decyzji żyją w `docs/adr/0001-0006`.
+ 
+ 1. **Etap 1 — szkielet** (gotowy): uv workspace, ruff, mypy strict, pytest, Makefile, CI.
+ 2. **Etap 2 — modele pydantic + testy** (gotowy): `dq_contracts`, każda reguła walidacji ma
+@@ -98,7 +99,17 @@ Pełny opis każdego etapu wraz z uzasadnieniem jest w README, sekcja „Etapy p
+    `dq-batch` z idempotentnością pliku i wiersza, `make batch-local` (w CI), `make bench`.
+ 6. **Etap 6 — Terraform** (gotowy): `dq_contracts.bigquery` + `make schemas`, `BigQuerySink`
+    (`DQ_SINK=bigquery`), `infra/terraform/` z projektem GCP, job CI `terraform`.
+-7. **Etap 7 — README**: pełna dokumentacja produktowa.
++7. **Etap 7 — README** (gotowy): README przebudowane pod czytelnika gotowego projektu,
++   ADR 0002–0006, szacunek kosztów z cennika Google z 2026-10-02.
++
++### Co zostaje otwarte (świadomie, opisane w README → „Ograniczenia")
++
++- `terraform apply` / demo na GCP - decyzja właściciela repo, nie dług.
++- Loader batchowy w chmurze: load job + `MERGE` zamiast `rename` (ADR 0005).
++- Storage Write API zamiast `insertAll` - kandydat do zmiany (ADR 0004), dotyczy tylko `bq.py`.
++- Przejście TestClient na `httpx2` - czeka na decyzję właściciela.
++- Przy zmianie liczb w README (testy, benchmark, koszty) aktualizuj też ADR 0006 i tabelę
++  kosztów - liczby są powtórzone świadomie, żeby README dało się czytać bez ADR-ów.
+ 
+ ### Topologia wdrożenia (docelowa, nieuruchomiona)
+ 
+
+commit 1b6bf74221a4bb91b1766aded66cf297ceae5750
+Author: Author 1 [31e520]
+Date:   2026-10-02 12:29:53 +0200
+
+    docs: mark stage 6 done and document schemas, sink and Terraform (#23)
+    
+    README and CLAUDE.md updated for the finished infrastructure stage.
+    
+    Closes #19
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d9a3678..2fca1c0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -27,6 +27,8 @@ make local-stream           # streaming end-to-end na emulatorze Pub/Sub, sprawd
+ make local-stream-down      # sprzątanie po nieudanym local-stream (kontenery zostają do debugowania)
+ make batch-local            # batch end-to-end: 3 loady sprawdzone wyrocznią (bez Dockera)
+ make bench                  # benchmark walidacji, BENCH_N=100000; nie w CI
++make schemas                # schematy BigQuery z modeli -> infra/terraform/schemas/ (commitowane)
++make tf-validate            # Terraform fmt/init/validate z obrazu Dockera (wymaga Dockera)
+ make help                   # pełna lista celów
+ ```
+ 
+@@ -94,7 +96,8 @@ Pełny opis każdego etapu wraz z uzasadnieniem jest w README, sekcja „Etapy p
+    w Dockerze, emulator Pub/Sub, redrive, raport DuckDB, `make local-stream` (też w CI).
+ 5. **Etap 5 — batch lokalnie** (gotowy): powtórka vs duplikat (`TransactionLedger`), loader
+    `dq-batch` z idempotentnością pliku i wiersza, `make batch-local` (w CI), `make bench`.
+-6. **Etap 6 — Terraform**: kod infrastruktury łącznie z tworzeniem projektu GCP.
++6. **Etap 6 — Terraform** (gotowy): `dq_contracts.bigquery` + `make schemas`, `BigQuerySink`
++   (`DQ_SINK=bigquery`), `infra/terraform/` z projektem GCP, job CI `terraform`.
+ 7. **Etap 7 — README**: pełna dokumentacja produktowa.
+ 
+ ### Topologia wdrożenia (docelowa, nieuruchomiona)
+@@ -163,6 +166,11 @@ w generatorze:
+ - **Batch:** load = SHA-256 pliku, katalog `data/batch/loads/<sha16>/` publikowany jednym
+   `os.replace`, manifest `_load.json` jako ostatni. `LocalJsonlSink` MUSI zapisywać postać
+   kanoniczną (`model_dump_json()`), bo z niej liczony jest odcisk przy zasilaniu pamięci.
++- **Terraform:** nazwy zasobów Pub/Sub i tabel pilnuje `tests/test_terraform_names.py`;
++  pierwszy apply dwuetapowy przez `deploy_service`. Loadera batchowego jako Cloud Run Job
++  świadomie NIE ma - chmurowa idempotentność wymaga load joba + `MERGE`, nie `rename`.
++- **mypy i google.cloud:** importuj `import google.cloud.pubsub_v1 as pubsub_v1` (nie
++  `from google.cloud import ...`), bo otypowany google-cloud-bigquery dzieli tę przestrzeń nazw.
+ - **Docker Desktop:** nigdy nie uruchamiaj go sam (`open -a Docker` wymaga zgody w
+   ustawieniach). Gdy `docker info` pada - zgłoś i czekaj.
+ - **Semantyka ack/nack w ingest:** kwarantanna (także uszkodzony JSON) = 204/ack; awaria
+
+commit 3ea7e8d6cb34f34136f00292d6e56c590383258a
+Author: Author 1 [31e520]
+Date:   2026-10-02 12:14:30 +0200
+
+    docs: mark stage 5 done and document batch idempotency and benchmark (#18)
+    
+    README and CLAUDE.md updated for the finished batch stage.
+    
+    Closes #14
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d559e96..d9a3678 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -25,6 +25,8 @@ make gen                    # generator: N zdarzeń z odsetkiem błędnych ERR (
+ make image                  # obraz Dockera usługi ingest (dq-pipeline:local)
+ make local-stream           # streaming end-to-end na emulatorze Pub/Sub, sprawdzony wyrocznią
+ make local-stream-down      # sprzątanie po nieudanym local-stream (kontenery zostają do debugowania)
++make batch-local            # batch end-to-end: 3 loady sprawdzone wyrocznią (bez Dockera)
++make bench                  # benchmark walidacji, BENCH_N=100000; nie w CI
+ make help                   # pełna lista celów
+ ```
+ 
+@@ -90,8 +92,8 @@ Pełny opis każdego etapu wraz z uzasadnieniem jest w README, sekcja „Etapy p
+    kwarantanny (wyrocznia testowa), dokładny plan błędów, `make gen`. 134 testy, 100% pokrycia.
+ 4. **Etap 4 — streaming lokalnie** (gotowy): `apps/pipeline` (`dq_pipeline`), usługa ingest
+    w Dockerze, emulator Pub/Sub, redrive, raport DuckDB, `make local-stream` (też w CI).
+-5. **Etap 5 — batch lokalnie**: raport OK/kwarantanna, idempotentność, benchmark 100k rekordów
+-   (`model_validate` vs `model_construct` vs `TypeAdapter`).
++5. **Etap 5 — batch lokalnie** (gotowy): powtórka vs duplikat (`TransactionLedger`), loader
++   `dq-batch` z idempotentnością pliku i wiersza, `make batch-local` (w CI), `make bench`.
+ 6. **Etap 6 — Terraform**: kod infrastruktury łącznie z tworzeniem projektu GCP.
+ 7. **Etap 7 — README**: pełna dokumentacja produktowa.
+ 
+@@ -154,6 +156,15 @@ w generatorze:
+   (`google-cloud-cli:emulators`), nie przez `gcloud components`.
+ - Emulator BigQuery (`goccy/bigquery-emulator`) został rozważony i odrzucony na rzecz
+   lokalnego sinka JSONL + DuckDB; uzasadnienie: `docs/adr/0001-*.md`.
++- **Powtórka ≠ duplikat:** ten sam `transaction_id` z identycznym odciskiem treści
++  (BLAKE2b z `model_dump_json()`) to powtórka - bez zapisu i bez kwarantanny; z inną treścią
++  to duplikat. Pamięć żyje w `dq_pipeline.validation.TransactionLedger`, nie w kontrakcie -
++  `TransactionRegistry` z `dq-contracts` zostaje dla zgodności, pipeline go nie używa.
++- **Batch:** load = SHA-256 pliku, katalog `data/batch/loads/<sha16>/` publikowany jednym
++  `os.replace`, manifest `_load.json` jako ostatni. `LocalJsonlSink` MUSI zapisywać postać
++  kanoniczną (`model_dump_json()`), bo z niej liczony jest odcisk przy zasilaniu pamięci.
++- **Docker Desktop:** nigdy nie uruchamiaj go sam (`open -a Docker` wymaga zgody w
++  ustawieniach). Gdy `docker info` pada - zgłoś i czekaj.
+ - **Semantyka ack/nack w ingest:** kwarantanna (także uszkodzony JSON) = 204/ack; awaria
+   sinka = 5xx/nack → retry → dead-letter → redrive na temat, NIE do kwarantanny. Nie
+   przywracaj starej wersji z README („zły JSON na dead-letter, dead-letter do kwarantanny").
+
+commit 935aad8dcbb49ef228121080d5d7376b6a685637
+Author: Author 1 [31e520]
+Date:   2026-10-01 13:42:52 +0200
+
+    docs: mark stage 4 done and document the streaming semantics (#13)
+    
+    README and CLAUDE.md updated for the finished streaming stage.
+    
+    Closes #9
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 04a9cda..d559e96 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -21,6 +21,10 @@ make lint                   # ruff check
+ make format                 # ruff format + autofix importów
+ make typecheck              # mypy strict z pluginem pydantic
+ make test                   # pytest z pokryciem, bez testów oznaczonych `slow`
++make gen                    # generator: N zdarzeń z odsetkiem błędnych ERR (domyślnie 1000 / 0.2)
++make image                  # obraz Dockera usługi ingest (dq-pipeline:local)
++make local-stream           # streaming end-to-end na emulatorze Pub/Sub, sprawdzony wyrocznią
++make local-stream-down      # sprzątanie po nieudanym local-stream (kontenery zostają do debugowania)
+ make help                   # pełna lista celów
+ ```
+ 
+@@ -84,7 +88,8 @@ Pełny opis każdego etapu wraz z uzasadnieniem jest w README, sekcja „Etapy p
+    test pozytywny i negatywny. 81 testów, 100% pokrycia.
+ 3. **Etap 3 — generator** (gotowy): `dq_datagen`, katalog błędów z oczekiwanym powodem
+    kwarantanny (wyrocznia testowa), dokładny plan błędów, `make gen`. 134 testy, 100% pokrycia.
+-4. **Etap 4 — streaming lokalnie**: emulator Pub/Sub w Dockerze, `make local-stream`.
++4. **Etap 4 — streaming lokalnie** (gotowy): `apps/pipeline` (`dq_pipeline`), usługa ingest
++   w Dockerze, emulator Pub/Sub, redrive, raport DuckDB, `make local-stream` (też w CI).
+ 5. **Etap 5 — batch lokalnie**: raport OK/kwarantanna, idempotentność, benchmark 100k rekordów
+    (`model_validate` vs `model_construct` vs `TypeAdapter`).
+ 6. **Etap 6 — Terraform**: kod infrastruktury łącznie z tworzeniem projektu GCP.
+@@ -148,7 +153,18 @@ w generatorze:
+ - Środowisko lokalne: brak Javy, więc emulator Pub/Sub idzie przez Dockera
+   (`google-cloud-cli:emulators`), nie przez `gcloud components`.
+ - Emulator BigQuery (`goccy/bigquery-emulator`) został rozważony i odrzucony na rzecz
+-  lokalnego sinka JSONL + DuckDB; uzasadnienie trafia do ADR.
++  lokalnego sinka JSONL + DuckDB; uzasadnienie: `docs/adr/0001-*.md`.
++- **Semantyka ack/nack w ingest:** kwarantanna (także uszkodzony JSON) = 204/ack; awaria
++  sinka = 5xx/nack → retry → dead-letter → redrive na temat, NIE do kwarantanny. Nie
++  przywracaj starej wersji z README („zły JSON na dead-letter, dead-letter do kwarantanny").
++- **Emulator Pub/Sub nie przenosi serii wiadomości na dead-letter:** po ~3 nieudanych
++  rundach push staje (sprawdzone: odmowa połączenia i HTTP 500, świeża instancja;
++  pojedyncza wiadomość przechodzi). Scenariusz redrive kładzie wiadomości na DLQ wprost.
++  Emulator nie wysyła też `deliveryAttempt` i dubluje pola koperty (`messageId`/`message_id`).
++- `google-cloud-pubsub` nie ma `py.typed` — override w mypy tylko dla `google.cloud.pubsub_v1`.
++  Styk z klientem Google ma `pragma: no cover` i jest sprawdzany przez job CI `local-stream`.
++- Testy pokazują `StarletteDeprecationWarning` (TestClient na `httpx`, Starlette chce
++  `httpx2`). Przejście na `httpx2` czeka na decyzję właściciela repo — nie wyciszaj ostrzeżenia.
+ 
+ ## Konwencje
+ 
+
+commit 82aba3abc9821cb594b5f2b03ba45ed31b014e1a
+Author: Author 1 [31e520]
+Date:   2026-10-01 13:10:14 +0200
+
+    docs: mark stage 3 done and document the generator (#8)
+    
+    README and CLAUDE.md updated for the finished generator stage.
+    
+    Closes #5
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 44a80fd..04a9cda 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -82,8 +82,8 @@ Pełny opis każdego etapu wraz z uzasadnieniem jest w README, sekcja „Etapy p
+ 1. **Etap 1 — szkielet** (gotowy): uv workspace, ruff, mypy strict, pytest, Makefile, CI.
+ 2. **Etap 2 — modele pydantic + testy** (gotowy): `dq_contracts`, każda reguła walidacji ma
+    test pozytywny i negatywny. 81 testów, 100% pokrycia.
+-3. **Etap 3 — generator**: `dq_datagen`, parametryzowane wstrzykiwanie błędów, pokrywa
+-   każdą regułę z etapu 2.
++3. **Etap 3 — generator** (gotowy): `dq_datagen`, katalog błędów z oczekiwanym powodem
++   kwarantanny (wyrocznia testowa), dokładny plan błędów, `make gen`. 134 testy, 100% pokrycia.
+ 4. **Etap 4 — streaming lokalnie**: emulator Pub/Sub w Dockerze, `make local-stream`.
+ 5. **Etap 5 — batch lokalnie**: raport OK/kwarantanna, idempotentność, benchmark 100k rekordów
+    (`model_validate` vs `model_construct` vs `TypeAdapter`).
+@@ -110,6 +110,18 @@ obiektowa (`model_validate`) wymaga instancji dokładnie tych typów — łańcu
+ Wniosek dla kolejnych etapów: generator buduje zdarzenia z natywnych typów, pipeline czyta
+ JSON. Testy kontraktu idą przez JSON, bo to odwzorowuje produkcję.
+ 
++### Generator: co trzeba wiedzieć przed etapami 4-5
++
++- `GeneratedRecord.fault` to odpowiedź wzorcowa: `None` = kontrakt musi przyjąć,
++  inaczej `FAULT_CATALOG[fault].expected_reason`. Raport z pipeline'u porównuj z nią.
++- Kolejność w pipelinie: najpierw walidacja schematu, dopiero potem
++  `TransactionRegistry.register` — tylko dla rekordów, które przeszły. Odwrotnie rejestr
++  zapamiętałby ID rekordu odrzuconego, a późniejszy poprawny rekord z tym ID zostałby
++  fałszywie uznany za duplikat (wzorzec: `tests/datagen/helpers.py`).
++- `future_timestamp` jest względny wobec `--reference-time`; plik walidowany później
++  niż ~1 h po wygenerowaniu traci część tych błędów. W testach podawaj czas jawnie.
++- `GeneratorConfig` jest celowo lax (wejście z CLI), kontrakt strict — nie ujednolicaj.
++
+ ## Reguły walidacji do pokrycia
+ 
+ Każda z poniższych musi mieć test pozytywny i negatywny oraz odpowiadający jej wariant
+
+commit 11be9b450f5049bfb13722b26f052b24f68f70d4
+Author: Author 1 [31e520]
+Date:   2026-09-22 07:54:58 +0200
+
+    feat: add the pydantic data contract with full rule coverage (#4)
+    
+    The contract is now executable: what counts as a valid purchase event lives in
+    code that runs, not in a document that drifts.
+    
+    - PurchaseEvent, LineItem and TrafficSource with strict=True, extra="forbid"
+      and frozen=True; constrained types declared once via Annotated aliases
+    - cross-field validator for transaction value vs line items, field validator
+      for future timestamps with a 5-minute clock skew allowance
+    - custom validators raise PydanticCustomError with stable codes, so quarantine
+      classification keys off error type rather than message text
+    - duplicate detection kept out of the model as a BusinessRuleError, because it
+      needs memory of other records and the model must stay stateless
+    - quarantine mapping from ValidationError to a storable record, with a
+      deterministic priority order when a record breaks several rules at once
+    - 81 tests covering every rule positively and negatively, 100% coverage
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index db51d57..44a80fd 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -80,8 +80,8 @@ komendą — jeśli czegoś nie da się uruchomić jedną komendą, etap nie jes
+ Pełny opis każdego etapu wraz z uzasadnieniem jest w README, sekcja „Etapy prac".
+ 
+ 1. **Etap 1 — szkielet** (gotowy): uv workspace, ruff, mypy strict, pytest, Makefile, CI.
+-2. **Etap 2 — modele pydantic + testy**: `dq_contracts`, każda reguła walidacji ma test
+-   pozytywny i negatywny.
++2. **Etap 2 — modele pydantic + testy** (gotowy): `dq_contracts`, każda reguła walidacji ma
++   test pozytywny i negatywny. 81 testów, 100% pokrycia.
+ 3. **Etap 3 — generator**: `dq_datagen`, parametryzowane wstrzykiwanie błędów, pokrywa
+    każdą regułę z etapu 2.
+ 4. **Etap 4 — streaming lokalnie**: emulator Pub/Sub w Dockerze, `make local-stream`.
+@@ -99,6 +99,17 @@ bucketa GCS z wersjonowaniem. Pierwszy `apply` jest dwuetapowy: rejestr i zasoby
+ obrazu, na końcu usługa Cloud Run — bo jej definicja wskazuje na konkretny tag obrazu.
+ Szczegóły i diagramy: README, sekcja „Jak wyglądałoby wdrożenie".
+ 
++### Tryb strict: co trzeba wiedzieć, zanim napiszesz kolejny kod
++
++`PurchaseEvent` ma `strict=True`, a to znaczy co innego dla JSON-a i co innego dla obiektów
++Pythona. Ścieżka produkcyjna (Pub/Sub, pliki NDJSON) idzie przez `model_validate_json` i tam
++`Decimal`, `datetime`, `UUID` oraz `StrEnum` przyjmują tekstową reprezentację. Ścieżka
++obiektowa (`model_validate`) wymaga instancji dokładnie tych typów — łańcuch `"PLN"` dla pola
++`Currency` zostanie odrzucony z kodem `is_instance_of`.
++
++Wniosek dla kolejnych etapów: generator buduje zdarzenia z natywnych typów, pipeline czyta
++JSON. Testy kontraktu idą przez JSON, bo to odwzorowuje produkcję.
++
+ ## Reguły walidacji do pokrycia
+ 
+ Każda z poniższych musi mieć test pozytywny i negatywny oraz odpowiadający jej wariant
+
+commit f75a986d765c5f7143e7de745b93c24fe9f06ad3
+Author: Author 1 [31e520]
+Date:   2026-09-19 10:19:38 +0200
+
+    docs: annotate the setup and document the roadmap and deployment (#3)
+    
+    The repository doubles as a learning surface, so configuration files now explain
+    every decision instead of assuming the reader knows uv, ruff, mypy or Terraform.
+    
+    - dense Polish comments across pyproject.toml files, Makefile, CI workflow and
+      .gitignore, grouped by the consequence of each rule rather than by tooling
+    - Makefile comments moved above their targets; tab-indented comments are shell
+      lines and were being echoed on every run
+    - README: stages renumbered from 1 to 7, each with what it does and what it adds
+    - README: data flow and deployment sections with three Mermaid diagrams, plus an
+      explicit statement that the infrastructure is code and never gets applied
+    - CLAUDE.md: matching renumbering, deployment topology, commenting convention
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index de0d0b7..db51d57 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -75,18 +75,29 @@ tabeli ręcznie.
+ 
+ ## Etapy projektu
+ 
+-Realizacja idzie etapami, w tej kolejności, każdy kończy się działającą komendą:
++Etapy numerujemy od 1. Realizacja idzie w tej kolejności, każdy etap kończy się działającą
++komendą — jeśli czegoś nie da się uruchomić jedną komendą, etap nie jest zamknięty.
++Pełny opis każdego etapu wraz z uzasadnieniem jest w README, sekcja „Etapy prac".
+ 
+-1. **Etap 0 — szkielet** (gotowy): uv workspace, ruff, mypy strict, pytest, Makefile, CI.
+-2. **Etap 1 — modele pydantic + testy**: `dq_contracts`, każda reguła walidacji ma test
++1. **Etap 1 — szkielet** (gotowy): uv workspace, ruff, mypy strict, pytest, Makefile, CI.
++2. **Etap 2 — modele pydantic + testy**: `dq_contracts`, każda reguła walidacji ma test
+    pozytywny i negatywny.
+-3. **Etap 2 — generator**: `dq_datagen`, parametryzowane wstrzykiwanie błędów, pokrywa
+-   każdą regułę z etapu 1.
+-4. **Etap 3 — streaming lokalnie**: emulator Pub/Sub w Dockerze, `make local-stream`.
+-5. **Etap 4 — batch lokalnie**: raport OK/kwarantanna, idempotentność, benchmark 100k rekordów
++3. **Etap 3 — generator**: `dq_datagen`, parametryzowane wstrzykiwanie błędów, pokrywa
++   każdą regułę z etapu 2.
++4. **Etap 4 — streaming lokalnie**: emulator Pub/Sub w Dockerze, `make local-stream`.
++5. **Etap 5 — batch lokalnie**: raport OK/kwarantanna, idempotentność, benchmark 100k rekordów
+    (`model_validate` vs `model_construct` vs `TypeAdapter`).
+-6. **Etap 5 — Terraform**: kod infrastruktury łącznie z tworzeniem projektu GCP.
+-7. **Etap 6 — README**: pełna dokumentacja produktowa.
++6. **Etap 6 — Terraform**: kod infrastruktury łącznie z tworzeniem projektu GCP.
++7. **Etap 7 — README**: pełna dokumentacja produktowa.
++
++### Topologia wdrożenia (docelowa, nieuruchomiona)
++
++`dq-contracts` to biblioteka wbudowana w obraz, nie osobna usługa. Usługa ingest idzie na
++Cloud Run (`europe-central2`), obraz do Artifact Registry, loader batchowy jako Cloud Run Job
++na tym samym obrazie, dane do BigQuery (`events`, `quarantine`), stan Terraforma docelowo do
++bucketa GCS z wersjonowaniem. Pierwszy `apply` jest dwuetapowy: rejestr i zasoby, potem push
++obrazu, na końcu usługa Cloud Run — bo jej definicja wskazuje na konkretny tag obrazu.
++Szczegóły i diagramy: README, sekcja „Jak wyglądałoby wdrożenie".
+ 
+ ## Reguły walidacji do pokrycia
+ 
+@@ -126,4 +137,11 @@ w generatorze:
+   `docs/` + kebab-case) i pull request przez `gh pr create`, z opisem: co się zmienia, dlaczego,
+   jak zweryfikować. Przed otwarciem PR uruchom `make check` i wklej wynik do opisu.
+ - Po scaleniu: `gh pr merge --squash --delete-branch`.
++- **Komentarze piszemy gęsto, ale nierównomiernie.** W plikach konfiguracyjnych (TOML, YAML,
++  Makefile, Terraform) komentujemy praktycznie każdą decyzję, łącznie z tym, co dana opcja
++  robi — to wiedza, której nie da się odczytać z samego kodu, a projekt ma uczyć. W kodzie
++  Pythona komentujemy decyzje i mechanizmy pydantic, nie składnię języka; docstring modułu
++  wyjaśnia rolę pliku w całości, a nie parafrazuje nazwy klas.
++- W Makefile komentarze stoją NAD celem. Linia wcięta tabem trafia do shella i wypisuje się
++  na ekran przy każdym uruchomieniu.
+ - Kod uruchamiaj, zanim powiesz, że działa.
+
+commit 96c6dd69c357576a8afdf83e495100c2b870a14d
+Author: Author 1 [31e520]
+Date:   2026-09-18 14:57:00 +0200
+
+    docs: add CLAUDE.md with project context and AGENTS.md symlink (#2)
+    
+    A clean agent session starts with no memory of the decisions made so far, so
+    the context that is not derivable from the code now lives in the repository.
+    
+    - CLAUDE.md: purpose, commands, architecture, staged roadmap, validation rules
+      and the decisions that are invisible in the code (dry-run Terraform, no GCP
+      apply, Docker-based Pub/Sub emulator, local sink instead of a BigQuery one)
+    - AGENTS.md as a symlink to CLAUDE.md, so Codex and other agents read the same
+      file instead of a second copy that would drift
+    
+    
+    Claude-Session: https://claude.ai/code/session_0155xhZtRrYz1KWzmAs34srZ
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..de0d0b7
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,129 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Czym jest ten projekt
++
++Demonstracja podejścia shift-left do jakości danych: jeden wersjonowany kontrakt pydantic v2
++waliduje zdarzenia ecommerce w dwóch pipeline'ach (streaming przez Pub/Sub → Cloud Run → BigQuery
++oraz batch), a rekordy łamiące kontrakt trafiają do kwarantanny z powodem odrzucenia.
++
++Projekt ma dwa równorzędne cele: nauczyć właściciela repo pydantic v2 w praktyce oraz być
++publicznym portfolio czytelnym dla rekrutera i inżyniera. Oba cele wpływają na decyzje — kod
++ma być produkcyjnej jakości, a mechanizmy wyjaśnione, nie tylko użyte.
++
++## Komendy
++
++```bash
++make setup                  # instaluje Pythona 3.12, tworzy .venv, synchronizuje workspace uv
++make check                  # lint + typy + testy, dokładnie ta sama bramka co CI
++make lint                   # ruff check
++make format                 # ruff format + autofix importów
++make typecheck              # mypy strict z pluginem pydantic
++make test                   # pytest z pokryciem, bez testów oznaczonych `slow`
++make help                   # pełna lista celów
++```
++
++Pojedynczy test lub plik:
++
++```bash
++uv run pytest tests/contracts/test_purchase_event.py::test_value_must_match_line_items -x
++uv run pytest -k "currency" -vv
++uv run pytest -m slow        # testy wydajnościowe, domyślnie pomijane
++```
++
++Każda zmiana w zależnościach wymaga `uv sync --all-packages`; CI leci na `--frozen`, więc
++`uv.lock` musi być w commicie.
++
++## Architektura
++
++### Zasada nadrzędna: jedno źródło prawdy
++
++`packages/dq-contracts` to jedyne miejsce, w którym opisany jest schemat danych. Publisher,
++usługa ingest, loader batchowy i generator schematów BigQuery importują ten sam pakiet.
++Wymusza to `uv workspace` — zależności rozwiązują się do kodu z dysku (`{ workspace = true }`),
++nie do wersji z PyPI. Schemat nie może powstać w dwóch miejscach, bo natychmiast się rozjedzie.
++
++Pakiet `dq-contracts` nie ma i nie może mieć zależności od GCP — to czysta warstwa domenowa.
++Kod chmurowy żyje w `apps/`.
++
++### Przepływ danych
++
++```
++generator → walidacja #1 → Pub/Sub topic → push subscription → Cloud Run (ingest)
++                ↓ odrzucone                                          ↓ walidacja #2
++         BigQuery: quarantine                          BigQuery: events | quarantine
++                                                                  ↓ nieprzetwarzalne
++                                                          Pub/Sub dead-letter topic
++```
++
++Walidacja wykonuje się dwa razy świadomie: przed publikacją (producent nie zaśmieca tematu)
++i po odbiorze (konsument nie ufa producentowi). To sedno shift-left, a nie zdublowana praca.
++
++### Sink jako abstrakcja
++
++Zapis danych idzie przez interfejs `Sink` z dwiema implementacjami: lokalną (JSONL + DuckDB
++do raportów) i BigQuery. Dzięki temu cały streaming i batch uruchamiają się bez konta GCP,
++tym samym kodem ścieżki biznesowej.
++
++### Schematy BigQuery generowane z modeli
++
++Schematy tabel powstają z modeli pydantic (`make schemas`), commitują się do
++`infra/terraform/schemas/`, a Terraform czyta je przez `file()`. CI pilnuje driftu — jeśli
++wygenerowany schemat różni się od zacommitowanego, build pada. Nigdy nie przepisuj schematu
++tabeli ręcznie.
++
++## Etapy projektu
++
++Realizacja idzie etapami, w tej kolejności, każdy kończy się działającą komendą:
++
++1. **Etap 0 — szkielet** (gotowy): uv workspace, ruff, mypy strict, pytest, Makefile, CI.
++2. **Etap 1 — modele pydantic + testy**: `dq_contracts`, każda reguła walidacji ma test
++   pozytywny i negatywny.
++3. **Etap 2 — generator**: `dq_datagen`, parametryzowane wstrzykiwanie błędów, pokrywa
++   każdą regułę z etapu 1.
++4. **Etap 3 — streaming lokalnie**: emulator Pub/Sub w Dockerze, `make local-stream`.
++5. **Etap 4 — batch lokalnie**: raport OK/kwarantanna, idempotentność, benchmark 100k rekordów
++   (`model_validate` vs `model_construct` vs `TypeAdapter`).
++6. **Etap 5 — Terraform**: kod infrastruktury łącznie z tworzeniem projektu GCP.
++7. **Etap 6 — README**: pełna dokumentacja produktowa.
++
++## Reguły walidacji do pokrycia
++
++Każda z poniższych musi mieć test pozytywny i negatywny oraz odpowiadający jej wariant
++w generatorze:
++
++- wartość transakcji niezgodna z sumą pozycji (cross-field, `model_validator`)
++- znacznik czasu z przyszłości
++- ujemna lub zerowa cena albo ilość
++- waluta spoza dozwolonego zbioru
++- duplikat identyfikatora transakcji
++- brak pola wymaganego lub pole nadmiarowe (`extra="forbid"`)
++- string tam, gdzie ma być liczba — różnica między trybem strict a lax
++
++## Ustalenia, których nie widać w kodzie
++
++- **Infrastruktura powstaje „na sucho".** Terraform ma być kompletny i zwalidowany, ale
++  właściciel repo świadomie nie uruchamia `apply` ani nie zakłada projektu GCP. Walidacja bez
++  konta: `terraform fmt -check`, `init -backend=false`, `validate` — przez obraz
++  `hashicorp/terraform` w Dockerze, bo Terraform nie jest zainstalowany w systemie.
++- **Projekt GCP też tworzy Terraform**, nie klikanie w konsoli. Nad każdym blokiem komentarz
++  po polsku wyjaśniający, co i w jakiej kolejności trzeba zrobić, żeby to odpalić.
++- W README punkt „Demo na GCP" zostaje jawnie oznaczony jako niewykonany. Nie deklaruj, że
++  pipeline przeszedł na prawdziwym GCP.
++- Środowisko lokalne: brak Javy, więc emulator Pub/Sub idzie przez Dockera
++  (`google-cloud-cli:emulators`), nie przez `gcloud components`.
++- Emulator BigQuery (`goccy/bigquery-emulator`) został rozważony i odrzucony na rzecz
++  lokalnego sinka JSONL + DuckDB; uzasadnienie trafia do ADR.
++
++## Konwencje
++
++- **Kod, nazwy, commity, opis repozytorium i topics po angielsku. Komentarze, docstringi,
++  README i cała dokumentacja po polsku.** README jest wyłącznie polskie — to świadoma decyzja
++  właściciela repo, nie przeoczenie.
++- Commity w konwencji Conventional Commits, tytuł do 72 znaków.
++- Nigdy nie commituj na `main`. Każda zmiana idzie przez branch (`feat/`, `fix/`, `chore/`,
++  `docs/` + kebab-case) i pull request przez `gh pr create`, z opisem: co się zmienia, dlaczego,
++  jak zweryfikować. Przed otwarciem PR uruchom `make check` i wklej wynik do opisu.
++- Po scaleniu: `gh pr merge --squash --delete-branch`.
++- Kod uruchamiaj, zanim powiesz, że działa.

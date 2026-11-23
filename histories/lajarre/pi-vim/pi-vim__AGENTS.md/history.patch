@@ -1,0 +1,192 @@
+commit bfcee9a99c606aa85f86ed31b48a863b235ab73f
+Author: Author 1 [7797f2]
+Date:   2026-07-21 17:21:55 +0100
+
+    docs: require perf evidence bar in AGENTS.md
+    
+    Point PR authors at the strategy doc: perf and hot-path changes need
+    before/after benchmarks on the documented input set, and defer by
+    default when there are no numbers.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 69d9d71..2924319 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -10,6 +10,8 @@ Behavior the harnesses cannot reach — the terminal, Pi's own prompt widgets, a
+ 
+ `doc/dev/scoreboard.md` is generated, never hand-written: it reports parity, unit, performance, and package-footprint numbers straight from the harnesses. Run `npm run scoreboard -- --write` after a branch changes parity coverage, adds a benchmark, or moves a `pack:check` budget.
+ 
++Perf and hot-path changes — pull requests included — must clear the evidence bar in `doc/dev/render-perf-strategy.md`: land before/after benchmarks on the documented input set, and defer by default when there are no numbers.
++
+ When reviewing changes — including agent self-review before opening or merging a PR — follow `doc/review-guidelines.md`; its project-specific MUST-flag rules take precedence over general review heuristics.
+ 
+ npm publishing is automated in CI (`.github/workflows/publish.yml`): every push to `main` publishes the `package.json` version if it is not already on npm. Do not run `npm publish` or ask for publish access — to release, bump the version in `package.json`.
+
+commit 642975b3c097d8e95739b40edcb57f6f3e03fcea
+Author: Author 1 [7797f2]
+Date:   2026-07-21 13:53:22 +0100
+
+    docs(agents): retarget the manual QA runbook rule
+    
+    The rule pointed at doc/dev/manual-qa.md, which was moved out of the
+    published tree. Reword it to require updating the maintainer QA runbook
+    (kept outside the published tree) and adding or adjusting the matching
+    simulated tests in-repo, without naming a nonexistent path or leaking
+    where the private runbook lives.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ea16177..69d9d71 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,7 +6,7 @@ For every new or changed Vim-like feature, add curated nvim parity coverage in `
+ 
+ Known nvim parity gaps may live as skipped tests. Apply the boy scout principle: when a branch touches the relevant behavior, unskip and fix nearby skipped parity cases alongside the branch's own change, or document why the gap remains out of scope. Do not batch unrelated parity fixes into a conflict-heavy branch.
+ 
+-Behavior the harnesses cannot reach — the terminal, Pi's own prompt widgets, a real paste, a wrapping extension — is checked by hand. Keep `doc/dev/manual-qa.md` in step with the feature: a branch that adds such a surface adds its cases there.
++Behavior the harnesses cannot reach — the terminal, Pi's own prompt widgets, a real paste, a wrapping extension — is checked by hand. A branch that adds or changes such a TTY-only surface updates the maintainer QA runbook (kept outside the published tree) and adds or adjusts the corresponding simulated tests in-repo.
+ 
+ `doc/dev/scoreboard.md` is generated, never hand-written: it reports parity, unit, performance, and package-footprint numbers straight from the harnesses. Run `npm run scoreboard -- --write` after a branch changes parity coverage, adds a benchmark, or moves a `pack:check` budget.
+ 
+
+commit a31bc96f4de66f86bfa0582367677a2c0f53d44d
+Author: Author 1 [7797f2]
+Date:   2026-07-09 16:46:41 +0100
+
+    docs(scoreboard): generate parity, perf, and footprint report
+    
+    Add a generator script and npm run scoreboard that builds the scoreboard
+    doc from four live sources with no hand-entered numbers: per-suite
+    parity via the TAP reporter (including scraped known-gap names), the
+    unit total, the perf bench JSON, and npm pack --dry-run. Pack budgets
+    are re-read from the pack-check source so the report and the gate cannot
+    drift. Startup reporting is made honest: the incremental-startup metric
+    is noise-dominated and order-biased, so the doc prints stage medians
+    with min-max ranges instead of a bare cost, while incremental heap is
+    reproducible and published as a real number. Two drafted overclaims were
+    removed. Pack-neutral: only one added package.json script line counts.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5115277..ea16177 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,6 +8,8 @@ Known nvim parity gaps may live as skipped tests. Apply the boy scout principle:
+ 
+ Behavior the harnesses cannot reach — the terminal, Pi's own prompt widgets, a real paste, a wrapping extension — is checked by hand. Keep `doc/dev/manual-qa.md` in step with the feature: a branch that adds such a surface adds its cases there.
+ 
++`doc/dev/scoreboard.md` is generated, never hand-written: it reports parity, unit, performance, and package-footprint numbers straight from the harnesses. Run `npm run scoreboard -- --write` after a branch changes parity coverage, adds a benchmark, or moves a `pack:check` budget.
++
+ When reviewing changes — including agent self-review before opening or merging a PR — follow `doc/review-guidelines.md`; its project-specific MUST-flag rules take precedence over general review heuristics.
+ 
+ npm publishing is automated in CI (`.github/workflows/publish.yml`): every push to `main` publishes the `package.json` version if it is not already on npm. Do not run `npm publish` or ask for publish access — to release, bump the version in `package.json`.
+
+commit 133620114d4b966014c539ef99657715f31cf574
+Author: Author 1 [7797f2]
+Date:   2026-07-09 03:22:00 +0100
+
+    docs(qa): add manual qa cases for tty-only and repeat behavior
+    
+    Add a runnable, top-to-bottom manual acceptance pass covering
+    everything this line adds: the put-cursor fix, counted d$/c$/d0/d^,
+    dot-repeat, . as a char argument, failed char-motion abort, and the
+    render-helper moves, with a coverage map of automated versus
+    manual-only per area. The seven TTY-only cases run first and are marked
+    priority because no unit or parity test can reach them: footer label
+    and narrow-width truncation, cursor shape, a real bracketed paste
+    cancelling a pending operator, autocomplete Tab cancelling a recording,
+    Enter submit not being repeatable, and extension text injection
+    cancelling a recording. Every expected result was derived by driving
+    the real editor, which corrected four wrong drafts.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2d9c6e0..5115277 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,6 +6,8 @@ For every new or changed Vim-like feature, add curated nvim parity coverage in `
+ 
+ Known nvim parity gaps may live as skipped tests. Apply the boy scout principle: when a branch touches the relevant behavior, unskip and fix nearby skipped parity cases alongside the branch's own change, or document why the gap remains out of scope. Do not batch unrelated parity fixes into a conflict-heavy branch.
+ 
++Behavior the harnesses cannot reach — the terminal, Pi's own prompt widgets, a real paste, a wrapping extension — is checked by hand. Keep `doc/dev/manual-qa.md` in step with the feature: a branch that adds such a surface adds its cases there.
++
+ When reviewing changes — including agent self-review before opening or merging a PR — follow `doc/review-guidelines.md`; its project-specific MUST-flag rules take precedence over general review heuristics.
+ 
+ npm publishing is automated in CI (`.github/workflows/publish.yml`): every push to `main` publishes the `package.json` version if it is not already on npm. Do not run `npm publish` or ask for publish access — to release, bump the version in `package.json`.
+
+commit 259fd805c184fbc8be7b8e9b63b5383bd05b0caf
+Author: Author 1 [7797f2]
+Date:   2026-06-11 15:38:40 +0100
+
+    docs: link review guidelines, note CI publish
+    
+    AGENTS.md now points review (including agent self-review) to
+    doc/review-guidelines.md, which was not discoverable from the
+    agent entry point, and records that npm publishing is automated
+    in CI so agents stop requesting publish access.
+    
+    review-guidelines.md gains a MUST-flag rule for async/coalesced
+    state transitions (mode-change hooks, queues): latest-wins,
+    no-op/unconfigured transitions as real, and per-subset coverage.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 188577d..2d9c6e0 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,3 +5,7 @@ This repo is not expected, for now, to be imported as a dependency; treat export
+ For every new or changed Vim-like feature, add curated nvim parity coverage in `test/nvim-parity*.ts` unless the behavior is intentionally not Vim-compatible. If it is an intentional divergence, make that explicit in tests and documentation.
+ 
+ Known nvim parity gaps may live as skipped tests. Apply the boy scout principle: when a branch touches the relevant behavior, unskip and fix nearby skipped parity cases alongside the branch's own change, or document why the gap remains out of scope. Do not batch unrelated parity fixes into a conflict-heavy branch.
++
++When reviewing changes — including agent self-review before opening or merging a PR — follow `doc/review-guidelines.md`; its project-specific MUST-flag rules take precedence over general review heuristics.
++
++npm publishing is automated in CI (`.github/workflows/publish.yml`): every push to `main` publishes the `package.json` version if it is not already on npm. Do not run `npm publish` or ask for publish access — to release, bump the version in `package.json`.
+
+commit d500f3ea2311ecd7b76394e66cfeb064113c2f43
+Author: Author 1 [7797f2]
+Date:   2026-06-10 17:01:09 +0100
+
+    test: skip known nvim parity gaps
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c1f2eb5..188577d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -2,4 +2,6 @@
+ 
+ This repo is not expected, for now, to be imported as a dependency; treat exported internals as pi-vim-local unless documented otherwise.
+ 
+-For every new or changed Vim-like feature, add curated nvim parity coverage in `test/nvim-parity.ts` unless the behavior is intentionally not Vim-compatible. If it is an intentional divergence, make that explicit in tests and documentation.
++For every new or changed Vim-like feature, add curated nvim parity coverage in `test/nvim-parity*.ts` unless the behavior is intentionally not Vim-compatible. If it is an intentional divergence, make that explicit in tests and documentation.
++
++Known nvim parity gaps may live as skipped tests. Apply the boy scout principle: when a branch touches the relevant behavior, unskip and fix nearby skipped parity cases alongside the branch's own change, or document why the gap remains out of scope. Do not batch unrelated parity fixes into a conflict-heavy branch.
+
+commit cf6ccd5a6b89693833f507dd8393e2065b464dc5
+Author: Author 1 [7797f2]
+Date:   2026-06-05 13:35:08 +0100
+
+    docs: require nvim parity for features
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 0368cd5..c1f2eb5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,3 +1,5 @@
+ # AGENTS.md
+ 
+ This repo is not expected, for now, to be imported as a dependency; treat exported internals as pi-vim-local unless documented otherwise.
++
++For every new or changed Vim-like feature, add curated nvim parity coverage in `test/nvim-parity.ts` unless the behavior is intentionally not Vim-compatible. If it is an intentional divergence, make that explicit in tests and documentation.
+
+commit f9d7bfd299756d64d113bdea8621623b87bf1e2b
+Author: Author 1 [7797f2]
+Date:   2026-05-21 22:59:48 +0100
+
+    chore: clarify package usage assumptions
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..0368cd5
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,3 @@
++# AGENTS.md
++
++This repo is not expected, for now, to be imported as a dependency; treat exported internals as pi-vim-local unless documented otherwise.

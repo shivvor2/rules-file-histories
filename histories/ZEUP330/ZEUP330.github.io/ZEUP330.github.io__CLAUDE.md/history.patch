@@ -1,0 +1,350 @@
+commit 932a9a6023c7644d0cc7b43a39af8b66369bc2d4
+Author: Claude
+Date:   2026-09-05 10:53:41 +0000
+
+    Add a monthly US macro page, and what the Nasdaq did in each data regime
+    
+    Payrolls, unemployment, CPI, the policy rate, claims and the curve, refreshed
+    twice a month from FRED's public CSV endpoint - no key, no account. Every
+    block is the same shape: three sentences, then the chart those sentences are
+    about, then one line on how the series is usually misread.
+    
+    The second half is the part worth having. Every month since 1999 is bucketed
+    by the data the market actually had, and the Nasdaq 100's return in each
+    bucket is tabulated four ways: payrolls against their own trailing year,
+    core CPI accelerating or easing, the policy rate over the prior three months,
+    and the two crossed into growth-by-inflation quadrants. Each shows n, mean,
+    median, hit rate and standard deviation, with the full-sample mean drawn on
+    every chart as the benchmark a bucket has to beat to mean anything.
+    
+    Three things the construction gets right rather than flattering:
+    
+    - The release lag. A month's payrolls print during the NEXT month, so
+      bucketing a month's return by its own data reads the future. Everything is
+      lagged one month.
+    - The bar moves with the cycle. "Strong payrolls" is measured against the
+      trailing twelve prints, not a fixed number of jobs, because 200k meant
+      something different in 2015 than it does now.
+    - Dispersion is shown next to the mean. Within-bucket standard deviation runs
+      an order of magnitude above the gaps between buckets, and the page says so
+      in its own words rather than letting the bar chart imply a signal.
+    
+    It uses the Nasdaq 100 index, not NQ futures - roll spreads make a spliced
+    futures series the wrong instrument for a twenty-five year statistic, and the
+    page says which it is.
+    
+    Also fixes, at its root, a bug that has been shipping on every page since the
+    shared stylesheet landed: theme.css claimed the bare `.warn` selector, which
+    also matches the status bar's `.zb-dot.warn`, so the 8px status dot has been
+    rendering as a 36px padded, bordered callout box site-wide. The callout is now
+    `.note`/`.alert-note`/`.callout` and nothing shared claims a state word.
+    
+    No data is committed. FRED is unreachable from where this was written, so the
+    fetcher was exercised against synthetic CSV covering every branch - parsing,
+    the gap marker, year-on-year, month-end returns, the Sahm rule and all four
+    cross-tabs - and the page was rendered against that output. The first Actions
+    run is the first time it touches the real endpoint; until then the page shows
+    its empty state rather than anything invented.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01CpBmEMiJwv8ycJ9USk8FFR
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 14925c7..e228ef7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -32,6 +32,7 @@ index.html          主页
+ mortgage/           房贷年限 × 月供
+ housing/            全国房价走势地图      housing/data/  ← housing.yml 写入
+ options/            美股期权 wheel 筛选器  options/data/  ← options.yml 写入
++macro/              美国经济数据 × 纳指     macro/data/    ← macro.yml 写入
+ changsha/           长沙行程
+ assets/theme.*      全站共享的样式底座（配色/字号/控件/动效）+ 三个行为，每页两行 include
+ assets/statusbar.*  全站共享状态栏（更新时间 + 抽签），每页两行 include
+@@ -57,6 +58,10 @@ scripts/            两个采集脚本，在 Actions runner 里跑
+   文字色、留下它们的背景色，变成蓝底蓝字；`.warn` 同时是块级提示框和修饰词，
+   于是 `<b class="hl warn">` 继承了提示框的 padding/border，变成一个压在下一行文字上的方块。
+   修饰类一律带前缀（`.key--cost`、`.hl--warn`），填充选中态用 `.btn.on`。
++  第三次是同一个 `.warn`：它还命中了状态栏的 `.zb-dot.warn`，把 8px 的圆点撑成带 padding
++  和边框的提示框 —— **每一页都有**，而且是从提交那天起就一直在。已经把 `.warn` 从
++  theme.css 的选择器里彻底去掉（提示框现在是 `.note`/`.alert-note`/`.callout`）。
++  规则很简单：**共享样式表里不要占用任何一个会被当作状态词的通名**。
+ - **入场动画不能靠 IntersectionObserver 判可见**。观察器只报「跨过阈值」，用户一次跳到
+   页尾时中间那几个元素从未相交，会永久停在 opacity 0。theme.js 改成按 rect 位置扫，
+   并且 `.rise` 由 JS 加上 —— 关掉 JS 时内容必须是直接可见的。
+
+commit 6bb9e3128f36e4d831175b27588db2b2850f2d6b
+Author: Claude
+Date:   2026-09-01 07:46:32 +0000
+
+    Drop the map's key requirement and use tile sets that need no account
+    
+    天地图 is the better-licensed basemap for a Chinese map, but it needs a
+    browser key with a domain whitelist, and a key nobody wants to maintain is a
+    map that dies quietly the first time the whitelist drifts. Nothing about this
+    section is worth that.
+    
+    Swapped for two keyless sets: Esri World Imagery for the satellite view, and
+    CARTO Positron / Dark Matter over OpenStreetMap data for the vector one, which
+    now follows the page's light and dark themes rather than glaring white inside
+    a dark page. Both are free for this use and both are credited in the control
+    at the bottom right, which swaps with the layer.
+    
+    The pins, the scroll-wheel guard and the re-measure on section reopen are
+    unchanged. Coordinates stay WGS84, which is what both providers expect.
+    
+    Verified with the tile requests intercepted: Esri gets {z}/{y}/{x} in that
+    order, CARTO gets the light or dark style according to the colour scheme, and
+    attribution follows the active layer. The tiles themselves could not be
+    fetched from here - the sandbox blocks all three providers - so the first real
+    check is on the deployed page.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ab4d60d..14925c7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -61,12 +61,11 @@ scripts/            两个采集脚本，在 Actions runner 里跑
+   页尾时中间那几个元素从未相交，会永久停在 opacity 0。theme.js 改成按 rect 位置扫，
+   并且 `.rise` 由 JS 加上 —— 关掉 JS 时内容必须是直接可见的。
+ - **本机连不上 Deribit**（公司网），但 Cboe 可以。采集脚本能不能本地跑要先测。
+-- **长沙页的实景底图走天地图**，`changsha/index.html` 末尾那个脚本里的 `TDT_KEY` 要自己填
+-  （console.tianditu.gov.cn 申请「浏览器端」应用，把 zeup330.github.io 加进域名白名单）。
+-  空着时按钮会说明怎么办，不会去请求瓦片、不会渲染一片灰格子。两个坑：瓦片走 `_w`
+-  （Web 墨卡托）才对得上 Leaflet；坐标是 CGCS2000≈WGS84，**不要拿高德/百度的 GCJ-02 坐标**，
+-  会偏几百米。另外分节是 JS 包成 `<details>` 的，地图在收起状态下量不到尺寸，
+-  重新展开要 `invalidateSize()`。
++- **长沙页的实景底图必须免 key**。天地图授权更合适，但要申请浏览器端 key 并维护域名白名单，
++  没人维护的 key 就是一张会静默失效的地图。现在用 Esri World Imagery（卫星）
++  和 CARTO Positron/Dark Matter（矢量，跟随深浅色），两个都不用注册，attribution 挂在右下角。
++  两个坑：坐标是 WGS84，**不要拿高德/百度的 GCJ-02 坐标**，会偏几百米；
++  分节是 JS 包成 `<details>` 的，地图在收起状态下量不到尺寸，重新展开要 `invalidateSize()`。
+ 
+ ## 数据与口径
+ 
+
+commit 7f5e5cd93ec1328f1ae5c800e1c2acb047e43104
+Author: Claude
+Date:   2026-09-01 06:53:50 +0000
+
+    Put a real basemap under the Changsha geography section
+    
+    The schematic there is laid out by typography, not by geography - useful for
+    "which side of the river", useless for anything else. It now sits above a real
+    map on 天地图's official tile service, with the seven places the itinerary
+    names pinned on it and a satellite/vector toggle.
+    
+    天地图 rather than a third-party satellite viewer: it is the one Chinese
+    basemap with a documented endpoint, a stated licence and a stable URL, so the
+    page is not built on scraped tiles that can vanish or were never ours to serve.
+    
+    It needs a browser-side key, which is not in the repo. TDT_KEY at the top of
+    the script is empty, and while it is empty the button explains where to get one
+    and whitelist the domain instead of loading a grid of broken tiles. Leaflet and
+    its stylesheet load on click, not on page load.
+    
+    Three things worth knowing, also written into CLAUDE.md: the tiles must be the
+    _w set to line up with Leaflet's Web Mercator; the coordinates are CGCS2000, so
+    plain lat/lng is right and GCJ-02 from Amap or Baidu would sit a few hundred
+    metres off; and the page folds its sections into <details>, where a map
+    measured while hidden comes back 0x0 - so it re-measures on reopen.
+    
+    The pins are approximate, and the note under the map says so rather than
+    implying navigation accuracy the positions do not have.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 445cb2e..ab4d60d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -61,6 +61,12 @@ scripts/            两个采集脚本，在 Actions runner 里跑
+   页尾时中间那几个元素从未相交，会永久停在 opacity 0。theme.js 改成按 rect 位置扫，
+   并且 `.rise` 由 JS 加上 —— 关掉 JS 时内容必须是直接可见的。
+ - **本机连不上 Deribit**（公司网），但 Cboe 可以。采集脚本能不能本地跑要先测。
++- **长沙页的实景底图走天地图**，`changsha/index.html` 末尾那个脚本里的 `TDT_KEY` 要自己填
++  （console.tianditu.gov.cn 申请「浏览器端」应用，把 zeup330.github.io 加进域名白名单）。
++  空着时按钮会说明怎么办，不会去请求瓦片、不会渲染一片灰格子。两个坑：瓦片走 `_w`
++  （Web 墨卡托）才对得上 Leaflet；坐标是 CGCS2000≈WGS84，**不要拿高德/百度的 GCJ-02 坐标**，
++  会偏几百米。另外分节是 JS 包成 `<details>` 的，地图在收起状态下量不到尺寸，
++  重新展开要 `invalidateSize()`。
+ 
+ ## 数据与口径
+ 
+
+commit b1c8bf4e7e29f77b9afb830bd60967e932f24de2
+Author: Claude
+Date:   2026-09-01 06:33:57 +0000
+
+    Carry the key-figure treatment across the rest of the site
+    
+    The mortgage page got display-size numerals last commit; every other page kept
+    its own idea of how big an important number is - 30px here, 28px there, weight
+    500, no shared tracking. They now share one rule, so a reader moving between
+    pages meets the same visual weight for the same kind of fact. The gradient fill
+    stays on .key alone: the drawdown and developer cards colour their figures by
+    state, and clipping the fill to text would discard that colour.
+    
+    Each page's load-bearing sentence gets a marker underline rather than plain
+    bold - the two calibers on the housing map, why share price is the only usable
+    record of a developer blowing up, that the drawdown lines are the reader's own
+    and not a signal, that the options quotes are delayed.
+    
+    Fixes a collision introduced with the highlight: .hl.warn also matched the
+    block-level .warn callout rule, so an inline highlight inherited its padding,
+    border and shadow and rendered as a box sitting on top of the following line.
+    Modifiers are hl-- prefixed now, and CLAUDE.md records this as the same trap as
+    the aria-pressed one - a shared stylesheet cannot claim a common word.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2e48711..445cb2e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -52,9 +52,11 @@ scripts/            两个采集脚本，在 Actions runner 里跑
+ - **`assets/theme.css` 必须排在页面自己的 `<style>` 之前**。顺序反了页面就再也覆盖不了它。
+   它只管 token 和基础元素（body / h1-h3 / p / a / table / button / range / .card 一类），
+   页面各自的 `main { max-width }` 和额外 token（`--warn`、`--call`…）仍留在页内。
+-- **不要在 theme.css 里写 `button[aria-pressed="true"]` 这种通选器**。options、drawdown、
+-  changsha 都有自己的 chip 选中样式，通选器会只盖住它们的文字色、留下自己的背景色，
+-  于是变成蓝底蓝字。要填充选中态就用 `.btn.on` 显式加。
++- **theme.css 里的选择器不能用通名**。踩过三次，都是同一个原因：
++  `button[aria-pressed="true"]` 会盖住 options/drawdown/changsha 自己的 chip 选中样式的
++  文字色、留下它们的背景色，变成蓝底蓝字；`.warn` 同时是块级提示框和修饰词，
++  于是 `<b class="hl warn">` 继承了提示框的 padding/border，变成一个压在下一行文字上的方块。
++  修饰类一律带前缀（`.key--cost`、`.hl--warn`），填充选中态用 `.btn.on`。
+ - **入场动画不能靠 IntersectionObserver 判可见**。观察器只报「跨过阈值」，用户一次跳到
+   页尾时中间那几个元素从未相交，会永久停在 opacity 0。theme.js 改成按 rect 位置扫，
+   并且 `.rise` 由 JS 加上 —— 关掉 JS 时内容必须是直接可见的。
+
+commit fd7f80dc1e75c4f5d2cbe53a0d914d3a52a3db06
+Author: Claude
+Date:   2026-09-01 05:54:05 +0000
+
+    Pull the nine copies of the base CSS into one shared stylesheet
+    
+    Every page carried its own copy of the same :root tokens, body/h1/h2/p rules
+    and button styles. They had drifted, and nothing kept them together. This
+    moves the shared half into assets/theme.css, loaded before each page's own
+    <style> so a page can still override anything, and deletes the duplicates.
+    
+    The shared half is also reworked along Apple's interface conventions:
+    
+    - size-specific tracking instead of one letter-spacing everywhere, and a
+      clamp() type scale so pages stop flipping sizes at a single breakpoint
+    - cool neutral palette with white cards on a gray canvas; depth carried by
+      shadow rather than border weight
+    - the status bar becomes a real translucent material spanning the full width,
+      with the hairline appearing only once content is actually under it
+    - feedback on pointer-down (a 90ms scale) rather than on release, one settle
+      curve for every transition, iOS-style sliders with a filled track
+    - reduced-motion, reduced-transparency and high-contrast paths
+    
+    assets/theme.js carries the three behaviours CSS cannot: the slider fill, the
+    scroll edge, and an entrance for [data-rise] blocks. The .rise class is added
+    by JS, so nothing is ever hidden when JS is off.
+    
+    Two traps are written down in CLAUDE.md: a blanket
+    button[aria-pressed="true"] rule in the shared file repaints the pages that
+    already style their own chips and leaves them blue-on-blue, and an
+    IntersectionObserver-based entrance strands anything the reader scrolls past
+    in one jump.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0013e93..2e48711 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -33,6 +33,7 @@ mortgage/           房贷年限 × 月供
+ housing/            全国房价走势地图      housing/data/  ← housing.yml 写入
+ options/            美股期权 wheel 筛选器  options/data/  ← options.yml 写入
+ changsha/           长沙行程
++assets/theme.*      全站共享的样式底座（配色/字号/控件/动效）+ 三个行为，每页两行 include
+ assets/statusbar.*  全站共享状态栏（更新时间 + 抽签），每页两行 include
+ scripts/            两个采集脚本，在 Actions runner 里跑
+ ```
+@@ -48,6 +49,15 @@ scripts/            两个采集脚本，在 Actions runner 里跑
+   否则每次运行留一个 JSON blob，仓库很快就废了。手写的提交永远不会被改写。
+ - **图表用 CSS 变量上色时注意 canvas 读不到**。Chart.js / echarts-gl 里要写死 hex，
+   inline SVG 才能用 `var(--ink)`。
++- **`assets/theme.css` 必须排在页面自己的 `<style>` 之前**。顺序反了页面就再也覆盖不了它。
++  它只管 token 和基础元素（body / h1-h3 / p / a / table / button / range / .card 一类），
++  页面各自的 `main { max-width }` 和额外 token（`--warn`、`--call`…）仍留在页内。
++- **不要在 theme.css 里写 `button[aria-pressed="true"]` 这种通选器**。options、drawdown、
++  changsha 都有自己的 chip 选中样式，通选器会只盖住它们的文字色、留下自己的背景色，
++  于是变成蓝底蓝字。要填充选中态就用 `.btn.on` 显式加。
++- **入场动画不能靠 IntersectionObserver 判可见**。观察器只报「跨过阈值」，用户一次跳到
++  页尾时中间那几个元素从未相交，会永久停在 opacity 0。theme.js 改成按 rect 位置扫，
++  并且 `.rise` 由 JS 加上 —— 关掉 JS 时内容必须是直接可见的。
+ - **本机连不上 Deribit**（公司网），但 Cboe 可以。采集脚本能不能本地跑要先测。
+ 
+ ## 数据与口径
+
+commit 1d2d0e90224875cff10ef0cc7eec8710daa43931
+Author: Author 1 [485921]
+Date:   2026-08-31 15:47:24 +0800
+
+    Document the worktree split and the add -A rule
+    
+    Three commits in a row swept another session's in-progress files in because
+    git add -A does not know who wrote what. A second worktree on its own branch
+    makes that structurally impossible; the explicit-paths rule covers the rest.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..0013e93
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,57 @@
++# 这个仓库的协作约定
++
++zeup330.github.io，纯静态站，push `main` 即自动部署。
++
++## 两个 agent 同时在这里干活
++
++这个仓库被多个 agent 会话共用过，出现过连续三次「A 的提交裹走了 B 正在写的文件」——
++`git add -A` 会把对方未提交的工作一起提交，commit 信息和内容就对不上了。
++
++因此：
++
++- **各自用独立 worktree**。主目录 `~/github/ZEUP330.github.io` 走 `main`；
++  第二个 agent 用 `~/github/site-b`，分支 `agent-b`：
++
++  ```bash
++  git worktree list                 # 看现有的
++  cd ~/github/site-b && git status  # 第二个 agent 在这里干活
++  ```
++
++  两边是同一个 `.git`，但工作树和分支互相独立，谁也 `add` 不到对方的文件。
++  完成后从 `agent-b` 合回 `main`。
++
++- **永远不要 `git add -A` / `git add .`**，只 `git add` 明确路径。即使有了 worktree，
++  这条仍然要守：worktree 防的是跨会话，路径显式防的是自己手滑。
++
++- 提交信息只描述这次实际改的东西。裹进无关文件时，宁可拆成两条提交。
++
++## 结构
++
++```
++index.html          主页
++mortgage/           房贷年限 × 月供
++housing/            全国房价走势地图      housing/data/  ← housing.yml 写入
++options/            美股期权 wheel 筛选器  options/data/  ← options.yml 写入
++changsha/           长沙行程
++assets/statusbar.*  全站共享状态栏（更新时间 + 抽签），每页两行 include
++scripts/            两个采集脚本，在 Actions runner 里跑
++```
++
++## 几个踩过的坑
++
++- **状态栏的 cron 表是硬编码的**。`assets/statusbar.js` 里的 `SETS[].cron` 必须和
++  `.github/workflows/*.yml` 手工保持一致，页面读不到 workflow 文件，改了那边不改这边
++  会静默偏差。
++- **更新时间走 sidecar**。`*/data/status.json` 只有几十字节，专门给状态栏读；
++  数据本体 158KB / 291KB，不要为了一个时间戳让每个页面都下载。
++- **数据提交用 amend 压缩**。两个 workflow 都只在 HEAD 是自己的快照提交时才 amend，
++  否则每次运行留一个 JSON blob，仓库很快就废了。手写的提交永远不会被改写。
++- **图表用 CSS 变量上色时注意 canvas 读不到**。Chart.js / echarts-gl 里要写死 hex，
++  inline SVG 才能用 `var(--ink)`。
++- **本机连不上 Deribit**（公司网），但 Cboe 可以。采集脚本能不能本地跑要先测。
++
++## 数据与口径
++
++页面上的金融与政策数字都要能追到官方来源，并标注核对日期。所有涉及钱的页面写明
++「不构成投资建议」，年化、IV 这类数字要同时给出风险侧（Delta、缓冲、价差、杠杆标记），
++不要只展示收益。

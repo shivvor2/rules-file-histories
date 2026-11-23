@@ -1,0 +1,315 @@
+commit 4095924e4ea8f8ab9f1266dfc76fa67b98233146
+Author: Author 1 [b9e38d]
+Date:   2026-09-16 05:54:44 +0300
+
+    fix: keep Regex a superset when literals are composed across alternation, repetition and gaps (#69)
+    
+    * fix: keep Regex a superset when literals are composed across alternation, repetition and gaps
+    
+    extractCombinedLiterals multiplied literals across a concatenation as if
+    every node were a contiguous literal. Three shapes are not: an alternation
+    with a branch that yields no literal (the branch was dropped and the rest
+    glued on), a repetition ("ab+c" became "abc", which "abbc" lacks), and
+    a branch holding a gap (its fragments were multiplied with the neighbour).
+    Each produced a trigram that a real match need not contain, and Search then
+    returned NoRGs for a row group holding a match.
+    
+    Track whole vs fragmentary literal sets. Only whole sets take part in the
+    product; a fragmentary or empty set breaks the run; an alternation with an
+    empty branch yields nothing; exceeding maxLiteralExpansion yields nothing
+    instead of a truncated list.
+    
+    Closes #68
+    
+    * test: pin the regex literal expansion cap and the substring invariant
+    
+    Cap overflow now has a test at every return site. A second property checks
+    ExtractLiterals directly, so patterns whose literals are too short for the
+    trigram index still exercise the invariant. The regexp.Compile error branch
+    was dead (Go accepts repeated anchors) and now fails loudly.
+    
+    Drop the unreachable OpRepeat case: Simplify expands every counted repeat
+    before extraction. Correct the CHANGELOG wording and the stale regex docs
+    in CLAUDE.md and AGENTS.md.
+    
+    * refactor: drop the empty-string sentinel from regex literal concatenation
+    
+    Use a nil run and a crossJoin helper instead of a [""] product with a
+    flush closure. Remove dead Sub-length guards on OpCapture and OpPlus; the
+    parser always yields one sub-node. Shorten comments.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 34fd601..418b61f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -61,18 +61,18 @@ The `Regex` operator uses trigram index for candidate row-group selection before
+ 
+ **Files:**
+ - `regex.go` - `ExtractLiterals()`, `AnalyzeRegex()`, literal extraction from regex patterns
+-- `query.go:289` - `evaluateRegex()` implementation
++- `query.go` - `evaluateRegex()` implementation
+ 
+ **How it works:**
+ 1. Parse regex using `regexp/syntax` with Perl mode
+ 2. Apply `Simplify()` (factors common prefixes: `Toyota|Tesla` → `T(oyota|esla)`)
+-3. Extract combined literals via Cartesian product (e.g., `(error|warn)_msg` → `["error_msg", "warn_msg"]`)
++3. Extract literals: whole sets (the node matches exactly those strings) multiply across a concatenation (`(error|warn)_msg` → `["error_msg", "warn_msg"]`); fragments (repetition, gaps) stay separate (`foo.*bar` → `["foo", "bar"]`). Every match contains at least one returned literal. Nothing is returned when the cap is exceeded
+ 4. Query trigram index for each literal, union results
+ 5. Row groups not containing any literal are pruned
+ 
+ **Key functions:**
+-- `extractCombinedLiterals(re)` - Recursive literal extraction with Cartesian product for concatenation
+-- `extractConcatLiterals(subs)` - Handles `OpConcat` by building combined strings
++- `extractLiterals(re)` - Recursive extraction returning a `literalSet` (`literals` + `whole` flag)
++- `extractConcatLiterals(subs)` - Multiplies consecutive whole nodes; a fragment ends the run
+ - `hasUnboundedWildcard(re)` - Detects `.*` or `.+` patterns
+ 
+ ### Field Transformers
+
+commit 954d6890deadea4c5a607364a25b0a8a0cb73854
+Author: Author 1 [b9e38d]
+Date:   2026-09-14 18:04:35 +0300
+
+    fix: make NE, NIN and IsNull sound when documents aggregate onto one DocID (#61)
+    
+    * fix: make NE, NIN and IsNull sound when documents aggregate onto one DocID
+    
+    Several documents may share one DocID (RowGroupCodec, repeat AddDocument).
+    NE, NIN and IsNull computed present-minus-positive, which reads "no document
+    holds v" and dropped row groups that hold v next to other values. The
+    builder now records, per path, the row groups with at least two documents
+    and at least two distinct values (MultiValueRGs) and the row groups with a
+    document lacking the path (AbsentRGs). NE and NIN keep multi-value row
+    groups; IsNull keeps absent-document row groups. Row groups holding one
+    document keep the historical semantics. Negation over approximate matches
+    (bloom-only paths, unpromoted adaptive terms) falls back to the present set.
+    
+    Wire format 9 -> 10: a new aggregate index section after the null indexes.
+    
+    Closes #60
+    
+    * chore(parity): refresh goldens to v10
+    
+    * docs: describe negation semantics under DocID aggregation
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7b7bfb2..34fd601 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -36,6 +36,7 @@ go run ./examples/basic/main.go
+ - **StringIndex** - Sorted terms with parallel RG bitmaps for exact match
+ - **NumericIndex** - Per-RG min/max stats for range query pruning
+ - **NullIndex** - Two bitmaps per path: null RGs and present RGs
++- **AggregateIndex** - Two bitmaps per path, present only when several documents share one DocID: RGs with more than one distinct value, RGs with a document lacking the path. Consulted by NE/NIN/IsNull only
+ - **TrigramIndex** - N-gram to RG bitmap mapping for CONTAINS queries
+ - **GlobalBloom** - Bloom filter for fast path=value rejection
+ - **PathCardinality** - HyperLogLog per path for cardinality estimation
+
+commit 583c029ecdbe273f2a9ed89a81aaf46f7ba2dc88
+Author: Author 1 [b9e38d]
+Date:   2026-03-24 09:18:40 +0200
+
+    test: add worst-case composite query benchmarks and AGENTS.md (#6)
+    
+    Add benchmarks exercising multi-predicate evaluation across EQ, range,
+    Contains, IN, Regex, null, and negation operators at 1000 row groups.
+    Add AGENTS.md for Codex compatibility.
+
+diff --git a/CLAUDE.md b/AGENTS.md
+similarity index 98%
+copy from CLAUDE.md
+copy to AGENTS.md
+index 09c9672..7b7bfb2 100644
+--- a/CLAUDE.md
++++ b/AGENTS.md
+@@ -1,6 +1,6 @@
+-# CLAUDE.md
++# AGENTS.md
+ 
+-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
+ 
+ ## Project Overview
+ 
+
+commit 1b9c06ca02c01e1ebcb9da47260fb756cec823d1
+Author: Author 1 [b9e38d]
+Date:   2026-01-19 15:12:34 +0200
+
+    feat: initial implementation of GIN index for JSON data
+    
+    Generalized Inverted Index for row-group pruning in columnar storage.
+    Supports exact match, range queries, contains, regex, and null checks.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..09c9672
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,166 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project Overview
++
++GIN Index is a Generalized Inverted Index for JSON data, designed for row-group pruning in columnar storage (Parquet). It enables fast predicate evaluation to determine which row groups may contain matching documents.
++
++## Build and Test Commands
++
++```bash
++# Build
++go build ./...
++
++# Run all tests
++go test -v
++
++# Run specific test
++go test -v -run TestQueryEQ
++
++# Run examples
++go run ./examples/basic/main.go
++```
++
++## Architecture
++
++### Core Data Flow
++
++1. **Builder** (`builder.go`) - Ingests JSON documents via `AddDocument(rgID, jsonDoc)`, walks JSON structure, extracts paths/values
++2. **Index** (`gin.go`) - Final immutable index created by `Finalize()`, contains all index structures
++3. **Query** (`query.go`) - Evaluates predicates against index, returns `RGSet` bitmap of matching row groups
++4. **Serialize** (`serialize.go`) - Binary encoding with zstd compression via `Encode()`/`Decode()`
++
++### Index Structures (all keyed by pathID)
++
++- **StringIndex** - Sorted terms with parallel RG bitmaps for exact match
++- **NumericIndex** - Per-RG min/max stats for range query pruning
++- **NullIndex** - Two bitmaps per path: null RGs and present RGs
++- **TrigramIndex** - N-gram to RG bitmap mapping for CONTAINS queries
++- **GlobalBloom** - Bloom filter for fast path=value rejection
++- **PathCardinality** - HyperLogLog per path for cardinality estimation
++
++### Key Types
++
++- `RGSet` (`bitmap.go`) - Row group bitmap with Set/Intersect/Union operations
++- `Predicate` - Query condition: Path + Operator + Value
++- `GINConfig` - Builder configuration (bloom size, trigram settings, HLL precision)
++
++### JSONPath Validation
++
++Uses `ojg/jp` library. Only supports: `$`, `$.field`, `$['field']`, `$[*]`. Rejects array indices, recursive descent, slices, filters - see `jsonpath.go`.
++
++### Supported Operators
++
++`EQ`, `NE`, `GT`, `GTE`, `LT`, `LTE`, `IN`, `NIN`, `IsNull`, `IsNotNull`, `Contains`, `Regex`
++
++### Regex Query Support
++
++The `Regex` operator uses trigram index for candidate row-group selection before pattern matching.
++
++**Files:**
++- `regex.go` - `ExtractLiterals()`, `AnalyzeRegex()`, literal extraction from regex patterns
++- `query.go:289` - `evaluateRegex()` implementation
++
++**How it works:**
++1. Parse regex using `regexp/syntax` with Perl mode
++2. Apply `Simplify()` (factors common prefixes: `Toyota|Tesla` → `T(oyota|esla)`)
++3. Extract combined literals via Cartesian product (e.g., `(error|warn)_msg` → `["error_msg", "warn_msg"]`)
++4. Query trigram index for each literal, union results
++5. Row groups not containing any literal are pruned
++
++**Key functions:**
++- `extractCombinedLiterals(re)` - Recursive literal extraction with Cartesian product for concatenation
++- `extractConcatLiterals(subs)` - Handles `OpConcat` by building combined strings
++- `hasUnboundedWildcard(re)` - Detects `.*` or `.+` patterns
++
++### Field Transformers
++
++Transform values before indexing via `GINConfig.fieldTransformers`. Use cases: date range queries, IP subnet filtering, version comparisons, case-insensitive search.
++
++**Types:**
++- `FieldTransformer` - `func(value any) (any, bool)` - returns transformed value and success flag
++
++**Built-in transformers:**
++
++| Category | Transformer | Description | Example |
++|----------|-------------|-------------|---------|
++| Date | `ISODateToEpochMs` | RFC3339/ISO8601 to epoch ms | `2024-01-15T10:30:00Z` → `1705315800000` |
++| Date | `DateToEpochMs` | YYYY-MM-DD to epoch ms | `2024-01-15` → `1705276800000` |
++| Date | `CustomDateToEpochMs(layout)` | Custom format to epoch ms | Layout: `2006/01/02 15:04` |
++| String | `ToLower` | Lowercase normalization | `[email]` → `[email]` |
++| String | `EmailDomain` | Extract domain from email | `[email]` → `example.com` |
++| String | `URLHost` | Extract host from URL | `https://api.example.com/v1` → `api.example.com` |
++| String | `RegexExtract(pattern, group)` | Extract via regex capture | Pattern: `ERROR\[(\w+)\]:`, group 1 |
++| Numeric | `RegexExtractInt(pattern, group)` | Extract + convert to float64 | `order-12345` → `12345` |
++| Numeric | `IPv4ToInt` | IPv4 to uint32 for ranges | `192.168.1.1` → `3232235777` |
++| Helper | `CIDRToRange(cidr)` | Parse CIDR to start/end float64 | `192.168.1.0/24` → `(start, end)` |
++| Helper | `InSubnet(path, cidr)` | Returns []Predicate for subnet check | `InSubnet("$.ip", "10.0.0.0/8")` |
++| Numeric | `SemVerToInt` | Semver to int (major*1M+minor*1K+patch) | `v2.1.3` → `2001003` |
++| Numeric | `DurationToMs` | Go duration to ms | `1h30m` → `5400000` |
++| Numeric | `NumericBucket(size)` | Bucket values | `150` with size `100` → `100` |
++| Boolean | `BoolNormalize` | Normalize boolean-like values | `"yes"`, `"1"`, `"on"` → `true` |
++
++**Files:**
++- `gin.go` - `FieldTransformer` type, `GINConfig.fieldTransformers`, `WithFieldTransformer` option
++- `transformers.go` - All built-in transformers
++- `transformers_test.go` - Unit and integration tests
++- `builder.go:147` - Transformer application in `walkJSON` before type switch
++
++## Go Conventions
++
++**Constructors**: Use functional options pattern with two-phase validation
++
++```go
++type FooOption func(*Foo) error                    // Options return errors
++
++func WithBar(bar string) FooOption {               // Option-level validation
++    return func(f *Foo) error {
++        if bar == "" { return errors.New("bar required") }
++        f.bar = bar
++        return nil
++    }
++}
++
++func NewFoo(opts ...FooOption) (*Foo, error) {
++    f := &Foo{}
++    for _, opt := range opts {                     // Apply options, fail fast
++        if err := opt(f); err != nil { return nil, err }
++    }
++    if err := validator.New().Struct(f); err != nil {  // Struct validation
++        return nil, err
++    }
++    return f, nil
++}
++```
++
++Reference: `pkg/catalog/pg_catalog.go:86`. Note: `validator.New()` in constructors is fine; cache validators for hot paths.
++
++**Validation**: Use `github.com/go-playground/validator/v10` for all struct validation
++
++- Register custom validators via `Validator.RegisterValidation()`
++- Use struct tags: `validate:"required,at_least_one_host"`
++
++**Defaults**: Use `github.com/creasty/defaults` for struct default values
++
++- See `pkg/types/logservice_defaults.go` for examples
++- Use struct tags: `default:"value"`
++- Call `defaults.Set(&struct)` to apply
++
++**Error Handling**: Use `github.com/pkg/errors` for all error creation and propagation
++
++- `errors.New("message")` for new errors (captures stack trace)
++- `errors.Errorf("format %s", val)` for formatted new errors (captures stack trace)
++- `errors.Wrap(err, "context")` to wrap existing errors (captures stack trace at wrap point)
++- `errors.Wrapf(err, "context %s", val)` for formatted wrap (captures stack trace at wrap point)
++- **DEPRECATED**: `fmt.Errorf` with `%w` - migrate to `errors.Wrap`/`errors.Wrapf` (see #1670)
++- Use `errors.Cause(err)` to get root cause, `errors.Is()`/`errors.As()` for comparison
++- Reference: `pkg/catalog/pg_catalog.go` for usage patterns
++
++---
++
++## Makefile Conventions
++
++**Required targets**: `test`, `integration-test`, `lint`, `lint-fix`, `security-scan`, `clean`, `help`
++
++**Learn more**: Use `tclr-makefile` skill for target specifications, templates, and examples.

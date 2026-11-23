@@ -1,0 +1,782 @@
+commit 35b81ebf875432b52ce17e323c2b655de36ebd82
+Author: Author 1 [40a2d2]
+Date:   2026-03-06 21:29:25 +0900
+
+    docs: 전체 문서 동기화 — 부모-자식 참조 + ADR-052/053 + 메트릭 갱신
+    
+    부모 프레임워크 문서에 Sermon Assistant를 실제 구현 자식으로 등록하고,
+    자식 문서의 에이전트 수·줄 수·테스트 수·프로젝트 구조를 현행화한다.
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 00f842a..79785f5 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -85,7 +85,7 @@ Gemini CLI에는 Claude Code의 자동 Hook 기반 컨텍스트 보존 시스템
+ 
+ - **프레임워크 문서·사용자 대화**: 한국어
+ - **워크플로우 실행**: 영어 (AI 성능 극대화 — 절대 기준 1 근거). 상세: AGENTS.md §5.2
+-- **최종 산출물**: 영어 원본 + 한국어 번역 쌍 (`@translator` 서브에이전트)
++- **최종 산출물**: 영어 원본 + 한국어 번역 쌍 (`@translator` / `@sermon-translator` 서브에이전트)
+ - **기술 용어**: 영어 유지 (SOT, Agent, Orchestrator, Hooks 등)
+ - **시각화**: Mermaid 다이어그램 선호
+ - **깊이**: 간략 요약보다 포괄적·데이터 기반 서술 선호
+
+commit ee852cc2c832903c758fcc05ea239e16da2a500f
+Author: Author 1 [40a2d2]
+Date:   2026-03-01 17:54:04 -0800
+
+    feat: P1 할루시네이션 봉쇄 4차 성찰 — 15개 버그 수정 + extract_remediations 중앙화
+    
+    4차에 걸친 반복적 심층 성찰을 통해 발견된 기능적 버그를 모두 수정:
+    
+    Round 2 (9개 수정):
+    - C-1: extract_remediations() isinstance(w, str) 타입 가드 추가
+    - C-2: validate_translation.py Review verdict → "RV1 FAIL:" 표준 형식
+    - H-1: _WEAK_DIM_RE에 re.IGNORECASE 추가
+    - H-2: P1-F 자기검증 코드 형식 regex 필터 추가
+    - H-3: REQUIRED_SCRIPTS 19→20 스크립트 수 동기화
+    - H-4: query_workflow.py pACS 패턴 D-7 동기화
+    - M-1: DC-5 findall()로 다중 정의 탐지
+    - M-2: PA5→T9 위임 관계 문서화
+    - M-3: outputs=None → sot_drift 보고
+    
+    Round 3 (2개 수정):
+    - setup_init.py:93 잔여 "19 scripts" → "20 scripts"
+    - restore_context.py D-7 #4 ULW 패턴 통일
+    
+    Round 4 (4개 수정):
+    - _extract_weak_dimension() .upper() 정규화 (S7c 정합성)
+    - _extract_pacs_score() 0-100 범위 검증 추가
+    - validate_pacs.py L0a/L0b/L0c remediation 통합
+    - validate_diagnosis.py extract_remediations() AD1-AD10 통합
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 8c0a40b..00f842a 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -61,7 +61,7 @@
+ | pACS (자체 신뢰 평가) | Verification Gate 통과 후 에이전트가 F/C/L 3차원 자기 평가. Pre-mortem Protocol 필수. min-score 원칙. GREEN(≥70): 자동 진행, YELLOW(50-69): 플래그 후 진행, RED(<50): 재작업. `AGENTS.md §5.4` 참조 |
+ | Adversarial Review (Enhanced L2) | 기존 L2 Calibration을 대체하는 강화된 품질 검증. `@reviewer`(코드/산출물 비판적 분석, 읽기 전용) + `@fact-checker`(외부 사실 검증, 웹 접근). P1 검증(`validate_review.py`)으로 리뷰 품질 보장. `AGENTS.md §5.5` 참조 |
+ | Translation Protocol | 영어 산출물 → 한국어 번역. `@translator` 서브에이전트가 `glossary.yaml` 기반 용어 일관성 유지. P1 검증(`validate_translation.py` T1-T9 + `validate_verification.py` V1a-V1c)으로 번역·검증 품질 보장. Review PASS가 Translation의 전제. `AGENTS.md §5.2` 참조 |
+-| Predictive Debugging (L-1) | 에러 이력 기반 위험 파일 사전 경고. `predictive_debug_guard.py`(PreToolUse 경고 전용) + `aggregate_risk_scores()`(SessionStart P1 집계) + `validate_risk_scores()`(RS1-RS6 검증). `risk-scores.json` 캐시. `_context_lib.py` + `CLAUDE.md` 참조 |
++| Predictive Debugging (L-1) | 에러 이력 기반 위험 파일 사전 경고. `predictive_debug_guard.py`(PreToolUse 경고 전용) + `aggregate_risk_scores()`(SessionStart P1 집계) + `validate_risk_scores()`(RS1-RS6 검증). `risk-scores.json` 캐시. `_context_lib.py` + `docs/protocols/context-preservation-detail.md` 참조 |
+ | Abductive Diagnosis | 품질 게이트(Verification/pACS/Review) FAIL → 재시도 사이에 3단계 구조화된 진단 수행. Step A: P1 사전 증거 수집(`diagnose_context.py`), Step B: LLM 원인 분석(가설 ≥ 2개), Step C: P1 사후 검증(`validate_diagnosis.py` AD1-AD10). Fast-Path(FP1-FP3)로 결정론적 단축 가능. `diagnosis-logs/`에 기록. `AGENTS.md §5.6` 참조 |
+ 
+ ## 컨텍스트 보존
+
+commit 8599494233de8e1bbb485db64fb47a54629613b9
+Author: Author 1 [40a2d2]
+Date:   2026-02-23 23:42:26 -0800
+
+    feat: 전수조사 기반 시스템 일관성 강화 — 재시도 한도 10/15 + P1 doc-code sync + I-3 품질 게이트 예외
+    
+    전수조사에서 발견된 문서-코드 불일치, NEVER DO 충돌, D-7 미문서화 인스턴스를
+    16개 파일에 걸쳐 일관되게 수정하고, P1 자동 검증으로 재발을 봉쇄한다.
+    
+    주요 변경:
+    - 품질 게이트 재시도 한도: DEFAULT 2→10, ULW 3→15 (경로 B)
+      코드(validate_retry_budget.py, _context_lib.py) + 문서 15곳 일괄 동기화
+    - P1 doc-code sync 검증(DC-1~DC-4): setup_maintenance.py에 자동 검증 추가
+      NEVER DO 재시도 한도, D-7 Risk 상수, ULW 패턴, 재시도 한도 상수 동기화 검증
+    - I-3 Bounded Retry Escalation: 품질 게이트 예외 명시 (4곳)
+      I-3의 "3회 초과 금지"가 품질 게이트 10/15회와 충돌하는 것을 방지
+    - D-7 인스턴스 #5 문서화: 재시도 한도 3-file sync (CLAUDE.md)
+    - ADR-043 타임라인 상태: pending → accepted
+    - 에이전트 보강: translator Review 컨텍스트 인식, fact-checker Pre-mortem→pACS 연결
+    - /maintenance 명령: Doc-code sync 대응 지침 추가
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 396d9a0..8c0a40b 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -57,7 +57,7 @@
+ | SOT 상태관리 | `state.yaml` 파일 — 단일 쓰기 지점 원칙 동일 적용 |
+ | Autopilot Mode | SOT의 `autopilot.enabled` 필드로 제어. `(human)` 단계 자동 승인. Anti-Skip Guard(산출물 검증), Decision Log(`autopilot-logs/`) 포함. `AGENTS.md §5.1` 참조 |
+ | ULW (Ultrawork) Mode | 프롬프트에 `ulw` 포함 시 활성화. Autopilot과 직교하는 철저함 강도 오버레이. 3가지 강화 규칙(Intensifiers): Sisyphus Persistence(3회 재시도) + Mandatory Task Decomposition + Bounded Retry Escalation. Claude Code Hook 기반 결정론적 Compliance Guard 포함. `AGENTS.md §5.1.1` 참조 |
+-| Verification Protocol | 각 단계 산출물의 기능적 목표 100% 달성 검증. Anti-Skip Guard(물리적) 위에 의미론적 Verification Gate 계층. 검증 기준은 Task 앞에 선언, 실패 시 최대 2회 재시도. `AGENTS.md §5.3` 참조 |
++| Verification Protocol | 각 단계 산출물의 기능적 목표 100% 달성 검증. Anti-Skip Guard(물리적) 위에 의미론적 Verification Gate 계층. 검증 기준은 Task 앞에 선언, 실패 시 최대 10회 재시도(ULW 활성 시 15회). `AGENTS.md §5.3` 참조 |
+ | pACS (자체 신뢰 평가) | Verification Gate 통과 후 에이전트가 F/C/L 3차원 자기 평가. Pre-mortem Protocol 필수. min-score 원칙. GREEN(≥70): 자동 진행, YELLOW(50-69): 플래그 후 진행, RED(<50): 재작업. `AGENTS.md §5.4` 참조 |
+ | Adversarial Review (Enhanced L2) | 기존 L2 Calibration을 대체하는 강화된 품질 검증. `@reviewer`(코드/산출물 비판적 분석, 읽기 전용) + `@fact-checker`(외부 사실 검증, 웹 접근). P1 검증(`validate_review.py`)으로 리뷰 품질 보장. `AGENTS.md §5.5` 참조 |
+ | Translation Protocol | 영어 산출물 → 한국어 번역. `@translator` 서브에이전트가 `glossary.yaml` 기반 용어 일관성 유지. P1 검증(`validate_translation.py` T1-T9 + `validate_verification.py` V1a-V1c)으로 번역·검증 품질 보장. Review PASS가 Translation의 전제. `AGENTS.md §5.2` 참조 |
+
+commit 39f0f1e3cd5ef1cf07d6aac1b7370e3c085611f8
+Author: Author 1 [40a2d2]
+Date:   2026-02-23 22:15:24 -0800
+
+    docs: 4개 문서 전수조사 — Abductive Diagnosis + Predictive Debugging 반영
+    
+    README/GEMINI/ARCHITECTURE/USER-MANUAL에서 stale 참조 12건 수정:
+    스크립트 수 갱신(13→19+1+2), PreToolUse 3개/총 8개 hook,
+    KI 11개 필수 키, 4계층 QA에 Abductive Diagnosis Layer 추가,
+    스크립트 테이블에 Safety/Diagnosis 5개 행 추가.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 2eb1520..396d9a0 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -62,6 +62,7 @@
+ | Adversarial Review (Enhanced L2) | 기존 L2 Calibration을 대체하는 강화된 품질 검증. `@reviewer`(코드/산출물 비판적 분석, 읽기 전용) + `@fact-checker`(외부 사실 검증, 웹 접근). P1 검증(`validate_review.py`)으로 리뷰 품질 보장. `AGENTS.md §5.5` 참조 |
+ | Translation Protocol | 영어 산출물 → 한국어 번역. `@translator` 서브에이전트가 `glossary.yaml` 기반 용어 일관성 유지. P1 검증(`validate_translation.py` T1-T9 + `validate_verification.py` V1a-V1c)으로 번역·검증 품질 보장. Review PASS가 Translation의 전제. `AGENTS.md §5.2` 참조 |
+ | Predictive Debugging (L-1) | 에러 이력 기반 위험 파일 사전 경고. `predictive_debug_guard.py`(PreToolUse 경고 전용) + `aggregate_risk_scores()`(SessionStart P1 집계) + `validate_risk_scores()`(RS1-RS6 검증). `risk-scores.json` 캐시. `_context_lib.py` + `CLAUDE.md` 참조 |
++| Abductive Diagnosis | 품질 게이트(Verification/pACS/Review) FAIL → 재시도 사이에 3단계 구조화된 진단 수행. Step A: P1 사전 증거 수집(`diagnose_context.py`), Step B: LLM 원인 분석(가설 ≥ 2개), Step C: P1 사후 검증(`validate_diagnosis.py` AD1-AD10). Fast-Path(FP1-FP3)로 결정론적 단축 가능. `diagnosis-logs/`에 기록. `AGENTS.md §5.6` 참조 |
+ 
+ ## 컨텍스트 보존
+ 
+
+commit 2abaf1c9410aa61274cdfa320258e9aef78cb542
+Author: Author 1 [40a2d2]
+Date:   2026-02-23 18:13:18 -0800
+
+    feat: ULW 재설계 — 직교 철저함 오버레이 + P1 Retry Budget 봉쇄
+    
+    ULW를 Autopilot의 "대안"에서 "직교 철저함 강도 오버레이"로 전환.
+    5개 실행 규칙 → 3개 강화 규칙(Intensifiers) 통합.
+    validate_retry_budget.py P1 스크립트로 재시도 예산 할루시네이션 원천봉쇄.
+    
+    - ULW 2x2 매트릭스: Autopilot(자동화) × ULW(철저함) 직교 모델
+    - I-1 Sisyphus Persistence: 최대 3회 재시도, 각 시도 다른 접근법
+    - I-2 Mandatory Task Decomposition: TaskCreate→TaskUpdate→TaskList 필수
+    - I-3 Bounded Retry Escalation: 동일 대상 3회 초과 재시도 금지
+    - validate_retry_budget.py: RB1-RB3 결정론적 검증 + --check-and-increment atomic 모드
+    - check_ulw_compliance(): 3 Intensifiers 준수 검증 + I-3 연속 재시도 감지
+    - _extract_file_from_nearby_tool_use(): 에러 인근 파일 경로 역추적 헬퍼
+    - generate_context_summary.py: ULW Compliance 안전망 추가
+    - restore_context.py: 3 Intensifiers 주입 + Autopilot 결합 감지
+    - Autopilot 체크리스트: 재시도 한도 ULW 조건부 상향 + P1 호출 통합
+    - soul.md: Sisyphus Mode → Sisyphus Persistence + 3회 제한 철학
+    - ADR-043 추가 (Supersedes ADR-023)
+    - setup_init/maintenance REQUIRED_SCRIPTS D-7 동기화 (15개)
+    - 16개 파일 변경, Spoke 문서 6개 일괄 업데이트
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index ed250bd..2eb1520 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -56,7 +56,7 @@
+ | 외부 연동 (MCP) | Gemini extensions 또는 외부 API 스크립트 |
+ | SOT 상태관리 | `state.yaml` 파일 — 단일 쓰기 지점 원칙 동일 적용 |
+ | Autopilot Mode | SOT의 `autopilot.enabled` 필드로 제어. `(human)` 단계 자동 승인. Anti-Skip Guard(산출물 검증), Decision Log(`autopilot-logs/`) 포함. `AGENTS.md §5.1` 참조 |
+-| ULW (Ultrawork) Mode | 프롬프트에 `ulw` 포함 시 활성화. Autopilot과 달리 SOT 없이 범용 작업에서 동작하는 집중 모드. Sisyphus Mode(100% 완료까지 지속) + Auto Task Tracking. Claude Code Hook 기반 결정론적 Compliance Guard 포함. `AGENTS.md §5.1.1` 참조 |
++| ULW (Ultrawork) Mode | 프롬프트에 `ulw` 포함 시 활성화. Autopilot과 직교하는 철저함 강도 오버레이. 3가지 강화 규칙(Intensifiers): Sisyphus Persistence(3회 재시도) + Mandatory Task Decomposition + Bounded Retry Escalation. Claude Code Hook 기반 결정론적 Compliance Guard 포함. `AGENTS.md §5.1.1` 참조 |
+ | Verification Protocol | 각 단계 산출물의 기능적 목표 100% 달성 검증. Anti-Skip Guard(물리적) 위에 의미론적 Verification Gate 계층. 검증 기준은 Task 앞에 선언, 실패 시 최대 2회 재시도. `AGENTS.md §5.3` 참조 |
+ | pACS (자체 신뢰 평가) | Verification Gate 통과 후 에이전트가 F/C/L 3차원 자기 평가. Pre-mortem Protocol 필수. min-score 원칙. GREEN(≥70): 자동 진행, YELLOW(50-69): 플래그 후 진행, RED(<50): 재작업. `AGENTS.md §5.4` 참조 |
+ | Adversarial Review (Enhanced L2) | 기존 L2 Calibration을 대체하는 강화된 품질 검증. `@reviewer`(코드/산출물 비판적 분석, 읽기 전용) + `@fact-checker`(외부 사실 검증, 웹 접근). P1 검증(`validate_review.py`)으로 리뷰 품질 보장. `AGENTS.md §5.5` 참조 |
+
+commit 2e22a07d3b6586f95b81cff27cd6f587cb1cb3c3
+Author: Author 1 [40a2d2]
+Date:   2026-02-23 17:04:03 -0800
+
+    feat: 코딩 기준점(CAP-1~4) — CCP 하위 태도 규범 + W6 P1 검증
+    
+    CCP(절대 기준 3)에 4가지 코딩 태도 기준점을 추가하고,
+    생성된 workflow.md의 CAP 참조 존재를 결정론적으로 검증하는
+    W6를 validate_workflow_md()에 구현.
+    
+    - AGENTS.md: Hub에 CAP-1~4 완전 정의 (#### 하위 섹션)
+    - CLAUDE.md: 압축 CAP 참조 + W1-W6 설명 갱신
+    - Spoke 4개: 1줄 CAP 참조 (GEMINI/Copilot/Cursor/claude-code-patterns)
+    - reviewer.md: Technical Quality 렌즈에 CAP-2/CAP-4 관찰 항목 추가
+    - _context_lib.py: W6 regex + 검증 로직 (CAP-[1-4] 패턴)
+    - validate_workflow.py: W1-W6 docstring 갱신
+    - SKILL.md: Genome Inheritance CAP 포함 + W1-W6 참조
+    - workflow-template.md: CCP Constitutional Principles에 CAP 내면화
+    - DECISION-LOG.md: ADR-041 + ADR-039 W1-W6 갱신 + P1 모순 해소
+    - glossary.yaml: CAP/Coding Anchor Points 용어 추가
+    - README/ARCHITECTURE/USER-MANUAL: CAP 1줄 참조
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index f11548c..ed250bd 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -33,6 +33,7 @@
+ > 코드를 작성·수정·추가·삭제하기 전에 반드시 3단계를 수행한다:
+ > Step 1 의도 파악 → Step 2 영향 범위 분석 → Step 3 변경 설계.
+ > 분석 깊이는 변경 규모에 비례한다 (경미: Step 1만, 표준: 전체, 대규모: 전체 + 사용자 승인).
++> **코딩 기준점(CAP-1~4)**: 코딩 전 사고, 단순성 우선, 목표 기반 실행, 외과적 변경. 상세: AGENTS.md §2.
+ 
+ > **상세 내용**: AGENTS.md §2 참조.
+ 
+
+commit 9b99e367863b370adc3f66b0c78a4ed71db91c1b
+Author: Author 1 [40a2d2]
+Date:   2026-02-20 20:31:56 -0800
+
+    feat: DNA Inheritance — soul.md 유전 철학을 코드베이스 전체 16개 파일에 구조적 내장
+    
+    부모 유기체(AgenticWorkflow)의 게놈이 자식 워크플로우에 구조적으로 유전되는
+    메커니즘을 문서화하고 생산 라인(workflow-generator)에 프로토콜을 추가한다.
+    
+    Phase 1: 핵심 문서 5개 (CLAUDE/AGENTS/README/ARCHITECTURE/DECISION-LOG)
+    Phase 2: 생산 라인 4개 (SKILL.md 유전 프로토콜 + workflow-template Inherited DNA + state.yaml parent_genome + patterns)
+    Phase 3: Spoke 3개 (copilot/cursor/gemini 동기화)
+    Phase 4: Agent 3개 (translator/reviewer/fact-checker Inherited DNA rule)
+    Phase 5: 사용자 매뉴얼 1개 + soul.md 신규
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 4ca31ef..f11548c 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -10,6 +10,12 @@
+ 상세 아키텍처는 `AGENTICWORKFLOW-ARCHITECTURE-AND-PHILOSOPHY.md`를 참조한다.
+ 설계 결정 이력은 `DECISION-LOG.md`를 참조한다.
+ 
++## 유전 설계 (DNA Inheritance)
++
++이 프로젝트는 자식 agentic workflow system을 생성하는 부모 유기체이다.
++모든 자식 시스템은 부모의 전체 게놈(절대 기준, SOT, 4계층 검증, Safety Hook 등)을 구조적으로 내장한다.
++상세: `soul.md`, `AGENTS.md §1`.
++
+ ## 절대 기준 (핵심 요약)
+ 
+ ### 절대 기준 1: 최종 결과물의 품질
+
+commit 3d4ec75a1552b270427162eee97edd332fe85de8
+Author: Author 1 [40a2d2]
+Date:   2026-02-20 15:58:14 -0800
+
+    feat: 종합 감사 II — pACS P1(PA1-PA6) + L0 Anti-Skip Guard + IMMORTAL 경계 수정 + 성찰 감사 4건 수정
+    
+    종합 감사에서 발견된 14건(3C/5H/6M) 결함 수정 + 성찰 감사에서 발견된 4건(2C/1H/1L) 추가 수정:
+    
+    - Critical: validate_step_output 중복 정의 섀도잉 제거 + nested SOT 스키마 대응
+    - Critical: IMMORTAL 경계 감지 if→elif 수정 (marker-first 보장)
+    - High: validate_step_output 반환 타입 (bool,str)→(bool,list) 호출 지점 정합
+    - New: validate_pacs_output PA1-PA6 pACS 로그 구조적 무결성 검증
+    - New: predictive_debug_guard.py L-1 예측적 디버깅 경고
+    - Fix: _extract_team_summaries .json 필터 제거 (yaml.safe_load JSON 호환)
+    - Docs: ADR-037 + 5개 Spoke 문서 동기화 (13개 스크립트, PA1-PA6, L0a-L0c)
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 798e385..4ca31ef 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -54,6 +54,7 @@
+ | pACS (자체 신뢰 평가) | Verification Gate 통과 후 에이전트가 F/C/L 3차원 자기 평가. Pre-mortem Protocol 필수. min-score 원칙. GREEN(≥70): 자동 진행, YELLOW(50-69): 플래그 후 진행, RED(<50): 재작업. `AGENTS.md §5.4` 참조 |
+ | Adversarial Review (Enhanced L2) | 기존 L2 Calibration을 대체하는 강화된 품질 검증. `@reviewer`(코드/산출물 비판적 분석, 읽기 전용) + `@fact-checker`(외부 사실 검증, 웹 접근). P1 검증(`validate_review.py`)으로 리뷰 품질 보장. `AGENTS.md §5.5` 참조 |
+ | Translation Protocol | 영어 산출물 → 한국어 번역. `@translator` 서브에이전트가 `glossary.yaml` 기반 용어 일관성 유지. P1 검증(`validate_translation.py` T1-T9 + `validate_verification.py` V1a-V1c)으로 번역·검증 품질 보장. Review PASS가 Translation의 전제. `AGENTS.md §5.2` 참조 |
++| Predictive Debugging (L-1) | 에러 이력 기반 위험 파일 사전 경고. `predictive_debug_guard.py`(PreToolUse 경고 전용) + `aggregate_risk_scores()`(SessionStart P1 집계) + `validate_risk_scores()`(RS1-RS6 검증). `risk-scores.json` 캐시. `_context_lib.py` + `CLAUDE.md` 참조 |
+ 
+ ## 컨텍스트 보존
+ 
+@@ -63,7 +64,7 @@ Gemini CLI에는 Claude Code의 자동 Hook 기반 컨텍스트 보존 시스템
+ - **세션 로그**: Gemini CLI의 `/memory` 기능으로 핵심 사항 기억
+ - **SOT 기반 복원**: `state.yaml`에 워크플로우 진행 상태를 기록하여 새 세션에서 복원
+ 
+-> Claude Code의 Context Preservation System은 Knowledge Archive에 세션별 phase(단계), phase_flow(전환 흐름), primary_language(주요 언어), error_patterns(Error Taxonomy 12패턴 분류 + resolution 매칭), success_patterns(Edit/Write→Bash 성공 시퀀스), tool_sequence(RLE 압축 도구 시퀀스), final_status(success/incomplete/error/unknown), tags(경로 기반 검색 태그), session_duration_entries(세션 길이) 메타데이터를 자동 기록하고, 스냅샷의 설계 결정은 품질 태그 우선순위(`[explicit]` > `[decision]` > `[rationale]` > `[intent]`)로 정렬하여 노이즈를 제거한다. Quality Gate 상태(Verification/pACS 점수·약점)가 IMMORTAL 우선순위로 보존되어 세션 경계에서 유실되지 않는다. 스냅샷 압축 시 IMMORTAL 섹션을 우선 보존하며(압축 감사 추적 포함), 모든 파일 쓰기에 atomic write(temp → rename) 패턴을 적용한다. P1 할루시네이션 봉쇄로 KI 스키마 검증, 부분 실패 격리, SOT 쓰기 패턴 검증, SOT 스키마 검증(8항목 — S1-S6 기본 + S7 pacs 5필드 + S8 active_team 5필드), Adversarial Review P1 검증(R1-R5 구조 + pACS Delta), Translation P1 검증(T1-T9 번역 품질 + glossary 신선도), Verification Log P1 검증(V1a-V1c 구조적 무결성)이 결정론적으로 수행된다. SessionStart에서 Error→Resolution 매칭 결과가 자동 표면화되어 반복 에러 방지에 활용된다. Gemini에서는 이 정보를 수동으로 기록하거나, 세션 종료 시 상태를 `state.yaml`에 요약하는 방식으로 대응한다.
++> Claude Code의 Context Preservation System은 Knowledge Archive에 세션별 phase(단계), phase_flow(전환 흐름), primary_language(주요 언어), error_patterns(Error Taxonomy 12패턴 분류 + resolution 매칭), success_patterns(Edit/Write→Bash 성공 시퀀스), tool_sequence(RLE 압축 도구 시퀀스), final_status(success/incomplete/error/unknown), tags(경로 기반 검색 태그), session_duration_entries(세션 길이) 메타데이터를 자동 기록하고, 스냅샷의 설계 결정은 품질 태그 우선순위(`[explicit]` > `[decision]` > `[rationale]` > `[intent]`)로 정렬하여 노이즈를 제거한다. Quality Gate 상태(Verification/pACS 점수·약점)가 IMMORTAL 우선순위로 보존되어 세션 경계에서 유실되지 않는다. 스냅샷 압축 시 IMMORTAL 섹션을 우선 보존하며(압축 감사 추적 포함), 모든 파일 쓰기에 atomic write(temp → rename) 패턴을 적용한다. P1 할루시네이션 봉쇄로 KI 스키마 검증, 부분 실패 격리, SOT 쓰기 패턴 검증, SOT 스키마 검증(8항목 — S1-S6 기본 + S7 pacs 5필드 + S8 active_team 5필드), Adversarial Review P1 검증(R1-R5 구조 + pACS Delta), Translation P1 검증(T1-T9 번역 품질 + glossary 신선도), Verification Log P1 검증(V1a-V1c 구조적 무결성), pACS P1 검증(PA1-PA6 pACS 로그 구조 무결성), L0 Anti-Skip Guard(L0a-L0c 산출물 파일 검증)이 결정론적으로 수행된다. SessionStart에서 Error→Resolution 매칭 결과가 자동 표면화되어 반복 에러 방지에 활용된다. Gemini에서는 이 정보를 수동으로 기록하거나, 세션 종료 시 상태를 `state.yaml`에 요약하는 방식으로 대응한다.
+ 
+ ## 설계 원칙
+ 
+
+commit eb08359d3b55225ab31a0d00bd1cb02bfe10d161
+Author: Author 1 [40a2d2]
+Date:   2026-02-20 14:38:19 -0800
+
+    feat: Translation P1 + Verification P1 — T1-T9/V1a-V1c 검증 + 5개 문서 동기화
+    
+    Translation P1 검증 (validate_translation_output T1-T7, check_glossary_freshness T8,
+    verify_pacs_arithmetic T9 범용, validate_verification_log V1a-V1c) 구현 및
+    독립 실행 스크립트 2개 (validate_translation.py, validate_verification.py) 추가.
+    state.yaml.example pACS 스키마를 AGENTS.md §5.4와 일치시키고,
+    AGENTS.md/CLAUDE.md/GEMINI.md/.cursor/.github 5개 문서에 Translation P1 +
+    Adversarial Review 참조를 동기화.
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 0827e72..798e385 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -53,6 +53,7 @@
+ | Verification Protocol | 각 단계 산출물의 기능적 목표 100% 달성 검증. Anti-Skip Guard(물리적) 위에 의미론적 Verification Gate 계층. 검증 기준은 Task 앞에 선언, 실패 시 최대 2회 재시도. `AGENTS.md §5.3` 참조 |
+ | pACS (자체 신뢰 평가) | Verification Gate 통과 후 에이전트가 F/C/L 3차원 자기 평가. Pre-mortem Protocol 필수. min-score 원칙. GREEN(≥70): 자동 진행, YELLOW(50-69): 플래그 후 진행, RED(<50): 재작업. `AGENTS.md §5.4` 참조 |
+ | Adversarial Review (Enhanced L2) | 기존 L2 Calibration을 대체하는 강화된 품질 검증. `@reviewer`(코드/산출물 비판적 분석, 읽기 전용) + `@fact-checker`(외부 사실 검증, 웹 접근). P1 검증(`validate_review.py`)으로 리뷰 품질 보장. `AGENTS.md §5.5` 참조 |
++| Translation Protocol | 영어 산출물 → 한국어 번역. `@translator` 서브에이전트가 `glossary.yaml` 기반 용어 일관성 유지. P1 검증(`validate_translation.py` T1-T9 + `validate_verification.py` V1a-V1c)으로 번역·검증 품질 보장. Review PASS가 Translation의 전제. `AGENTS.md §5.2` 참조 |
+ 
+ ## 컨텍스트 보존
+ 
+@@ -62,7 +63,7 @@ Gemini CLI에는 Claude Code의 자동 Hook 기반 컨텍스트 보존 시스템
+ - **세션 로그**: Gemini CLI의 `/memory` 기능으로 핵심 사항 기억
+ - **SOT 기반 복원**: `state.yaml`에 워크플로우 진행 상태를 기록하여 새 세션에서 복원
+ 
+-> Claude Code의 Context Preservation System은 Knowledge Archive에 세션별 phase(단계), phase_flow(전환 흐름), primary_language(주요 언어), error_patterns(Error Taxonomy 12패턴 분류 + resolution 매칭), success_patterns(Edit/Write→Bash 성공 시퀀스), tool_sequence(RLE 압축 도구 시퀀스), final_status(success/incomplete/error/unknown), tags(경로 기반 검색 태그), session_duration_entries(세션 길이) 메타데이터를 자동 기록하고, 스냅샷의 설계 결정은 품질 태그 우선순위(`[explicit]` > `[decision]` > `[rationale]` > `[intent]`)로 정렬하여 노이즈를 제거한다. Quality Gate 상태(Verification/pACS 점수·약점)가 IMMORTAL 우선순위로 보존되어 세션 경계에서 유실되지 않는다. 스냅샷 압축 시 IMMORTAL 섹션을 우선 보존하며(압축 감사 추적 포함), 모든 파일 쓰기에 atomic write(temp → rename) 패턴을 적용한다. P1 할루시네이션 봉쇄로 KI 스키마 검증, 부분 실패 격리, SOT 쓰기 패턴 검증, SOT 스키마 검증(8항목 — S1-S6 기본 + S7 pacs 5필드 + S8 active_team 5필드)이 결정론적으로 수행된다. SessionStart에서 Error→Resolution 매칭 결과가 자동 표면화되어 반복 에러 방지에 활용된다. Gemini에서는 이 정보를 수동으로 기록하거나, 세션 종료 시 상태를 `state.yaml`에 요약하는 방식으로 대응한다.
++> Claude Code의 Context Preservation System은 Knowledge Archive에 세션별 phase(단계), phase_flow(전환 흐름), primary_language(주요 언어), error_patterns(Error Taxonomy 12패턴 분류 + resolution 매칭), success_patterns(Edit/Write→Bash 성공 시퀀스), tool_sequence(RLE 압축 도구 시퀀스), final_status(success/incomplete/error/unknown), tags(경로 기반 검색 태그), session_duration_entries(세션 길이) 메타데이터를 자동 기록하고, 스냅샷의 설계 결정은 품질 태그 우선순위(`[explicit]` > `[decision]` > `[rationale]` > `[intent]`)로 정렬하여 노이즈를 제거한다. Quality Gate 상태(Verification/pACS 점수·약점)가 IMMORTAL 우선순위로 보존되어 세션 경계에서 유실되지 않는다. 스냅샷 압축 시 IMMORTAL 섹션을 우선 보존하며(압축 감사 추적 포함), 모든 파일 쓰기에 atomic write(temp → rename) 패턴을 적용한다. P1 할루시네이션 봉쇄로 KI 스키마 검증, 부분 실패 격리, SOT 쓰기 패턴 검증, SOT 스키마 검증(8항목 — S1-S6 기본 + S7 pacs 5필드 + S8 active_team 5필드), Adversarial Review P1 검증(R1-R5 구조 + pACS Delta), Translation P1 검증(T1-T9 번역 품질 + glossary 신선도), Verification Log P1 검증(V1a-V1c 구조적 무결성)이 결정론적으로 수행된다. SessionStart에서 Error→Resolution 매칭 결과가 자동 표면화되어 반복 에러 방지에 활용된다. Gemini에서는 이 정보를 수동으로 기록하거나, 세션 종료 시 상태를 `state.yaml`에 요약하는 방식으로 대응한다.
+ 
+ ## 설계 원칙
+ 
+
+commit e6d08bcca362e56320682b50d9448302c9ce799e
+Author: Author 1 [40a2d2]
+Date:   2026-02-20 13:11:18 -0800
+
+    docs: Adversarial Review + SOT 8항목 전파 — 5개 문서 동기화
+    
+    L2 Calibration→Adversarial Review(Enhanced), SOT 스키마 6→8항목,
+    validate_review.py, Safety Hooks 2개, 4계층 품질 보장 전체 문서 반영
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 60a978e..0827e72 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -52,6 +52,7 @@
+ | ULW (Ultrawork) Mode | 프롬프트에 `ulw` 포함 시 활성화. Autopilot과 달리 SOT 없이 범용 작업에서 동작하는 집중 모드. Sisyphus Mode(100% 완료까지 지속) + Auto Task Tracking. Claude Code Hook 기반 결정론적 Compliance Guard 포함. `AGENTS.md §5.1.1` 참조 |
+ | Verification Protocol | 각 단계 산출물의 기능적 목표 100% 달성 검증. Anti-Skip Guard(물리적) 위에 의미론적 Verification Gate 계층. 검증 기준은 Task 앞에 선언, 실패 시 최대 2회 재시도. `AGENTS.md §5.3` 참조 |
+ | pACS (자체 신뢰 평가) | Verification Gate 통과 후 에이전트가 F/C/L 3차원 자기 평가. Pre-mortem Protocol 필수. min-score 원칙. GREEN(≥70): 자동 진행, YELLOW(50-69): 플래그 후 진행, RED(<50): 재작업. `AGENTS.md §5.4` 참조 |
++| Adversarial Review (Enhanced L2) | 기존 L2 Calibration을 대체하는 강화된 품질 검증. `@reviewer`(코드/산출물 비판적 분석, 읽기 전용) + `@fact-checker`(외부 사실 검증, 웹 접근). P1 검증(`validate_review.py`)으로 리뷰 품질 보장. `AGENTS.md §5.5` 참조 |
+ 
+ ## 컨텍스트 보존
+ 
+@@ -61,7 +62,7 @@ Gemini CLI에는 Claude Code의 자동 Hook 기반 컨텍스트 보존 시스템
+ - **세션 로그**: Gemini CLI의 `/memory` 기능으로 핵심 사항 기억
+ - **SOT 기반 복원**: `state.yaml`에 워크플로우 진행 상태를 기록하여 새 세션에서 복원
+ 
+-> Claude Code의 Context Preservation System은 Knowledge Archive에 세션별 phase(단계), phase_flow(전환 흐름), primary_language(주요 언어), error_patterns(Error Taxonomy 12패턴 분류 + resolution 매칭), tool_sequence(RLE 압축 도구 시퀀스), final_status(success/incomplete/error/unknown), tags(경로 기반 검색 태그), session_duration_entries(세션 길이) 메타데이터를 자동 기록하고, 스냅샷의 설계 결정은 품질 태그 우선순위(`[explicit]` > `[decision]` > `[rationale]` > `[intent]`)로 정렬하여 노이즈를 제거한다. 스냅샷 압축 시 IMMORTAL 섹션을 우선 보존하며(압축 감사 추적 포함), 모든 파일 쓰기에 atomic write(temp → rename) 패턴을 적용한다. P1 할루시네이션 봉쇄로 KI 스키마 검증, 부분 실패 격리, SOT 쓰기 패턴 검증, SOT 스키마 검증이 결정론적으로 수행된다. Gemini에서는 이 정보를 수동으로 기록하거나, 세션 종료 시 상태를 `state.yaml`에 요약하는 방식으로 대응한다.
++> Claude Code의 Context Preservation System은 Knowledge Archive에 세션별 phase(단계), phase_flow(전환 흐름), primary_language(주요 언어), error_patterns(Error Taxonomy 12패턴 분류 + resolution 매칭), success_patterns(Edit/Write→Bash 성공 시퀀스), tool_sequence(RLE 압축 도구 시퀀스), final_status(success/incomplete/error/unknown), tags(경로 기반 검색 태그), session_duration_entries(세션 길이) 메타데이터를 자동 기록하고, 스냅샷의 설계 결정은 품질 태그 우선순위(`[explicit]` > `[decision]` > `[rationale]` > `[intent]`)로 정렬하여 노이즈를 제거한다. Quality Gate 상태(Verification/pACS 점수·약점)가 IMMORTAL 우선순위로 보존되어 세션 경계에서 유실되지 않는다. 스냅샷 압축 시 IMMORTAL 섹션을 우선 보존하며(압축 감사 추적 포함), 모든 파일 쓰기에 atomic write(temp → rename) 패턴을 적용한다. P1 할루시네이션 봉쇄로 KI 스키마 검증, 부분 실패 격리, SOT 쓰기 패턴 검증, SOT 스키마 검증(8항목 — S1-S6 기본 + S7 pacs 5필드 + S8 active_team 5필드)이 결정론적으로 수행된다. SessionStart에서 Error→Resolution 매칭 결과가 자동 표면화되어 반복 에러 방지에 활용된다. Gemini에서는 이 정보를 수동으로 기록하거나, 세션 종료 시 상태를 `state.yaml`에 요약하는 방식으로 대응한다.
+ 
+ ## 설계 원칙
+ 
+
+commit 12d6a72e81172828a6c54e1b97541389f292ab6c
+Author: Author 1 [40a2d2]
+Date:   2026-02-20 08:27:02 -0800
+
+    docs: DECISION-LOG.md 생성 — 30개 ADR로 프로젝트 설계 결정 추적
+    
+    프로젝트의 모든 주요 설계 결정을 ADR(Architecture Decision Record) 형식으로 기록:
+    - 7개 카테고리: Foundation, Documentation, Context Preservation, Automation Modes, Quality & Safety, Language, Infrastructure
+    - 30개 ADR: 맥락, 결정, 근거, 대안, 관련 커밋 포함
+    - 8개 문서에 DECISION-LOG.md 참조 동기화
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index ac14c39..60a978e 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -8,6 +8,7 @@
+ 
+ 위 파일은 이 프로젝트의 모든 절대 기준, 설계 원칙, 워크플로우 구조를 정의한다.
+ 상세 아키텍처는 `AGENTICWORKFLOW-ARCHITECTURE-AND-PHILOSOPHY.md`를 참조한다.
++설계 결정 이력은 `DECISION-LOG.md`를 참조한다.
+ 
+ ## 절대 기준 (핵심 요약)
+ 
+
+commit f76a1fd191f28e17264aa5624c84d3e23735bee8
+Author: Author 1 [40a2d2]
+Date:   2026-02-20 08:16:37 -0800
+
+    feat: P1 할루시네이션 봉쇄 + E5 Guard 중앙화 + 전체 문서 동기화
+    
+    Hook 시스템에 P1 Hallucination Prevention 4개 메커니즘 구현:
+    - KI 스키마 검증(_validate_session_facts), 부분 실패 격리(archive_and_index_session)
+    - SOT 쓰기 패턴 검증(setup_init.py AST 기반), SOT 스키마 검증(validate_sot_schema 6항목)
+    - E5 Guard 다중 신호 중앙화(is_rich_snapshot + update_latest_with_guard)
+    - Error→Resolution 매칭, 경로 태그 추출(extract_path_tags), 압축 감사 추적
+    - Knowledge Archive DRY 리팩토링(archive_and_index_session 통합)
+    
+    6개 문서 전수조사 후 코드베이스 실제 상태와 동기화:
+    - CLAUDE.md, AGENTS.md, GEMINI.md, README.md
+    - AGENTICWORKFLOW-ARCHITECTURE-AND-PHILOSOPHY.md (용어 정리 9개 추가)
+    - AGENTICWORKFLOW-USER-MANUAL.md
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 47abef7..ac14c39 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -60,7 +60,7 @@ Gemini CLI에는 Claude Code의 자동 Hook 기반 컨텍스트 보존 시스템
+ - **세션 로그**: Gemini CLI의 `/memory` 기능으로 핵심 사항 기억
+ - **SOT 기반 복원**: `state.yaml`에 워크플로우 진행 상태를 기록하여 새 세션에서 복원
+ 
+-> Claude Code의 Context Preservation System은 Knowledge Archive에 세션별 phase(단계), phase_flow(전환 흐름), primary_language(주요 언어), error_patterns(Error Taxonomy 12패턴 분류), tool_sequence(RLE 압축 도구 시퀀스), final_status(success/incomplete/error/unknown) 메타데이터를 자동 기록하고, 스냅샷의 설계 결정은 품질 태그 우선순위(`[explicit]` > `[decision]` > `[rationale]` > `[intent]`)로 정렬하여 노이즈를 제거한다. 스냅샷 압축 시 IMMORTAL 섹션을 우선 보존하며, 모든 파일 쓰기에 atomic write(temp → rename) 패턴을 적용한다. Gemini에서는 이 정보를 수동으로 기록하거나, 세션 종료 시 상태를 `state.yaml`에 요약하는 방식으로 대응한다.
++> Claude Code의 Context Preservation System은 Knowledge Archive에 세션별 phase(단계), phase_flow(전환 흐름), primary_language(주요 언어), error_patterns(Error Taxonomy 12패턴 분류 + resolution 매칭), tool_sequence(RLE 압축 도구 시퀀스), final_status(success/incomplete/error/unknown), tags(경로 기반 검색 태그), session_duration_entries(세션 길이) 메타데이터를 자동 기록하고, 스냅샷의 설계 결정은 품질 태그 우선순위(`[explicit]` > `[decision]` > `[rationale]` > `[intent]`)로 정렬하여 노이즈를 제거한다. 스냅샷 압축 시 IMMORTAL 섹션을 우선 보존하며(압축 감사 추적 포함), 모든 파일 쓰기에 atomic write(temp → rename) 패턴을 적용한다. P1 할루시네이션 봉쇄로 KI 스키마 검증, 부분 실패 격리, SOT 쓰기 패턴 검증, SOT 스키마 검증이 결정론적으로 수행된다. Gemini에서는 이 정보를 수동으로 기록하거나, 세션 종료 시 상태를 `state.yaml`에 요약하는 방식으로 대응한다.
+ 
+ ## 설계 원칙
+ 
+
+commit bdf4b1068af46966a5994f199992b17a8a6da8db
+Author: Author 1 [40a2d2]
+Date:   2026-02-17 22:40:14 -0800
+
+    docs: ULW Mode 전체 문서 동기화 — AGENTS.md + GEMINI.md + USER-MANUAL.md
+    
+    - AGENTS.md: _context_lib.py 설명에 ULW 감지·준수 검증 추가, Context Preservation에 ULW 보존 항목 추가
+    - GEMINI.md: 구현 매핑 테이블에 ULW Mode 행 추가
+    - USER-MANUAL.md: §12-1 ULW Mode 신규 섹션 추가 (활성화, 실행 규칙, 런타임 강화, Autopilot 공존)
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 4733b57..47abef7 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -48,6 +48,7 @@
+ | 외부 연동 (MCP) | Gemini extensions 또는 외부 API 스크립트 |
+ | SOT 상태관리 | `state.yaml` 파일 — 단일 쓰기 지점 원칙 동일 적용 |
+ | Autopilot Mode | SOT의 `autopilot.enabled` 필드로 제어. `(human)` 단계 자동 승인. Anti-Skip Guard(산출물 검증), Decision Log(`autopilot-logs/`) 포함. `AGENTS.md §5.1` 참조 |
++| ULW (Ultrawork) Mode | 프롬프트에 `ulw` 포함 시 활성화. Autopilot과 달리 SOT 없이 범용 작업에서 동작하는 집중 모드. Sisyphus Mode(100% 완료까지 지속) + Auto Task Tracking. Claude Code Hook 기반 결정론적 Compliance Guard 포함. `AGENTS.md §5.1.1` 참조 |
+ | Verification Protocol | 각 단계 산출물의 기능적 목표 100% 달성 검증. Anti-Skip Guard(물리적) 위에 의미론적 Verification Gate 계층. 검증 기준은 Task 앞에 선언, 실패 시 최대 2회 재시도. `AGENTS.md §5.3` 참조 |
+ | pACS (자체 신뢰 평가) | Verification Gate 통과 후 에이전트가 F/C/L 3차원 자기 평가. Pre-mortem Protocol 필수. min-score 원칙. GREEN(≥70): 자동 진행, YELLOW(50-69): 플래그 후 진행, RED(<50): 재작업. `AGENTS.md §5.4` 참조 |
+ 
+
+commit 7026eb7df364e421bc92a605b054ada9d499f888
+Author: Author 1 [40a2d2]
+Date:   2026-02-17 00:38:11 -0800
+
+    docs: 전체 문서 동기화 — Knowledge Archive 신규 필드 + IMMORTAL 압축 + Error Taxonomy
+    
+    8개 파일에 2차 감사 + 3차 성찰 구현 내용 반영:
+    - Knowledge Archive: error_patterns, tool_sequence, final_status 필드 추가
+    - IMMORTAL-aware 압축, Error Taxonomy 12패턴, 시스템 명령 필터링
+    - README: Verification Protocol → 4계층 품질 보장 섹션 확장 (pACS 포함)
+    - Hub(AGENTS.md) + 5개 Spoke 파일 동기화
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index b4ca7dc..4733b57 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -59,7 +59,7 @@ Gemini CLI에는 Claude Code의 자동 Hook 기반 컨텍스트 보존 시스템
+ - **세션 로그**: Gemini CLI의 `/memory` 기능으로 핵심 사항 기억
+ - **SOT 기반 복원**: `state.yaml`에 워크플로우 진행 상태를 기록하여 새 세션에서 복원
+ 
+-> Claude Code의 Context Preservation System은 Knowledge Archive에 세션별 phase(단계), phase_flow(전환 흐름), primary_language(주요 언어) 메타데이터를 자동 기록하고, 스냅샷의 설계 결정은 품질 태그 우선순위(`[explicit]` > `[decision]` > `[rationale]` > `[intent]`)로 정렬하여 노이즈를 제거한다. 모든 파일 쓰기에 atomic write(temp → rename) 패턴을 적용한다. Gemini에서는 이 정보를 수동으로 기록하거나, 세션 종료 시 상태를 `state.yaml`에 요약하는 방식으로 대응한다.
++> Claude Code의 Context Preservation System은 Knowledge Archive에 세션별 phase(단계), phase_flow(전환 흐름), primary_language(주요 언어), error_patterns(Error Taxonomy 12패턴 분류), tool_sequence(RLE 압축 도구 시퀀스), final_status(success/incomplete/error/unknown) 메타데이터를 자동 기록하고, 스냅샷의 설계 결정은 품질 태그 우선순위(`[explicit]` > `[decision]` > `[rationale]` > `[intent]`)로 정렬하여 노이즈를 제거한다. 스냅샷 압축 시 IMMORTAL 섹션을 우선 보존하며, 모든 파일 쓰기에 atomic write(temp → rename) 패턴을 적용한다. Gemini에서는 이 정보를 수동으로 기록하거나, 세션 종료 시 상태를 `state.yaml`에 요약하는 방식으로 대응한다.
+ 
+ ## 설계 원칙
+ 
+
+commit ce0c3930289ee492c206f476ce6a774b32b0e163
+Author: Author 1 [40a2d2]
+Date:   2026-02-17 00:23:07 -0800
+
+    fix: 2차 감사 22개 이슈 구현 — 코드 버그 5건 + Context Memory 최적화 + 문서 동기화
+    
+    코드 버그 수정:
+    - B-1 (CRITICAL): read_active_team_state() 변수 섀도잉 수정
+    - B-2: Intent 패턴 greedy→non-greedy 수정
+    - B-3: Decision 태그 추출 _get_decision_tag() 강화
+    - B-4: edit_mismatch 패턴에 re.DOTALL 추가
+    - B-5: context_guard exit code 2만 전파 (비차단 원칙)
+    
+    Context Memory 품질 최적화:
+    - CM-A+E-2: Decision 추출에 비교/선택/트레이드오프 3개 패턴 추가
+    - CM-B+E-1: Error taxonomy 6→12 패턴 확장
+    - CM-C: /clear 필터링하여 실제 작업을 "현재 작업"으로 표시
+    - CM-D+E-3: Knowledge Archive에 tool_sequence 필드 추가
+    - CM-E: Phase 7 IMMORTAL-aware 트렁케이션
+    - CM-F: Next Step 추출 200→500자 확장
+    - E-4: final_status 필드 추가 (success/incomplete/error)
+    
+    문서 동기화:
+    - D-1: .gitignore에 런타임 디렉터리 추가
+    - D-2: CLAUDE.md Translation pACS 체크리스트 추가
+    - D-3: Team pACS 합산 규칙 min() 명시
+    - D-4~D-7: state.yaml.example 보강, 프로젝트 트리 동기화
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index c062081..b4ca7dc 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -49,6 +49,7 @@
+ | SOT 상태관리 | `state.yaml` 파일 — 단일 쓰기 지점 원칙 동일 적용 |
+ | Autopilot Mode | SOT의 `autopilot.enabled` 필드로 제어. `(human)` 단계 자동 승인. Anti-Skip Guard(산출물 검증), Decision Log(`autopilot-logs/`) 포함. `AGENTS.md §5.1` 참조 |
+ | Verification Protocol | 각 단계 산출물의 기능적 목표 100% 달성 검증. Anti-Skip Guard(물리적) 위에 의미론적 Verification Gate 계층. 검증 기준은 Task 앞에 선언, 실패 시 최대 2회 재시도. `AGENTS.md §5.3` 참조 |
++| pACS (자체 신뢰 평가) | Verification Gate 통과 후 에이전트가 F/C/L 3차원 자기 평가. Pre-mortem Protocol 필수. min-score 원칙. GREEN(≥70): 자동 진행, YELLOW(50-69): 플래그 후 진행, RED(<50): 재작업. `AGENTS.md §5.4` 참조 |
+ 
+ ## 컨텍스트 보존
+ 
+
+commit bc658568fcb1d47ce5108609e47cf4fc138201e1
+Author: Author 1 [40a2d2]
+Date:   2026-02-16 22:57:52 -0800
+
+    docs: Spoke 파일 3개 동기화 — Verification Protocol 구현 매핑 추가
+    
+    GEMINI.md, .cursor/rules/agenticworkflow.mdc, .github/copilot-instructions.md의
+    구현 매핑 테이블에 Verification Protocol 행 추가 (AGENTS.md §5.3 참조).
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index fe3138f..c062081 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -48,6 +48,7 @@
+ | 외부 연동 (MCP) | Gemini extensions 또는 외부 API 스크립트 |
+ | SOT 상태관리 | `state.yaml` 파일 — 단일 쓰기 지점 원칙 동일 적용 |
+ | Autopilot Mode | SOT의 `autopilot.enabled` 필드로 제어. `(human)` 단계 자동 승인. Anti-Skip Guard(산출물 검증), Decision Log(`autopilot-logs/`) 포함. `AGENTS.md §5.1` 참조 |
++| Verification Protocol | 각 단계 산출물의 기능적 목표 100% 달성 검증. Anti-Skip Guard(물리적) 위에 의미론적 Verification Gate 계층. 검증 기준은 Task 앞에 선언, 실패 시 최대 2회 재시도. `AGENTS.md §5.3` 참조 |
+ 
+ ## 컨텍스트 보존
+ 
+
+commit 3634ee66e3a4c56bfe7eb74d7b2e9e4d6881f7f9
+Author: Author 1 [40a2d2]
+Date:   2026-02-16 22:38:37 -0800
+
+    refactor: Hook 성찰 3건 수정 + 전체 문서 동기화
+    
+    _context_lib.py: 설계 결정 추출 시 품질 태그 우선 정렬 ([explicit]>[decision]>[rationale]>[intent]),
+    도구 활동 에러 조회 O(1) 딕셔너리 최적화.
+    update_work_log.py: work_log 절삭을 atomic_write 패턴으로 교체 (crash-safe), 미사용 fcntl import 제거.
+    8개 문서(CLAUDE, AGENTS, GEMINI, README, ARCHITECTURE, USER-MANUAL, Spoke 2개) 동기화.
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 90bb0b7..fe3138f 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -57,7 +57,7 @@ Gemini CLI에는 Claude Code의 자동 Hook 기반 컨텍스트 보존 시스템
+ - **세션 로그**: Gemini CLI의 `/memory` 기능으로 핵심 사항 기억
+ - **SOT 기반 복원**: `state.yaml`에 워크플로우 진행 상태를 기록하여 새 세션에서 복원
+ 
+-> Claude Code의 Context Preservation System은 Knowledge Archive에 세션별 phase(단계), phase_flow(전환 흐름), primary_language(주요 언어) 메타데이터를 자동 기록한다. Gemini에서는 이 정보를 수동으로 기록하거나, 세션 종료 시 상태를 `state.yaml`에 요약하는 방식으로 대응한다.
++> Claude Code의 Context Preservation System은 Knowledge Archive에 세션별 phase(단계), phase_flow(전환 흐름), primary_language(주요 언어) 메타데이터를 자동 기록하고, 스냅샷의 설계 결정은 품질 태그 우선순위(`[explicit]` > `[decision]` > `[rationale]` > `[intent]`)로 정렬하여 노이즈를 제거한다. 모든 파일 쓰기에 atomic write(temp → rename) 패턴을 적용한다. Gemini에서는 이 정보를 수동으로 기록하거나, 세션 종료 시 상태를 `state.yaml`에 요약하는 방식으로 대응한다.
+ 
+ ## 설계 원칙
+ 
+@@ -68,7 +68,9 @@ Gemini CLI에는 Claude Code의 자동 Hook 기반 컨텍스트 보존 시스템
+ 
+ ## 언어 및 스타일
+ 
+-- **콘텐츠**: 한국어
+-- **기술 용어**: 영어 유지 (SOT, Agent, Orchestrator 등)
++- **프레임워크 문서·사용자 대화**: 한국어
++- **워크플로우 실행**: 영어 (AI 성능 극대화 — 절대 기준 1 근거). 상세: AGENTS.md §5.2
++- **최종 산출물**: 영어 원본 + 한국어 번역 쌍 (`@translator` 서브에이전트)
++- **기술 용어**: 영어 유지 (SOT, Agent, Orchestrator, Hooks 등)
+ - **시각화**: Mermaid 다이어그램 선호
+ - **깊이**: 간략 요약보다 포괄적·데이터 기반 서술 선호
+
+commit fe9298aef224f67e77ef545a1f682cd5081e876b
+Author: Author 1 [40a2d2]
+Date:   2026-02-16 20:50:43 -0800
+
+    docs: 18항목 감사·성찰 구현 내용을 6개 문서에 동기화
+    
+    Context Preservation System의 품질 강화 내용을 문서에 반영:
+    - 절삭 상수 중앙화(10개), sot_paths() 경로 통합, 다단계 전환 감지
+    - Knowledge Archive 메타데이터 강화 (phase, phase_flow, primary_language)
+    - PostToolUse 9개 도구 추적 (5개 신규: NotebookEdit, TeamCreate 등)
+    - race condition/TOCTOU 수정, session dedup 보호
+    - SOT 경로 단일 정의 지점 관리
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index ec1b269..90bb0b7 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -57,6 +57,8 @@ Gemini CLI에는 Claude Code의 자동 Hook 기반 컨텍스트 보존 시스템
+ - **세션 로그**: Gemini CLI의 `/memory` 기능으로 핵심 사항 기억
+ - **SOT 기반 복원**: `state.yaml`에 워크플로우 진행 상태를 기록하여 새 세션에서 복원
+ 
++> Claude Code의 Context Preservation System은 Knowledge Archive에 세션별 phase(단계), phase_flow(전환 흐름), primary_language(주요 언어) 메타데이터를 자동 기록한다. Gemini에서는 이 정보를 수동으로 기록하거나, 세션 종료 시 상태를 `state.yaml`에 요약하는 방식으로 대응한다.
++
+ ## 설계 원칙
+ 
+ - **P1**: AI에게 전달하기 전 Python 등으로 노이즈 제거 (전처리/후처리 명시)
+
+commit ef80edcc8c9a2290adf71d7d9e525f2fc2c43788
+Author: Author 1 [40a2d2]
+Date:   2026-02-16 17:48:09 -0800
+
+    docs: Sync 6 top-level docs with Autopilot runtime enforcement
+    
+    Update all documentation files to reflect the Autopilot Mode runtime
+    enforcement implementation (hybrid Hook + prompt system):
+    
+    - CLAUDE.md: project structure, Context Preservation, runtime mechanism table
+    - AGENTS.md: Anti-Skip Guard details, expanded SOT schema, runtime table
+    - GEMINI.md: Autopilot mapping with Anti-Skip Guard and Decision Log
+    - README.md: new Autopilot Mode section, _context_lib.py description
+    - ARCHITECTURE.md: runtime enforcement architecture diagram, glossary terms
+    - USER-MANUAL.md: Anti-Skip Guard, Decision Log, runtime enforcement table
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index fc43426..ec1b269 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -47,7 +47,7 @@
+ | 재사용 모듈 (Skills) | `@file.md` import로 도메인 지식 주입 |
+ | 외부 연동 (MCP) | Gemini extensions 또는 외부 API 스크립트 |
+ | SOT 상태관리 | `state.yaml` 파일 — 단일 쓰기 지점 원칙 동일 적용 |
+-| Autopilot Mode | SOT의 `autopilot.enabled` 필드로 제어. `(human)` 단계 자동 승인. `AGENTS.md §5.1` 참조 |
++| Autopilot Mode | SOT의 `autopilot.enabled` 필드로 제어. `(human)` 단계 자동 승인. Anti-Skip Guard(산출물 검증), Decision Log(`autopilot-logs/`) 포함. `AGENTS.md §5.1` 참조 |
+ 
+ ## 컨텍스트 보존
+ 
+
+commit b0ae5ac4ce06629955b0ad2dd5d2ac19437b2204
+Author: Author 1 [40a2d2]
+Date:   2026-02-16 17:40:38 -0800
+
+    feat: Autopilot Mode runtime enforcement — hybrid Hook + prompt system
+    
+    Add runtime enforcement mechanisms for Autopilot Mode that was previously
+    design/documentation-only. Implements deterministic validation via Hooks
+    and behavioral guidance via prompt reinforcement.
+    
+    Hook layer:
+    - _context_lib.py: read_autopilot_state() with dual schema support,
+      validate_step_output() with 100-byte minimum threshold, snapshot
+      Autopilot section (IMMORTAL priority)
+    - restore_context.py: SessionStart autopilot context injection with
+      execution rules and per-step output validation
+    - generate_context_summary.py: Decision Log safety net for missed
+      auto-approve logs, documented write scope for autopilot-logs/
+    - update_work_log.py: autopilot tracking fields with I/O fast-path
+    
+    Prompt layer:
+    - CLAUDE.md: Autopilot Execution Checklist (MANDATORY)
+    - claude-code-patterns.md: Anti-Skip Execution Protocol, runtime
+      mechanism table, SOT schema alignment with AGENTS.md §5.1
+    - workflow-template.md: Decision Log inline examples
+    - autopilot-decision-template.md: new standard template
+    
+    Critical fixes from two rounds of reflection:
+    - read_autopilot_state() reads state.yaml directly (no capture_sot()
+      3000-char truncation)
+    - E6 fallback path derivation uses project_dir parameter (not
+      os.path.dirname which breaks for sessions/ subdirectory)
+    - Knowledge Archive path uses get_snapshot_dir(project_dir)
+    - Dual SOT schema support (workflow.autopilot + top-level autopilot)
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 3ca27a3..fc43426 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -47,6 +47,7 @@
+ | 재사용 모듈 (Skills) | `@file.md` import로 도메인 지식 주입 |
+ | 외부 연동 (MCP) | Gemini extensions 또는 외부 API 스크립트 |
+ | SOT 상태관리 | `state.yaml` 파일 — 단일 쓰기 지점 원칙 동일 적용 |
++| Autopilot Mode | SOT의 `autopilot.enabled` 필드로 제어. `(human)` 단계 자동 승인. `AGENTS.md §5.1` 참조 |
+ 
+ ## 컨텍스트 보존
+ 
+
+commit 5b649cb2c9bca3b78ee25c4247b4bdd5ca09c6d8
+Author: Author 1 [40a2d2]
+Date:   2026-02-16 10:49:15 -0800
+
+    feat: Hub-and-Spoke universal system prompt for all AI CLI tools
+    
+    AGENTS.md serves as the methodology SOT (Hub), with tool-specific
+    Spoke files ensuring AgenticWorkflow methodology auto-applies
+    regardless of which AI CLI tool is used.
+    
+    New files: GEMINI.md, .github/copilot-instructions.md,
+    .cursor/rules/agenticworkflow.mdc, .windsurf/rules/agenticworkflow.md,
+    .amazonq/rules/agenticworkflow.md, .aider.conf.yml, .gemini/settings.json
+    
+    Updated: AGENTS.md §9, CLAUDE.md, README.md, ARCHITECTURE.md §7.1,
+    USER-MANUAL.md §11
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..3ca27a3
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1,71 @@
++# AgenticWorkflow — Gemini CLI 지시서
++
++> 이 프로젝트에서 작업하는 모든 AI는 AgenticWorkflow 방법론을 따라야 한다.
++
++## 필수 참조
++
+[email]
++
++위 파일은 이 프로젝트의 모든 절대 기준, 설계 원칙, 워크플로우 구조를 정의한다.
++상세 아키텍처는 `AGENTICWORKFLOW-ARCHITECTURE-AND-PHILOSOPHY.md`를 참조한다.
++
++## 절대 기준 (핵심 요약)
++
++### 절대 기준 1: 최종 결과물의 품질
++
++> 속도, 토큰 비용, 작업량, 분량 제한은 완전히 무시한다.
++> 모든 의사결정의 유일한 기준은 **최종 결과물의 품질**이다.
++
++### 절대 기준 2: 단일 파일 SOT
++
++> 모든 공유 상태는 단일 파일에 집중한다. 쓰기 권한은 Orchestrator만 보유한다.
++> 병렬 에이전트가 동일 파일을 동시 수정하는 구조는 금지한다.
++
++### 절대 기준 3: 코드 변경 프로토콜 (CCP)
++
++> 코드를 작성·수정·추가·삭제하기 전에 반드시 3단계를 수행한다:
++> Step 1 의도 파악 → Step 2 영향 범위 분석 → Step 3 변경 설계.
++> 분석 깊이는 변경 규모에 비례한다 (경미: Step 1만, 표준: 전체, 대규모: 전체 + 사용자 승인).
++
++> **상세 내용**: AGENTS.md §2 참조.
++
++## 워크플로우 구조
++
++모든 워크플로우는 3단계로 구성된다:
++
++1. **Research** — 정보 수집 및 분석
++2. **Planning** — 계획 수립, 구조화, 사람의 검토/승인
++3. **Implementation** — 실제 실행 및 산출물 생성
++
++## Gemini CLI 구현 매핑
++
++| AgenticWorkflow 개념 | Gemini CLI 대응 |
++|---------------------|----------------|
++| 전문 에이전트 (Sub-agent) | Gemini CLI는 단일 세션 모델. 프롬프트 내에서 역할을 전환하여 전문성 시뮬레이션 |
++| 에이전트 그룹 (Agent Team) | 별도 Gemini 세션을 병렬로 실행하여 구현 |
++| 자동 검증 (Hooks) | 외부 셸 스크립트로 검증 파이프라인 구성 |
++| 재사용 모듈 (Skills) | `@file.md` import로 도메인 지식 주입 |
++| 외부 연동 (MCP) | Gemini extensions 또는 외부 API 스크립트 |
++| SOT 상태관리 | `state.yaml` 파일 — 단일 쓰기 지점 원칙 동일 적용 |
++
++## 컨텍스트 보존
++
++Gemini CLI에는 Claude Code의 자동 Hook 기반 컨텍스트 보존 시스템이 없다. 대안:
++
++- **수동 저장**: 작업 중간에 `작업 내역을 context-snapshot.md로 저장해줘` 지시
++- **세션 로그**: Gemini CLI의 `/memory` 기능으로 핵심 사항 기억
++- **SOT 기반 복원**: `state.yaml`에 워크플로우 진행 상태를 기록하여 새 세션에서 복원
++
++## 설계 원칙
++
++- **P1**: AI에게 전달하기 전 Python 등으로 노이즈 제거 (전처리/후처리 명시)
++- **P2**: 전문 에이전트에게 위임하여 품질 극대화
++- **P3**: 이미지/리소스의 정확한 경로 명시. placeholder 누락 불가
++- **P4**: 사용자 질문은 최대 4개, 각 3개 선택지. 모호함 없으면 질문 없이 진행
++
++## 언어 및 스타일
++
++- **콘텐츠**: 한국어
++- **기술 용어**: 영어 유지 (SOT, Agent, Orchestrator 등)
++- **시각화**: Mermaid 다이어그램 선호
++- **깊이**: 간략 요약보다 포괄적·데이터 기반 서술 선호

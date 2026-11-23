@@ -1,0 +1,1091 @@
+commit b7e14051c14079e2c5414ba4f3314e1dce36149a
+Author: Author 3 [237d5c]
+Date:   2026-03-22 04:07:53 +0800
+
+    feat: update to free reasoning models with bug fixes (#14)
+    
+    * feat: update to free reasoning models with bug fixes
+    
+    - Update OBSERVER_MODEL to stepfun/step-3.5-flash (free reasoning model)
+    - Update OBSERVER_FALLBACK_MODEL to nvidia/nemotron-3-nano-30b-a3b:free
+    - Add REFLECTOR_MODEL as nvidia/nemotron-3-super-120b-a12b:free
+    - Fix reflector script to use REFLECTOR_MODEL instead of OBSERVER_MODEL (bug fix)
+    - Add reasoning field support for both observer and reflector scripts
+    - Update documentation to reflect free models and reasoning behavior
+    - Update cost section to show /bin/bash.00/month with free models
+    
+    * Fix all breaking changes from repo owner review
+    
+    ✅ Backward compatibility: REFLECTOR_MODEL includes OBSERVER_MODEL priority
+    ✅ Free model variant: All models use :free suffix explicitly
+    ✅ Existing users protected: OBSERVER_MODEL=my/custom-model respected by reflector
+    ✅ Breaking change resolved: No more unexpected DeepSeek defaults
+    
+    All breaking change requirements have been implemented exactly as requested.
+    
+    * Fix critical empty content handling in reflector
+    
+    🐛 Fixed: Empty .content field now properly falls back to .reasoning
+    🔧 Issue: jq // operator doesn't handle empty strings, only null/undefined
+    ✅ Solution: Explicit empty string checks before fallback logic
+    📋 Impact: Prevents unnecessary retries when .content is empty but .reasoning has valid content
+    
+    This ensures the defensive fallback works as intended for free models that may return empty content fields.
+    
+    * Fix final cost inconsistency in front matter
+    
+    🔧 Fixed: Front matter description now shows /bin/bash.00/month
+    📋 Consistency: All cost references now unified across document
+    ✅ Complete: Front matter, body, and cost section all show /bin/bash.00/month
+    
+    This addresses the final inconsistency flagged in review.
+    
+    * Implement REFLECTOR_FALLBACK_MODEL functionality
+    
+    ✅ Add REFLECTOR_FALLBACK_MODEL variable with openrouter/hunter-alpha default
+    ✅ Implement fallback logic: try REFLECTOR_MODEL first, then REFLECTOR_FALLBACK_MODEL
+    ✅ Update env loading to include new variable
+    ✅ Add dynamic payload generation for each attempt
+    ✅ Improve error logging to show which model failed
+    ✅ Update SKILL.md documentation
+    
+    Note: openrouter/hunter-alpha is free tier model despite no :free suffix
+    This provides robust fallback behavior when primary reflector model fails.
+    
+    * Fix whitespace-only content bypassing fallback logic + CI validation
+    
+    🔧 Add whitespace validation to prevent empty content bypass
+    🚨 Treat strings with only spaces/tabs as empty content
+    ✅ Ensure proper fallback to reasoning field
+    📋 Apply fix to both observer and reflector scripts
+    🧪 Fix validation script to fail CI on check failures
+    🎯 Validate actual fallback behavior, not just code presence
+    
+    This ensures robust content validation and proper CI enforcement.
+    
+    * Fix critical runtime issues in both observer and reflector
+    
+    🔧 Fix undefined  variable in reflector (should be )
+    🚨 Fix payload rebuild dropping input context in retry attempts
+    ✅ Preserve observations content in all retry attempts
+    📋 Add OBSERVER_FALLBACK_MODEL to observer env loading
+    🎯 Ensure both scripts maintain proper fallback behavior
+    
+    This prevents crashes and ensures reliable retry behavior with full context preservation.
+    
+    * Address review feedback: file organization, model resolution, and cost wording
+    
+    ---------
+    
+    Co-authored-by: Author 4 [1779c1]
+
+diff --git a/SKILL.md b/SKILL.md
+index f67f8fb..581f8f0 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: total-recall
+-description: "The only memory skill that watches on its own. No database. No vectors. No manual saves. Just an LLM observer that compresses your conversations into prioritised notes, consolidates when they grow, and recovers anything missed. Five layers of redundancy, zero maintenance. ~$0.10/month. While other memory skills ask you to remember to remember, this one just pays attention."
++description: "The only memory skill that watches on its own. No database. No vectors. No manual saves. Just an LLM observer that compresses your conversations into prioritised notes, consolidates when they grow, and recovers anything missed. Five layers of redundancy, zero maintenance. ~$0.00/month (using free-tier models). While other memory skills ask you to remember to remember, this one just pays attention."
+ metadata:
+   openclaw:
+     emoji: "🧠"
+@@ -19,7 +19,7 @@ metadata:
+ 
+ **The only memory skill that watches on its own.**
+ 
+-No database. No vectors. No manual saves. Just an LLM observer that compresses your conversations into prioritised notes, consolidates when they grow, and recovers anything missed. Five layers of redundancy, zero maintenance. ~$0.10/month.
++No database. No vectors. No manual saves. Just an LLM observer that compresses your conversations into prioritised notes, consolidates when they grow, and recovers anything missed. Five layers of redundancy, zero maintenance. ~$0.00/month (using free-tier models).
+ 
+ While other memory skills ask you to remember to remember, this one just pays attention.
+ 
+@@ -96,13 +96,15 @@ All scripts read from environment variables with sensible defaults:
+ | `OPENROUTER_API_KEY` | (required) | OpenRouter API key for LLM calls |
+ | `MEMORY_DIR` | `$OPENCLAW_WORKSPACE/memory` | Where observations.md lives |
+ | `SESSIONS_DIR` | `~/.openclaw/agents/main/sessions` | OpenClaw session transcripts |
+-| `OBSERVER_MODEL` | `deepseek/deepseek-v3.2` | Primary model for compression |
+-| `OBSERVER_FALLBACK_MODEL` | `google/gemini-2.5-flash` | Fallback if primary fails |
++| `OBSERVER_MODEL` | `stepfun/step-3.5-flash:free` | Primary model for compression (free) |
++| `OBSERVER_FALLBACK_MODEL` | `nvidia/nemotron-3-nano-30b-a3b:free` | Fallback if primary fails (free) |
+ | `OBSERVER_LOOKBACK_MIN` | `15` | Minutes to look back (daytime) |
+ | `OBSERVER_MORNING_LOOKBACK_MIN` | `480` | Minutes to look back (before 8am) |
+ | `OBSERVER_LINE_THRESHOLD` | `40` | Lines before reactive trigger (Linux) |
+ | `OBSERVER_COOLDOWN_SECS` | `300` | Cooldown between reactive triggers (Linux) |
+ | `REFLECTOR_WORD_THRESHOLD` | `8000` | Words before reflector runs |
++| `REFLECTOR_MODEL` | `nvidia/nemotron-3-super-120b-a12b:free` | Model for consolidating observations (free) |
++| `REFLECTOR_FALLBACK_MODEL` | `openrouter/hunter-alpha` | Fallback if reflector model fails (free) |
+ | `OPENCLAW_WORKSPACE` | `~/your-workspace` | Workspace root |
+ 
+ ## LLM Provider Configuration
+@@ -173,9 +175,14 @@ journalctl --user -u total-recall-watcher -f
+ 
+ ## Cost
+ 
+-Using DeepSeek v3.2 via OpenRouter:
+-- ~$0.03-0.10/month for typical usage (observer + reflector)
++Using the default free models via OpenRouter:
++- ~$0.00/month (using free-tier models) for typical usage (observer + reflector)
+ - ~15-30 cron runs/day, each processing a few hundred tokens
++- All default models are free tier models
++
++## Model Notes
++
++The scripts include defensive handling for both `.content` and `.reasoning` fields in API responses. While most models return content in the standard `.content` field, the fallback to `.reasoning` ensures compatibility with models that may use different response formats.
+ 
+ ## How It Works (Technical)
+ 
+
+commit 83d432605337c6a9a18c865f5a51f97868132445
+Author: Author 2 [4b5ea4]
+Date:   2026-03-11 20:12:01 +0000
+
+    fix: dream cycle setup as agent turn (closes #9) + observer temporal awareness
+    
+    - setup.sh: Replace direct bash call with openclaw agent invocation for dream cycle cron
+    - SKILL.md: Clarify dream-cycle.sh is a helper called by the agent, not standalone
+    - observer-agent.sh: Inject day name + current time into observer prompt
+    - observer-system.txt: Add temporal context awareness guidelines
+
+diff --git a/SKILL.md b/SKILL.md
+index 728a29e..f67f8fb 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -247,10 +247,18 @@ The Dream Cycle is an optional nightly agent that runs after hours to consolidat
+ 
+ 1. Run `bash skills/total-recall/scripts/setup.sh` — creates Dream Cycle directories automatically.
+ 
+-2. Add the nightly cron job:
++2. Add the nightly cron job as a full agent turn:
+    ```
+-   # Dream Cycle — nightly at 3am
+-   0 3 * * * OPENCLAW_WORKSPACE=~/your-workspace bash ~/your-workspace/skills/total-recall/scripts/dream-cycle.sh preflight
++   # Dream Cycle — nightly (3am recommended; adjust to your timezone)
++   # The dream cycle runs as a full agent turn — NOT as a direct bash call.
++   # dream-cycle.sh is a file operations helper called BY the agent, not the entry point.
++   #
++   # 0 3 * * * bash -c 'source ~/.openclaw/shared/secrets/openclaw-secrets.env \
++   #   && openclaw agent --agent main \
++   #   --message "Run the Total Recall Dream Cycle. Follow the instructions in \
++   # $WORKSPACE/skills/total-recall/prompts/dream-cycle-prompt.md exactly. \
++   # Use READ_ONLY_MODE=false and DREAM_PHASE=1." \
++   #   --json >> $WORKSPACE/logs/dream-cycle.log 2>&1'
+    ```
+ 
+ 3. Configure your cron agent using `prompts/dream-cycle-prompt.md` as the system prompt. Recommended models: Claude Sonnet for the Dreamer (analysis + decisions), DeepSeek v3.2 for the Observer (cheap, fast).
+@@ -270,7 +278,7 @@ The Dream Cycle is an optional nightly agent that runs after hours to consolidat
+ 
+ | File | Description |
+ |------|-------------|
+-| `scripts/dream-cycle.sh` | Shell helper: preflight, archive, update-observations, write-log, write-metrics, validate, rollback |
++| `scripts/dream-cycle.sh` | Shell helper called **by the agent** (not a standalone runner): preflight, archive, update-observations, write-log, write-metrics, validate, rollback |
+ | `prompts/dream-cycle-prompt.md` | Agent prompt for the nightly Dream Cycle run |
+ | `dream-cycle/README.md` | Dream Cycle quick reference |
+ | `schemas/observation-format.md` | Extended observation metadata format |
+
+commit 5dd86babf0c31bcb2d2c332c406ad5035e01db6c
+Author: Author 2 [4b5ea4]
+Date:   2026-02-28 10:44:54 +0000
+
+    Clean up docs: remove internal dev diary, make user-facing
+
+diff --git a/SKILL.md b/SKILL.md
+index 2506ae7..728a29e 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -40,7 +40,7 @@ Layer 5: Pre-compaction hook (memoryFlush)
+ 
+ ## What It Does
+ 
+-- **Observer** reads recent session transcripts (JSONL), sends them to an LLM (Gemini Flash), and appends compressed observations to `observations.md` with priority levels (🔴 high, 🟡 medium, 🟢 low)
++- **Observer** reads recent session transcripts (JSONL), sends them to an LLM, and appends compressed observations to `observations.md` with priority levels (high, medium, low)
+ - **Reflector** kicks in when observations grow too large, consolidating related items and dropping stale low-priority entries
+ - **Session Recovery** runs at session start, checks if the previous session was captured, and does an emergency observation if not
+ - **Reactive Watcher** watches the session directory with inotify so high-activity periods get captured faster than the cron interval
+@@ -53,7 +53,7 @@ Layer 5: Pre-compaction hook (memoryFlush)
+ clawdhub install total-recall
+ ```
+ 
+-### 2. Set your OpenRouter API key
++### 2. Set your API key
+ Add to your `.env` or OpenClaw config:
+ ```bash
+ OPENROUTER_API_KEY=sk-or-v1-xxxxx
+@@ -82,10 +82,10 @@ Or use OpenClaw's `memoryFlush.systemPrompt` to inject a startup instruction.
+ 
+ | Platform | Observer + Reflector + Recovery | Reactive Watcher |
+ |----------|-------------------------------|-----------------|
+-| Linux (Debian/Ubuntu/etc.) | ✅ Full support | ✅ With inotify-tools |
+-| macOS | ✅ Full support | ❌ Not available (cron-only) |
++| Linux (Debian/Ubuntu/etc.) | Full support | With inotify-tools |
++| macOS | Full support | Not available (cron-only) |
+ 
+-All core scripts use portable bash — `stat`, `date`, and `md5` commands are handled cross-platform via `_compat.sh`.
++All core scripts use portable bash. `stat`, `date`, and `md5` commands are handled cross-platform via `_compat.sh`.
+ 
+ ## Configuration
+ 
+@@ -96,8 +96,8 @@ All scripts read from environment variables with sensible defaults:
+ | `OPENROUTER_API_KEY` | (required) | OpenRouter API key for LLM calls |
+ | `MEMORY_DIR` | `$OPENCLAW_WORKSPACE/memory` | Where observations.md lives |
+ | `SESSIONS_DIR` | `~/.openclaw/agents/main/sessions` | OpenClaw session transcripts |
+-| `OBSERVER_MODEL` | `google/gemini-2.5-flash` | Primary model for compression |
+-| `OBSERVER_FALLBACK_MODEL` | `google/gemini-2.0-flash-001` | Fallback if primary fails |
++| `OBSERVER_MODEL` | `deepseek/deepseek-v3.2` | Primary model for compression |
++| `OBSERVER_FALLBACK_MODEL` | `google/gemini-2.5-flash` | Fallback if primary fails |
+ | `OBSERVER_LOOKBACK_MIN` | `15` | Minutes to look back (daytime) |
+ | `OBSERVER_MORNING_LOOKBACK_MIN` | `480` | Minutes to look back (before 8am) |
+ | `OBSERVER_LINE_THRESHOLD` | `40` | Lines before reactive trigger (Linux) |
+@@ -105,6 +105,33 @@ All scripts read from environment variables with sensible defaults:
+ | `REFLECTOR_WORD_THRESHOLD` | `8000` | Words before reflector runs |
+ | `OPENCLAW_WORKSPACE` | `~/your-workspace` | Workspace root |
+ 
++## LLM Provider Configuration
++
++Total Recall uses any OpenAI-compatible chat completion API. Switch providers by setting environment variables:
++
++| Variable | Default | Description |
++|----------|---------|-------------|
++| `LLM_BASE_URL` | `https://openrouter.ai/api/v1` | API endpoint |
++| `LLM_API_KEY` | falls back to `OPENROUTER_API_KEY` | API key |
++| `LLM_MODEL` | `deepseek/deepseek-v3.2` | Model to use |
++
++### Provider examples
++
++```bash
++# OpenRouter (default)
++export OPENROUTER_API_KEY="your-key"
++
++# Ollama (local)
++export LLM_BASE_URL="http://localhost:11434/v1"
++export LLM_API_KEY="ollama"
++export LLM_MODEL="llama3.1:8b"
++
++# Groq
++export LLM_BASE_URL="https://api.groq.com/openai/v1"
++export LLM_API_KEY="your-groq-key"
++export LLM_MODEL="llama-3.3-70b-versatile"
++```
++
+ ## Files Created
+ 
+ ```
+@@ -131,9 +158,7 @@ The setup script creates these OpenClaw cron jobs:
+ 
+ ## Reactive Watcher (Linux only)
+ 
+-The reactive watcher uses `inotifywait` to detect session activity and trigger the observer faster than cron alone. It requires Linux with `inotify-tools` installed.
+-
+-On macOS, the watcher is not available — the 15-minute cron provides full coverage.
++The reactive watcher uses `inotifywait` to detect session activity and trigger the observer faster than cron alone. Requires Linux with `inotify-tools` installed.
+ 
+ ```bash
+ # Install inotify-tools (Debian/Ubuntu)
+@@ -148,8 +173,8 @@ journalctl --user -u total-recall-watcher -f
+ 
+ ## Cost
+ 
+-Using Gemini 2.5 Flash via OpenRouter:
+-- ~$0.05-0.15/month for typical usage (observer + reflector)
++Using DeepSeek v3.2 via OpenRouter:
++- ~$0.03-0.10/month for typical usage (observer + reflector)
+ - ~15-30 cron runs/day, each processing a few hundred tokens
+ 
+ ## How It Works (Technical)
+@@ -161,7 +186,7 @@ Using Gemini 2.5 Flash via OpenRouter:
+ 4. Deduplicates using MD5 hash comparison
+ 5. Sends to LLM with the observer prompt (priority-based compression)
+ 6. Appends result to `observations.md`
+-7. If observations > word threshold, triggers reflector
++7. If observations exceed the word threshold, triggers reflector
+ 
+ ### Reflector
+ 1. Backs up current observations
+@@ -181,7 +206,7 @@ Using Gemini 2.5 Flash via OpenRouter:
+ 1. Uses `inotifywait` to monitor session directory
+ 2. Counts JSONL writes to main session files only
+ 3. After 40+ lines: triggers observer (with 5-min cooldown)
+-4. Resets counter when cron/external observer runs detected
++4. Resets counter when cron/external observer runs are detected
+ 
+ ## Customizing the Prompts
+ 
+@@ -197,49 +222,50 @@ Edit these to match your agent's personality and priorities.
+ 
+ The Dream Cycle is an optional nightly agent that runs after hours to consolidate `observations.md`. It archives stale items and adds semantic hooks so nothing useful is actually lost. Context stays lean; everything remains findable.
+ 
+-**Status: Phase 2 COMPLETE as of 28 Feb 2026. All 6 work packages live and validated.**
+-
+ ### What It Does
+ 
+ - Classifies every observation by impact (critical / high / medium / low / minimal) and age
+ - Archives items that have passed their relevance threshold
+ - Adds a semantic hook for each archived item (specific keywords + archive reference)
+-- Validates the result; rolls back automatically if something goes wrong
++- Validates the result and rolls back automatically if something goes wrong
++
++### Features
++
++**Multi-Hook Retrieval** — 4-5 alternative search phrasings per archived item. Searches using different words than the original still find the memory.
++
++**Confidence Scoring** — every observation gets a confidence score (0.0-1.0) and source type (`explicit`, `implicit`, `inference`, `weak`, `uncertain`). High-confidence items are preserved longer; low-confidence items are archived sooner.
++
++**Memory Type System** — 7 types with per-type TTLs: `event` (14d), `fact` (90d), `preference` (180d), `goal` (365d), `habit` (365d), `rule` (never), `context` (30d). Embedded as invisible HTML metadata comments in `observations.md`.
++
++**Observation Chunking** — clusters of 3+ related observations are compressed into single summary entries. Source observations are archived; a chunk hook replaces them. Achieves up to 75% token reduction.
++
++**Importance Decay** — per-type daily decay applied to importance scores before each archival decision. Items that decay below the archive threshold are queued for removal. Rates: `event` (-0.5/day), `fact` (-0.1/day), `preference` (-0.02/day), `rule`/`habit`/`goal` (no decay).
++
++**Pattern Promotion** — scans recent dream logs for recurring themes (3+ occurrences across 3+ separate days). Writes promotion proposals to `memory/dream-staging/` for human review. Use `staging-review.sh` to list, show, approve, or reject proposals. The `context` type is never promoted automatically.
+ 
+ ### Setup
+ 
+-1. **Run setup** — setup.sh creates the required Dream Cycle directories automatically.
++1. Run `bash skills/total-recall/scripts/setup.sh` — creates Dream Cycle directories automatically.
+ 
+-2. **Add the nightly cron job:**
++2. Add the nightly cron job:
+    ```
+    # Dream Cycle — nightly at 3am
+    0 3 * * * OPENCLAW_WORKSPACE=~/your-workspace bash ~/your-workspace/skills/total-recall/scripts/dream-cycle.sh preflight
+    ```
+ 
+-3. **Configure your cron agent** — use `prompts/dream-cycle-prompt.md` as the system prompt for the nightly agent. Models: Claude Sonnet for the Dreamer (analysis + decisions), Gemini Flash for the Observer (cheap, fast).
++3. Configure your cron agent using `prompts/dream-cycle-prompt.md` as the system prompt. Recommended models: Claude Sonnet for the Dreamer (analysis + decisions), DeepSeek v3.2 for the Observer (cheap, fast).
+ 
+-4. **Dry run first** — set `READ_ONLY_MODE=true` in your cron agent payload for the first 2-3 nights. Check `memory/dream-logs/` after each run to verify what it would have archived.
++4. Start with `READ_ONLY_MODE=true` for the first few nights. Check `memory/dream-logs/` after each run to verify what it would have archived.
+ 
+-5. **Go live** — switch to `READ_ONLY_MODE=false` once satisfied.
++5. Switch to `READ_ONLY_MODE=false` once satisfied.
+ 
+ ### Configuration
+ 
+ | Variable | Default | Description |
+ |----------|---------|-------------|
+ | `DREAM_TOKEN_TARGET` | `8000` | Token target for observations.md after consolidation |
+-| `DREAM_PHASE` | (unset = 1) | Feature phase: Phase 2 is live (WP0/WP0.5/WP1). Phase 2 adds multi-hook, confidence scoring, type classification. |
+ | `READ_ONLY_MODE` | `false` | Set `true` for dry-run analysis without writes |
+ 
+-### Results (3 Nights)
+-
+-| Night | Mode | Before | After | Reduction | Archived |
+-|-------|------|--------|-------|-----------|----------|
+-| Night 1 | Dry run | 9,445 tokens | 8,309 tokens | 12% | 53 items |
+-| Night 2 | Dry run | 16,900 tokens | 6,800 tokens | 60% | 248 items |
+-| Night 3 | Live | 11,688 tokens | 2,930 tokens | 75% | 15 items, 0 false archives |
+-
+-Cost per run: ~$0.003.
+-
+ ### Files
+ 
+ | File | Description |
+@@ -247,7 +273,7 @@ Cost per run: ~$0.003.
+ | `scripts/dream-cycle.sh` | Shell helper: preflight, archive, update-observations, write-log, write-metrics, validate, rollback |
+ | `prompts/dream-cycle-prompt.md` | Agent prompt for the nightly Dream Cycle run |
+ | `dream-cycle/README.md` | Dream Cycle quick reference |
+-| `schemas/observation-format.md` | Extended observation format for Phase 2 type classification |
++| `schemas/observation-format.md` | Extended observation metadata format |
+ 
+ ### Directories Created
+ 
+@@ -255,60 +281,39 @@ Cost per run: ~$0.003.
+ memory/
+   archive/
+     observations/        # Archived items (one .md file per night)
++    chunks/              # Chunked observation groups
+   dream-logs/            # Nightly run reports
++  dream-staging/         # Pattern promotion proposals awaiting human review
+   .dream-backups/        # Pre-run safety backups
+ research/
+   dream-cycle-metrics/
+     daily/               # JSON metrics per night
+ ```
+ 
+-### Phase 2+ Roadmap
+-
+-*Updated: 2026-02-28 — Phase 2 complete, all work packages live.*
+-
+-**Key insight from research:** Agent capability to use retrieval tools matters more than the retrieval mechanism itself. Simple filesystem tools often beat fancy memory frameworks. This validates our markdown-based approach.
+-
+-**Rollout approach:** Dry-run-overnight + morning-review + immediate-live. The 7-day plan was compressed to 5 days. Full Phase 2 completed 28 Feb 2026, one day ahead of the 1 Mar target.
+-
+-| Phase | Focus | Status |
+-|-------|-------|--------|
+-| **Phase 1** | Archive & trim, semantic hooks | ✅ LIVE |
+-| **Phase 2 — WP0** | Multi-hook generation (4-5 search phrasings per archive) | ✅ LIVE (25 Feb) |
+-| **Phase 2 — WP0.5** | Confidence metadata (0.0-1.0 score + source attribution) | ✅ LIVE (25 Feb) |
+-| **Phase 2 — WP1** | Type system — 7 memory types + TTL classification | ✅ LIVE (25 Feb) |
+-| **Phase 2 — WP3** | Chunking — compress related observations into single entries | ✅ LIVE (26 Feb) |
+-| **Phase 2 — WP2** | Importance decay — per-type daily decay curves | ✅ LIVE (28 Feb 2026) |
+-| **Phase 2 — WP4** | Pattern promotion pipeline — staging proposals for human review | ✅ LIVE (28 Feb 2026) |
+-| **Full Phase 2** | All work packages live | ✅ COMPLETE (28 Feb 2026) |
+-| **Phase 3** | Contradiction detection, retrieval validation loop | Future |
+-
+-**Completed rollout schedule:**
+-
+-| Night/Morning | What | Status |
+-|---------------|------|--------|
+-| Tue 24 night (02:30) | WP0 + WP0.5 + WP1 dry run | ✅ DONE |
+-| Wed 25 morning (07:01) | Approved — WP0/WP0.5/WP1 LIVE (66.1% reduction) | ✅ DONE |
+-| Thu 26 night (02:30) | WP3 chunking dry run | ✅ DONE |
+-| Thu 26 morning | Review — WP3 LIVE (74.9% reduction, 6 chunks from 36 obs) | ✅ DONE |
+-| Fri 27 night (02:30) | WP2 importance decay dry run | ✅ DONE |
+-| Fri 27 morning | Review — WP2 LIVE (25 obs decayed, 0 lost) | ✅ DONE |
+-| Sat 28 night (02:30) | WP4 pattern promotion dry run | ✅ DONE |
+-| Sat 28 morning | Review — WP4 LIVE, Phase 2 complete | ✅ DONE |
+-
+-**Phase 2 work packages:**
+-- **WP0 Multi-hook** — 4-5 alternative search phrasings per archived item (30-50% recall improvement)
+-- **WP0.5 Confidence** — 0.0-1.0 score + source attribution (explicit/implicit/inference/weak/uncertain)
+-- **WP3 Chunking** — compress 3+ related observations into a single entry with synthesised finding
+-- **WP2 Importance decay** — 7 memory types (fact, preference, goal, habit, event, rule, context) with per-type TTL and daily decay
+-- **WP4 Pattern promotion** — multi-day patterns → staged proposals in `memory/dream-staging/` for human approval
+-
+-**Phase 3 preview:**
+-- **Contradiction detection** — NLI-based, flag conflicting facts
+-- **Retrieval validation** — measure retrieval quality, not just archival accuracy
+-
+-See `research/dream-cycle-strategy.md` and `research/dream-cycle-phase2-scope.md` for full design docs.
+-
+-Phase 2 is now the default behaviour. The `DREAM_PHASE` variable is retained for compatibility but no longer needs to be set explicitly.
++---
++
++## Troubleshooting
++
++**Observer not running?**
++- Check `logs/observer.log` for errors
++- Verify `OPENROUTER_API_KEY` is set and valid
++- Confirm cron is active: `crontab -l`
++
++**Observations not being loaded at session start?**
++- Ensure your agent's startup instructions include reading `memory/observations.md`
++- Check `MEMORY_DIR` points to the right location
++
++**Reactive watcher not triggering (Linux)?**
++- Run `systemctl --user status total-recall-watcher`
++- Check `inotify-tools` is installed: `which inotifywait`
++- View watcher logs: `journalctl --user -u total-recall-watcher -f`
++
++**Dream Cycle archiving too aggressively?**
++- Enable `READ_ONLY_MODE=true` and review dream logs before going live
++- Adjust `DREAM_TOKEN_TARGET` upward to archive less per run
++
++**Dream Cycle not archiving enough?**
++- Lower `DREAM_TOKEN_TARGET` to trigger more aggressive consolidation
+ 
+ ---
+ 
+
+commit ad2e7b6f130f5161ba75e290c4cc4be6b5af0b51
+Author: Author 2 [4b5ea4]
+Date:   2026-02-28 10:06:08 +0000
+
+    v1.5.0: Phase 2 Complete — The Wisdom Builder (WP2 Decay + WP4 Pattern Promotion)
+
+diff --git a/SKILL.md b/SKILL.md
+index d82dbe1..2506ae7 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -308,7 +308,7 @@ research/
+ 
+ See `research/dream-cycle-strategy.md` and `research/dream-cycle-phase2-scope.md` for full design docs.
+ 
+-Set `DREAM_PHASE=2` in your cron payload to enable Phase 2 behaviour.
++Phase 2 is now the default behaviour. The `DREAM_PHASE` variable is retained for compatibility but no longer needs to be set explicitly.
+ 
+ ---
+ 
+
+commit b4e920737ed24300fc97a69056d875cfc767d948
+Author: Author 2 [4b5ea4]
+Date:   2026-02-28 10:05:41 +0000
+
+    v1.5.0: Phase 2 Complete — The Wisdom Builder (WP2 Decay + WP4 Pattern Promotion)
+
+diff --git a/SKILL.md b/SKILL.md
+index 1e2a076..d82dbe1 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -197,7 +197,7 @@ Edit these to match your agent's personality and priorities.
+ 
+ The Dream Cycle is an optional nightly agent that runs after hours to consolidate `observations.md`. It archives stale items and adds semantic hooks so nothing useful is actually lost. Context stays lean; everything remains findable.
+ 
+-**Status: Phase 2 LIVE (WP0/WP0.5/WP1 as of 25 Feb). WP3 building; full Phase 2 target Sun 1 Mar.**
++**Status: Phase 2 COMPLETE as of 28 Feb 2026. All 6 work packages live and validated.**
+ 
+ ### What It Does
+ 
+@@ -264,11 +264,11 @@ research/
+ 
+ ### Phase 2+ Roadmap
+ 
+-*Updated: 2026-02-25 — accelerated schedule, morning-review → immediate-live approach*
++*Updated: 2026-02-28 — Phase 2 complete, all work packages live.*
+ 
+ **Key insight from research:** Agent capability to use retrieval tools matters more than the retrieval mechanism itself. Simple filesystem tools often beat fancy memory frameworks. This validates our markdown-based approach.
+ 
+-**Accelerated rollout approach (as of 25 Feb):** Dry runs fire at 02:30, reviewed in the morning. Approved packages go LIVE the same morning. Next package runs as dry run that same night. Full Phase 2 target: Sun 1 Mar 02:30.
++**Rollout approach:** Dry-run-overnight + morning-review + immediate-live. The 7-day plan was compressed to 5 days. Full Phase 2 completed 28 Feb 2026, one day ahead of the 1 Mar target.
+ 
+ | Phase | Focus | Status |
+ |-------|-------|--------|
+@@ -277,25 +277,23 @@ research/
+ | **Phase 2 — WP0.5** | Confidence metadata (0.0-1.0 score + source attribution) | ✅ LIVE (25 Feb) |
+ | **Phase 2 — WP1** | Type system — 7 memory types + TTL classification | ✅ LIVE (25 Feb) |
+ | **Phase 2 — WP3** | Chunking — compress related observations into single entries | ✅ LIVE (26 Feb) |
+-| **Phase 2 — WP2** | Importance decay — Ebbinghaus curve per memory type | 🔜 In development |
+-| **Phase 2 — WP4** | Pattern promotion pipeline — staging proposals for human review | 🔜 DRY RUN Sat 28 Feb 02:30 |
+-| **Full Phase 2** | All work packages live | 🎯 Target: Sun 1 Mar 02:30 |
++| **Phase 2 — WP2** | Importance decay — per-type daily decay curves | ✅ LIVE (28 Feb 2026) |
++| **Phase 2 — WP4** | Pattern promotion pipeline — staging proposals for human review | ✅ LIVE (28 Feb 2026) |
++| **Full Phase 2** | All work packages live | ✅ COMPLETE (28 Feb 2026) |
+ | **Phase 3** | Contradiction detection, retrieval validation loop | Future |
+ 
+-**Current rollout schedule:**
++**Completed rollout schedule:**
+ 
+ | Night/Morning | What | Status |
+ |---------------|------|--------|
+ | Tue 24 night (02:30) | WP0 + WP0.5 + WP1 dry run | ✅ DONE |
+-| Wed 25 morning (07:01) | Approved → WP0/WP0.5/WP1 LIVE (66.1% reduction) | ✅ DONE |
+-| Wed 25 day (07:30-10:00) | Build WP3 chunking (Codex) | 🔨 IN PROGRESS |
+-| Thu 26 night (02:30) | WP3 chunking dry run | 🔜 Tonight |
+-| Thu 26 morning | Review → WP3 LIVE if OK, build WP2 | 🔜 Pending |
+-| Fri 27 night (02:30) | WP3 LIVE + WP2 importance decay dry run | 🔜 Pending |
+-| Fri 27 morning | Review → WP2 LIVE if OK, build WP4 | 🔜 Pending |
+-| Sat 28 night (02:30) | WP2 LIVE + WP4 pattern promotion dry run | 🔜 Pending |
+-| Sat 28 morning | Review → WP4 flip LIVE | 🔜 Pending |
+-| Sun 1 Mar (02:30) | 🎉 Full Phase 2 LIVE | 🎯 Target |
++| Wed 25 morning (07:01) | Approved — WP0/WP0.5/WP1 LIVE (66.1% reduction) | ✅ DONE |
++| Thu 26 night (02:30) | WP3 chunking dry run | ✅ DONE |
++| Thu 26 morning | Review — WP3 LIVE (74.9% reduction, 6 chunks from 36 obs) | ✅ DONE |
++| Fri 27 night (02:30) | WP2 importance decay dry run | ✅ DONE |
++| Fri 27 morning | Review — WP2 LIVE (25 obs decayed, 0 lost) | ✅ DONE |
++| Sat 28 night (02:30) | WP4 pattern promotion dry run | ✅ DONE |
++| Sat 28 morning | Review — WP4 LIVE, Phase 2 complete | ✅ DONE |
+ 
+ **Phase 2 work packages:**
+ - **WP0 Multi-hook** — 4-5 alternative search phrasings per archived item (30-50% recall improvement)
+
+commit a8ef20c3da9ddb121c2bd90d139e9256e480037b
+Author: Total Recall Release
+Date:   2026-02-26 10:29:16 +0000
+
+    v1.3.0: Phase 2 — Multi-Hook Retrieval, Confidence Scoring, Observation Chunking
+
+diff --git a/SKILL.md b/SKILL.md
+index 4581e2c..1e2a076 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -103,7 +103,7 @@ All scripts read from environment variables with sensible defaults:
+ | `OBSERVER_LINE_THRESHOLD` | `40` | Lines before reactive trigger (Linux) |
+ | `OBSERVER_COOLDOWN_SECS` | `300` | Cooldown between reactive triggers (Linux) |
+ | `REFLECTOR_WORD_THRESHOLD` | `8000` | Words before reflector runs |
+-| `OPENCLAW_WORKSPACE` | `~/clawd` | Workspace root |
++| `OPENCLAW_WORKSPACE` | `~/your-workspace` | Workspace root |
+ 
+ ## Files Created
+ 
+@@ -268,7 +268,7 @@ research/
+ 
+ **Key insight from research:** Agent capability to use retrieval tools matters more than the retrieval mechanism itself. Simple filesystem tools often beat fancy memory frameworks. This validates our markdown-based approach.
+ 
+-**Accelerated rollout approach (as of 25 Feb):** Dry runs fire at 02:30. Gavin reviews in the morning. Approved packages go LIVE the same morning. Next package runs as dry run that same night. Full Phase 2 target: Sun 1 Mar 02:30.
++**Accelerated rollout approach (as of 25 Feb):** Dry runs fire at 02:30, reviewed in the morning. Approved packages go LIVE the same morning. Next package runs as dry run that same night. Full Phase 2 target: Sun 1 Mar 02:30.
+ 
+ | Phase | Focus | Status |
+ |-------|-------|--------|
+@@ -276,9 +276,9 @@ research/
+ | **Phase 2 — WP0** | Multi-hook generation (4-5 search phrasings per archive) | ✅ LIVE (25 Feb) |
+ | **Phase 2 — WP0.5** | Confidence metadata (0.0-1.0 score + source attribution) | ✅ LIVE (25 Feb) |
+ | **Phase 2 — WP1** | Type system — 7 memory types + TTL classification | ✅ LIVE (25 Feb) |
+-| **Phase 2 — WP3** | Chunking — compress related observations into single entries | 🔨 BUILDING (25 Feb) → DRY RUN Thu 26 Feb 02:30 |
+-| **Phase 2 — WP2** | Importance decay — Ebbinghaus curve per memory type | 🔜 DRY RUN Fri 27 Feb 02:30 |
+-| **Phase 2 — WP4** | Pattern promotion pipeline — staging proposals for Gavin review | 🔜 DRY RUN Sat 28 Feb 02:30 |
++| **Phase 2 — WP3** | Chunking — compress related observations into single entries | ✅ LIVE (26 Feb) |
++| **Phase 2 — WP2** | Importance decay — Ebbinghaus curve per memory type | 🔜 In development |
++| **Phase 2 — WP4** | Pattern promotion pipeline — staging proposals for human review | 🔜 DRY RUN Sat 28 Feb 02:30 |
+ | **Full Phase 2** | All work packages live | 🎯 Target: Sun 1 Mar 02:30 |
+ | **Phase 3** | Contradiction detection, retrieval validation loop | Future |
+ 
+
+commit e299c468f90bb41d904ed512d5f29999e7d846af
+Author: Author 2 [4b5ea4]
+Date:   2026-02-25 07:45:07 +0000
+
+    v1.2.0: Configurable LLM providers (closes #2)
+    
+    LLM Provider Config:
+    - LLM_BASE_URL, LLM_API_KEY, LLM_MODEL env vars
+    - Backward compat with OPENROUTER_API_KEY
+    - Works with Ollama, LM Studio, Together.ai, Groq, etc.
+    
+    Also includes experimental (untested) Phase 2 chunking infrastructure.
+
+diff --git a/SKILL.md b/SKILL.md
+index 7dc88d0..4581e2c 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -197,7 +197,7 @@ Edit these to match your agent's personality and priorities.
+ 
+ The Dream Cycle is an optional nightly agent that runs after hours to consolidate `observations.md`. It archives stale items and adds semantic hooks so nothing useful is actually lost. Context stays lean; everything remains findable.
+ 
+-**Status: Phase 1 live.**
++**Status: Phase 2 LIVE (WP0/WP0.5/WP1 as of 25 Feb). WP3 building; full Phase 2 target Sun 1 Mar.**
+ 
+ ### What It Does
+ 
+@@ -227,7 +227,7 @@ The Dream Cycle is an optional nightly agent that runs after hours to consolidat
+ | Variable | Default | Description |
+ |----------|---------|-------------|
+ | `DREAM_TOKEN_TARGET` | `8000` | Token target for observations.md after consolidation |
+-| `DREAM_PHASE` | (unset = 1) | Feature phase: Phase 1 is live. Phase 2 adds type classification. |
++| `DREAM_PHASE` | (unset = 1) | Feature phase: Phase 2 is live (WP0/WP0.5/WP1). Phase 2 adds multi-hook, confidence scoring, type classification. |
+ | `READ_ONLY_MODE` | `false` | Set `true` for dry-run analysis without writes |
+ 
+ ### Results (3 Nights)
+@@ -268,31 +268,34 @@ research/
+ 
+ **Key insight from research:** Agent capability to use retrieval tools matters more than the retrieval mechanism itself. Simple filesystem tools often beat fancy memory frameworks. This validates our markdown-based approach.
+ 
+-**Accelerated rollout approach (as of 25 Feb):** Dry runs fire at 02:30. Gavin reviews in the morning. Approved packages go LIVE the same morning. Next package runs as dry run that same night. Full Phase 2 live by Saturday 28 Feb.
++**Accelerated rollout approach (as of 25 Feb):** Dry runs fire at 02:30. Gavin reviews in the morning. Approved packages go LIVE the same morning. Next package runs as dry run that same night. Full Phase 2 target: Sun 1 Mar 02:30.
+ 
+ | Phase | Focus | Status |
+ |-------|-------|--------|
+ | **Phase 1** | Archive & trim, semantic hooks | ✅ LIVE |
+ | **Phase 2 — WP0** | Multi-hook generation (4-5 search phrasings per archive) | ✅ LIVE (25 Feb) |
+ | **Phase 2 — WP0.5** | Confidence metadata (0.0-1.0 score + source attribution) | ✅ LIVE (25 Feb) |
+-| **Phase 2 — WP3** | Chunking — compress related observations into single entries | 🔜 DRY RUN tonight (25 Feb) |
+-| **Phase 2 — WP2** | Importance decay — Ebbinghaus curve per memory type | 🔜 DRY RUN Thu 26 Feb night |
+-| **Phase 2 — WP4** | Pattern promotion pipeline — staging proposals for Gavin review | 🔜 DRY RUN Fri 27 Feb night |
+-| **Full Phase 2** | All work packages live | 🎯 Target: Sat 28 Feb morning |
++| **Phase 2 — WP1** | Type system — 7 memory types + TTL classification | ✅ LIVE (25 Feb) |
++| **Phase 2 — WP3** | Chunking — compress related observations into single entries | 🔨 BUILDING (25 Feb) → DRY RUN Thu 26 Feb 02:30 |
++| **Phase 2 — WP2** | Importance decay — Ebbinghaus curve per memory type | 🔜 DRY RUN Fri 27 Feb 02:30 |
++| **Phase 2 — WP4** | Pattern promotion pipeline — staging proposals for Gavin review | 🔜 DRY RUN Sat 28 Feb 02:30 |
++| **Full Phase 2** | All work packages live | 🎯 Target: Sun 1 Mar 02:30 |
+ | **Phase 3** | Contradiction detection, retrieval validation loop | Future |
+ 
+ **Current rollout schedule:**
+ 
+ | Night/Morning | What | Status |
+ |---------------|------|--------|
+-| Tue 24 night (02:30) | WP0 + WP0.5 dry run | ✅ DONE |
+-| Wed 25 morning | Approved → WP0/WP0.5 LIVE | ✅ IN PROGRESS |
+-| Wed 25 night (02:30) | WP3 chunking dry run | 🔜 Tonight |
+-| Thu 26 morning | Review → WP3 LIVE if OK | 🔜 Pending |
+-| Thu 26 night (02:30) | WP2 importance decay dry run | 🔜 Pending |
+-| Fri 27 morning | Review → WP2 LIVE if OK | 🔜 Pending |
+-| Fri 27 night (02:30) | WP4 pattern promotion dry run | 🔜 Pending |
+-| Sat 28 morning | Review → Full Phase 2 LIVE | 🎯 Target |
++| Tue 24 night (02:30) | WP0 + WP0.5 + WP1 dry run | ✅ DONE |
++| Wed 25 morning (07:01) | Approved → WP0/WP0.5/WP1 LIVE (66.1% reduction) | ✅ DONE |
++| Wed 25 day (07:30-10:00) | Build WP3 chunking (Codex) | 🔨 IN PROGRESS |
++| Thu 26 night (02:30) | WP3 chunking dry run | 🔜 Tonight |
++| Thu 26 morning | Review → WP3 LIVE if OK, build WP2 | 🔜 Pending |
++| Fri 27 night (02:30) | WP3 LIVE + WP2 importance decay dry run | 🔜 Pending |
++| Fri 27 morning | Review → WP2 LIVE if OK, build WP4 | 🔜 Pending |
++| Sat 28 night (02:30) | WP2 LIVE + WP4 pattern promotion dry run | 🔜 Pending |
++| Sat 28 morning | Review → WP4 flip LIVE | 🔜 Pending |
++| Sun 1 Mar (02:30) | 🎉 Full Phase 2 LIVE | 🎯 Target |
+ 
+ **Phase 2 work packages:**
+ - **WP0 Multi-hook** — 4-5 alternative search phrasings per archived item (30-50% recall improvement)
+
+commit 595cc47ea82a5609bdb4f6841ee7fc27b33b8824
+Author: Author 2 [4b5ea4]
+Date:   2026-02-25 06:57:13 +0000
+
+    Accelerate Phase 2 rollout schedule (morning review → immediate live)
+
+diff --git a/SKILL.md b/SKILL.md
+index df3ebc9..7dc88d0 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -262,9 +262,50 @@ research/
+     daily/               # JSON metrics per night
+ ```
+ 
+-### Phase 2 Preview
+-
+-Phase 2 adds a type classification system (7 types: fact, preference, goal, habit, event, rule, context) with per-type TTL decay. This allows smarter archiving: goals and rules are preserved much longer than event summaries. See `schemas/observation-format.md` for the full schema.
++### Phase 2+ Roadmap
++
++*Updated: 2026-02-25 — accelerated schedule, morning-review → immediate-live approach*
++
++**Key insight from research:** Agent capability to use retrieval tools matters more than the retrieval mechanism itself. Simple filesystem tools often beat fancy memory frameworks. This validates our markdown-based approach.
++
++**Accelerated rollout approach (as of 25 Feb):** Dry runs fire at 02:30. Gavin reviews in the morning. Approved packages go LIVE the same morning. Next package runs as dry run that same night. Full Phase 2 live by Saturday 28 Feb.
++
++| Phase | Focus | Status |
++|-------|-------|--------|
++| **Phase 1** | Archive & trim, semantic hooks | ✅ LIVE |
++| **Phase 2 — WP0** | Multi-hook generation (4-5 search phrasings per archive) | ✅ LIVE (25 Feb) |
++| **Phase 2 — WP0.5** | Confidence metadata (0.0-1.0 score + source attribution) | ✅ LIVE (25 Feb) |
++| **Phase 2 — WP3** | Chunking — compress related observations into single entries | 🔜 DRY RUN tonight (25 Feb) |
++| **Phase 2 — WP2** | Importance decay — Ebbinghaus curve per memory type | 🔜 DRY RUN Thu 26 Feb night |
++| **Phase 2 — WP4** | Pattern promotion pipeline — staging proposals for Gavin review | 🔜 DRY RUN Fri 27 Feb night |
++| **Full Phase 2** | All work packages live | 🎯 Target: Sat 28 Feb morning |
++| **Phase 3** | Contradiction detection, retrieval validation loop | Future |
++
++**Current rollout schedule:**
++
++| Night/Morning | What | Status |
++|---------------|------|--------|
++| Tue 24 night (02:30) | WP0 + WP0.5 dry run | ✅ DONE |
++| Wed 25 morning | Approved → WP0/WP0.5 LIVE | ✅ IN PROGRESS |
++| Wed 25 night (02:30) | WP3 chunking dry run | 🔜 Tonight |
++| Thu 26 morning | Review → WP3 LIVE if OK | 🔜 Pending |
++| Thu 26 night (02:30) | WP2 importance decay dry run | 🔜 Pending |
++| Fri 27 morning | Review → WP2 LIVE if OK | 🔜 Pending |
++| Fri 27 night (02:30) | WP4 pattern promotion dry run | 🔜 Pending |
++| Sat 28 morning | Review → Full Phase 2 LIVE | 🎯 Target |
++
++**Phase 2 work packages:**
++- **WP0 Multi-hook** — 4-5 alternative search phrasings per archived item (30-50% recall improvement)
++- **WP0.5 Confidence** — 0.0-1.0 score + source attribution (explicit/implicit/inference/weak/uncertain)
++- **WP3 Chunking** — compress 3+ related observations into a single entry with synthesised finding
++- **WP2 Importance decay** — 7 memory types (fact, preference, goal, habit, event, rule, context) with per-type TTL and daily decay
++- **WP4 Pattern promotion** — multi-day patterns → staged proposals in `memory/dream-staging/` for human approval
++
++**Phase 3 preview:**
++- **Contradiction detection** — NLI-based, flag conflicting facts
++- **Retrieval validation** — measure retrieval quality, not just archival accuracy
++
++See `research/dream-cycle-strategy.md` and `research/dream-cycle-phase2-scope.md` for full design docs.
+ 
+ Set `DREAM_PHASE=2` in your cron payload to enable Phase 2 behaviour.
+ 
+
+commit 501b5e673fe5125099db94fbc86bcc0c9840ab57
+Author: Author 2 [4b5ea4]
+Date:   2026-02-23 07:28:14 +0000
+
+    v1.1.0: Dream Cycle shipped — nightly memory consolidation
+
+diff --git a/SKILL.md b/SKILL.md
+index 43e409a..df3ebc9 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -191,6 +191,85 @@ The observer and reflector system prompts are in `prompts/`:
+ 
+ Edit these to match your agent's personality and priorities.
+ 
++---
++
++## Dream Cycle
++
++The Dream Cycle is an optional nightly agent that runs after hours to consolidate `observations.md`. It archives stale items and adds semantic hooks so nothing useful is actually lost. Context stays lean; everything remains findable.
++
++**Status: Phase 1 live.**
++
++### What It Does
++
++- Classifies every observation by impact (critical / high / medium / low / minimal) and age
++- Archives items that have passed their relevance threshold
++- Adds a semantic hook for each archived item (specific keywords + archive reference)
++- Validates the result; rolls back automatically if something goes wrong
++
++### Setup
++
++1. **Run setup** — setup.sh creates the required Dream Cycle directories automatically.
++
++2. **Add the nightly cron job:**
++   ```
++   # Dream Cycle — nightly at 3am
++   0 3 * * * OPENCLAW_WORKSPACE=~/your-workspace bash ~/your-workspace/skills/total-recall/scripts/dream-cycle.sh preflight
++   ```
++
++3. **Configure your cron agent** — use `prompts/dream-cycle-prompt.md` as the system prompt for the nightly agent. Models: Claude Sonnet for the Dreamer (analysis + decisions), Gemini Flash for the Observer (cheap, fast).
++
++4. **Dry run first** — set `READ_ONLY_MODE=true` in your cron agent payload for the first 2-3 nights. Check `memory/dream-logs/` after each run to verify what it would have archived.
++
++5. **Go live** — switch to `READ_ONLY_MODE=false` once satisfied.
++
++### Configuration
++
++| Variable | Default | Description |
++|----------|---------|-------------|
++| `DREAM_TOKEN_TARGET` | `8000` | Token target for observations.md after consolidation |
++| `DREAM_PHASE` | (unset = 1) | Feature phase: Phase 1 is live. Phase 2 adds type classification. |
++| `READ_ONLY_MODE` | `false` | Set `true` for dry-run analysis without writes |
++
++### Results (3 Nights)
++
++| Night | Mode | Before | After | Reduction | Archived |
++|-------|------|--------|-------|-----------|----------|
++| Night 1 | Dry run | 9,445 tokens | 8,309 tokens | 12% | 53 items |
++| Night 2 | Dry run | 16,900 tokens | 6,800 tokens | 60% | 248 items |
++| Night 3 | Live | 11,688 tokens | 2,930 tokens | 75% | 15 items, 0 false archives |
++
++Cost per run: ~$0.003.
++
++### Files
++
++| File | Description |
++|------|-------------|
++| `scripts/dream-cycle.sh` | Shell helper: preflight, archive, update-observations, write-log, write-metrics, validate, rollback |
++| `prompts/dream-cycle-prompt.md` | Agent prompt for the nightly Dream Cycle run |
++| `dream-cycle/README.md` | Dream Cycle quick reference |
++| `schemas/observation-format.md` | Extended observation format for Phase 2 type classification |
++
++### Directories Created
++
++```
++memory/
++  archive/
++    observations/        # Archived items (one .md file per night)
++  dream-logs/            # Nightly run reports
++  .dream-backups/        # Pre-run safety backups
++research/
++  dream-cycle-metrics/
++    daily/               # JSON metrics per night
++```
++
++### Phase 2 Preview
++
++Phase 2 adds a type classification system (7 types: fact, preference, goal, habit, event, rule, context) with per-type TTL decay. This allows smarter archiving: goals and rules are preserved much longer than event summaries. See `schemas/observation-format.md` for the full schema.
++
++Set `DREAM_PHASE=2` in your cron payload to enable Phase 2 behaviour.
++
++---
++
+ ## Inspired By
+ 
+ This system is inspired by how human memory works during sleep — the hippocampus (observer) captures experiences, and during sleep consolidation (reflector), important memories are strengthened while noise is discarded.
+
+commit 9285af7d9fec960f656d59c1a7328ced717b17ea
+Author: Author 1 [d7053e]
+Date:   2026-02-18 10:08:02 +0000
+
+    Total Recall v1.0.0 — Autonomous Agent Memory
+    
+    - Renamed from openclaw-memory to Total Recall
+    - Replaced all scripts with battle-tested, cross-platform versions
+    - Added _compat.sh for Linux + macOS portability (stat, date, md5)
+    - Added setup.sh (replaces install.sh) with platform-aware service install
+    - Added SKILL.md for ClawdHub packaging
+    - Fixed 10 blockers from code review:
+      * Cross-platform: stat -c, date -d, md5sum, find -mmin all portable now
+      * Data-loss: hash written AFTER successful append (not before)
+      * Locking: proper lock files with UID isolation and trap cleanup
+      * Reflector: atomic writes via temp file + mv
+      * Watcher: graceful handling of missing sessions.json
+      * Recovery: proper jq interpolation in fallback path
+      * Env loading: safe grep-filter instead of raw source
+      * Docs: honest about what setup.sh does vs doesn't do
+    - Passed 23 edge case tests (8 automated + 15 Opus audit)
+    - Added Dream Cycle placeholder for upcoming overnight self-improvement system
+    - Updated README with ClawdHub install, architecture diagram, article links
+    - Updated cron config template
+    
+    Co-authored-by: Author 2 [4b5ea4]
+
+diff --git a/SKILL.md b/SKILL.md
+new file mode 100644
+index 0000000..43e409a
+--- /dev/null
++++ b/SKILL.md
+@@ -0,0 +1,200 @@
++---
++name: total-recall
++description: "The only memory skill that watches on its own. No database. No vectors. No manual saves. Just an LLM observer that compresses your conversations into prioritised notes, consolidates when they grow, and recovers anything missed. Five layers of redundancy, zero maintenance. ~$0.10/month. While other memory skills ask you to remember to remember, this one just pays attention."
++metadata:
++  openclaw:
++    emoji: "🧠"
++    requires:
++      bins: ["jq", "curl"]
++    env:
++      - key: OPENROUTER_API_KEY
++        label: "OpenRouter API key (for LLM calls)"
++        required: true
++    config:
++      memorySearch:
++        description: "Enable memory search on observations.md for cross-session recall"
++---
++
++# Total Recall — Autonomous Agent Memory
++
++**The only memory skill that watches on its own.**
++
++No database. No vectors. No manual saves. Just an LLM observer that compresses your conversations into prioritised notes, consolidates when they grow, and recovers anything missed. Five layers of redundancy, zero maintenance. ~$0.10/month.
++
++While other memory skills ask you to remember to remember, this one just pays attention.
++
++## Architecture
++
++```
++Layer 1: Observer (cron, every 15-30 min)
++    ↓ compresses recent messages → observations.md
++Layer 2: Reflector (auto-triggered when observations > 8000 words)
++    ↓ consolidates, removes superseded info → 40-60% reduction
++Layer 3: Session Recovery (runs on every /new or /reset)
++    ↓ catches any session the Observer missed
++Layer 4: Reactive Watcher (inotify daemon, Linux only)
++    ↓ triggers Observer after 40+ new JSONL writes, 5-min cooldown
++Layer 5: Pre-compaction hook (memoryFlush)
++    ↓ emergency capture before OpenClaw compacts context
++```
++
++## What It Does
++
++- **Observer** reads recent session transcripts (JSONL), sends them to an LLM (Gemini Flash), and appends compressed observations to `observations.md` with priority levels (🔴 high, 🟡 medium, 🟢 low)
++- **Reflector** kicks in when observations grow too large, consolidating related items and dropping stale low-priority entries
++- **Session Recovery** runs at session start, checks if the previous session was captured, and does an emergency observation if not
++- **Reactive Watcher** watches the session directory with inotify so high-activity periods get captured faster than the cron interval
++- **Pre-compaction hook** fires when OpenClaw is about to compact context, ensuring nothing is lost
++
++## Quick Start
++
++### 1. Install the skill
++```bash
++clawdhub install total-recall
++```
++
++### 2. Set your OpenRouter API key
++Add to your `.env` or OpenClaw config:
++```bash
++OPENROUTER_API_KEY=sk-or-v1-xxxxx
++```
++
++### 3. Run the setup script
++```bash
++bash skills/total-recall/scripts/setup.sh
++```
++
++This will:
++- Create the memory directory structure (`memory/`, `logs/`, backups)
++- On Linux with inotify + systemd: install the reactive watcher service
++- Print cron job and agent configuration instructions for you to add manually
++
++### 4. Configure your agent to load observations
++
++Add to your agent's workspace context (e.g., `MEMORY.md` or system prompt):
++```
++At session startup, read `memory/observations.md` for cross-session context.
++```
++
++Or use OpenClaw's `memoryFlush.systemPrompt` to inject a startup instruction.
++
++## Platform Support
++
++| Platform | Observer + Reflector + Recovery | Reactive Watcher |
++|----------|-------------------------------|-----------------|
++| Linux (Debian/Ubuntu/etc.) | ✅ Full support | ✅ With inotify-tools |
++| macOS | ✅ Full support | ❌ Not available (cron-only) |
++
++All core scripts use portable bash — `stat`, `date`, and `md5` commands are handled cross-platform via `_compat.sh`.
++
++## Configuration
++
++All scripts read from environment variables with sensible defaults:
++
++| Variable | Default | Description |
++|----------|---------|-------------|
++| `OPENROUTER_API_KEY` | (required) | OpenRouter API key for LLM calls |
++| `MEMORY_DIR` | `$OPENCLAW_WORKSPACE/memory` | Where observations.md lives |
++| `SESSIONS_DIR` | `~/.openclaw/agents/main/sessions` | OpenClaw session transcripts |
++| `OBSERVER_MODEL` | `google/gemini-2.5-flash` | Primary model for compression |
++| `OBSERVER_FALLBACK_MODEL` | `google/gemini-2.0-flash-001` | Fallback if primary fails |
++| `OBSERVER_LOOKBACK_MIN` | `15` | Minutes to look back (daytime) |
++| `OBSERVER_MORNING_LOOKBACK_MIN` | `480` | Minutes to look back (before 8am) |
++| `OBSERVER_LINE_THRESHOLD` | `40` | Lines before reactive trigger (Linux) |
++| `OBSERVER_COOLDOWN_SECS` | `300` | Cooldown between reactive triggers (Linux) |
++| `REFLECTOR_WORD_THRESHOLD` | `8000` | Words before reflector runs |
++| `OPENCLAW_WORKSPACE` | `~/clawd` | Workspace root |
++
++## Files Created
++
++```
++memory/
++  observations.md          # The main observation log (loaded at startup)
++  observation-backups/     # Reflector backups (last 10 kept)
++  .observer-last-run       # Timestamp of last observer run
++  .observer-last-hash      # Dedup hash of last processed messages
++logs/
++  observer.log
++  reflector.log
++  session-recovery.log
++  observer-watcher.log
++```
++
++## Cron Jobs
++
++The setup script creates these OpenClaw cron jobs:
++
++| Job | Schedule | Description |
++|-----|----------|-------------|
++| `memory-observer` | Every 15 min | Compress recent conversation |
++| `memory-reflector` | Hourly | Consolidate if observations are large |
++
++## Reactive Watcher (Linux only)
++
++The reactive watcher uses `inotifywait` to detect session activity and trigger the observer faster than cron alone. It requires Linux with `inotify-tools` installed.
++
++On macOS, the watcher is not available — the 15-minute cron provides full coverage.
++
++```bash
++# Install inotify-tools (Debian/Ubuntu)
++sudo apt install inotify-tools
++
++# Check watcher status
++systemctl --user status total-recall-watcher
++
++# View logs
++journalctl --user -u total-recall-watcher -f
++```
++
++## Cost
++
++Using Gemini 2.5 Flash via OpenRouter:
++- ~$0.05-0.15/month for typical usage (observer + reflector)
++- ~15-30 cron runs/day, each processing a few hundred tokens
++
++## How It Works (Technical)
++
++### Observer
++1. Finds recently modified session JSONL files
++2. Filters out subagent/cron sessions
++3. Extracts user + assistant messages from the lookback window
++4. Deduplicates using MD5 hash comparison
++5. Sends to LLM with the observer prompt (priority-based compression)
++6. Appends result to `observations.md`
++7. If observations > word threshold, triggers reflector
++
++### Reflector
++1. Backs up current observations
++2. Sends entire log to LLM with consolidation instructions
++3. Validates output is shorter than input (sanity check)
++4. Replaces observations with consolidated version
++5. Cleans old backups (keeps last 10)
++
++### Session Recovery
++1. Runs at every `/new` or `/reset`
++2. Hashes recent lines of the last session file
++3. Compares against stored hash from last observer run
++4. If mismatch: runs observer in recovery mode (4-hour lookback)
++5. Fallback: raw message extraction if observer fails
++
++### Reactive Watcher
++1. Uses `inotifywait` to monitor session directory
++2. Counts JSONL writes to main session files only
++3. After 40+ lines: triggers observer (with 5-min cooldown)
++4. Resets counter when cron/external observer runs detected
++
++## Customizing the Prompts
++
++The observer and reflector system prompts are in `prompts/`:
++- `prompts/observer-system.txt` — controls how conversations are compressed
++- `prompts/reflector-system.txt` — controls how observations are consolidated
++
++Edit these to match your agent's personality and priorities.
++
++## Inspired By
++
++This system is inspired by how human memory works during sleep — the hippocampus (observer) captures experiences, and during sleep consolidation (reflector), important memories are strengthened while noise is discarded.
++
++Read more: [Your AI Has an Attention Problem](https://gavlahh.substack.com/p/your-ai-has-an-attention-problem)
++
++*"Get your ass to Mars." — Well, get your agent's memory to work.*

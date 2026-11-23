@@ -1,0 +1,181 @@
+commit 009b3fc4ed4935e6087471db1d7e1188bd925a91
+Author: Author 1 [56b0ff]
+Date:   2026-08-13 18:40:10 +0200
+
+    fix: bump packages + qoq skill compress command
+
+diff --git a/packages/eslint-v9-ts/CLAUDE.md b/packages/eslint-v9-ts/CLAUDE.md
+index 986960f..697cff9 100644
+--- a/packages/eslint-v9-ts/CLAUDE.md
++++ b/packages/eslint-v9-ts/CLAUDE.md
+@@ -1,17 +1,12 @@
+ # CLAUDE.md
+ 
+-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+-
+-Consumer-facing context (exports, naming conventions, added plugins) lives in `AGENTS.md` — shipped with the npm package at `node_modules/@ladamczyk/qoq-eslint-v9-ts/AGENTS.md`.
++Consumer-facing context (exports, naming conventions, added plugins) lives in `AGENTS.md`.
+ 
+ ## Commands
+ 
+ ```bash
+-# Build (Rolldown → ./lib CJS+ESM + ./bin inspector)
+-npm run build
+-
+-# Run tests
+-npm test
++npm run build # Rolldown → ./lib CJS+ESM + ./bin inspector
++npm test      # from the repo root — no per-package test script
+ ```
+ 
+ ## Internal architecture
+
+commit ba811dfb0c342fe1861fd2666d01db15c578fc16
+Author: Author 1 [56b0ff]
+Date:   2026-08-12 21:32:20 +0200
+
+    docs: describe layer composition in the twelve package CLAUDE.md files (plan 5.3)
+    
+    Eight still described the objectMergeRight three-way merge; the four migrated in
+    0b27242 still mentioned the pre-merged objects Milestone 4 deleted. Each
+    Internal architecture section now describes the package's own delta layer plus
+    the configs.* chain, with the layer order taken from that package's
+    src/index.spec.ts composition-order assertions.
+    
+    Each records the constraint a future editor most needs: compose from delta
+    layers, never from another package's configs.*, because defineConfig doesn't
+    dedupe diamond extends.
+    
+    References to the twelve deleted src/configs.spec.ts files are gone.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_016jGEQPGPJDsZ7WrqabZdZh
+
+diff --git a/packages/eslint-v9-ts/CLAUDE.md b/packages/eslint-v9-ts/CLAUDE.md
+index 157ff4f..3cc9685 100644
+--- a/packages/eslint-v9-ts/CLAUDE.md
++++ b/packages/eslint-v9-ts/CLAUDE.md
+@@ -16,4 +16,4 @@ npm test
+ 
+ ## Internal architecture
+ 
+-`src/index.ts` defines the package's deltas as flat-config layers (`tsLayer`, `testLayer`, `strictLayer`) and derives both export shapes from them: the legacy pre-merged objects (`baseConfig`/`testConfig`/`strictConfig`, built with `objectMergeRight` over the JS base config, plugins spread separately because ESLint flat config requires plugins at the top level) and the `configs.*` `defineConfig` arrays, which let ESLint's own cascade do the merging. `src/configs.spec.ts` asserts both shapes resolve to the same effective config via `calculateConfigForFile`. `testConfig` is a shallow relaxation of `baseConfig` that disables the most disruptive TypeScript unsafe rules for test files.
++`src/index.ts` defines the package's deltas as flat-config layers (`tsLayer` — TypeScript parser, `@typescript-eslint` rule sets, import-x TS adjustments, naming conventions; `testLayer` — test-file relaxations of `tsLayer`'s unsafe-type rules; `strictLayer` — opt-in strictness rules from typescript-eslint's `strict` family) and exports `configs.base` / `configs.test` / `configs.strict`, the `defineConfig` array forms (JS base → `tsLayer` [→ `testLayer` | `strictLayer`]), merged per file by ESLint's own cascade instead of being pre-merged.
+
+commit dc0ee3123dc8e3eef5d5c10e5f73c9ca44b3ea12
+Author: Author 1 [56b0ff]
+Date:   2026-08-05 20:48:01 +0200
+
+    feat: move to rolldown + bump
+
+diff --git a/packages/eslint-v9-ts/CLAUDE.md b/packages/eslint-v9-ts/CLAUDE.md
+index 7b625c8..986960f 100644
+--- a/packages/eslint-v9-ts/CLAUDE.md
++++ b/packages/eslint-v9-ts/CLAUDE.md
+@@ -7,7 +7,7 @@ Consumer-facing context (exports, naming conventions, added plugins) lives in `A
+ ## Commands
+ 
+ ```bash
+-# Build (Rollup → ./lib CJS+ESM + ./bin inspector)
++# Build (Rolldown → ./lib CJS+ESM + ./bin inspector)
+ npm run build
+ 
+ # Run tests
+
+commit 0b2724227d148ab6f7672dbdcc6bf6edffd3c5dd
+Author: Author 1 [56b0ff]
+Date:   2026-07-14 08:54:44 +0200
+
+    feat: draft defineConfig layer composition for the js/ts/vitest eslint chain
+    
+    Proof of concept for migrating the eslint-v9-* packages from
+    objectMergeRight pre-merging to ESLint's native defineConfig/extends
+    composition (https://eslint.org/blog/2025/03/flat-config-extends-define-config-global-ignores/),
+    scoped to the js -> js-vitest -> ts -> ts-vitest chain.
+    
+    - each package now defines its delta as an exported flat-config layer
+      (vitestLayer, tsLayer, testLayer, strictLayer, tsVitestLayer) and adds
+      a `configs.*` defineConfig array composed linearly from those layers,
+      letting ESLint's per-file cascade do the merging
+    - legacy exports (baseConfig/testConfig/strictConfig) are unchanged in
+      behavior and now derived from the same layers, so both shapes share
+      one source of truth
+    - composed chains are built from delta layers only, never from two
+      pre-merged configs — extending two composed configs would re-apply the
+      JS base mid-chain and clobber the vitest layer's rule restorations
+      (verified: defineConfig does not dedupe diamond extends)
+    - the ts-vitest re-restoration hack is unnecessary in the composed form:
+      the ts layers are true deltas that never carry the JS base's disabled
+      test rules
+    - configs.spec.ts in each package asserts via calculateConfigForFile
+      that the composed array resolves to the same effective config as the
+      legacy merged object (disabled rules compared on severity only, since
+      the cascade retains earlier options on severity-only overrides where
+      objectMergeRight replaced the tuple)
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/packages/eslint-v9-ts/CLAUDE.md b/packages/eslint-v9-ts/CLAUDE.md
+index 7b625c8..0501b01 100644
+--- a/packages/eslint-v9-ts/CLAUDE.md
++++ b/packages/eslint-v9-ts/CLAUDE.md
+@@ -16,4 +16,4 @@ npm test
+ 
+ ## Internal architecture
+ 
+-`src/index.ts` exports `baseConfig` and `testConfig`. Both are built with `objectMergeRight` over the JS base config. The plugins object is constructed separately (spread pattern) because ESLint flat config requires plugins at the top level, not nested inside merges. `testConfig` is a shallow relaxation of `baseConfig` that disables the four most disruptive TypeScript unsafe rules for test files.
++`src/index.ts` defines the package's deltas as flat-config layers (`tsLayer`, `testLayer`, `strictLayer`) and derives both export shapes from them: the legacy pre-merged objects (`baseConfig`/`testConfig`/`strictConfig`, built with `objectMergeRight` over the JS base config, plugins spread separately because ESLint flat config requires plugins at the top level) and the `configs.*` `defineConfig` arrays, which let ESLint's own cascade do the merging. `src/configs.spec.ts` asserts both shapes resolve to the same effective config via `calculateConfigForFile`. `testConfig` is a shallow relaxation of `baseConfig` that disables the most disruptive TypeScript unsafe rules for test files.
+
+commit 209e2bdfb8d9cdd97e5177f9b839627f568a0058
+Author: Author 1 [56b0ff]
+Date:   2026-06-02 14:48:35 +0200
+
+    feat: moved package repository
+    
+    BREAKING CHANGE: changed templates names
+
+diff --git a/packages/eslint-v9-ts/CLAUDE.md b/packages/eslint-v9-ts/CLAUDE.md
+index 33b4ba1..7b625c8 100644
+--- a/packages/eslint-v9-ts/CLAUDE.md
++++ b/packages/eslint-v9-ts/CLAUDE.md
+@@ -2,7 +2,7 @@
+ 
+ This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+ 
+-Consumer-facing context (exports, naming conventions, added plugins) lives in `AGENTS.md` — shipped with the npm package at `node_modules/@saashub/qoq-eslint-v9-ts/AGENTS.md`.
++Consumer-facing context (exports, naming conventions, added plugins) lives in `AGENTS.md` — shipped with the npm package at `node_modules/@ladamczyk/qoq-eslint-v9-ts/AGENTS.md`.
+ 
+ ## Commands
+ 
+
+commit 1c205b5413aa7ca195b66be64f400e4e1a07f757
+Author: Author 1 [56b0ff]
+Date:   2026-05-21 15:14:08 +0200
+
+    chore: packages bump + context
+
+diff --git a/packages/eslint-v9-ts/CLAUDE.md b/packages/eslint-v9-ts/CLAUDE.md
+new file mode 100644
+index 0000000..33b4ba1
+--- /dev/null
++++ b/packages/eslint-v9-ts/CLAUDE.md
+@@ -0,0 +1,19 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++Consumer-facing context (exports, naming conventions, added plugins) lives in `AGENTS.md` — shipped with the npm package at `node_modules/@saashub/qoq-eslint-v9-ts/AGENTS.md`.
++
++## Commands
++
++```bash
++# Build (Rollup → ./lib CJS+ESM + ./bin inspector)
++npm run build
++
++# Run tests
++npm test
++```
++
++## Internal architecture
++
++`src/index.ts` exports `baseConfig` and `testConfig`. Both are built with `objectMergeRight` over the JS base config. The plugins object is constructed separately (spread pattern) because ESLint flat config requires plugins at the top level, not nested inside merges. `testConfig` is a shallow relaxation of `baseConfig` that disables the four most disruptive TypeScript unsafe rules for test files.

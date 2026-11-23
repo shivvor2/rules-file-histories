@@ -1,0 +1,545 @@
+commit 54250afaaa28726f8d523c0f8243780ff5eadacb
+Author: Author 1 [8e6fec]
+Date:   2026-07-28 19:01:43 -0400
+
+    Remove the components primitive
+    
+    Components (id-linked sub-entities like a LEGO set's minifigs or a
+    Power Rangers Megazord's individual Zords) added a second parent-child
+    relationship alongside ordinary collection membership, without earning
+    its keep — every real use collapses into a plain summary attribute.
+    
+    - Delete docs/primitives/COMPONENT.md and every cross-reference in
+      CLAUDE.md/README docs, schemas/item.schema.json's `components` field,
+      and the validator's componentRefs bookkeeping and `_`-prefixed bucket
+      exemption.
+    - Drop collections-mcp's list_components/upsert_component tools and
+      componentBuckets indexing.
+    - Migrate the two real users of the old primitive: Power Rangers'
+      five `_zords` buckets become `attributes.zordComponents` name lists
+      on each Megazord; LEGO's `star-wars/_minifigs` bucket is dropped in
+      favor of the already-existing `attributes.minifigCount` summary.
+    
+    Validator: 27,484 entities, 0 errors. MCP smoke test passes.
+
+diff --git a/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md b/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md
+index 4740f9e8..1b1b4434 100644
+--- a/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md
++++ b/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md
+@@ -11,14 +11,14 @@ mighty-morphin/
+   _collection.yaml
+   figures/      # poseable Rangers, villains, dolls, talking figures, mini blind-assortment figures
+   zords/        # Megazords, Thunderzords, Dragonzord, Titanus, Tor, Falconzord, Serpentera, ...
+-  _zords/       # individual Dinozords/Thunderzords/Shogunzords/Ninjazords bundled inside a zords/ Megazord
+   vehicles/     # Battle Bikes, Thunder Bikes, Shark Cycles
+   weapons/      # Power Morpher, Dragon Dagger, Power Cannon, Saba, Power Blaster
+   playsets/     # Power Dome, Micro Morphin Playsets, Girls Carrying Case Playset
+ ```
+ 
+-See [`../CLAUDE.md`](../CLAUDE.md), "Zords as components," for the `_zords/`
+-bucket convention.
++See [`../CLAUDE.md`](../CLAUDE.md), "Zords a Megazord combines from," for
++how a Megazord's individually-named, never-sold-separately Dinozords/
++Thunderzords/Shogunzords/Ninjazords are recorded.
+ 
+ Five type-based subdirectories, flat within each — matching an item's `type`
+ (`figure`/`zord`/`vehicle`/`weapon`/`playset`) to its directory. Unlike
+@@ -116,5 +116,5 @@ are both "Power Pack" boxes that visually bundle two toy windows, and by
+ name plausibly bundle two already-catalogued Special Size Zords each (2305:
+ White Tigerzord + Falconzord; 2308: Thunder Megazord + Tor) — but no source
+ turned up so far explicitly captions box contents by name for either, so
+-neither has a `components` field yet. Add one only once a clearer box-back
+-photo or instruction sheet confirms the exact contents.
++neither has an `attributes.zordComponents` list yet. Add one only once a
++clearer box-back photo or instruction sheet confirms the exact contents.
+
+commit 3ed1b1709dd182d3be25732ea1f436abfbecb016
+Author: Author 1 [8e6fec]
+Date:   2026-07-27 19:47:05 -0400
+
+    Fix broken schema validation, add collection-level attributes, rename schema files for clarity
+    
+    - schemas/{item,collection,tag}.schema.json were missing `type` (all
+      three) and `components` (item) as declared properties, so the
+      additionalProperties:false added in a prior commit rejected every
+      entity in the repo (27,277 validation errors). Added the missing
+      properties.
+    - Gave collections an attributes extension point mirroring items':
+      schemas/collection.schema.json now has `attributes`, validated by a
+      new per-directory collection-attributes.schema.json (mirrors
+      item-attributes.schema.json's resolution/merge logic in validate.mjs).
+      Used it to move trading-card sets' total_cards out of the top-level
+      envelope and into attributes.total_cards across all 143 affected
+      _collection.yaml files.
+    - Renamed every per-category schema.json to item-attributes.schema.json
+      and _collection.schema.json to collection-attributes.schema.json, so
+      neither near-collides with the global schemas/{item,collection}.schema.json
+      envelope files. Updated every reference across validate.mjs, the
+      collections-mcp tools (including the schemaChain the audit-fix cron's
+      get_collection_context relies on), the json-schema skill and its
+      schema-scope.mjs tool, and every CLAUDE.md/README that names these files.
+    
+    Validator passes clean (27,119 entities), and the collections-mcp smoke
+    test passes against the renamed files.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01HppxgjpJ13fhKgcJKhpgDc
+
+diff --git a/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md b/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md
+index ebcde598..4740f9e8 100644
+--- a/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md
++++ b/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md
+@@ -26,7 +26,7 @@ Nendoroid's single continuous catalog, Bandai's numbering here isn't
+ type-segregated (a figure and a Zord can have adjacent numbers), so the
+ subdirectory is an editorial grouping for browsability, not a reflection of
+ a printed catalog section. Attributes/schema are shared with the rest of the
+-`power-rangers/` brand — this line has no `../../../../../schema.json` of its own.
++`power-rangers/` brand — this line has no `../../../../../item-attributes.schema.json` of its own.
+ 
+ ## Source
+ 
+
+commit d8d3f3fc47faa2297a0ad0ec190e23c3bbc22827
+Author: Author 1 [8e6fec]
+Date:   2026-07-27 18:43:50 -0400
+
+    Rework the schema templating system: envelope schemas, merge inheritance, and a full pass over trading-card templates
+    
+    Core schema system:
+    - Split the entity envelope into schemas/item.schema.json, collection.schema.json,
+      and tag.schema.json (id/name/date/description/image/tags), replacing the old
+      ad hoc top-level schema.json. Flattened item.schema.json to a single
+      self-contained file (self-$ref for variants) rather than composing from a
+      shared base.
+    - Added a variants concept to item.schema.json: nested full item-shaped
+      sub-entities, full field inheritance by omission, capped at one level.
+    - Changed per-category attribute schema.json resolution from replace to merge:
+      a directory's own schema.json now layers onto (not overwrites) what it
+      inherited, with enum properties (including array-of-enum) unioning rather
+      than replacing. This is what lets a family/category recommend an attribute
+      or value without every subcollection re-declaring it.
+    - Renamed every template.schema.json to schema.json repo-wide (34 files) to
+      match; removed the blanket "every directory needs a schema.json" validator
+      gate in favor of only requiring one where a file actually sets `attributes`.
+    - Flattened `image.source_url` to a plain `image` URL string across the whole
+      catalog (~23,000 files) and the schema/tooling that reads it.
+    - validate.mjs, collections-mcp (repo.mjs/server.mjs/cli.mjs), and the
+      json-schema skill (+ its schema-scope.mjs tool) updated to match throughout.
+    
+    Pokémon TCG (collections/trading-cards/pokemon-tcg/):
+    - number: replaced a single catch-all regex with per-directory overrides
+      derived from the real per-card data (era prefixes, Unown alphabet, spelled-
+      out promo numbers, etc.), then simplified back to a plain pattern once no
+      longer needed for that purpose.
+    - rarity/type: split into precise per-series/per-expansion values, verified
+      against the Pokémon TCG API across all 174 sets, then consolidated back to
+      one shared top-level vocabulary per collection-root filterability.
+    - illustrator/rarity: dropped from `required` (real, permanent coverage gaps,
+      not sourcing failures) — illustrator gap tracked in #281.
+    - Added an `ongoing` property to collection.schema.json and set it across
+      every Pokémon TCG series/expansion.
+    
+    Magic: The Gathering: dropped `mana_cost`, tightened `card_type` to a primary-
+    type enum (stripped subtype detail), simplified `number`.
+    
+    Yu-Gi-Oh!: scoped Legend of Blue-Eyes White Dragon down to a single maintained
+    printing (Worldwide English) — removed the other three regional printings
+    (recoverable from history), flattened the now-single printing directly under
+    the set, and reversed the "every set gets a printing subdirectory" default.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_019NvvDykSx1qhkJGWMKuv9S
+
+diff --git a/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md b/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md
+index b56bf661..ebcde598 100644
+--- a/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md
++++ b/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md
+@@ -26,7 +26,7 @@ Nendoroid's single continuous catalog, Bandai's numbering here isn't
+ type-segregated (a figure and a Zord can have adjacent numbers), so the
+ subdirectory is an editorial grouping for browsability, not a reflection of
+ a printed catalog section. Attributes/schema are shared with the rest of the
+-`power-rangers/` brand — this line has no `template.schema.json` of its own.
++`power-rangers/` brand — this line has no `../../../../../schema.json` of its own.
+ 
+ ## Source
+ 
+@@ -37,7 +37,7 @@ every item, including unreleased/solicited-only prototypes. It's the
+ authoritative source available for this line in the absence of a still-
+ active Bandai storefront (this line has been discontinued for decades). Its
+ image URLs (`grnrngr.com/toys/pictures/bandai/<code>.jpg`) are fine to use
+-for `image.source_url` — a fan/reference-site photo is an acceptable
++for `image` — a fan/reference-site photo is an acceptable
+ fallback when no manufacturer-hosted image exists (see root
+ `collections/CLAUDE.md` image guidance).
+ 
+
+commit b36015d51383a7ce812767644b818bc7c4f69496
+Author: Author 1 [8e6fec]
+Date:   2026-07-26 20:08:09 -0400
+
+    Consolidate figures/ and model-kits/ into figures-and-models/
+    
+    model-kits/ held five items — one LEGO set plus its four minifig
+    components — against figures/'s 2,103, and gunpla/ was six empty grade
+    directories. figures/ is brand-first, and Gunpla is a Bandai line, so it
+    slots in at bandai/gunpla/ beside gashapon/ with no new concept. LEGO is
+    its own customer-facing brand and sits at the top level.
+    
+    The merge deletes a reciprocal boundary rule: each family carried a
+    paragraph pointing at the other about where a kit-like vehicle released
+    inside a figure line belongs. That text existed only to patch the split.
+    Its replacement is stated directly — assembly is a property of the line,
+    recorded where it affects identification (grades, scales, set numbering),
+    not a reason to file a line elsewhere. Curating a line whole, without
+    slicing it by object type, is unchanged and still load-bearing.
+    
+    This un-parks LEGO rather than re-parking it. Its own CLAUDE.md said it did
+    not belong under model-kits/ — a reusable brick system is not a single-use
+    kit — and expected an eventual move to construction-toys/. The merged
+    family covers construction sets outright, so that passage becomes a
+    positive statement of where it lives.
+    
+    That also settles LEGO Collectible Minifigures, previously undecided
+    because a blind-bag figure series looked more like a figures/ line than a
+    building set. With one family the tension is gone and the ordinary
+    brand-first rule applies: lego/minifigures/.
+    
+    Bandai's umbrella docs widen to admit kit lines, and record that Bandai
+    Spirits' Hobby Division makes Gunpla but gets no directory tier of its own,
+    per the cut-at-the-customer-facing-brand rule.
+    
+    Gunpla gained a directory level, so its two relative links are repointed;
+    the figures/ move was depth-neutral.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/collections/figures/bandai/power-rangers/mighty-morphin/CLAUDE.md b/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md
+similarity index 97%
+rename from collections/figures/bandai/power-rangers/mighty-morphin/CLAUDE.md
+rename to collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md
+index f5c0bd43..b56bf661 100644
+--- a/collections/figures/bandai/power-rangers/mighty-morphin/CLAUDE.md
++++ b/collections/figures-and-models/bandai/power-rangers/mighty-morphin/CLAUDE.md
+@@ -103,8 +103,8 @@ those three (`2528` Hornitor, `2529` Scorpitan) are also cross-listed under
+ `2521` "New Deluxe Evil Space Aliens" with "Deluxe"-prefixed names. These
+ look like the same physical releases indexed under two category headers on
+ the source site, not distinct products — filed once each here, under
+-`2521`'s "Deluxe" naming (`figures/2528-deluxe-hornitor.yaml`,
+-`figures/2529-deluxe-scorpitan.yaml`), with `2527` Ivan Ooze filed
++`2521`'s "Deluxe" naming (`figures-and-models/2528-deluxe-hornitor.yaml`,
++`figures-and-models/2529-deluxe-scorpitan.yaml`), with `2527` Ivan Ooze filed
+ separately under its own "8″ Evil Space Aliens" category since it doesn't
+ share this overlap. Revisit if a more authoritative source clarifies
+ otherwise.
+
+commit 97de7e3759072c8a79e59c0d5ce6347f3fbb2cdc
+Author: Author 1 [8e6fec]
+Date:   2026-07-20 18:21:53 -0400
+
+    Rename collectible-figures -> figures; scope = whole toy line
+    
+    Two coupled changes to what was collectible-figures/:
+    
+    1. Scope rule. Membership is defined by the product line, not the object
+       category. If an item shipped as part of a franchise's figure line, it's in
+       — figures, creatures, mecha, vehicles, playsets, and role-play pieces
+       (weapons, morphers) alike, including companion vehicles or scale-model-style
+       builds that would otherwise look like a model-kits/ concern. We stop
+       excluding by object type. Out: separate non-figure merch lines
+       (apparel/stationery/homeware/food), standalone plush lines (their own
+       family), and one-off items with no product line. Drops the "figures-only +
+       inseparable-line exception" framing — Power Rangers is no longer an
+       exception, just the default.
+    
+    2. Rename. collectible-figures/ -> figures/ (a sibling of plush/, model-kits/).
+       The scope note, not the name, carries the breadth: "figures" is the honest
+       anchor for the contents; companion vehicles/playsets/role-play ride along by
+       product-line membership. Family _collection.yaml Collectible Figures ->
+       Figures. (Not `toys/`: that reads as the parent of plush/ and model-kits/,
+       not their peer.)
+    
+    Rewrote the family CLAUDE.md, the Power Rangers docs (drop the exception), the
+    Bluey docs (vehicles/playsets in scope), and added a figures<->model-kits
+    boundary note both directions. Updated every cross-reference. Left Bandai's
+    real "Collectible Figures" assortment name (attributes.category on PR items)
+    and grnrngr.com/toys/ image URLs untouched.
+    
+    No item data changed. Validator: 26,399 entities pass; 115 doc links resolve.
+
+diff --git a/collections/collectible-figures/bandai/power-rangers/mighty-morphin/CLAUDE.md b/collections/figures/bandai/power-rangers/mighty-morphin/CLAUDE.md
+similarity index 100%
+rename from collections/collectible-figures/bandai/power-rangers/mighty-morphin/CLAUDE.md
+rename to collections/figures/bandai/power-rangers/mighty-morphin/CLAUDE.md
+
+commit cef336ae7ed29412c194b9354c34ae362b75dd7b
+Author: Author 1 [8e6fec]
+Date:   2026-07-20 17:18:12 -0400
+
+    Restructure collectible-figures to manufacturer/brand-first
+    
+    Establishes one consistent rule for the collectible-figures/ tree: a
+    top-level directory is the customer-facing brand that sells the line, with
+    product lines nested beneath it; franchise/IP is carried by tags/franchises/,
+    never a top-level directory axis. Codified in collectible-figures/CLAUDE.md.
+    
+    Moves, applying the rule to existing lines:
+    - nendoroids/            -> good-smile/nendoroid/
+    - funko-pop/             -> funko/pop/
+    - gashapon/              -> bandai/gashapon/
+    - power-rangers/         -> bandai/power-rangers/  (Bandai-era toys; Hasbro's
+                               Lightning Collection will land at hasbro/power-rangers/,
+                               reunified by a power-rangers franchise tag once it exists)
+    
+    Adds good-smile/, bandai/, funko/ umbrella records + CLAUDE.md. Rewrites the
+    Power Rangers line docs to be Bandai-specific (manufacturer no longer "varies
+    by era" within the directory). No franchise tags added yet: while a franchise
+    sits under a single manufacturer directory, that directory already expresses
+    it — the tag earns its place only once the franchise spans two manufacturers.
+    
+    Fixes every cross-reference to the moved paths (8 external link sites across
+    collections/CLAUDE.md, pop-mart, moose-toys/bluey, model-kits/lego,
+    plush/squishmallows, plus internal links in each moved subtree).
+    
+    Stacked on the moose-toys/bluey branch (#128) so the tree stays internally
+    consistent; retarget to main once #128 merges.
+    
+    Validator: 26,399 entities pass. All 111 relative doc links resolve.
+
+diff --git a/collections/collectible-figures/power-rangers/mighty-morphin/CLAUDE.md b/collections/collectible-figures/bandai/power-rangers/mighty-morphin/CLAUDE.md
+similarity index 98%
+rename from collections/collectible-figures/power-rangers/mighty-morphin/CLAUDE.md
+rename to collections/collectible-figures/bandai/power-rangers/mighty-morphin/CLAUDE.md
+index 99998255..f5c0bd43 100644
+--- a/collections/collectible-figures/power-rangers/mighty-morphin/CLAUDE.md
++++ b/collections/collectible-figures/bandai/power-rangers/mighty-morphin/CLAUDE.md
+@@ -48,7 +48,7 @@ Items are identified by Bandai's own catalog/assortment number, e.g. `2200`.
+ one number to an entire blind-packed assortment (e.g. `2200` covers all
+ five original Rangers; `2300` covers 12 different mini figures). Treat a
+ shared number the same way Funko Pop's shared numbers are treated (see
+-[`../funko-pop/CLAUDE.md`](../funko-pop/CLAUDE.md)): file each
++[`../../../funko/pop/CLAUDE.md`](../../../funko/pop/CLAUDE.md)): file each
+ character/release as its own entity sharing that number, disambiguated by a
+ name/variant slug in the filename — don't invent a fake per-character
+ number that Bandai never printed.
+
+commit 27757b4ef2a0b4c55314da19748d831698f7cc57
+Author: Author 1 [8e6fec]
+Date:   2026-07-19 20:25:25 -0400
+
+    Add _zords component buckets for bundled Megazord pieces across 4 PR eras (#103)
+    
+    Some Megazords are physically molded from multiple individually-named
+    Zords packaged in one box that Bandai never sold separately (e.g. the
+    original Megazord's 5 Dinozords). These are catalogued as components in
+    a new _zords/ bucket per era, referenced from the parent Megazord's
+    components field, following the components pattern established for LEGO
+    minifigures (#99/#100).
+    
+    - mighty-morphin: Dinozords, Thunderzords, Shogunzords, Ninjazords (19)
+    - zeo: Zeo Zords I-V, Super Zeo Zords I-V (10)
+    - turbo: Turbozords, Rescue Zords (10)
+    - in-space: Astro Shuttle, Mega V1-V5 (6)
+    
+    Wired up across 14 parent Megazord items; a few ambiguous cases
+    (Special Size Power Packs, Astro Delta Megazord) documented as known
+    gaps rather than guessed at.
+    
+    Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/collections/collectible-figures/power-rangers/mighty-morphin/CLAUDE.md b/collections/collectible-figures/power-rangers/mighty-morphin/CLAUDE.md
+index 7f288dab..99998255 100644
+--- a/collections/collectible-figures/power-rangers/mighty-morphin/CLAUDE.md
++++ b/collections/collectible-figures/power-rangers/mighty-morphin/CLAUDE.md
+@@ -11,11 +11,15 @@ mighty-morphin/
+   _collection.yaml
+   figures/      # poseable Rangers, villains, dolls, talking figures, mini blind-assortment figures
+   zords/        # Megazords, Thunderzords, Dragonzord, Titanus, Tor, Falconzord, Serpentera, ...
++  _zords/       # individual Dinozords/Thunderzords/Shogunzords/Ninjazords bundled inside a zords/ Megazord
+   vehicles/     # Battle Bikes, Thunder Bikes, Shark Cycles
+   weapons/      # Power Morpher, Dragon Dagger, Power Cannon, Saba, Power Blaster
+   playsets/     # Power Dome, Micro Morphin Playsets, Girls Carrying Case Playset
+ ```
+ 
++See [`../CLAUDE.md`](../CLAUDE.md), "Zords as components," for the `_zords/`
++bucket convention.
++
+ Five type-based subdirectories, flat within each — matching an item's `type`
+ (`figure`/`zord`/`vehicle`/`weapon`/`playset`) to its directory. Unlike
+ Nendoroid's single continuous catalog, Bandai's numbering here isn't
+@@ -104,3 +108,13 @@ the source site, not distinct products — filed once each here, under
+ separately under its own "8″ Evil Space Aliens" category since it doesn't
+ share this overlap. Revisit if a more authoritative source clarifies
+ otherwise.
++
++## Known gap: two Toys "R" Us "Special Size Power Pack" box contents unconfirmed
++
++`2305-special-size-mega-tigerzord.yaml` and `2308-special-size-thunder-megazord.yaml`
++are both "Power Pack" boxes that visually bundle two toy windows, and by
++name plausibly bundle two already-catalogued Special Size Zords each (2305:
++White Tigerzord + Falconzord; 2308: Thunder Megazord + Tor) — but no source
++turned up so far explicitly captions box contents by name for either, so
++neither has a `components` field yet. Add one only once a clearer box-back
++photo or instruction sheet confirms the exact contents.
+
+commit e7998b6dc8a752c8dc774711dc5db7bb48b65759
+Author: Author 1 [8e6fec]
+Date:   2026-07-18 13:19:22 -0400
+
+    Add Power Rangers product line, populate Mighty Morphin, Zeo, Turbo, and In Space toy lines (#67)
+    
+    * Add Power Rangers product line, populate original Mighty Morphin toy line
+    
+    Bandai America's 1993-1996 MMPR line (211 items: figures, zords, vehicles,
+    weapons, playsets), sourced from grnrngr.com. Documents an exception in
+    collectible-figures/CLAUDE.md for toy lines where figures are inseparable
+    from their companion vehicles/zords/playsets.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+    
+    * Add Power Rangers Zeo toy line
+    
+    Bandai America's 1996 Zeo line (64 items: figures, zords, vehicles,
+    weapons, playsets), sourced from grnrngr.com, alongside the original
+    Mighty Morphin line. Documents two Zeo-specific patterns in its CLAUDE.md:
+    reused Mighty Morphin catalog numbers for repackaged tooling, and
+    pervasive assortment-header/item-number mismatches.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+    
+    * Add Power Rangers Turbo toy line
+    
+    Bandai America's 1997 Turbo line (71 items: figures, zords, vehicles,
+    weapons, playsets), sourced from grnrngr.com. Documents that Turbo has no
+    Movie Edition variants (unlike Mighty Morphin) and rarely reuses a catalog
+    number across characters (unlike Mighty Morphin/Zeo). Excludes a trading
+    card set (out of category scope) and two unreleased villain figures with
+    unconfirmed catalog numbers.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+    
+    * Add Power Rangers In Space toy line
+    
+    Bandai America's 1998 In Space line (77 items: figures, zords, vehicles,
+    weapons, playsets), sourced from grnrngr.com. Excludes two literal
+    carryover relistings from Turbo (identical UPC, not new tooling), a
+    trading card set, and unreleased items. Includes the 1999 "Heroes Of
+    Space" NASA tie-in sub-line, dated separately from the rest of the line.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/collections/collectible-figures/power-rangers/mighty-morphin/CLAUDE.md b/collections/collectible-figures/power-rangers/mighty-morphin/CLAUDE.md
+new file mode 100644
+index 00000000..7f288dab
+--- /dev/null
++++ b/collections/collectible-figures/power-rangers/mighty-morphin/CLAUDE.md
+@@ -0,0 +1,106 @@
++# Mighty Morphin Power Rangers — curation hints
++
++Bandai America's original toy line for the 1993 TV series — the first Power
++Rangers toy line ever released, spanning Fall 1993 through Spring 1996.
++
++## Directory structure
++
++```
++mighty-morphin/
++  CLAUDE.md
++  _collection.yaml
++  figures/      # poseable Rangers, villains, dolls, talking figures, mini blind-assortment figures
++  zords/        # Megazords, Thunderzords, Dragonzord, Titanus, Tor, Falconzord, Serpentera, ...
++  vehicles/     # Battle Bikes, Thunder Bikes, Shark Cycles
++  weapons/      # Power Morpher, Dragon Dagger, Power Cannon, Saba, Power Blaster
++  playsets/     # Power Dome, Micro Morphin Playsets, Girls Carrying Case Playset
++```
++
++Five type-based subdirectories, flat within each — matching an item's `type`
++(`figure`/`zord`/`vehicle`/`weapon`/`playset`) to its directory. Unlike
++Nendoroid's single continuous catalog, Bandai's numbering here isn't
++type-segregated (a figure and a Zord can have adjacent numbers), so the
++subdirectory is an editorial grouping for browsability, not a reflection of
++a printed catalog section. Attributes/schema are shared with the rest of the
++`power-rangers/` brand — this line has no `template.schema.json` of its own.
++
++## Source
++
++[grnrngr.com](https://grnrngr.com/toys/power-rangers/mighty-morphin) is the
++best available reference for this line — a fan-maintained archive giving
++Bandai's own catalog number, release season, UPC, and box-art photo for
++every item, including unreleased/solicited-only prototypes. It's the
++authoritative source available for this line in the absence of a still-
++active Bandai storefront (this line has been discontinued for decades). Its
++image URLs (`grnrngr.com/toys/pictures/bandai/<code>.jpg`) are fine to use
++for `image.source_url` — a fan/reference-site photo is an acceptable
++fallback when no manufacturer-hosted image exists (see root
++`collections/CLAUDE.md` image guidance).
++
++## Identifying items
++
++Items are identified by Bandai's own catalog/assortment number, e.g. `2200`.
++**The number is not always unique to one item** — Bandai frequently assigned
++one number to an entire blind-packed assortment (e.g. `2200` covers all
++five original Rangers; `2300` covers 12 different mini figures). Treat a
++shared number the same way Funko Pop's shared numbers are treated (see
++[`../funko-pop/CLAUDE.md`](../funko-pop/CLAUDE.md)): file each
++character/release as its own entity sharing that number, disambiguated by a
++name/variant slug in the filename — don't invent a fake per-character
++number that Bandai never printed.
++
++## Naming files
++
++`<number>-<slugified-name>.yaml`, inside the appropriate type subdirectory.
++Bandai's numbers are already 4 digits, so no extra zero-padding is needed.
++When a number is shared across multiple characters or re-releases, append a
++name or variant slug to keep the filename unique (e.g.
++`2200-jason-red-ranger.yaml`, `2428-ninja-megafalconzord-movie-edition.yaml`).
++
++## `variant`
++
++A handful of items reuse their common release's exact catalog number for a
++different box-art release — most often a "Movie Edition" tie-in (1995's
++feature film) reissuing the same toy under the same number with new
++packaging (e.g. `2428` Ninja Megafalconzord, `2491` Deluxe Ninja Megazord,
++`2492` Deluxe Falconzord, `2370` Girls Yellow & Pink Rangers gift set).
++`attributes.variant` records this (`Standard` for the plain release). Four
++store-exclusive "Special Size" Zord repacks (`2303`–`2306`, sold
++exclusively through Toys "R" Us or Target) use `variant: Store Exclusive`
++plus `attributes.exclusive_to` naming the retailer.
++
++## Dates
++
++grnrngr.com gives only a release season + year (e.g. "Fall 1994"), never an
++exact date — store just the year (`date: "YYYY"`), matching the root
++guidance for imprecise sourcing. A few items (the Toys "R" Us/Target
++store-exclusive "Special Size" repacks, and `2307`/`2308`) have no
++season/year listed at all on the source — leave `date` off entirely for
++those rather than guessing.
++
++## What's excluded from this line
++
++- **Unreleased/solicited-only items.** grnrngr.com documents ~25 items that
++  were solicited (shown in catalogs/press materials) but never actually
++  released for sale — no real UPC, no shelf presence. Since DBoT catalogs
++  things that exist to be collected, these aren't filed as entities here.
++  If corroborating evidence later surfaces that one of these did reach
++  retail in some market, re-evaluate — don't add speculatively.
++- **The 2010 reissue line** (`mighty-morphin-2010` on the source site) is a
++  separate Bandai product line with its own numbering; it would be a
++  sibling directory (`power-rangers/mighty-morphin-2010/`) if ever curated,
++  not folded into this one.
++
++## Known source oddities
++
++Catalog number `2488` ("8″ Evil Space Aliens" on grnrngr.com) doesn't match
++any of its own listed items' numbers (`2527`/`2528`/`2529`), and two of
++those three (`2528` Hornitor, `2529` Scorpitan) are also cross-listed under
++`2521` "New Deluxe Evil Space Aliens" with "Deluxe"-prefixed names. These
++look like the same physical releases indexed under two category headers on
++the source site, not distinct products — filed once each here, under
++`2521`'s "Deluxe" naming (`figures/2528-deluxe-hornitor.yaml`,
++`figures/2529-deluxe-scorpitan.yaml`), with `2527` Ivan Ooze filed
++separately under its own "8″ Evil Space Aliens" category since it doesn't
++share this overlap. Revisit if a more authoritative source clarifies
++otherwise.

@@ -1,0 +1,257 @@
+commit c7966907e897bc12107c75a6dafb2c10f76235dc
+Author: Claude
+Date:   2026-10-20 07:31:50 +0000
+
+    Projectile looks, everyday buildings, scroll arts, alchemy, shrines, day/night, save, Key hints widget
+    
+    Projectiles were plain boxes: a move's shape= now reaches the projectile and the editor draws glowing orb, crescent, arrow, fireball, lightning and shuriken forms. Tents were boxes with a box lid, houses were scaled temple halls and the watchtower a lone roof; seven kit pieces replace them. The murim game gains scroll arts, a healing pill, herbs and an alchemy furnace, shrines that save, qinggong jumps, day/night, weather. The loose menu-key text line becomes a Key hints widget, and the gap list is in docs/MURIM_GAPS.md.
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01JJ8QP2ivcjg19nvbwrehr7
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ccbbfa5..c2cdf4a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -47,5 +47,6 @@ Generated files, regenerate rather than hand-edit:
+ - Scripts are untrusted: keep the Lua sandbox limits (instruction budget,
+   64 MB memory cap, pattern step limit) in place.
+ - Pin new CI actions to a commit SHA.
++- HUD text and key hints use the UI kit's widgets (e.g. Key hints), never loose Text lines placed by hand.
+ - Keep history in `docs/changelog/`, not in code comments.
+ - Commit messages say what changed and why.
+
+commit c298e293933a303c8f850351888f21e6c34f4e87
+Author: Claude
+Date:   2026-10-19 02:55:17 +0000
+
+    Remove GATEBREAKER and VELOCITY, keep the City Template and what they taught
+    
+    The two games made browser tests, CI and merges slow while the engine is
+    being reorganised. Their engine features, models, audio, Lua patterns and
+    design notes stay (docs/lessons, examples/scripts); tools/gatebreaker/kit.ts
+    moves to tools/lib/scene_kit.ts because tools/city imports it.
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01JJ8QP2ivcjg19nvbwrehr7
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 759e42b..ccbbfa5 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -12,8 +12,8 @@ its changelog in `docs/changelog/`.
+ - `apps/editor/src/`: the three.js editor and player (TypeScript).
+ - `third_party/lua`: vendored Lua 5.4; changes there are marked `engine:`.
+ - `games/`: each folder is a game in the editor's Games library
+-  (`games/my-games/velocity` is VELOCITY).
+-- `tools/`: scene builders (`tools/gatebreaker`, `tools/city`, ...) and generators.
++  (`games/city-template` is the City Template; your own go in `games/my-games`).
++- `tools/`: scene builders (`tools/city`, shared helpers in `tools/lib`) and generators.
+ - `tests/`: native tests (`*_tests.cpp`) and browser tests (`tests/browser/*.cjs`).
+ 
+ ## Build and test
+@@ -31,7 +31,7 @@ Generated files, regenerate rather than hand-edit:
+ - `apps/editor/src/editor/runtimeExports.ts`: `node tools/bridge/gen_exports.mjs`
+ - Lua API docs and stubs: `node tools/script_api/gen.mjs` (`--check` in CI)
+ - `docs/COMPONENTS.md`: `cd apps/editor && npx tsx ../../tools/docs/gen_components.ts`
+-- Game scenes: `cd apps/editor && npm run gatebreaker` (and `fps`, `racing`, `velocity`, `city`)
++- Game scenes: `cd apps/editor && npm run city` (and `fps`, `racing`)
+ 
+ ## Rules
+ 
+
+commit acaf11f781891e624c0665adb291a36636971b86
+Author: Claude
+Date:   2026-10-13 07:43:46 +0000
+
+    Retire the Pale Signal game; keep its systems in the engine
+    
+    Pale Signal's scene, generator, data, director script and tests are
+    removed, and the City Template's browser test takes its place in PR CI.
+    What it brought to the engine stays, covered by the native and bridge
+    tests: spaceflight and planets (SpaceSystem, Spaceship, landing, EVA,
+    walk-anywhere frames, the editor's Star System template), Scannable,
+    Site, Routine and Wildlife, and the Talari model and spaceships in the
+    catalog. Its design documents stay in docs/space as the record; code
+    comments that named the game now describe the systems.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01JJ8QP2ivcjg19nvbwrehr7
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3878387..759e42b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -13,7 +13,7 @@ its changelog in `docs/changelog/`.
+ - `third_party/lua`: vendored Lua 5.4; changes there are marked `engine:`.
+ - `games/`: each folder is a game in the editor's Games library
+   (`games/my-games/velocity` is VELOCITY).
+-- `tools/`: scene builders (`tools/gatebreaker`, `tools/space`, ...) and generators.
++- `tools/`: scene builders (`tools/gatebreaker`, `tools/city`, ...) and generators.
+ - `tests/`: native tests (`*_tests.cpp`) and browser tests (`tests/browser/*.cjs`).
+ 
+ ## Build and test
+@@ -31,7 +31,7 @@ Generated files, regenerate rather than hand-edit:
+ - `apps/editor/src/editor/runtimeExports.ts`: `node tools/bridge/gen_exports.mjs`
+ - Lua API docs and stubs: `node tools/script_api/gen.mjs` (`--check` in CI)
+ - `docs/COMPONENTS.md`: `cd apps/editor && npx tsx ../../tools/docs/gen_components.ts`
+-- Game scenes: `cd apps/editor && npm run gatebreaker` (and `fps`, `space`, `racing`, `velocity`, `city`)
++- Game scenes: `cd apps/editor && npm run gatebreaker` (and `fps`, `racing`, `velocity`, `city`)
+ 
+ ## Rules
+ 
+
+commit 4aee737e2c1d9eb641e7283eddef088bd3fb4dde
+Author: Claude
+Date:   2026-10-13 06:52:32 +0000
+
+    City Template: a working town to build games on (0.86.0)
+    
+    tools/city/city.ts (buildCity) lays out a town the way games and street
+    guides do, and npm run city writes examples/city/city-template.json,
+    which opens from the Games library:
+    - a 16 m-tile road grid, every junction a TrafficSignal on a green wave;
+    - zoned perimeter blocks (downtown, mixed, homes, industry, a park),
+      buildings fronting the street, courtyard parking and gardens behind;
+    - NACTO-style furniture zones: trees every 10 m, lamps between, a hydrant
+      per side, bins and bus stops, sight triangles kept clear;
+    - a park of groves and clearings (foliage rules) with foxes and a deer;
+    - 14 cars looping blocks in the right lane, 36 people on the sidewalks
+      crossing with the walk light, five walking dogs.
+    docs/world/CITY_TEMPLATE.md has the research behind it (techniques, and
+    what players say on GTAForums, Steam, ResetEra and in reviews) and every
+    number it uses. cityTemplate.test.ts holds the generated scene to those
+    rules; tests/browser/city.cjs watches it run.
+    
+    The editor and FPS browser tests used retired models (the kit cat, a kit
+    tree); they now use current ones.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01JJ8QP2ivcjg19nvbwrehr7
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 03aed05..3878387 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -31,7 +31,7 @@ Generated files, regenerate rather than hand-edit:
+ - `apps/editor/src/editor/runtimeExports.ts`: `node tools/bridge/gen_exports.mjs`
+ - Lua API docs and stubs: `node tools/script_api/gen.mjs` (`--check` in CI)
+ - `docs/COMPONENTS.md`: `cd apps/editor && npx tsx ../../tools/docs/gen_components.ts`
+-- Game scenes: `cd apps/editor && npm run gatebreaker` (and `fps`, `space`, `racing`, `velocity`)
++- Game scenes: `cd apps/editor && npm run gatebreaker` (and `fps`, `space`, `racing`, `velocity`, `city`)
+ 
+ ## Rules
+ 
+
+commit d8704b94b1b046e75cacfa0b89a2afc1ca15ad18
+Author: Claude
+Date:   2026-10-13 02:58:57 +0000
+
+    VELOCITY: Momentum: First Response (0.85.0)
+    
+    VELOCITY becomes the vertical slice its design calls for, generated by
+    tools/velocity (npm run velocity):
+    
+    - Meridian Ward in daylight (ward.ts), instanced, with a map.
+    - Velocity: 9.5 m/s walk, 2.5x sprint in every direction, trail and
+      sparks at speed, a km/h readout; specials unlock with the story.
+    - The campaign: First Response, Streetlight, No Brakes (an AI-driven rig
+      that never escapes), Aftershock, and Breakline in three phases.
+    - Rusher, Suppressor and Shield Heavy with red (dodge-only) attacks.
+    - Five replayable street incidents; mastery and Heroic at Ward Dispatch.
+    - Knockouts and Backspace return to the step's checkpoint; a versioned
+      save grants each reward once.
+    - Browser tests for Mission 0 and the rest of the campaign, in the
+      scheduled regression; How to Play and F85.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01JJ8QP2ivcjg19nvbwrehr7
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a5641f4..03aed05 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -31,7 +31,7 @@ Generated files, regenerate rather than hand-edit:
+ - `apps/editor/src/editor/runtimeExports.ts`: `node tools/bridge/gen_exports.mjs`
+ - Lua API docs and stubs: `node tools/script_api/gen.mjs` (`--check` in CI)
+ - `docs/COMPONENTS.md`: `cd apps/editor && npx tsx ../../tools/docs/gen_components.ts`
+-- Game scenes: `cd apps/editor && npm run gatebreaker` (and `fps`, `space`)
++- Game scenes: `cd apps/editor && npm run gatebreaker` (and `fps`, `space`, `racing`, `velocity`)
+ 
+ ## Rules
+ 
+
+commit 5a7115f0c4d535552d8d929f7e789fd674d941e6
+Author: Claude
+Date:   2026-10-13 01:11:19 +0000
+
+    Risk review: CLAUDE.md, sharper tests, terrain heights through the heap
+    
+    - CLAUDE.md: how to build and test, generated files, and the rules
+      (verify, don't bend tests, fail loudly, no innerHTML for user text).
+    - Tests that would catch swapped or sign-flipped math: rotated ramp
+      contact normals, asymmetric quaternion ops, an elliptical orbit against
+      vis-viva and Kepler, weapon file CRLF/whitespace and spread limits.
+    - editor_set_terrain takes a float buffer in wasm memory instead of a
+      base64 string copied onto the stack, so the 8 MB STACK_SIZE is gone.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01JJ8QP2ivcjg19nvbwrehr7
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..a5641f4
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,51 @@
++# Working in this repository
++
++A C++20 game engine (native, and WebAssembly for the browser editor in
++`apps/editor`) with games built on it. Read the doc for the area you touch
++before changing it: `docs/IMPLEMENTATION_STATUS.md` lists every feature and
++its changelog in `docs/changelog/`.
++
++## Layout
++
++- `source/`, `include/`: the engine (world/ECS, physics, script, gameplay...).
++- `apps/editor/runtime/bridge*.cpp`: the C++ the browser calls (`EXPORT` functions).
++- `apps/editor/src/`: the three.js editor and player (TypeScript).
++- `third_party/lua`: vendored Lua 5.4; changes there are marked `engine:`.
++- `games/`: each folder is a game in the editor's Games library
++  (`games/my-games/velocity` is VELOCITY).
++- `tools/`: scene builders (`tools/gatebreaker`, `tools/space`, ...) and generators.
++- `tests/`: native tests (`*_tests.cpp`) and browser tests (`tests/browser/*.cjs`).
++
++## Build and test
++
++```sh
++cmake --preset linux-clang-headless && cmake --build --preset linux-clang-headless -j8
++ctest --preset linux-clang-headless          # native tests
++bash tools/build_editor.sh                   # wasm + editor + unit tests (needs emsdk)
++cd apps/editor && npm test && npm run typecheck
++node tests/browser/editor.cjs                # browser tests, after build_editor.sh
++```
++
++Generated files, regenerate rather than hand-edit:
++
++- `apps/editor/src/editor/runtimeExports.ts`: `node tools/bridge/gen_exports.mjs`
++- Lua API docs and stubs: `node tools/script_api/gen.mjs` (`--check` in CI)
++- `docs/COMPONENTS.md`: `cd apps/editor && npx tsx ../../tools/docs/gen_components.ts`
++- Game scenes: `cd apps/editor && npm run gatebreaker` (and `fps`, `space`)
++
++## Rules
++
++- Verify before calling work done: build, run the tests that cover the change,
++  and for gameplay, run the game's browser test or look at a screenshot.
++- Don't edit a test to make it pass unless the test itself is wrong; say so
++  when it is. Don't change a test and the code it tests in one step without
++  checking the test still fails on the old code.
++- Fail loudly: no silent fallbacks. A bad scene value should produce a reason
++  (see `fail()` / `editor_last_error()` in the bridge), not a quiet default.
++- User text (file names, scene names, script output) never goes through
++  `innerHTML`; build DOM nodes or `new Option(...)`.
++- Scripts are untrusted: keep the Lua sandbox limits (instruction budget,
++  64 MB memory cap, pattern step limit) in place.
++- Pin new CI actions to a commit SHA.
++- Keep history in `docs/changelog/`, not in code comments.
++- Commit messages say what changed and why.

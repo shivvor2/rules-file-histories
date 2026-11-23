@@ -1,0 +1,354 @@
+commit d611d966599073786ccdac7ba0e664b5298856f8
+Author: Author 1 [f9f54e]
+Date:   2026-05-31 03:30:06 +0900
+
+    refactor(homi): drop go server for static app
+    
+    Verify: pnpm run check; pnpm run build
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8b78abc..7fc6612 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,51 +1,32 @@
+ # AGENTS.md for homi
+ 
+-## Bootstrap
+-- Authoritative contracts are machine-readable files only:
+-  - `docs/machine/*.v1.yaml`
+-  - `schemas/machine/*.schema.json`
+-  - `schemas/domain/*.schema.json`
+-- `README.md` is human entrypoint only and is not a source of truth.
+-- `docs/spec.md` is a Codex navigation entrypoint only and is not a source of truth.
+-- `docs/legacy/*` and `test-results/*` are non-authoritative.
++## Project Shape
+ 
+-## Shared Agent Operations
++Homi is a static browser app.
+ 
+-After finishing any development change:
++- `/` is the public Homi introduction page.
++- `/face` is the logged-in always-on face page.
++- `/face/manage` is the logged-in face/data management page.
++- `/engines/{engineId}` is the logged-in schedule or dictation editor.
++- Ohmesh is the only persistence backend.
+ 
+-1. Run the relevant validation commands below.
+-2. Stage only the intended files.
+-3. Commit the completed change with `scripts/agent-commit.sh`.
++## Operations
+ 
+-Do not push or deploy unless the user explicitly asks for it.
++After finishing a development change:
+ 
+-Homi is a Go webserver. Do not push or deploy unless the user explicitly asks
+-for it.
++1. Run the relevant validation commands.
++2. Stage only intended files.
++3. Commit with `scripts/agent-commit.sh`.
+ 
+-Use the same Conventional Commits shape across Jungju service repos:
++Do not push or deploy unless explicitly requested.
+ 
+-```text
+-<type>(<scope>): <summary>
+-```
+-
+-Prefer the helper so the format stays consistent:
++Preferred commit format:
+ 
+ ```sh
+-TYPE=fix SUMMARY="preserve linked import state" scripts/agent-commit.sh
+-TYPE=docs SUMMARY="update machine contract notes" scripts/agent-commit.sh
++TYPE=feat SUMMARY="update face route" scripts/agent-commit.sh
+ ```
+ 
+-The default scope is `homi`. Allowed types are `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`, `build`, `deploy`, and `content`.
+-
+-## First Read
+-1. `docs/spec.md` for navigation only
+-2. `docs/machine/manifest.v1.yaml`
+-3. `docs/machine/truth-order.v1.yaml`
+-4. `docs/machine/read-sets.v1.yaml`
+-5. Task-specific set from `read-sets.v1.yaml`
+-
+ ## Validation Commands
+-- `go test ./...`
+-- `npm run validate:machine-docs`
+-- `npm run validate:domain-schemas`
+-- `npm run qa:contract`
++
++- `pnpm run check`
++- `pnpm run build`
+
+commit 123c962189c9e671f77e2f3d7ebe35edc42a448e
+Author: Author 1 [f9f54e]
+Date:   2026-05-31 01:25:04 +0900
+
+    feat(homi): migrate to go ohmesh server
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9a4f5e3..8b78abc 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -19,9 +19,8 @@ After finishing any development change:
+ 
+ Do not push or deploy unless the user explicitly asks for it.
+ 
+-GitHub Pages deploys through `.github/workflows/deploy-pages.yml` after pushes
+-to `main`, or by manually dispatching that workflow. Local `gh-pages` branch
+-publishes are not the normal deployment path.
++Homi is a Go webserver. Do not push or deploy unless the user explicitly asks
++for it.
+ 
+ Use the same Conventional Commits shape across Jungju service repos:
+ 
+@@ -46,6 +45,7 @@ The default scope is `homi`. Allowed types are `feat`, `fix`, `docs`, `test`, `r
+ 5. Task-specific set from `read-sets.v1.yaml`
+ 
+ ## Validation Commands
++- `go test ./...`
+ - `npm run validate:machine-docs`
+ - `npm run validate:domain-schemas`
+ - `npm run qa:contract`
+
+commit 692f6bd0bc438196ccc44bf8d5a8566c762feee9
+Author: Author 1 [f9f54e]
+Date:   2026-05-23 16:00:08 +0900
+
+    ci(homi): check before pages deploy
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e555b7e..9a4f5e3 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -19,6 +19,10 @@ After finishing any development change:
+ 
+ Do not push or deploy unless the user explicitly asks for it.
+ 
++GitHub Pages deploys through `.github/workflows/deploy-pages.yml` after pushes
++to `main`, or by manually dispatching that workflow. Local `gh-pages` branch
++publishes are not the normal deployment path.
++
+ Use the same Conventional Commits shape across Jungju service repos:
+ 
+ ```text
+
+commit 89a225f7fb119db136ab69b35c93844c8eec5b32
+Author: Author 1 [f9f54e]
+Date:   2026-05-23 14:09:45 +0900
+
+    docs(homi): add Codex spec navigation entrypoint
+    
+    Verify: make check SERVICE=homi
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 041f450..e555b7e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,6 +6,7 @@
+   - `schemas/machine/*.schema.json`
+   - `schemas/domain/*.schema.json`
+ - `README.md` is human entrypoint only and is not a source of truth.
++- `docs/spec.md` is a Codex navigation entrypoint only and is not a source of truth.
+ - `docs/legacy/*` and `test-results/*` are non-authoritative.
+ 
+ ## Shared Agent Operations
+@@ -34,10 +35,11 @@ TYPE=docs SUMMARY="update machine contract notes" scripts/agent-commit.sh
+ The default scope is `homi`. Allowed types are `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`, `build`, `deploy`, and `content`.
+ 
+ ## First Read
+-1. `docs/machine/manifest.v1.yaml`
+-2. `docs/machine/truth-order.v1.yaml`
+-3. `docs/machine/read-sets.v1.yaml`
+-4. Task-specific set from `read-sets.v1.yaml`
++1. `docs/spec.md` for navigation only
++2. `docs/machine/manifest.v1.yaml`
++3. `docs/machine/truth-order.v1.yaml`
++4. `docs/machine/read-sets.v1.yaml`
++5. Task-specific set from `read-sets.v1.yaml`
+ 
+ ## Validation Commands
+ - `npm run validate:machine-docs`
+
+commit 672ecd9b6091aa9bcd5bacb794dea0f635903e49
+Author: Author 1 [f9f54e]
+Date:   2026-05-23 11:05:30 +0900
+
+    docs(homi): align agent operations
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 94ff2cb..041f450 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,6 +8,31 @@
+ - `README.md` is human entrypoint only and is not a source of truth.
+ - `docs/legacy/*` and `test-results/*` are non-authoritative.
+ 
++## Shared Agent Operations
++
++After finishing any development change:
++
++1. Run the relevant validation commands below.
++2. Stage only the intended files.
++3. Commit the completed change with `scripts/agent-commit.sh`.
++
++Do not push or deploy unless the user explicitly asks for it.
++
++Use the same Conventional Commits shape across Jungju service repos:
++
++```text
++<type>(<scope>): <summary>
++```
++
++Prefer the helper so the format stays consistent:
++
++```sh
++TYPE=fix SUMMARY="preserve linked import state" scripts/agent-commit.sh
++TYPE=docs SUMMARY="update machine contract notes" scripts/agent-commit.sh
++```
++
++The default scope is `homi`. Allowed types are `feat`, `fix`, `docs`, `test`, `refactor`, `chore`, `ci`, `build`, `deploy`, and `content`.
++
+ ## First Read
+ 1. `docs/machine/manifest.v1.yaml`
+ 2. `docs/machine/truth-order.v1.yaml`
+
+commit 2edc9f91a9ff9680050da9b19cf112a7333fa1bb
+Author: Author 1 [f9f54e]
+Date:   2026-03-07 01:50:18 +0900
+
+    feat: add initial UI artifacts and tests for Homi application
+    
+    - Implemented UI artifact capturing for various screens including home, dictation, and schedule overlays.
+    - Added Playwright tests to validate UI elements and interactions.
+    - Created sample datasets for testing purposes.
+    - Introduced AI review JSON files for capturing review results and issues.
+    - Established helper functions for capturing UI artifacts and managing local storage.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ddcd25d..94ff2cb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,46 +1,20 @@
+ # AGENTS.md for homi
+ 
+-## 프로젝트 개요
+-- `homi`는 정적 웹앱(SSG)이며 서버/DB 없이 동작합니다.
+-- `v1` 목표는 엔진/자료 세트 기반 데이터 관리, Import/Export, 브라우저 전용 영속성입니다.
+-- 현재 엔진: `schedule`, `dictation`
++## Bootstrap
++- Authoritative contracts are machine-readable files only:
++  - `docs/machine/*.v1.yaml`
++  - `schemas/machine/*.schema.json`
++  - `schemas/domain/*.schema.json`
++- `README.md` is human entrypoint only and is not a source of truth.
++- `docs/legacy/*` and `test-results/*` are non-authoritative.
+ 
+-## 핵심 디렉터리
+-- `src/main.ts`: 앱 마운트 진입점.
+-- `src/App.svelte`: 라우팅(`/`, `/engines/{engineId}`, `/backup`) 및 UI.
+-- `src/lib/homi.ts`: `HomiStoreV1`, `HomiBundleV1`, 데이터셋 CRUD, Import/Export, 검증 유틸.
+-- `public/samples/*.homi.json`: 엔진 샘플 번들.
+-- `.github/workflows/deploy-pages.yml`: GitHub Pages 배포.
++## First Read
++1. `docs/machine/manifest.v1.yaml`
++2. `docs/machine/truth-order.v1.yaml`
++3. `docs/machine/read-sets.v1.yaml`
++4. Task-specific set from `read-sets.v1.yaml`
+ 
+-## 실행 환경
+-- Node: `.nvmrc` 기준
+-- 주요 스크립트:
+-  - `pnpm install`
+-  - `pnpm dev`
+-  - `pnpm build`
+-  - `pnpm check`(선택)
+-
+-## 스토어 규칙
+-- 단일 localStorage 키: `homi.store.v1`
+-- 저장 데이터 타입: `HomiStoreV1`
+-- 저장/로드는 `loadStore` / `saveStore`를 경유할 것.
+-- localStorage 파싱 실패, 스키마 불일치, 손상 시 빈 스토어로 복구.
+-
+-## 구현 규칙
+-1. Import/Export는 항상 번들 단위를 기반으로 처리.
+-2. URL 및 파일 Import는 자동 저장을 하지 않고, 미리보기 후 사용자 확정 저장.
+-3. Import 시 필드 스펙과 제한을 준수(파일 크기/세트 수/항목 수/문자열 길이 기본 제한).
+-4. 엔진 항목 스키마를 우선 검증하되, 임의 필드는 보존(향후 확장 대응).
+-5. 충돌된 데이터셋 ID는 v1 정책상 새 ID 생성으로 Add 처리.
+-
+-## 보안 주의
+-- URL Import은 원격 호출이므로 사용자에게 사전 안내.
+-- `javascript:` 등 위험한 스킴은 차단.
+-- CORS 실패는 사용자에게 명시적 메시지로 처리.
+-- 데이터 표시 시 텍스트로 렌더링, HTML 파싱 없음.
+-
+-## 검토 포인트
+-- 라우팅 변경 시 `route` 해석과 이동 처리 일관성 유지.
+-- import preview에서 선택 가능한 engine mismatch 처리.
+-- export/import 파일 포맷(`HomiBundleV1`) 변경 시 `SPEC` 동기화.
+-- sample 번들 추가/수정 시 포맷 검증과 파일 경로 확인.
++## Validation Commands
++- `npm run validate:machine-docs`
++- `npm run validate:domain-schemas`
++- `npm run qa:contract`
+
+commit 9bb8bbec867e41e56ab80ea03affa2ac4c0bd37c
+Author: Author 1 [f9f54e]
+Date:   2026-03-06 19:02:06 +0900
+
+    feat: fix home mode UI, import policy, and docs for v1 homi
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..ddcd25d
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,46 @@
++# AGENTS.md for homi
++
++## 프로젝트 개요
++- `homi`는 정적 웹앱(SSG)이며 서버/DB 없이 동작합니다.
++- `v1` 목표는 엔진/자료 세트 기반 데이터 관리, Import/Export, 브라우저 전용 영속성입니다.
++- 현재 엔진: `schedule`, `dictation`
++
++## 핵심 디렉터리
++- `src/main.ts`: 앱 마운트 진입점.
++- `src/App.svelte`: 라우팅(`/`, `/engines/{engineId}`, `/backup`) 및 UI.
++- `src/lib/homi.ts`: `HomiStoreV1`, `HomiBundleV1`, 데이터셋 CRUD, Import/Export, 검증 유틸.
++- `public/samples/*.homi.json`: 엔진 샘플 번들.
++- `.github/workflows/deploy-pages.yml`: GitHub Pages 배포.
++
++## 실행 환경
++- Node: `.nvmrc` 기준
++- 주요 스크립트:
++  - `pnpm install`
++  - `pnpm dev`
++  - `pnpm build`
++  - `pnpm check`(선택)
++
++## 스토어 규칙
++- 단일 localStorage 키: `homi.store.v1`
++- 저장 데이터 타입: `HomiStoreV1`
++- 저장/로드는 `loadStore` / `saveStore`를 경유할 것.
++- localStorage 파싱 실패, 스키마 불일치, 손상 시 빈 스토어로 복구.
++
++## 구현 규칙
++1. Import/Export는 항상 번들 단위를 기반으로 처리.
++2. URL 및 파일 Import는 자동 저장을 하지 않고, 미리보기 후 사용자 확정 저장.
++3. Import 시 필드 스펙과 제한을 준수(파일 크기/세트 수/항목 수/문자열 길이 기본 제한).
++4. 엔진 항목 스키마를 우선 검증하되, 임의 필드는 보존(향후 확장 대응).
++5. 충돌된 데이터셋 ID는 v1 정책상 새 ID 생성으로 Add 처리.
++
++## 보안 주의
++- URL Import은 원격 호출이므로 사용자에게 사전 안내.
++- `javascript:` 등 위험한 스킴은 차단.
++- CORS 실패는 사용자에게 명시적 메시지로 처리.
++- 데이터 표시 시 텍스트로 렌더링, HTML 파싱 없음.
++
++## 검토 포인트
++- 라우팅 변경 시 `route` 해석과 이동 처리 일관성 유지.
++- import preview에서 선택 가능한 engine mismatch 처리.
++- export/import 파일 포맷(`HomiBundleV1`) 변경 시 `SPEC` 동기화.
++- sample 번들 추가/수정 시 포맷 검증과 파일 경로 확인.

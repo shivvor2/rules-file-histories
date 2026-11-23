@@ -1,0 +1,242 @@
+commit 2fb60ad51129b8b529237a2a5c418d8f602ea1c2
+Author: Author 1 [16747e]
+Date:   2026-05-23 03:49:25 +0530
+
+    append
+
+diff --git a/GEMINI.md b/GEMINI.md
+index fc84f90..80c7b81 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -35,15 +35,20 @@ A utility to fetch and list contributors for multiple GitHub repositories using
+    ```
+ 2. Open your browser and navigate to `http://localhost:8000`.
+ 3. Enter repositories in `owner/repo` format (one per line).
++4. Use the **"Append to contributors.txt"** toggle to control whether the file is overwritten or appended to.
+ 
+ ### Running the CLI
+ Run the script to process the default list of repositories:
+ ```bash
++# To overwrite contributors.txt
+ python fetch_github_contributors.py
++
++# To append to contributors.txt
++python fetch_github_contributors.py --append
+ ```
+ 
+ ## Development Conventions
+ - **Batch Processing:** Both CLI and UI support processing multiple repositories in a single run.
+-- **File Output:** Usernames are appended to `contributors.txt` during the batch run. The file is cleared at the start of each new batch.
++- **File Output:** By default, `contributors.txt` is cleared at the start of a run. If the append flag is active, results are added to the existing file.
+ - **UI Grouping:** Results in the web UI are visually grouped by repository for clarity.
+ - **Fallback Logic:** Uses `DEFAULT_REPOS` in `fetch_github_contributors.py` if no input is provided.
+
+commit 48a54fc8d3739b4b82f745b9483370994ce3e210
+Author: Author 1 [16747e]
+Date:   2026-05-23 03:37:27 +0530
+
+    multiple
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 84fca92..fc84f90 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -1,5 +1,5 @@
+ # Project Overview
+-A utility to fetch and list contributors for a GitHub repository using the GitHub REST API. Features both a CLI interface and a web-based UI.
++A utility to fetch and list contributors for multiple GitHub repositories using the GitHub REST API. Features both a CLI interface and a web-based UI with batch processing capabilities.
+ 
+ ## Tech Stack
+ - **Backend:** Python 3.11.4, FastAPI, `requests`, `python-dotenv`
+@@ -7,11 +7,11 @@ A utility to fetch and list contributors for a GitHub repository using the GitHu
+ - **Server:** Uvicorn
+ 
+ ## Architecture
+-- `fetch_github_contributors.py`: Core logic for interacting with the GitHub API. Supports CLI execution and modular imports.
+-- `app.py`: FastAPI application serving the web UI and providing a REST API endpoint.
+-- `static/`: Contains frontend assets (`index.html`, `style.css`, `script.js`).
++- `fetch_github_contributors.py`: Core logic for interacting with the GitHub API. Supports single and batch repository processing.
++- `app.py`: FastAPI application serving the web UI and providing a batch-aware REST API endpoint.
++- `static/`: Contains frontend assets for the batch UI.
+ - `.env`: (Required) Stores the `ADMIN_TOKEN` for authenticated requests.
+-- `contributors.txt`: (Generated) Contains the list of GitHub usernames, one per line. Updated automatically on every successful fetch (UI or CLI).
++- `contributors.txt`: (Generated) Cumulative list of GitHub usernames from the latest batch. Updated via append during processing.
+ 
+ ## Setup and Running
+ 
+@@ -34,14 +34,16 @@ A utility to fetch and list contributors for a GitHub repository using the GitHu
+    python app.py
+    ```
+ 2. Open your browser and navigate to `http://localhost:8000`.
++3. Enter repositories in `owner/repo` format (one per line).
+ 
+ ### Running the CLI
+-Run the script directly to save defaults to `contributors.txt`:
++Run the script to process the default list of repositories:
+ ```bash
+ python fetch_github_contributors.py
+ ```
+ 
+ ## Development Conventions
+-- **API Interaction:** Uses GitHub REST API v3 with pagination support.
+-- **Fallback Logic:** If owner or repo are not provided in the UI, the script falls back to hardcoded defaults in `fetch_github_contributors.py`.
+-- **Styling:** GitHub-inspired aesthetic using Vanilla CSS.
++- **Batch Processing:** Both CLI and UI support processing multiple repositories in a single run.
++- **File Output:** Usernames are appended to `contributors.txt` during the batch run. The file is cleared at the start of each new batch.
++- **UI Grouping:** Results in the web UI are visually grouped by repository for clarity.
++- **Fallback Logic:** Uses `DEFAULT_REPOS` in `fetch_github_contributors.py` if no input is provided.
+
+commit 10d5743a3448040a840cb118d66fd395a1f6af90
+Author: Author 1 [16747e]
+Date:   2026-05-23 03:27:04 +0530
+
+    app
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 5f7cfc9..84fca92 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -1,39 +1,47 @@
+ # Project Overview
+-A simple Python utility to fetch and list contributors for a GitHub repository using the GitHub REST API.
++A utility to fetch and list contributors for a GitHub repository using the GitHub REST API. Features both a CLI interface and a web-based UI.
+ 
+ ## Tech Stack
+-- **Language:** Python 3.11.4
+-- **Libraries:** `requests`, `python-dotenv`
++- **Backend:** Python 3.11.4, FastAPI, `requests`, `python-dotenv`
++- **Frontend:** Vanilla HTML, CSS, and JavaScript
++- **Server:** Uvicorn
+ 
+ ## Architecture
+-- `fetch_github_contributors.py`: Main script containing the logic to interact with GitHub's API, handle pagination, and save contributor usernames to a file.
+-- `.env`: (Required) Stores the `ADMIN_TOKEN` for authenticated requests to avoid rate limits.
+-- `contributors.txt`: (Generated) Contains the list of GitHub usernames, one per line.
++- `fetch_github_contributors.py`: Core logic for interacting with the GitHub API. Supports CLI execution and modular imports.
++- `app.py`: FastAPI application serving the web UI and providing a REST API endpoint.
++- `static/`: Contains frontend assets (`index.html`, `style.css`, `script.js`).
++- `.env`: (Required) Stores the `ADMIN_TOKEN` for authenticated requests.
++- `contributors.txt`: (Generated) Contains the list of GitHub usernames, one per line. Updated automatically on every successful fetch (UI or CLI).
+ 
+ ## Setup and Running
+ 
+ ### Prerequisites
+-- Python 3.11.4 (specified in `.python-version`)
+-- A GitHub Personal Access Token (PAT) with appropriate permissions.
++- Python 3.11.4
++- A GitHub Personal Access Token (PAT).
+ 
+ ### Installation
+ 1. Install dependencies:
+    ```bash
+-   pip install requests python-dotenv
++   pip install requests python-dotenv fastapi uvicorn
+    ```
+ 2. Configure environment variables:
+    - Copy `.env.example` to `.env`.
+    - Update `ADMIN_TOKEN` with your GitHub PAT.
+ 
+-### Running
+-Run the script using:
++### Running the Web UI
++1. Start the server:
++   ```bash
++   python app.py
++   ```
++2. Open your browser and navigate to `http://localhost:8000`.
++
++### Running the CLI
++Run the script directly to save defaults to `contributors.txt`:
+ ```bash
+ python fetch_github_contributors.py
+ ```
+-The script will fetch the contributors and save their usernames to `contributors.txt`.
+ 
+ ## Development Conventions
+-- **API Interaction:** Uses GitHub REST API v3.
+-- **Environment Management:** Uses `python-dotenv` for local configuration.
+-- **Pagination:** Handles paginated results from GitHub (100 items per page).
+-- **Authentication:** Supports Bearer token authentication via `ADMIN_TOKEN`.
++- **API Interaction:** Uses GitHub REST API v3 with pagination support.
++- **Fallback Logic:** If owner or repo are not provided in the UI, the script falls back to hardcoded defaults in `fetch_github_contributors.py`.
++- **Styling:** GitHub-inspired aesthetic using Vanilla CSS.
+
+commit d5819fc8e8fcb7369e9a4dfd385f8981925f9fd7
+Author: Author 1 [16747e]
+Date:   2026-05-23 03:16:58 +0530
+
+    outout_to_contributors.txt
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 1259e55..5f7cfc9 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -6,8 +6,9 @@ A simple Python utility to fetch and list contributors for a GitHub repository u
+ - **Libraries:** `requests`, `python-dotenv`
+ 
+ ## Architecture
+-- `fetch_github_contributors.py`: Main script containing the logic to interact with GitHub's API, handle pagination, and print contributor data.
++- `fetch_github_contributors.py`: Main script containing the logic to interact with GitHub's API, handle pagination, and save contributor usernames to a file.
+ - `.env`: (Required) Stores the `ADMIN_TOKEN` for authenticated requests to avoid rate limits.
++- `contributors.txt`: (Generated) Contains the list of GitHub usernames, one per line.
+ 
+ ## Setup and Running
+ 
+@@ -29,6 +30,7 @@ Run the script using:
+ ```bash
+ python fetch_github_contributors.py
+ ```
++The script will fetch the contributors and save their usernames to `contributors.txt`.
+ 
+ ## Development Conventions
+ - **API Interaction:** Uses GitHub REST API v3.
+
+commit c5f11ddc3d8491f3013a398ea594615aabe414f5
+Author: Author 1 [16747e]
+Date:   2026-05-23 02:49:58 +0530
+
+    .\GEMINI.md
+
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..1259e55
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1,37 @@
++# Project Overview
++A simple Python utility to fetch and list contributors for a GitHub repository using the GitHub REST API.
++
++## Tech Stack
++- **Language:** Python 3.11.4
++- **Libraries:** `requests`, `python-dotenv`
++
++## Architecture
++- `fetch_github_contributors.py`: Main script containing the logic to interact with GitHub's API, handle pagination, and print contributor data.
++- `.env`: (Required) Stores the `ADMIN_TOKEN` for authenticated requests to avoid rate limits.
++
++## Setup and Running
++
++### Prerequisites
++- Python 3.11.4 (specified in `.python-version`)
++- A GitHub Personal Access Token (PAT) with appropriate permissions.
++
++### Installation
++1. Install dependencies:
++   ```bash
++   pip install requests python-dotenv
++   ```
++2. Configure environment variables:
++   - Copy `.env.example` to `.env`.
++   - Update `ADMIN_TOKEN` with your GitHub PAT.
++
++### Running
++Run the script using:
++```bash
++python fetch_github_contributors.py
++```
++
++## Development Conventions
++- **API Interaction:** Uses GitHub REST API v3.
++- **Environment Management:** Uses `python-dotenv` for local configuration.
++- **Pagination:** Handles paginated results from GitHub (100 items per page).
++- **Authentication:** Supports Bearer token authentication via `ADMIN_TOKEN`.

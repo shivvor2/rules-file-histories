@@ -1,0 +1,522 @@
+commit 8c2c33f18792efb360a9edfaed0c800effd3122e
+Author: Author 1 [50b52c]
+Date:   2026-10-04 19:44:14 +0000
+
+    Improve documentation with STE policies
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a8de5be..9df700e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -78,6 +78,14 @@ Use the host `$USER` (or the uid that owns the workspace). Do not use bare `podm
+ - **C++**: match style and patterns in `c_src/lib/` and `c_src/porter/`; build through **`make porter`** or the subdirectory Makefiles rather than inventing new build systems.
+ - **Scope**: change only what the task requires; do not refactor unrelated Erlang or C++ without a clear need.
+ 
++## Documentation
++
++When you add or update documentation (`README.md`, `HOWTO/`, and similar user-facing
++Markdown), apply **ASD-STE100** (Simplified Technical English) policies when
++possible: short sentences, active voice, imperative steps, one idea per sentence,
++and consistent terminology. Keep technical names (commands, paths, APIs) unchanged.
++Prefer ASCII `--` over Unicode em-dash in docs as well as in source.
++
+ ## Release note
+ 
+ `make release` / relx may expect sibling artifacts (e.g. `../swm-sched` binaries per `rebar.config`). If release or CT prep fails on missing paths, check CI and local sibling repos.
+
+commit 8c0f821670e6917b77c92c5b1f8ae537d2972a5c
+Author: Author 1 [50b52c]
+Date:   2026-10-04 18:07:23 +0000
+
+    Migrate to podman pods
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2a3db33..a8de5be 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -41,13 +41,17 @@ make act ARGS='--job common_tests'
+ To get Erlang environment for the project use `make cr` command to spawn an interactive session in the container, then inside the shell `cd` to this repository if needed.
+ 
+ - Image: `swm-build:29.1` (see `priv/container/debug/Containerfile` and `scripts/build-debug-container.sh`).
+-- Container name: **`skyport-dev`** (Podman).
+-- `make cr` runs `scripts/start-debug-container.sh`: attaches with  
++- Podman **pod** **`skyport-dev-pod`** with containers:
++  - **`skyport-dev`** -- build/shell + swm-core
++  - **`skyport-dev-gate`** -- cloud gate under supervisord
++  - **`swm-prometheus`** -- Prometheus (scrapes `127.0.0.1:9568`, UI on host `:9090`)
++  (pod and container names must differ; Podman rejects shared names.)
++- `make cr` runs `scripts/start-debug-container.sh`: ensures the pod, then attaches with  
+   `podman exec -ti --user <host-user> skyport-dev /bin/bash`  
+-  (same `$HOME` mount as on the host, workdir is usually the directory from which the container was first created). Containers use `--userns=keep-id` (no `runuser`).
+-- Passwordless `sudo` is set up on `make cr` (interactive shell only). Host
++  (same `$HOME` mount as on the host). Containers use `--userns=keep-id` (no `runuser`).
++- Passwordless `sudo` is set up on `make cr` (core container). Host
+   `/etc/shadow` is **not** bind-mounted (unreadable under keep-id and breaks sudo).
+-  If an older container still mounts it, recreate: `podman rm -f skyport-dev && make cr`.
++  Legacy non-pod containers are removed automatically on the next `make cr`.
+ - First `podman run --userns=keep-id` of the multi-GB `swm-build` image can take
+   several minutes (ID-mapped layer copy). Do not interrupt it.
+ 
+
+commit 8bfa487da1909beb697db07f7a73b306614e7dbd
+Author: Author 1 [50b52c]
+Date:   2026-10-04 17:46:44 +0000
+
+    Rename Dockerfile to Containerfile
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ffa311f..2a3db33 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -40,7 +40,7 @@ make act ARGS='--job common_tests'
+ 
+ To get Erlang environment for the project use `make cr` command to spawn an interactive session in the container, then inside the shell `cd` to this repository if needed.
+ 
+-- Image: `swm-build:29.1` (see `priv/container/debug/Dockerfile` and `scripts/build-debug-container.sh`).
++- Image: `swm-build:29.1` (see `priv/container/debug/Containerfile` and `scripts/build-debug-container.sh`).
+ - Container name: **`skyport-dev`** (Podman).
+ - `make cr` runs `scripts/start-debug-container.sh`: attaches with  
+   `podman exec -ti --user <host-user> skyport-dev /bin/bash`  
+
+commit 899b7e6b356c6196f9b54f6adf109bf04f19e797
+Author: Author 1 [50b52c]
+Date:   2026-10-04 17:04:20 +0000
+
+    Fix building dev container
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2e0cdb4..ffa311f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -48,6 +48,8 @@ To get Erlang environment for the project use `make cr` command to spawn an inte
+ - Passwordless `sudo` is set up on `make cr` (interactive shell only). Host
+   `/etc/shadow` is **not** bind-mounted (unreadable under keep-id and breaks sudo).
+   If an older container still mounts it, recreate: `podman rm -f skyport-dev && make cr`.
++- First `podman run --userns=keep-id` of the multi-GB `swm-build` image can take
++  several minutes (ID-mapped layer copy). Do not interrupt it.
+ 
+ ### Agents: never compile as root
+ 
+
+commit 0dd09678671d8449576a773f037b3da3fc9da877
+Author: Author 1 [50b52c]
+Date:   2026-10-04 11:45:49 +0000
+
+    Add passwordless sudo to debug contianers
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 820770b..2e0cdb4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -45,6 +45,9 @@ To get Erlang environment for the project use `make cr` command to spawn an inte
+ - `make cr` runs `scripts/start-debug-container.sh`: attaches with  
+   `podman exec -ti --user <host-user> skyport-dev /bin/bash`  
+   (same `$HOME` mount as on the host, workdir is usually the directory from which the container was first created). Containers use `--userns=keep-id` (no `runuser`).
++- Passwordless `sudo` is set up on `make cr` (interactive shell only). Host
++  `/etc/shadow` is **not** bind-mounted (unreadable under keep-id and breaks sudo).
++  If an older container still mounts it, recreate: `podman rm -f skyport-dev && make cr`.
+ 
+ ### Agents: never compile as root
+ 
+
+commit 127235946a14854d54800b616ca9d96b59c4c87d
+Author: Author 1 [50b52c]
+Date:   2026-10-04 00:48:08 +0000
+
+    Migrate act from Docker to podman
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bc8ae82..820770b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -20,15 +20,21 @@ Prefer existing Makefile and rebar3 targets over ad hoc commands.
+ 
+ ## Tests
+ 
+-Local CI via [nektos/act](https://github.com/nektos/act) (installed in the debug
+-container). Repo `.actrc` sets `--network bridge` so the job does not share the
+-host port namespace with `skyport-dev`'s published `10001` mapping.
++Local CI via [nektos/act](https://github.com/nektos/act) against the host
++**Podman** Docker-compatible API (`make act` → `scripts/run-act.sh`). Requires
++`podman.socket` (or `podman system service`) so
++`$XDG_RUNTIME_DIR/podman/podman.sock` exists. Repo `.actrc` sets
++`--network bridge` so the job does not share the host port namespace with
++`skyport-dev`'s published `10001` mapping.
++
++* Run all CI jobs locally:
++make act
+ 
+ * Run Erlang unit tests:
+-act --job unit_tests
++make act ARGS='--job unit_tests'
+ 
+ * Run Erlang common tests:
+-act --job common_tests
++make act ARGS='--job common_tests'
+ 
+ ## Dev container (`make cr`)
+ 
+
+commit fc03595168b8aca363a8901593c3a1cfa4c14549
+Author: Author 1 [50b52c]
+Date:   2026-10-03 23:39:05 +0000
+
+    Migrate the control plane from docker to podman
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d8cf2bb..bc8ae82 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -35,17 +35,17 @@ act --job common_tests
+ To get Erlang environment for the project use `make cr` command to spawn an interactive session in the container, then inside the shell `cd` to this repository if needed.
+ 
+ - Image: `swm-build:29.1` (see `priv/container/debug/Dockerfile` and `scripts/build-debug-container.sh`).
+-- Container name: **`skyport-dev`**.
++- Container name: **`skyport-dev`** (Podman).
+ - `make cr` runs `scripts/start-debug-container.sh`: attaches with  
+-  `docker exec -ti skyport-dev runuser -u <host-user> /bin/bash`  
+-  (same `$HOME` mount as on the host, workdir is usually the directory from which the container was first created).
++  `podman exec -ti --user <host-user> skyport-dev /bin/bash`  
++  (same `$HOME` mount as on the host, workdir is usually the directory from which the container was first created). Containers use `--userns=keep-id` (no `runuser`).
+ 
+ ### Agents: never compile as root
+ 
+-Plain `docker exec skyport-dev ...` runs as **root**. Always match `make cr` / `scripts/run-in-dev-container.sh` and run as the host user so build artifacts stay owned by that user:
++Always match `make cr` / `scripts/run-in-dev-container.sh` and run as the host user so build artifacts stay owned by that user:
+ 
+ ```bash
+-docker exec skyport-dev runuser -u "$USER" -- bash -lc '
++podman exec --user "$USER" skyport-dev bash -lc '
+   source /usr/erlang/activate
+   export REBAR_CACHE_DIR="${HOME}/.cache/rebar3"
+   mkdir -p "${REBAR_CACHE_DIR}"
+@@ -53,7 +53,7 @@ docker exec skyport-dev runuser -u "$USER" -- bash -lc '
+ '
+ ```
+ 
+-Use the host `$USER` (or the uid that owns the workspace). Do not use `docker exec` without `runuser` for `make compile`, `./rebar3`, `make gen`, `make format`, or `make porter`.
++Use the host `$USER` (or the uid that owns the workspace). Do not use bare `podman exec` without `--user` for `make compile`, `./rebar3`, `make gen`, `make format`, or `make porter`.
+ 
+ ## Erlang + C++ conventions for agents
+ 
+
+commit 2671dee2c8f933246a40f04d9336d994bf3119e6
+Author: Author 1 [50b52c]
+Date:   2026-09-27 12:49:02 +0000
+
+    Add C++ automatic formatting
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 513708a..d8cf2bb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -10,8 +10,8 @@ Guidance for coding agents working on this repository. The codebase is primarily
+ 
+ ## Build (typical)
+ 
+-- `make gen` — regenerate cog outputs where applicable.
+-- `make format` — format generated and source files after `make gen`.
++- `make gen` -- regenerate cog outputs; also runs `scripts/format-cpp.sh` on `c_src/`.
++- `make format` -- format Erlang (`rebar3 format`) and C++ under `c_src/` (`scripts/format-cpp.sh`, `.clang-format`).
+ - `make porter` — build C++ Porter.
+ - `make compile` — `./rebar3 compile`.
+ - `make build-all` — full build in `skyport-dev` as `$USER`; **stops SWM first** so sync cannot race `rebar3`/compile.
+@@ -59,7 +59,7 @@ Use the host `$USER` (or the uid that owns the workspace). Do not use `docker ex
+ 
+ - **Erlang**: follow existing module layout, types/specs where the file already uses them, rebar3 profiles, and `make format` / lint expectations already wired in the repo.
+ - **No Unicode em-dash (`—`, U+2014) in source or log strings.** `wm_log` formats messages with `~s`, which rejects codepoints above 255 and can crash the caller (e.g. `wm_factory`). Use ASCII `--` (or plain hyphen) instead. Prefer ASCII-only in `?LOG_*` format strings generally.
+-- **After plan execution (or any non-trivial Erlang change):** force a clean recompile of touched modules and **fix all new Erlang warnings** (`warn_missing_spec`, unused variables, deprecated `catch ...`, etc.). Do not leave the work with warnings introduced by the change. Example: delete the relevant `.beam` files under `_build/default/lib/swm/ebin/` then `make compile`, or `touch` the sources and recompile, and inspect compiler output for the modules you edited.
++- **After plan execution (or any non-trivial Erlang change):** force a clean recompile of touched modules and **fix all new Erlang warnings** (`warn_missing_spec`, unused variables, deprecated `catch ...`, etc.). Do not leave the work with warnings introduced by the change. Do `make compile` and inspect compiler output for the modules you edited.
+ - **C++**: match style and patterns in `c_src/lib/` and `c_src/porter/`; build through **`make porter`** or the subdirectory Makefiles rather than inventing new build systems.
+ - **Scope**: change only what the task requires; do not refactor unrelated Erlang or C++ without a clear need.
+ 
+
+commit 0a145020d7a206eefd7c69bdd3a0d2e6963d0ea6
+Author: Author 1 [50b52c]
+Date:   2026-09-27 00:31:48 +0000
+
+    Sketch MPI integration
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 125015c..513708a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -59,6 +59,7 @@ Use the host `$USER` (or the uid that owns the workspace). Do not use `docker ex
+ 
+ - **Erlang**: follow existing module layout, types/specs where the file already uses them, rebar3 profiles, and `make format` / lint expectations already wired in the repo.
+ - **No Unicode em-dash (`—`, U+2014) in source or log strings.** `wm_log` formats messages with `~s`, which rejects codepoints above 255 and can crash the caller (e.g. `wm_factory`). Use ASCII `--` (or plain hyphen) instead. Prefer ASCII-only in `?LOG_*` format strings generally.
++- **After plan execution (or any non-trivial Erlang change):** force a clean recompile of touched modules and **fix all new Erlang warnings** (`warn_missing_spec`, unused variables, deprecated `catch ...`, etc.). Do not leave the work with warnings introduced by the change. Example: delete the relevant `.beam` files under `_build/default/lib/swm/ebin/` then `make compile`, or `touch` the sources and recompile, and inspect compiler output for the modules you edited.
+ - **C++**: match style and patterns in `c_src/lib/` and `c_src/porter/`; build through **`make porter`** or the subdirectory Makefiles rather than inventing new build systems.
+ - **Scope**: change only what the task requires; do not refactor unrelated Erlang or C++ without a clear need.
+ 
+
+commit 98993a5f0cf38fb52c68e850d7ceb7f3f05f9453
+Author: Author 1 [50b52c]
+Date:   2026-09-22 01:25:39 +0000
+
+    Update to Erlang 29
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 480d8bd..125015c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,7 +4,7 @@ Guidance for coding agents working on this repository. The codebase is primarily
+ 
+ ## Stack and layout
+ 
+-- **Erlang**: application under `src/`, headers in `include/`, `rebar.config` defines OTP **27+** (`{minimum_otp_vsn, "27"}`).
++- **Erlang**: application under `src/`, headers in `include/`, `rebar.config` defines OTP **29+** (`{minimum_otp_vsn, "29"}`).
+ - **C++**: `c_src/porter/` (Porter binary), `c_src/lib/` (shared code), built via nested Makefiles; `make porter` from the repo root.
+ - **Tests**: EUnit and Common Test live under `test/` (`*_SUITE.erl` for CT). rebar3 is `./rebar3` at the repo root.
+ 
+@@ -34,7 +34,7 @@ act --job common_tests
+ 
+ To get Erlang environment for the project use `make cr` command to spawn an interactive session in the container, then inside the shell `cd` to this repository if needed.
+ 
+-- Image: `swm-build:27.3` (see `priv/container/debug/Dockerfile` and `scripts/build-debug-container.sh`).
++- Image: `swm-build:29.1` (see `priv/container/debug/Dockerfile` and `scripts/build-debug-container.sh`).
+ - Container name: **`skyport-dev`**.
+ - `make cr` runs `scripts/start-debug-container.sh`: attaches with  
+   `docker exec -ti skyport-dev runuser -u <host-user> /bin/bash`  
+
+commit ac2b8e80e90be308d2711a6d0657a93f4d93fbb5
+Author: Author 1 [50b52c]
+Date:   2026-09-21 01:53:16 +0000
+
+    Improve instructions for ai agents how to compile
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2c99ab0..480d8bd 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -14,6 +14,7 @@ Guidance for coding agents working on this repository. The codebase is primarily
+ - `make format` — format generated and source files after `make gen`.
+ - `make porter` — build C++ Porter.
+ - `make compile` — `./rebar3 compile`.
++- `make build-all` — full build in `skyport-dev` as `$USER`; **stops SWM first** so sync cannot race `rebar3`/compile.
+ 
+ Prefer existing Makefile and rebar3 targets over ad hoc commands.
+ 
+@@ -39,9 +40,25 @@ To get Erlang environment for the project use `make cr` command to spawn an inte
+   `docker exec -ti skyport-dev runuser -u <host-user> /bin/bash`  
+   (same `$HOME` mount as on the host, workdir is usually the directory from which the container was first created).
+ 
++### Agents: never compile as root
++
++Plain `docker exec skyport-dev ...` runs as **root**. Always match `make cr` / `scripts/run-in-dev-container.sh` and run as the host user so build artifacts stay owned by that user:
++
++```bash
++docker exec skyport-dev runuser -u "$USER" -- bash -lc '
++  source /usr/erlang/activate
++  export REBAR_CACHE_DIR="${HOME}/.cache/rebar3"
++  mkdir -p "${REBAR_CACHE_DIR}"
++  cd /path/to/swm-core && make compile
++'
++```
++
++Use the host `$USER` (or the uid that owns the workspace). Do not use `docker exec` without `runuser` for `make compile`, `./rebar3`, `make gen`, `make format`, or `make porter`.
++
+ ## Erlang + C++ conventions for agents
+ 
+ - **Erlang**: follow existing module layout, types/specs where the file already uses them, rebar3 profiles, and `make format` / lint expectations already wired in the repo.
++- **No Unicode em-dash (`—`, U+2014) in source or log strings.** `wm_log` formats messages with `~s`, which rejects codepoints above 255 and can crash the caller (e.g. `wm_factory`). Use ASCII `--` (or plain hyphen) instead. Prefer ASCII-only in `?LOG_*` format strings generally.
+ - **C++**: match style and patterns in `c_src/lib/` and `c_src/porter/`; build through **`make porter`** or the subdirectory Makefiles rather than inventing new build systems.
+ - **Scope**: change only what the task requires; do not refactor unrelated Erlang or C++ without a clear need.
+ 
+
+commit f27fc0bc21c60575884151b288ae6bb3fd230fa7
+Author: Author 1 [50b52c]
+Date:   2026-09-05 16:51:16 +0000
+
+    Improve documentation for ai agents
+
+diff --git a/AGENTS.md b/AGENTS.md
+index daeb6fc..2c99ab0 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -11,6 +11,7 @@ Guidance for coding agents working on this repository. The codebase is primarily
+ ## Build (typical)
+ 
+ - `make gen` — regenerate cog outputs where applicable.
++- `make format` — format generated and source files after `make gen`.
+ - `make porter` — build C++ Porter.
+ - `make compile` — `./rebar3 compile`.
+ 
+@@ -18,6 +19,10 @@ Prefer existing Makefile and rebar3 targets over ad hoc commands.
+ 
+ ## Tests
+ 
++Local CI via [nektos/act](https://github.com/nektos/act) (installed in the debug
++container). Repo `.actrc` sets `--network bridge` so the job does not share the
++host port namespace with `skyport-dev`'s published `10001` mapping.
++
+ * Run Erlang unit tests:
+ act --job unit_tests
+ 
+
+commit d966fa6982fc7612da0cd1a178255dd50b566b40
+Author: Author 1 [50b52c]
+Date:   2026-05-27 12:24:22 -0400
+
+    Get rid of rlwrap and fix tests
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3c055f6..daeb6fc 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -16,57 +16,24 @@ Guidance for coding agents working on this repository. The codebase is primarily
+ 
+ Prefer existing Makefile and rebar3 targets over ad hoc commands.
+ 
+-## Tests (Makefile)
++## Tests
+ 
+-| Target        | What it runs                                      |
+-|---------------|---------------------------------------------------|
+-| `make test_unit` | `./rebar3 eunit skip_deps=true`                |
+-| `make test_ct`   | `./rebar3 ct --dir test --verbose`             |
+-| `make test`      | sources `scripts/swm.env`, then eunit then CT  |
+-| `make ftest`     | shell-based functional tests (`test/test-all.sh`) |
++* Run Erlang unit tests:
++act --job unit_tests
+ 
+-Run tests **inside the OTP 27 dev environment** (see below). Host OTP versions older than the bundled rebar3 BEAMs will fail to start rebar3.
++* Run Erlang common tests:
++act --job common_tests
+ 
+ ## Dev container (`make cr`)
+ 
++To get Erlang environment for the project use `make cr` command to spawn an interactive session in the container, then inside the shell `cd` to this repository if needed.
++
+ - Image: `swm-build:27.3` (see `priv/container/debug/Dockerfile` and `scripts/build-debug-container.sh`).
+ - Container name: **`skyport-dev`**.
+ - `make cr` runs `scripts/start-debug-container.sh`: attaches with  
+   `docker exec -ti skyport-dev runuser -u <host-user> /bin/bash`  
+   (same `$HOME` mount as on the host, workdir is usually the directory from which the container was first created).
+ 
+-For **manual** work: from the repo root, run `make cr`, then inside the shell `cd` to this repository if needed and run `make test_ct` (or `make test_unit`).
+-
+-## Running CT tests from an agent (non-interactive)
+-
+-`make cr` is interactive (`-ti`). To run **the same shell environment** without a human TTY, use **`docker exec`** with the same user the script uses:
+-
+-```bash
+-docker exec skyport-dev runuser -u "$(id -un)" -- bash -lc 'cd /absolute/path/to/swm-core && make test_ct'
+-```
+-
+-Replace `/absolute/path/to/swm-core` with the real checkout path (must match the bind-mounted tree, e.g. under your home directory).
+-
+-If you must drive **`make cr` itself** (pseudo-TTY for `docker exec -ti`), you can wrap it:
+-
+-```bash
+-cd /absolute/path/to/swm-core
+-script -qec 'make cr' /dev/null <<'EOF'
+-cd /absolute/path/to/swm-core
+-make test_ct
+-exit
+-EOF
+-```
+-
+-The `docker exec … bash -lc '… make test_ct'` form is simpler for automation and matches how the dev container is entered in practice.
+-
+-## CT expectations (environment)
+-
+-Common Test suites talk to **swm-cloud-gate** (mock) and TLS material. If CT fails with missing files (`enoent` in PEM paths) or gate errors:
+-
+-- Align with **`.github/workflows/ci.yml`**: optional Python build, `make compile` / `make release`, clone and venv **`swm-cloud-gate`**, **`SWM_GATE_DIR`** pointing at that checkout, and **`./scripts/setup-skyport-dev.sh`** for dev keys where applicable.
+-- `test/wm_ct_helpers.erl` resolves the gate directory from **`SWM_GATE_DIR`** or a default path relative to the test build.
+-
+ ## Erlang + C++ conventions for agents
+ 
+ - **Erlang**: follow existing module layout, types/specs where the file already uses them, rebar3 profiles, and `make format` / lint expectations already wired in the repo.
+
+commit 76062dbb6e413308fd72e36079a95a46aecd63cc
+Author: Author 1 [50b52c]
+Date:   2026-05-09 18:37:59 -0400
+
+    Add agents file
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..3c055f6
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,78 @@
++# Agent instructions — swm-core
++
++Guidance for coding agents working on this repository. The codebase is primarily **Erlang/OTP** (rebar3) with **C++** in `c_src/` (Porter and shared libraries).
++
++## Stack and layout
++
++- **Erlang**: application under `src/`, headers in `include/`, `rebar.config` defines OTP **27+** (`{minimum_otp_vsn, "27"}`).
++- **C++**: `c_src/porter/` (Porter binary), `c_src/lib/` (shared code), built via nested Makefiles; `make porter` from the repo root.
++- **Tests**: EUnit and Common Test live under `test/` (`*_SUITE.erl` for CT). rebar3 is `./rebar3` at the repo root.
++
++## Build (typical)
++
++- `make gen` — regenerate cog outputs where applicable.
++- `make porter` — build C++ Porter.
++- `make compile` — `./rebar3 compile`.
++
++Prefer existing Makefile and rebar3 targets over ad hoc commands.
++
++## Tests (Makefile)
++
++| Target        | What it runs                                      |
++|---------------|---------------------------------------------------|
++| `make test_unit` | `./rebar3 eunit skip_deps=true`                |
++| `make test_ct`   | `./rebar3 ct --dir test --verbose`             |
++| `make test`      | sources `scripts/swm.env`, then eunit then CT  |
++| `make ftest`     | shell-based functional tests (`test/test-all.sh`) |
++
++Run tests **inside the OTP 27 dev environment** (see below). Host OTP versions older than the bundled rebar3 BEAMs will fail to start rebar3.
++
++## Dev container (`make cr`)
++
++- Image: `swm-build:27.3` (see `priv/container/debug/Dockerfile` and `scripts/build-debug-container.sh`).
++- Container name: **`skyport-dev`**.
++- `make cr` runs `scripts/start-debug-container.sh`: attaches with  
++  `docker exec -ti skyport-dev runuser -u <host-user> /bin/bash`  
++  (same `$HOME` mount as on the host, workdir is usually the directory from which the container was first created).
++
++For **manual** work: from the repo root, run `make cr`, then inside the shell `cd` to this repository if needed and run `make test_ct` (or `make test_unit`).
++
++## Running CT tests from an agent (non-interactive)
++
++`make cr` is interactive (`-ti`). To run **the same shell environment** without a human TTY, use **`docker exec`** with the same user the script uses:
++
++```bash
++docker exec skyport-dev runuser -u "$(id -un)" -- bash -lc 'cd /absolute/path/to/swm-core && make test_ct'
++```
++
++Replace `/absolute/path/to/swm-core` with the real checkout path (must match the bind-mounted tree, e.g. under your home directory).
++
++If you must drive **`make cr` itself** (pseudo-TTY for `docker exec -ti`), you can wrap it:
++
++```bash
++cd /absolute/path/to/swm-core
++script -qec 'make cr' /dev/null <<'EOF'
++cd /absolute/path/to/swm-core
++make test_ct
++exit
++EOF
++```
++
++The `docker exec … bash -lc '… make test_ct'` form is simpler for automation and matches how the dev container is entered in practice.
++
++## CT expectations (environment)
++
++Common Test suites talk to **swm-cloud-gate** (mock) and TLS material. If CT fails with missing files (`enoent` in PEM paths) or gate errors:
++
++- Align with **`.github/workflows/ci.yml`**: optional Python build, `make compile` / `make release`, clone and venv **`swm-cloud-gate`**, **`SWM_GATE_DIR`** pointing at that checkout, and **`./scripts/setup-skyport-dev.sh`** for dev keys where applicable.
++- `test/wm_ct_helpers.erl` resolves the gate directory from **`SWM_GATE_DIR`** or a default path relative to the test build.
++
++## Erlang + C++ conventions for agents
++
++- **Erlang**: follow existing module layout, types/specs where the file already uses them, rebar3 profiles, and `make format` / lint expectations already wired in the repo.
++- **C++**: match style and patterns in `c_src/lib/` and `c_src/porter/`; build through **`make porter`** or the subdirectory Makefiles rather than inventing new build systems.
++- **Scope**: change only what the task requires; do not refactor unrelated Erlang or C++ without a clear need.
++
++## Release note
++
++`make release` / relx may expect sibling artifacts (e.g. `../swm-sched` binaries per `rebar.config`). If release or CT prep fails on missing paths, check CI and local sibling repos.

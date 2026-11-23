@@ -1,0 +1,280 @@
+commit c095656fcbc41da4403eeedfbff9261d67478c1b
+Author: Author 1 [9c5926]
+Date:   2026-07-05 19:06:32 +0200
+
+    docs(CLAUDE.md): build and test
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 9aff383f..9fe62bc7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -23,6 +23,19 @@ Listing notable files only.
+   - `Dockerfile.rhel7` - RHEL7-based operator image (used by CI, but not in production)
+   - `deploy/` - Deployment manifests for quick development installation
+ 
++## Build and Test
++
++```bash
++make generate                    # Generate CRD manifests and clients
++make update                      # Run gofmt
++make verify                      # Run gofmt, go vet, and verify version consistency
++make build                       # Build operator and test binaries
++make test-unit                   # Run unit tests
++make test-e2e                    # Run end-to-end tests
++```
++
++Go version: see `go.mod`.
++
+ ---
+ 
+ ## RBAC Configuration
+
+commit 3de78e4f9edfcb5b929ee54ef2f2456b50e7fce4
+Author: Author 1 [9c5926]
+Date:   2026-07-03 17:35:54 +0200
+
+    docs(CLAUDE.md): directory structure
+    
+    Also drop files no longer used
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b468522e..9aff383f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,5 +1,30 @@
+ # Kube Descheduler Operator
+ 
++## Repository Structure
++
++Listing notable files only.
++
++- **Bundle**
++  - `bundle.Dockerfile` - OLM bundle image (used by Konflux)
++  - `manifests/` - OLM manifests (ClusterServiceVersion, CRD)
++- **Operator**
++  - `Dockerfile` - Main operator image build (used by Konflux)
++  - `bindata/` - Embedded asset manifests (RBAC, deployments, etc.) reconciled by the operator
++  - `cmd/` - operator, soft-tainter (deployed only with KubeVirt profile), tests (OTE framework)
++  - `pkg/apis/` - API definitions
++  - `pkg/operator/` - Operator controller logic
++  - `pkg/softtainter/` - Soft tainter controller logic
++  - `pkg/cmd/` - Command line handling
++  - `test/` - E2E tests compatible with OpenShift Tests Extension (OTE) framework
++- **Konflux**
++  - `.tekton/` - Pipeline configuration (updated regularly via automated updates)
++- **Auxiliary**
++  - `.ci-operator.yaml` - OpenShift CI configuration (needed for automatic updates of Dockerfile.rhel7)
++  - `Dockerfile.rhel7` - RHEL7-based operator image (used by CI, but not in production)
++  - `deploy/` - Deployment manifests for quick development installation
++
++---
++
+ ## RBAC Configuration
+ 
+ RBAC manifests: `bindata/assets/kube-descheduler/`
+
+commit a730432e6112e37d6904bbae24df3d5e10d69708
+Author: Author 1 [9c5926]
+Date:   2026-06-25 15:32:24 +0200
+
+    fix(csv): make leases permissions namespaced scoped
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b6c696ff..b468522e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -10,16 +10,16 @@ ServiceAccount: `openshift-kube-descheduler-operator/openshift-descheduler-opera
+ 
+ Permissions:
+ - ClusterRole: `openshift-descheduler-operand` + CR binding
+-  - Most of the resources have read only permissions to observe cluster-scope resources so the descheduler can evaluate cluster state for eviction decisions.*. E.g. `pods`, `nodes`. The list may change over time.
++  - Most of the resources have read only permissions to observe cluster-scope resources so the descheduler can evaluate cluster state for eviction decisions. E.g. `pods`, `nodes`. The list may change over time.
+   - `pods/eviction`: create
+   - `events.k8s.io/events`: get, watch, list, create, update, patch, delete
+-  - `coordination.k8s.io/leases`: create (any), get/patch/delete (resourceName: `descheduler`)
++- Role: `openshift-kube-descheduler-operator/openshift-descheduler-operand` + RoleBinding (namespace-scoped)
++  - `coordination.k8s.io/leases`: create, get, patch, delete
++  - Leader election leases scoped to operator namespace only
+ - Extra ClusterRoleBindings:
+   - `cluster-monitoring-view` ClusterRole to allow Prometheus Queries when evaluating metrics usage for KubeVirt
+ - Role: `openshift-kube-descheduler-operator/prometheus-k8s`
+-  - Read only for `services`, `endpoints` and `pods`. Allows `openshift-monitoring/prometheus-k8s` SA to scrape metrics (pattern used accross OpenShift)
+-
+-*TODO: Inspect whether `delete` permission on `events` and `coordination.k8s.io/leases` is actually needed - may be excessive. Also investigate whether lease permissions can be scoped to the descheduler namespace only (use Role instead of ClusterRole).*
++  - Read only for `services`, `endpoints` and `pods`. Allows `openshift-monitoring/prometheus-k8s` SA to scrape metrics (pattern used across OpenShift)
+ 
+ ---
+ 
+@@ -32,12 +32,12 @@ Permissions:
+   - Read only: `operator.openshift.io/kubedeschedulers`
+   - `nodes`: get, watch, list, patch, update (patch/update operations are validated by `openshift-descheduler-softtainter-vap` ValidatingAdmissionPolicy which checks SA and restricts modifications to descheduler-specific taints only; correct functionality validated by `test/e2e` testSoftTainterControllerWithVAP test)
+   - `events.k8s.io/events`: get, watch, list, create, update, patch, delete
+-  - `coordination.k8s.io/leases`: create (any), get/patch/update/delete (resourceName: `soft-tainter-lock`)
++- Role: `openshift-kube-descheduler-operator/openshift-descheduler-softtainter` + RoleBinding (namespace-scoped)
++  - `coordination.k8s.io/leases`: create, get, patch, update, delete
++  - Leader election leases scoped to operator namespace only
+ - Extra ClusterRoleBindings:
+   - `cluster-monitoring-view` ClusterRole to allow querying Prometheus metrics
+ 
+-*TODO: Inspect whether `delete` permission on `events` and `coordination.k8s.io/leases` is actually needed - may be excessive. Also investigate whether lease permissions can be scoped to the descheduler namespace only (use Role instead of ClusterRole).*
+-
+ ---
+ 
+ ### Operator RBAC
+@@ -56,11 +56,11 @@ Permissions (extra beyond operands):
+   - `rbac.authorization.k8s.io/clusterrolebindings`: create (unrestricted); get, watch, list, update, patch, delete (resourceNames: `openshift-descheduler-operand`, `openshift-descheduler-softtainter`, `cluster-monitoring-view-cr`, `openshift-descheduler-softtainter-monitoring`)
+   - `rbac.authorization.k8s.io/roles`: create (unrestricted); get, watch, list, update, patch, delete (resourceNames: `openshift-descheduler-operand`, `openshift-descheduler-softtainter`, `prometheus-k8s`)
+   - `rbac.authorization.k8s.io/rolebindings`: create (unrestricted); get, watch, list, update, patch, delete (resourceNames: `openshift-descheduler-operand`, `openshift-descheduler-softtainter`, `prometheus-k8s`)
+-  - `coordination.k8s.io/leases`: get, watch, list, create, update, patch, delete (unrestricted, not scoped to specific resourceNames)
+   - `admissionregistration.k8s.io/validatingadmissionpolicies`: create (unrestricted); get, watch, list, update, patch, delete (resourceNames: `openshift-descheduler-softtainter-vap`)
+   - `admissionregistration.k8s.io/validatingadmissionpolicybindings`: create (unrestricted); get, watch, list, update, patch, delete (resourceNames: `openshift-descheduler-softtainter-vap-binding`)
+ 
+ - Role: `openshift-descheduler-operator/descheduler-operator` + RoleBinding (namespace-scoped)
+   - Core API resources (`services`, `configmaps`, `secrets`, `events`, `serviceaccounts`): get, watch, list, create, update, patch, delete, deletecollection
+   - `apps/deployments`, `apps/deployments/scale`: get, watch, list, create, update, patch, delete, deletecollection
++  - `coordination.k8s.io/leases`: get, watch, list, create, update, patch, delete
+   - These permissions are scoped to `openshift-kube-descheduler-operator` namespace only
+
+commit 9bc18012e99b013a53a722c555d0fd50622bb1a3
+Author: Author 1 [9c5926]
+Date:   2026-06-25 13:59:38 +0200
+
+    fix(rbac): have validatingadmissionpolicy related permissions be resource scoped
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e05b4623..b6c696ff 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -57,7 +57,8 @@ Permissions (extra beyond operands):
+   - `rbac.authorization.k8s.io/roles`: create (unrestricted); get, watch, list, update, patch, delete (resourceNames: `openshift-descheduler-operand`, `openshift-descheduler-softtainter`, `prometheus-k8s`)
+   - `rbac.authorization.k8s.io/rolebindings`: create (unrestricted); get, watch, list, update, patch, delete (resourceNames: `openshift-descheduler-operand`, `openshift-descheduler-softtainter`, `prometheus-k8s`)
+   - `coordination.k8s.io/leases`: get, watch, list, create, update, patch, delete (unrestricted, not scoped to specific resourceNames)
+-  - `admissionregistration.k8s.io/validatingadmissionpolicies`, `admissionregistration.k8s.io/validatingadmissionpolicybindings`: get, watch, list, create, update, patch, delete, deletecollection
++  - `admissionregistration.k8s.io/validatingadmissionpolicies`: create (unrestricted); get, watch, list, update, patch, delete (resourceNames: `openshift-descheduler-softtainter-vap`)
++  - `admissionregistration.k8s.io/validatingadmissionpolicybindings`: create (unrestricted); get, watch, list, update, patch, delete (resourceNames: `openshift-descheduler-softtainter-vap-binding`)
+ 
+ - Role: `openshift-descheduler-operator/descheduler-operator` + RoleBinding (namespace-scoped)
+   - Core API resources (`services`, `configmaps`, `secrets`, `events`, `serviceaccounts`): get, watch, list, create, update, patch, delete, deletecollection
+
+commit 00a793dda6fec43853df6d18d51e7240bdda57d0
+Author: Author 1 [9c5926]
+Date:   2026-06-25 13:53:06 +0200
+
+    fix(rbac): have (cluster)role(bindings) target specific resources only
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3b8f5d6a..e05b4623 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -52,7 +52,10 @@ Permissions (extra beyond operands):
+   - `operator.openshift.io/kubedeschedulers`, `operator.openshift.io/kubedeschedulers/status`: get, watch, list, create, update, patch, delete, deletecollection
+   - `monitoring.coreos.com/servicemonitors`, `monitoring.coreos.com/prometheusrules`: get, watch, list, create, update, patch, delete, deletecollection
+   - `monitoring.coreos.com/prometheuses/api` (resourceName: `k8s`): get, create, update
+-  - `rbac.authorization.k8s.io` (`clusterroles`, `clusterrolebindings`, `roles`, `rolebindings`): get, watch, list, create, update, patch, delete, deletecollection
++  - `rbac.authorization.k8s.io/clusterroles`: create (unrestricted); get, watch, list, update, patch, delete (resourceNames: `openshift-descheduler-operand`, `openshift-descheduler-softtainter`)
++  - `rbac.authorization.k8s.io/clusterrolebindings`: create (unrestricted); get, watch, list, update, patch, delete (resourceNames: `openshift-descheduler-operand`, `openshift-descheduler-softtainter`, `cluster-monitoring-view-cr`, `openshift-descheduler-softtainter-monitoring`)
++  - `rbac.authorization.k8s.io/roles`: create (unrestricted); get, watch, list, update, patch, delete (resourceNames: `openshift-descheduler-operand`, `openshift-descheduler-softtainter`, `prometheus-k8s`)
++  - `rbac.authorization.k8s.io/rolebindings`: create (unrestricted); get, watch, list, update, patch, delete (resourceNames: `openshift-descheduler-operand`, `openshift-descheduler-softtainter`, `prometheus-k8s`)
+   - `coordination.k8s.io/leases`: get, watch, list, create, update, patch, delete (unrestricted, not scoped to specific resourceNames)
+   - `admissionregistration.k8s.io/validatingadmissionpolicies`, `admissionregistration.k8s.io/validatingadmissionpolicybindings`: get, watch, list, create, update, patch, delete, deletecollection
+ 
+
+commit 23cff3acbd297ce4a0f6c194ca8295517b44a011
+Author: Author 1 [9c5926]
+Date:   2026-06-25 13:19:23 +0200
+
+    fix(rbac): scope pure operator resources to a namespace
+    
+    The operator does not need cluster scoped permissions for resources that
+    are namespace scoped
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d7b86d23..3b8f5d6a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -52,8 +52,11 @@ Permissions (extra beyond operands):
+   - `operator.openshift.io/kubedeschedulers`, `operator.openshift.io/kubedeschedulers/status`: get, watch, list, create, update, patch, delete, deletecollection
+   - `monitoring.coreos.com/servicemonitors`, `monitoring.coreos.com/prometheusrules`: get, watch, list, create, update, patch, delete, deletecollection
+   - `monitoring.coreos.com/prometheuses/api` (resourceName: `k8s`): get, create, update
+-  - Core API resources (`services`, `configmaps`, `secrets`, `events`, `serviceaccounts`): get, watch, list, create, update, patch, delete, deletecollection
+   - `rbac.authorization.k8s.io` (`clusterroles`, `clusterrolebindings`, `roles`, `rolebindings`): get, watch, list, create, update, patch, delete, deletecollection
+-  - `apps/deployments`, `apps/deployments/scale`: get, watch, list, create, update, patch, delete, deletecollection
+   - `coordination.k8s.io/leases`: get, watch, list, create, update, patch, delete (unrestricted, not scoped to specific resourceNames)
+   - `admissionregistration.k8s.io/validatingadmissionpolicies`, `admissionregistration.k8s.io/validatingadmissionpolicybindings`: get, watch, list, create, update, patch, delete, deletecollection
++
++- Role: `openshift-descheduler-operator/descheduler-operator` + RoleBinding (namespace-scoped)
++  - Core API resources (`services`, `configmaps`, `secrets`, `events`, `serviceaccounts`): get, watch, list, create, update, patch, delete, deletecollection
++  - `apps/deployments`, `apps/deployments/scale`: get, watch, list, create, update, patch, delete, deletecollection
++  - These permissions are scoped to `openshift-kube-descheduler-operator` namespace only
+
+commit d40481a1a7bf34d5657dfddd7aae4b5e430f7f50
+Author: Author 1 [9c5926]
+Date:   2026-06-25 13:00:34 +0200
+
+    chore: init CLAUDE.md with knowledge about RBAC permissions
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 00000000..d7b86d23
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,59 @@
++# Kube Descheduler Operator
++
++## RBAC Configuration
++
++RBAC manifests: `bindata/assets/kube-descheduler/`
++
++### Descheduler Operand RBAC
++
++ServiceAccount: `openshift-kube-descheduler-operator/openshift-descheduler-operand`
++
++Permissions:
++- ClusterRole: `openshift-descheduler-operand` + CR binding
++  - Most of the resources have read only permissions to observe cluster-scope resources so the descheduler can evaluate cluster state for eviction decisions.*. E.g. `pods`, `nodes`. The list may change over time.
++  - `pods/eviction`: create
++  - `events.k8s.io/events`: get, watch, list, create, update, patch, delete
++  - `coordination.k8s.io/leases`: create (any), get/patch/delete (resourceName: `descheduler`)
++- Extra ClusterRoleBindings:
++  - `cluster-monitoring-view` ClusterRole to allow Prometheus Queries when evaluating metrics usage for KubeVirt
++- Role: `openshift-kube-descheduler-operator/prometheus-k8s`
++  - Read only for `services`, `endpoints` and `pods`. Allows `openshift-monitoring/prometheus-k8s` SA to scrape metrics (pattern used accross OpenShift)
++
++*TODO: Inspect whether `delete` permission on `events` and `coordination.k8s.io/leases` is actually needed - may be excessive. Also investigate whether lease permissions can be scoped to the descheduler namespace only (use Role instead of ClusterRole).*
++
++---
++
++### Soft Tainter Controller RBAC
++
++ServiceAccount: `openshift-kube-descheduler-operator/openshift-descheduler-softtainter`
++
++Permissions:
++- ClusterRole: `openshift-descheduler-softtainter` + CR binding
++  - Read only: `operator.openshift.io/kubedeschedulers`
++  - `nodes`: get, watch, list, patch, update (patch/update operations are validated by `openshift-descheduler-softtainter-vap` ValidatingAdmissionPolicy which checks SA and restricts modifications to descheduler-specific taints only; correct functionality validated by `test/e2e` testSoftTainterControllerWithVAP test)
++  - `events.k8s.io/events`: get, watch, list, create, update, patch, delete
++  - `coordination.k8s.io/leases`: create (any), get/patch/update/delete (resourceName: `soft-tainter-lock`)
++- Extra ClusterRoleBindings:
++  - `cluster-monitoring-view` ClusterRole to allow querying Prometheus metrics
++
++*TODO: Inspect whether `delete` permission on `events` and `coordination.k8s.io/leases` is actually needed - may be excessive. Also investigate whether lease permissions can be scoped to the descheduler namespace only (use Role instead of ClusterRole).*
++
++---
++
++### Operator RBAC
++
++ServiceAccount: `openshift-kube-descheduler-operator/openshift-descheduler`
++
++The operator RBAC permissions need to include permissions of both the descheduler operand and the soft-tainter controller (the operator needs to be granted permissions it grants). In addition, the operator has the following extra permissions to manage the operands:
++
++Permissions (extra beyond operands):
++- ClusterRole: `openshift-descheduler` + CR binding
++  - Read only: `config.openshift.io/schedulers`, `config.openshift.io/infrastructures`, `config.openshift.io/apiservers`, `route.openshift.io/routes`, `endpoints`, `apps/replicasets`
++  - `operator.openshift.io/kubedeschedulers`, `operator.openshift.io/kubedeschedulers/status`: get, watch, list, create, update, patch, delete, deletecollection
++  - `monitoring.coreos.com/servicemonitors`, `monitoring.coreos.com/prometheusrules`: get, watch, list, create, update, patch, delete, deletecollection
++  - `monitoring.coreos.com/prometheuses/api` (resourceName: `k8s`): get, create, update
++  - Core API resources (`services`, `configmaps`, `secrets`, `events`, `serviceaccounts`): get, watch, list, create, update, patch, delete, deletecollection
++  - `rbac.authorization.k8s.io` (`clusterroles`, `clusterrolebindings`, `roles`, `rolebindings`): get, watch, list, create, update, patch, delete, deletecollection
++  - `apps/deployments`, `apps/deployments/scale`: get, watch, list, create, update, patch, delete, deletecollection
++  - `coordination.k8s.io/leases`: get, watch, list, create, update, patch, delete (unrestricted, not scoped to specific resourceNames)
++  - `admissionregistration.k8s.io/validatingadmissionpolicies`, `admissionregistration.k8s.io/validatingadmissionpolicybindings`: get, watch, list, create, update, patch, delete, deletecollection

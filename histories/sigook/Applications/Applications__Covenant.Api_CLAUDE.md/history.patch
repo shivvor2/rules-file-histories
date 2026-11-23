@@ -1,0 +1,913 @@
+commit c680eca68d9e290fd7a7389c296fbb888f018a0b
+Author: Author 1 [327a76]
+Date:   2026-10-21 11:23:41 -0500
+
+    Sigook enhancements search and pdfs
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index 58d3f45..cd7fff7 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -31,7 +31,7 @@ Controllers:     Covenant.Api/Controllers/{Portal}/{Menu}/{Feature}/     folder
+ Identity config: Covenant.Api/Configuration/OpenIddictConfiguration.cs  (server + local validation, certificates)
+                  Covenant.Api/Configuration/Microsoft365OpenIdConnect.cs (scheme "oidc")
+                  Covenant.Api/Configuration/OpenIddictSeeder.cs         (scopes, Functions client, dev clients)
+-Razor views:     Covenant.Api/Views/Notifications/Identity/            (account emails) + Billing/, Notifications/, Website/ — email/PDF templates only, no pages
++Razor views:     Covenant.Api/Views/Notifications/Identity/            (account emails) + Billing/, Notifications/, Website/ — email templates only, no pages (invoice/pay stub PDFs are QuestPDF handlers in Covenant.Documents)
+ Static assets:   Covenant.Api/wwwroot/assets/images/                    (images referenced by the email templates; `defaults/` = source of the default logo blobs `company.png`/`agency.png`/`worker.png` uploaded to the `files` container — the API never generates images)
+ OpenAPI:         Covenant.Api/Configuration/OpenApi/                    (document/operation transformers; UI = Scalar at /scalar)
+ Services:        Covenant.Core.BL/Services/{Domain}/                    by domain, PLURAL folders (Agencies/, Candidates/, Companies/, Locations/, Notifications/, Requests/, Sales/, Workers/, Shared/) so the namespace never shadows the entity; Covenant.Core.BL/Interfaces/ mirrors the tree
+
+commit 9d47baacebc1731ad6d912d3eb856afed04891f2
+Author: Author 1 [327a76]
+Date:   2026-10-17 20:01:57 -0500
+
+    code enhancements
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index 667bec3..58d3f45 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -9,7 +9,7 @@ nuget.org only through `nuget.config`).
+ ```
+ Controllers:     Covenant.Api/Controllers/{Portal}/{Menu}/{Feature}/     folder = route: Controllers/Agency/Recruiting/Requests/ serves api/agency/recruiting/requests (lowercase class prefix, action templates keep their casing)
+                  Covenant.Api/Controllers/Identity/                     (AuthorizationController = OpenIddict /connect/* passthrough; AccountController = POST /Account/ConfirmEmail|CreatePassword|ResendConfirmationLink + legacy email-link redirects; ExternalController = Microsoft 365 sign-in; PasswordController = /Password/forgot|reset; HomeController = / and /Home/InvalidUser, redirects to Sigook.Web)
+-                 Covenant.Api/Controllers/Shared/                       (any role / anonymous: Catalog, Location, File, EmailPreferences, Website, MobileApp → api/catalog, api/location, api/file, api/emailpreferences, api/website, api/mobileapp; `MobileApp` serves the forced-update gate of Sigook.App from `MobileAppConfiguration` — bump `MobileAppConfiguration__MinimumVersion` in App Settings to lock out older builds)
++                 Covenant.Api/Controllers/Shared/                       (any role / anonymous: Catalog, Location, EmailPreferences, Website, MobileApp → api/catalog, api/location, api/emailpreferences, api/website, api/mobileapp; files are never served by the API, every environment reads blobs directly through `FilesConfiguration:FilesPath`; `MobileApp` serves the forced-update gate of Sigook.App from `MobileAppConfiguration` — bump `MobileAppConfiguration__MinimumVersion` in App Settings to lock out older builds)
+                  Covenant.Api/Controllers/Shared/Account/               (the caller's own account, bearer: UserAccount = api/account/* + PATCH /identity; UserNotification = api/usernotification)
+                  Covenant.Api/Controllers/Shared/Jobs/                  (machine-to-machine, called by Sigook.Functions: ScheduleTasks = api/jobs/scheduletasks, Deductions = api/jobs/deductions)
+                  Covenant.Api/Controllers/Agency/                       (Notifications = api/agency/notifications, the sidebar bell)
+@@ -32,7 +32,7 @@ Identity config: Covenant.Api/Configuration/OpenIddictConfiguration.cs  (server
+                  Covenant.Api/Configuration/Microsoft365OpenIdConnect.cs (scheme "oidc")
+                  Covenant.Api/Configuration/OpenIddictSeeder.cs         (scopes, Functions client, dev clients)
+ Razor views:     Covenant.Api/Views/Notifications/Identity/            (account emails) + Billing/, Notifications/, Website/ — email/PDF templates only, no pages
+-Static assets:   Covenant.Api/wwwroot/assets/images/                    (images referenced by the email templates)
++Static assets:   Covenant.Api/wwwroot/assets/images/                    (images referenced by the email templates; `defaults/` = source of the default logo blobs `company.png`/`agency.png`/`worker.png` uploaded to the `files` container — the API never generates images)
+ OpenAPI:         Covenant.Api/Configuration/OpenApi/                    (document/operation transformers; UI = Scalar at /scalar)
+ Services:        Covenant.Core.BL/Services/{Domain}/                    by domain, PLURAL folders (Agencies/, Candidates/, Companies/, Locations/, Notifications/, Requests/, Sales/, Workers/, Shared/) so the namespace never shadows the entity; Covenant.Core.BL/Interfaces/ mirrors the tree
+                  Covenant.Core.BL/Services/Requests/                    (RequestService, RequestApplicantService, RequestApplicantNotificationService, RunnerService, WeeklyBoardService, TimesheetService)
+
+commit 5e47c321fc3582aac703b0615d302579f17ec217
+Author: Author 1 [327a76]
+Date:   2026-10-13 11:27:19 -0500
+
+    Refactor repository method calls in tests to use single entity instead of collections
+    
+    - Updated CancelRequestServiceTest to verify single RequestCancellationDetail instead of IEnumerable.
+    - Modified CreateRequestServiceTest to verify single Request instead of IEnumerable.
+    - Adjusted DuplicateRequestServiceTest to check for single Request and RequestSkill instead of collections.
+    - Changed RequestApplicantServiceTest to verify single RequestApplicant and RequestApplicantComplianceItem instead of IEnumerable.
+    - Updated WorkerServiceApplyTest to verify single RequestApplicant instead of IEnumerable.
+    - Refactored various components in the Sigook.Web application to improve code clarity and maintainability, including number input controls and modal components.
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index 2f4cd42..667bec3 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -28,7 +28,6 @@ Controllers:     Covenant.Api/Controllers/{Portal}/{Menu}/{Feature}/     folder
+                  Covenant.Api/Controllers/Company/Invoices/             (api/company/invoices)
+                  Covenant.Api/Controllers/Company/Workers/              (Comments)
+                  Covenant.Api/Controllers/Worker/                       (the worker's own endpoints, Policy=Worker: Profile/, Requests/, History/, Comments/, TimeSheets/ → api/worker/*)
+-Obsolete:        Covenant.Api/WorkerModule/                              (previous worker controllers, [Obsolete], still served because the Sigook.App build in the stores calls api/WorkerProfile|WorkerRequest|WorkerRequestHistory — delete with Covenant.Integration.Tests/WorkerModule/ once the app using api/worker/* is published; never add code here)
+ Identity config: Covenant.Api/Configuration/OpenIddictConfiguration.cs  (server + local validation, certificates)
+                  Covenant.Api/Configuration/Microsoft365OpenIdConnect.cs (scheme "oidc")
+                  Covenant.Api/Configuration/OpenIddictSeeder.cs         (scopes, Functions client, dev clients)
+@@ -75,9 +74,9 @@ Tests:           Covenant.Tests/{Domain}/ (plural, like Services), Covenant.Inte
+ - **Every model/DTO lives in `Covenant.Common/Models/{Domain}/`** — request bodies, responses, filters, view models. No `Models/` folders inside `Covenant.Api`, even for a DTO used by a single endpoint. Keep ASP.NET types (`IFormFile`) out of them: bind files as a separate controller parameter (see `InvoicesController.SendInvoiceEmail`).
+ - **Validators live in `Covenant.Api/Validators/{Domain}/`**, one per file, named `{Model}Validator`. Never inline them next to the model.
+ - All services/repos registered as `AddScoped<>` in `ApiServicesConfiguration.cs`
+-- **Clock = .NET `TimeProvider`** (singleton `TimeProvider.System`); never `DateTime.Now` in services. Server "now" is `GetLocalNow().DateTime`; zone-aware "now" from coordinates or an IANA id comes from `TimeProviderExtensions.GetLocalNow(...)` in `Covenant.Common/Utils/Extensions`. Tests use `FakeTimeProvider` (`Microsoft.Extensions.TimeProvider.Testing`)
++- **Clock = .NET `TimeProvider`** (singleton `TimeProvider.System`); never `DateTime.Now` in services. Server "now" is `GetLocalNow().DateTime`; zone-aware "now" from coordinates or an IANA id comes from `TimeProviderExtensions.GetLocalNow(...)` in `Covenant.Common/Utils/Extensions`. Tests use `FakeTimeProvider` (`Microsoft.Extensions.TimeProvider.Testing`); a test class whose tests each set their own "now" uses `Covenant.Integration.Tests/Configuration/TestClock.cs` instead, because `FakeTimeProvider` throws when the clock moves backwards. Integration tests never depend on execution order (there is no `TestOrder` attribute): each test seeds or creates what it needs and asserts by id, never by global counts.
+ - **`CovenantContext` runs with `QuerySplittingBehavior.SplitQuery` globally** (`Program.cs` + `TestStartupExtensions`), so never add `AsSplitQuery()` per query. Because split queries re-run the base query per collection, **every query that reaches `ToPaginatedList`/`Skip`/`Take` must be fully ordered on every path**: `ApplySort*` switches need a `default`, and list queries with collection projections add `.ThenBy(x => x.Id)`. Subquery `Take(1)` also needs an `OrderBy`.
+-- Repository pattern with interfaces in `Covenant.Common`, implementations in `Covenant.Infrastructure`
++- Repository pattern with interfaces in `Covenant.Common`, implementations in `Covenant.Infrastructure`. **Every interface extends `IBaseRepository` and every implementation inherits `BaseRepository<TContext>`** (`CovenantContext`; `IdentityContext` for `IdentityRepository`), which provides generic `Create`/`CreateRange` (async), `Update`/`UpdateRange`, `Delete`/`DeleteRange` (void, EF change tracker) and `SaveChangesAsync`; the DbContext is the protected `Context` property. Never re-declare those in a repository: interfaces only add queries and methods with logic (upserts, bulk imports, cascading deletes). Pass a single entity to `Create`/`Update`/`Delete` and a collection to the `*Range` variant — a collection passed to the generic single-entity method compiles (`T` becomes the list type) and throws at runtime.
+ - Services in `Covenant.Core.BL` depend only on repository interfaces (identity services also use ASP.NET Identity's `UserManager`/`RoleManager`)
+ - EF Core configurations in `Covenant.Infrastructure/Configurations/`; one `IEntityTypeConfiguration` per entity and file
+ - **Every API controller carries `[ApiController]`** — the built-in OpenAPI generator (`Microsoft.AspNetCore.OpenApi`) only describes controllers that have it; the identity controllers use `[ApiExplorerSettings(IgnoreApi = true)]` to stay out of the document.
+
+commit 7e9bd5ebc939bde250033abeb27dbc972fc49d15
+Author: Author 1 [327a76]
+Date:   2026-10-12 16:46:05 -0500
+
+    Code enhancements
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index 8a9d1c7..2f4cd42 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -39,7 +39,7 @@ Services:        Covenant.Core.BL/Services/{Domain}/                    by domai
+                  Covenant.Core.BL/Services/Requests/                    (RequestService, RequestApplicantService, RequestApplicantNotificationService, RunnerService, WeeklyBoardService, TimesheetService)
+                  Covenant.Core.BL/Services/Identity/                    (UserAdministrationService, AccountNotificationService, UserSessionValidator, PasswordResetService — interfaces stay in Covenant.Common/Interfaces/Identity/ because Infrastructure implements/consumes them)
+                  Covenant.Core.BL/Services/Accounting/                  (AccountingService, TimesheetCalculatorService — hours breakdown + deductions)
+-                 Covenant.Core.BL/Services/Accounting/{Deductions,Invoices,PayStubs}/ (DeductionImportService; InvoiceService + Canada/Usa + factory; PayStubService)
++                 Covenant.Core.BL/Services/Accounting/{Deductions,Invoices,PayStubs}/ (DeductionImportService; InvoiceService + CanadaInvoiceStrategy/UsaInvoiceStrategy + InvoiceCountryStrategyResolver; PayStubService)
+ Bus consumers:   Covenant.Core.BL/Consumers/                            (Invitation, NewCandidate, RequestApplicant, Teams, BulkPayStubEmail)
+ Entities:        Covenant.Common/Entities/{Domain}/                     singular (Accounting/{Deductions,Invoice,PayStub,Subcontractor}/, Agency/, Candidate/, Company/, Identity/, Request/{,Runners}/, Sales/ = Deal + CompanyInteraction, Worker/); catalogs and Location* in the root
+ Models/DTOs:     Covenant.Common/Models/{Domain}/                       same singular domains as Entities + Location/, Notification/, Website/, Sales/{,Dashboard}/. Inside a domain, the root holds what is shared or belongs to the domain's own portal; DTOs consumed by ONE other portal go in Agency/, Company/ or Worker/ (Models/Worker/Agency/ = agency view of workers, Models/Request/{Agency,Company,Worker}/). Never Domain/Domain/
+@@ -64,7 +64,7 @@ Tests:           Covenant.Tests/{Domain}/ (plural, like Services), Covenant.Inte
+ | Service impl | `{Name}Service.cs` | `PayStubService.cs` |
+ | Repository interface | `I{Name}Repository.cs` | `IPayStubRepository.cs` |
+ | Repository impl | `{Name}Repository.cs` | `PayStubRepository.cs` |
+-| EF configuration | `{Entity}Configuration.cs` | `PayStubHistoryConfiguration.cs` |
++| EF configuration | `{Entity}Configuration.cs` | `PayStubConfiguration.cs` |
+ | Create model | `Create{Name}Model.cs` | `CreatePayStubModel.cs` |
+ | Detail model | `{Name}DetailModel.cs` | `PayStubDetailModel.cs` |
+ | List model | `{Name}ListModel.cs` | `InvoiceListModel.cs` |
+@@ -90,9 +90,9 @@ Tests:           Covenant.Tests/{Domain}/ (plural, like Services), Covenant.Inte
+ - **Controller routes** use the pattern `public const string RouteName = "api/..."` + `[Route(RouteName)]` (no `[controller]` tokens). URL scheme: `api/agency/{recruiting|sales|accounting|profile}/{feature}`, `api/company/{feature}`, `api/worker/{feature}`, shared `api/{feature}`, jobs `api/jobs/{job}` — lowercase class prefix, action templates unchanged. To locate an endpoint, grep for `RouteName =`; integration tests reference the constant, never a literal URL.
+ - **Moving entities or EF configurations must not create a migration**: run `dotnet ef migrations has-pending-model-changes` for both contexts (see DEVELOPMENT_COMMANDS.md) and expect "No changes".
+ - **Deductions are DB table lookups, not formulas.** `TimesheetCalculatorService.CalculateDeductions` → `DeductionsRepository` range lookups by earnings/year over **two** tables: `CppDeductions` and `TaxDeductions`, both discriminated by a `PayPeriod` enum (`Weekly`/`BiWeekly`/`SemiMonthly`/`Monthly`), and `TaxDeductions` additionally by `TaxType` (`Federal`/`Provincial`). The old 12 per-period tables are gone. EI is the only computed one (`totalEarnings × rates.EmploymentInsurance`, no cap). There are no `CppCalculator`-style classes. Per-worker `WorkerProfileTaxCategory` overrides zero out deductions (subcontractors).
+-- **Night shift is deprecated.** Never computed: `PayStubService` hardcodes `nightShift: 0`; invoices set `NightShiftRate = 0`. Don't add night-shift logic.
++- **Night shift is deprecated.** Never computed: `PayStubService` hardcodes `nightShift: 0`; invoices never compute it and the `Invoice` entity has no night-shift rate column. Don't add night-shift logic.
+ - **Holiday asymmetry invoice vs pay stub:** invoices hardcode `holidayIsPaid: true` (worked holidays always billed at holiday rate); pay stubs honor the timesheet's `HolidayIsPaid` flag. Worked vs not-worked holidays are two separate flows in both.
+-- **Invoices do NOT bill vacations or bonus** — `VacationsRate`/`BonusRate` are stored on the entity but never enter the totals. Vacation 4% is a pay-stub concept. HST is a single global config rate (`rates.Hst`), not per-province.
++- **Invoices do NOT bill vacations or bonus** — the `Invoice` entity has no vacation/bonus columns and the totals never include them. Vacation 4% is a pay-stub concept. HST is a single global config rate (`rates.Hst`), not per-province. One `Invoice` entity serves Canada and the USA; country differences (prefix, tax, unworked holidays) live only in `IInvoiceCountryStrategy`, resolved from the agency billing location.
+ - **Messaging is custom Azure Service Bus** (`SigookBusClient` + `SigookBackgroundService` + consumers in `Covenant.Core.BL/Consumers/`). There is no MassTransit. Locally the app connects to the staging Service Bus — inject `ISigookBusClient` (mockable).
+ - **Integration tests run on real Postgres** (Testcontainers, `Covenant.Integration.Tests/Configuration/PostgresTestDatabase.cs`): one container per test assembly, a `covenant_template` database built with `EnsureCreated()` + the SQL scripts in `Covenant.Infrastructure/Scripts/`, and one cloned database per test class. There is **no `InitialCreate` migration**, so `Database.Migrate()` cannot build the schema from scratch. Seed data comes from the builders in `Covenant.Integration.Tests/Utils/FakeData.cs` — extend those instead of hand-rolling entity graphs, since Postgres enforces every FK, unique index and NOT NULL that EF InMemory ignored. Compare dates with `DateAssert.Equal` (Postgres stores microseconds, .NET ticks are 100 ns). `AddDefaultTestConfiguration` registers a happy-path `IUserAdministrationService` (`Configuration/UserAdministrationMock.cs`); tests that need the real `IUserAccountService` register `UserAccountService` on top of it, and override the mock per test with `builder.ConfigureTestServices` (plain `ConfigureServices` runs before the test `Startup`, so the default wins).
+ - **Roles:** exactly 7, lowercase, in `Covenant.Common/Constants/CovenantConstants.cs` — `superadmin, admin, recruiting, sales, company, company.user, worker`. Seeded at startup by `SigookBackgroundService`. Reference via `CovenantConstants.Role.*`, never string literals.
+
+commit 2b869fad480c18fef0db0cc99a64b433e8fc90d7
+Author: Author 1 [327a76]
+Date:   2026-10-09 19:16:10 -0500
+
+    App enhancements
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index abcf463..8a9d1c7 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -9,7 +9,7 @@ nuget.org only through `nuget.config`).
+ ```
+ Controllers:     Covenant.Api/Controllers/{Portal}/{Menu}/{Feature}/     folder = route: Controllers/Agency/Recruiting/Requests/ serves api/agency/recruiting/requests (lowercase class prefix, action templates keep their casing)
+                  Covenant.Api/Controllers/Identity/                     (AuthorizationController = OpenIddict /connect/* passthrough; AccountController = POST /Account/ConfirmEmail|CreatePassword|ResendConfirmationLink + legacy email-link redirects; ExternalController = Microsoft 365 sign-in; PasswordController = /Password/forgot|reset; HomeController = / and /Home/InvalidUser, redirects to Sigook.Web)
+-                 Covenant.Api/Controllers/Shared/                       (any role / anonymous: Catalog, Location, File, EmailPreferences, Website → api/catalog, api/location, api/file, api/emailpreferences, api/website)
++                 Covenant.Api/Controllers/Shared/                       (any role / anonymous: Catalog, Location, File, EmailPreferences, Website, MobileApp → api/catalog, api/location, api/file, api/emailpreferences, api/website, api/mobileapp; `MobileApp` serves the forced-update gate of Sigook.App from `MobileAppConfiguration` — bump `MobileAppConfiguration__MinimumVersion` in App Settings to lock out older builds)
+                  Covenant.Api/Controllers/Shared/Account/               (the caller's own account, bearer: UserAccount = api/account/* + PATCH /identity; UserNotification = api/usernotification)
+                  Covenant.Api/Controllers/Shared/Jobs/                  (machine-to-machine, called by Sigook.Functions: ScheduleTasks = api/jobs/scheduletasks, Deductions = api/jobs/deductions)
+                  Covenant.Api/Controllers/Agency/                       (Notifications = api/agency/notifications, the sidebar bell)
+@@ -28,7 +28,7 @@ Controllers:     Covenant.Api/Controllers/{Portal}/{Menu}/{Feature}/     folder
+                  Covenant.Api/Controllers/Company/Invoices/             (api/company/invoices)
+                  Covenant.Api/Controllers/Company/Workers/              (Comments)
+                  Covenant.Api/Controllers/Worker/                       (the worker's own endpoints, Policy=Worker: Profile/, Requests/, History/, Comments/, TimeSheets/ → api/worker/*)
+-Obsolete:        Covenant.Api/WorkerModule/                              (previous worker controllers, [Obsolete], still served because the SigookApp build in the stores calls api/WorkerProfile|WorkerRequest|WorkerRequestHistory — delete with Covenant.Integration.Tests/WorkerModule/ once the app using api/worker/* is published; never add code here)
++Obsolete:        Covenant.Api/WorkerModule/                              (previous worker controllers, [Obsolete], still served because the Sigook.App build in the stores calls api/WorkerProfile|WorkerRequest|WorkerRequestHistory — delete with Covenant.Integration.Tests/WorkerModule/ once the app using api/worker/* is published; never add code here)
+ Identity config: Covenant.Api/Configuration/OpenIddictConfiguration.cs  (server + local validation, certificates)
+                  Covenant.Api/Configuration/Microsoft365OpenIdConnect.cs (scheme "oidc")
+                  Covenant.Api/Configuration/OpenIddictSeeder.cs         (scopes, Functions client, dev clients)
+@@ -76,6 +76,7 @@ Tests:           Covenant.Tests/{Domain}/ (plural, like Services), Covenant.Inte
+ - **Validators live in `Covenant.Api/Validators/{Domain}/`**, one per file, named `{Model}Validator`. Never inline them next to the model.
+ - All services/repos registered as `AddScoped<>` in `ApiServicesConfiguration.cs`
+ - **Clock = .NET `TimeProvider`** (singleton `TimeProvider.System`); never `DateTime.Now` in services. Server "now" is `GetLocalNow().DateTime`; zone-aware "now" from coordinates or an IANA id comes from `TimeProviderExtensions.GetLocalNow(...)` in `Covenant.Common/Utils/Extensions`. Tests use `FakeTimeProvider` (`Microsoft.Extensions.TimeProvider.Testing`)
++- **`CovenantContext` runs with `QuerySplittingBehavior.SplitQuery` globally** (`Program.cs` + `TestStartupExtensions`), so never add `AsSplitQuery()` per query. Because split queries re-run the base query per collection, **every query that reaches `ToPaginatedList`/`Skip`/`Take` must be fully ordered on every path**: `ApplySort*` switches need a `default`, and list queries with collection projections add `.ThenBy(x => x.Id)`. Subquery `Take(1)` also needs an `OrderBy`.
+ - Repository pattern with interfaces in `Covenant.Common`, implementations in `Covenant.Infrastructure`
+ - Services in `Covenant.Core.BL` depend only on repository interfaces (identity services also use ASP.NET Identity's `UserManager`/`RoleManager`)
+ - EF Core configurations in `Covenant.Infrastructure/Configurations/`; one `IEntityTypeConfiguration` per entity and file
+@@ -101,9 +102,9 @@ Tests:           Covenant.Tests/{Domain}/ (plural, like Services), Covenant.Inte
+ - **Two databases, two contexts.** `CovenantContext` (`ConnectionStrings:DefaultConnection`) and `IdentityContext` (`ConnectionStrings:IdentityConnection`, the former IdentityServer database). Both apply configurations from the same assembly filtered by namespace (`IdentityContext.ConfigurationsNamespace`); put identity configurations under `Configurations/Identity/` only.
+ - **`IdentityContext` must not call `base.OnModelCreating`**: the identity tables keep their historical shape (`User`, `Rol`, `UserLogin`/`UserToken` keyed by `UserId` only, no `AspNet*` indexes). It also `Ignore`s `IdentityUserPasskey` (.NET 10). Migrations: `dotnet ef migrations add X -p Covenant.Infrastructure -s Covenant.Api -c IdentityContext -o Migrations/Identity`.
+ - **`Npgsql.EnableLegacyTimestampBehavior` stays after `builder.Build()`** in `Program.cs`. `dotnet ef` and the build-time OpenAPI tool only run `Program` up to the host build, so moving it earlier flips the design-time column type of every `DateTime` (`timestamp with` ↔ `without time zone`) and generates bogus migrations. The flip side: the runtime model never matches the snapshot exactly, so every Npgsql context ignores `RelationalEventId.PendingModelChangesWarning` (EF Core 9+ turns it into an exception inside `Migrate()`). Keep that `ConfigureWarnings` when registering a context.
+-- **Error codes for the password grant are a contract**: private constants at the top of `Controllers/Identity/AuthorizationController.cs` (`invalid_credentials`, `inactive_user`, `email_not_confirmed`, `locked_out`) — SigookApp and Sigook.Web switch on them. Same for the userinfo `role` shape (string for one role, array for several).
++- **Error codes for the password grant are a contract**: private constants at the top of `Controllers/Identity/AuthorizationController.cs` (`invalid_credentials`, `inactive_user`, `email_not_confirmed`, `locked_out`) — Sigook.App and Sigook.Web switch on them. Same for the userinfo `role` shape (string for one role, array for several).
+ - **Account-activation links point to Sigook.Web** (`{WebClientUrl}/confirm-email|create-password?token=&id=`, built in `AccountNotificationService`). The API serves no HTML: don't add Razor pages back; the old `GET /Account/*` links only redirect.
+-- **Access tokens are unencrypted JWTs** (`DisableAccessTokenEncryption`): SigookApp decodes them. Keep it that way.
++- **Access tokens are unencrypted JWTs** (`DisableAccessTokenEncryption`): Sigook.App decodes them. Keep it that way.
+ - **Certificates outside Development** are loaded lazily from Key Vault when OpenIddict builds its options (`Identity:SigningCertificateName` / `EncryptionCertificateName`), not at host build, so `dotnet build` (OpenAPI generation) and `dotnet ef` never touch Key Vault certificates.
+ - **Default auth scheme is the OpenIddict validation (bearer) scheme.** The Identity application cookie backs only the Microsoft 365 sign-in and `/connect/authorize` (`LoginPath = /External/Challenge`); never make it the default or API 401s turn into login redirects.
+ - **`sub` vs `NameIdentifier`**: read the caller id through `PrincipalExtensions.GetSubject()`/`TryGetUserId()`; OpenIddict identities carry `sub` and the test authentication handlers carry `ClaimTypes.NameIdentifier`.
+
+commit 494f565ce46c9808870fd8343cfcffd8eee5278c
+Author: Author 1 [327a76]
+Date:   2026-10-08 18:52:46 -0500
+
+    Sorting files and new features
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index dba088e..abcf463 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -7,47 +7,51 @@ nuget.org only through `nuget.config`).
+ ## Code Navigation
+ 
+ ```
+-Controllers:     Covenant.Api/Controllers/Identity/                     (AuthorizationController = OpenIddict /connect/* passthrough; AccountController = POST /Account/ConfirmEmail|CreatePassword|ResendConfirmationLink + legacy email-link redirects; ExternalController = Microsoft 365 sign-in; PasswordController = /Password/forgot|reset; HomeController = / and /Home/InvalidUser, redirects to Sigook.Web)
+-                 Covenant.Api/Controllers/Sigook/                       (root: Catalog, File, Location, EmailPreferences)
+-                 Covenant.Api/Controllers/Sigook/Account/               (the caller's own account, bearer: UserAccount = api/Account/* + PATCH /identity; UserNotification)
+-                 Covenant.Api/Controllers/Sigook/Agency/                (Agency, AgencyLocation)
+-                 Covenant.Api/Controllers/Sigook/Agency/Accounting/     (Invoices, PayStubs, Reports, LocationTax, Deductions)
+-                 Covenant.Api/Controllers/Sigook/Agency/Sales/          (Requests, CompanyProfiles, Dashboard — scoped to the sales rep)
+-                 Covenant.Api/Controllers/Sigook/Agency/CompanyProfiles/ (company detail endpoints, incl. sales-only Interactions + Deals under {profileId})
+-                 Covenant.Api/Controllers/Sigook/Agency/Candidates/     (Candidates, Notes, PhoneNumbers, Skills, Documents)
+-                 Covenant.Api/Controllers/Sigook/Agency/Recruiting/     (Requests, CompanyProfiles, WeeklyBoard — scoped to recruiting)
+-                 Covenant.Api/Controllers/Sigook/Agency/Requests/       (Requests, Applicants, Notes, Runners, Shift, Skills, Workers, TimeSheets, WorkersReport)
+-                 Covenant.Api/Controllers/Sigook/Agency/Workers/        (Workers, Notes, Comments, Holidays, RequestHistory, WageHistory, TimeSheetHistory)
+-                 Covenant.Api/Controllers/Sigook/Agency/Personnel/      (Personnel, Agencies)
+-                 Covenant.Api/Controllers/Sigook/Company/               (Company, Users)
+-                 Covenant.Api/Controllers/Sigook/Company/Accounting/    (Invoices)
+-                 Covenant.Api/Controllers/Sigook/Company/Profile/       (ContactPeople, JobPositions, Locations)
+-                 Covenant.Api/Controllers/Sigook/Company/Requests/      (Requests, Shift, Workers, WorkerTimeSheets)
+-                 Covenant.Api/Controllers/Sigook/Company/Workers/       (Comments)
+-                 Covenant.Api/Controllers/Jobs/                         (ScheduleTasks — called by Sigook.Functions timers)
+-Module controllers: Covenant.Api/{Module}Module/                        (WorkerModule — the worker's own endpoints, Policy=Worker)
++Controllers:     Covenant.Api/Controllers/{Portal}/{Menu}/{Feature}/     folder = route: Controllers/Agency/Recruiting/Requests/ serves api/agency/recruiting/requests (lowercase class prefix, action templates keep their casing)
++                 Covenant.Api/Controllers/Identity/                     (AuthorizationController = OpenIddict /connect/* passthrough; AccountController = POST /Account/ConfirmEmail|CreatePassword|ResendConfirmationLink + legacy email-link redirects; ExternalController = Microsoft 365 sign-in; PasswordController = /Password/forgot|reset; HomeController = / and /Home/InvalidUser, redirects to Sigook.Web)
++                 Covenant.Api/Controllers/Shared/                       (any role / anonymous: Catalog, Location, File, EmailPreferences, Website → api/catalog, api/location, api/file, api/emailpreferences, api/website)
++                 Covenant.Api/Controllers/Shared/Account/               (the caller's own account, bearer: UserAccount = api/account/* + PATCH /identity; UserNotification = api/usernotification)
++                 Covenant.Api/Controllers/Shared/Jobs/                  (machine-to-machine, called by Sigook.Functions: ScheduleTasks = api/jobs/scheduletasks, Deductions = api/jobs/deductions)
++                 Covenant.Api/Controllers/Agency/                       (Notifications = api/agency/notifications, the sidebar bell)
++                 Covenant.Api/Controllers/Agency/Profile/               (own agency: AgencyProfile = api/agency/profile, Locations, Personnel, PersonnelAgencies, Attendance)
++                 Covenant.Api/Controllers/Agency/Recruiting/Requests/   (RequestsList = lists/Excel, Requests = detail/CRUD, Applicants, Runners, Workers, TimeSheets, WorkerTimeSheets, WorkerNotes, WorkersReport, Notes, Shift, Skills, ReportTo, RequestedBy → api/agency/recruiting/requests[/{requestId}/…])
++                 Covenant.Api/Controllers/Agency/Recruiting/Applicants/ (cross-request applicants board)
++                 Covenant.Api/Controllers/Agency/Recruiting/WeeklyBoard/
++                 Covenant.Api/Controllers/Agency/Recruiting/Candidates/ (Candidates, Notes, PhoneNumbers, Skills, Documents)
++                 Covenant.Api/Controllers/Agency/Recruiting/Workers/    (Workers, Notes, Comments, Holidays, RequestHistory, WageHistory, TimeSheetHistory)
++                 Covenant.Api/Controllers/Agency/Recruiting/Clients/    (ClientsList = lists/Excel, Clients = CRUD, ContactInformation, ContactPeople, Documents, InvoiceNotes, InvoiceRecipients, JobPositions, Locations, Logo, Notes, Users → api/agency/recruiting/clients[/{profileId}/…])
++                 Covenant.Api/Controllers/Agency/Sales/                 (sales-rep scoped: Dashboard, Clients, Requests; Agencies = sub-agencies → api/agency/sales/*)
++                 Covenant.Api/Controllers/Agency/Sales/Clients/         (owner-scoped Deals + Interactions under {profileId}, Policy=Sales)
++                 Covenant.Api/Controllers/Agency/Accounting/            (Invoices, PayStubs, Reports, LocationTax → api/agency/accounting/*)
++                 Covenant.Api/Controllers/Company/Profile/              (Company = api/company/profile, Users, ContactPeople, JobPositions, Locations)
++                 Covenant.Api/Controllers/Company/Requests/             (Requests, Shift, Workers, WorkerTimeSheets → api/company/requests[/{requestId}/…])
++                 Covenant.Api/Controllers/Company/Invoices/             (api/company/invoices)
++                 Covenant.Api/Controllers/Company/Workers/              (Comments)
++                 Covenant.Api/Controllers/Worker/                       (the worker's own endpoints, Policy=Worker: Profile/, Requests/, History/, Comments/, TimeSheets/ → api/worker/*)
++Obsolete:        Covenant.Api/WorkerModule/                              (previous worker controllers, [Obsolete], still served because the SigookApp build in the stores calls api/WorkerProfile|WorkerRequest|WorkerRequestHistory — delete with Covenant.Integration.Tests/WorkerModule/ once the app using api/worker/* is published; never add code here)
+ Identity config: Covenant.Api/Configuration/OpenIddictConfiguration.cs  (server + local validation, certificates)
+                  Covenant.Api/Configuration/Microsoft365OpenIdConnect.cs (scheme "oidc")
+                  Covenant.Api/Configuration/OpenIddictSeeder.cs         (scopes, Functions client, dev clients)
+ Razor views:     Covenant.Api/Views/Notifications/Identity/            (account emails) + Billing/, Notifications/, Website/ — email/PDF templates only, no pages
+ Static assets:   Covenant.Api/wwwroot/assets/images/                    (images referenced by the email templates)
+ OpenAPI:         Covenant.Api/Configuration/OpenApi/                    (document/operation transformers; UI = Scalar at /scalar)
+-Services:        Covenant.Core.BL/Services/                             (RequestService, WorkerService, etc.)
+-                 Covenant.Core.BL/Services/Identity/                    (UserAdministrationService, AccountNotificationService, UserSessionValidator, PasswordResetService)
+-                 Covenant.Core.BL/Services/Accounting/                  (PayStubService)
+-                 Covenant.Core.BL/Services/Accounting/Shared/           (TimesheetCalculatorService — hours breakdown + deductions)
+-                 Covenant.Core.BL/Services/Accounting/Invoices/         (CanadaInvoiceService, UsaInvoiceService)
++Services:        Covenant.Core.BL/Services/{Domain}/                    by domain, PLURAL folders (Agencies/, Candidates/, Companies/, Locations/, Notifications/, Requests/, Sales/, Workers/, Shared/) so the namespace never shadows the entity; Covenant.Core.BL/Interfaces/ mirrors the tree
++                 Covenant.Core.BL/Services/Requests/                    (RequestService, RequestApplicantService, RequestApplicantNotificationService, RunnerService, WeeklyBoardService, TimesheetService)
++                 Covenant.Core.BL/Services/Identity/                    (UserAdministrationService, AccountNotificationService, UserSessionValidator, PasswordResetService — interfaces stay in Covenant.Common/Interfaces/Identity/ because Infrastructure implements/consumes them)
++                 Covenant.Core.BL/Services/Accounting/                  (AccountingService, TimesheetCalculatorService — hours breakdown + deductions)
++                 Covenant.Core.BL/Services/Accounting/{Deductions,Invoices,PayStubs}/ (DeductionImportService; InvoiceService + Canada/Usa + factory; PayStubService)
+ Bus consumers:   Covenant.Core.BL/Consumers/                            (Invitation, NewCandidate, RequestApplicant, Teams, BulkPayStubEmail)
+-Entities:        Covenant.Common/Entities/{Domain}/                     (Accounting/, Agency/, Company/, Identity/, Request/, Worker/, Candidate/)
+-Models/DTOs:     Covenant.Common/Models/{Domain}/                       (mirrors Entities structure — ALL of them, no exceptions; Models/Identity = login view models)
+-Repo interfaces: Covenant.Common/Repositories/{Domain}/                 (Identity/IIdentityRepository for InactiveUsers, reset codes, roles, token revocation)
+-Repo impls:      Covenant.Infrastructure/Repositories/{Domain}/
++Entities:        Covenant.Common/Entities/{Domain}/                     singular (Accounting/{Deductions,Invoice,PayStub,Subcontractor}/, Agency/, Candidate/, Company/, Identity/, Request/{,Runners}/, Sales/ = Deal + CompanyInteraction, Worker/); catalogs and Location* in the root
++Models/DTOs:     Covenant.Common/Models/{Domain}/                       same singular domains as Entities + Location/, Notification/, Website/, Sales/{,Dashboard}/. Inside a domain, the root holds what is shared or belongs to the domain's own portal; DTOs consumed by ONE other portal go in Agency/, Company/ or Worker/ (Models/Worker/Agency/ = agency view of workers, Models/Request/{Agency,Company,Worker}/). Never Domain/Domain/
++Repo interfaces: Covenant.Common/Repositories/{Domain}/                 PLURAL (Agencies/, Candidates/, Companies/, Identity/, Notifications/, Requests/, Workers/, Accounting/{Deductions,Invoices,PayStubs,Subcontractors}/; Catalog/Location/Shift/User in the root)
++Repo impls:      Covenant.Infrastructure/Repositories/{Domain}/         same tree
+ DbContexts:      Covenant.Infrastructure/Contexts/                      (CovenantContext = API DB; IdentityContext = identity DB + OpenIddict stores; MyKeysContext)
+-EF configs:      Covenant.Infrastructure/Configurations/{Domain}/       (Configurations/Identity/ belong to IdentityContext only)
++EF configs:      Covenant.Infrastructure/Configurations/{Domain}/       same plural tree + Sales/ + Requests/Runners/ (Configurations/Identity/ belongs to IdentityContext only — exact namespace match, never nest folders under it)
++Validators:      Covenant.Api/Validators/{Domain}/                      PLURAL (Agencies/, Candidates/, Companies/, Identity/, Locations/, Requests/, Sales/, Website/, Workers/, Accounting/Deductions/)
+ Migrations:      Covenant.Infrastructure/Migrations/                    (CovenantContext) and Migrations/Identity/ (IdentityContext)
+ DI registration: Covenant.Api/Configuration/ApiServicesConfiguration.cs (AddRepositories/AddServices/…/AddCovenantIdentity)
+ Functions:       Sigook.Functions/Functions/                            (ScheduleTasks timers, CraTables blob trigger) — references Covenant.Common only
+-Tests:           Covenant.Tests/, Covenant.Integration.Tests/ (Docker), Sigook.Functions.Tests/
++Tests:           Covenant.Tests/{Domain}/ (plural, like Services), Covenant.Integration.Tests/{Portal}/{Menu}/{Feature}/ (mirrors Controllers/, Docker), Sigook.Functions.Tests/
+ ```
+ 
+ ## Naming Conventions
+@@ -82,7 +86,8 @@ Tests:           Covenant.Tests/, Covenant.Integration.Tests/ (Docker), Sigook.F
+ 
+ - **`RequestStatus` enum has only 3 values:** `Open = 1`, `Filled = 3`, `Cancelled = 4` (value `2` intentionally skipped). `Status` is the single source of truth — there is no `IsOpen` flag. Transitions happen automatically inside `Request.AddWorker` / `RejectWorker` / `Cancel` / `Open`; never set `Status` directly.
+ - **Cancellation rule:** `Request.Cancel()` only succeeds when `Status == Open` AND `WorkersQuantityWorking == 0`. To cancel a request with assignees, reject every worker first.
+-- **Controller routes** use the pattern `public const string RouteName = "api/..."` + `[Route(RouteName)]`. To locate an endpoint, grep for `RouteName =`.
++- **Controller routes** use the pattern `public const string RouteName = "api/..."` + `[Route(RouteName)]` (no `[controller]` tokens). URL scheme: `api/agency/{recruiting|sales|accounting|profile}/{feature}`, `api/company/{feature}`, `api/worker/{feature}`, shared `api/{feature}`, jobs `api/jobs/{job}` — lowercase class prefix, action templates unchanged. To locate an endpoint, grep for `RouteName =`; integration tests reference the constant, never a literal URL.
++- **Moving entities or EF configurations must not create a migration**: run `dotnet ef migrations has-pending-model-changes` for both contexts (see DEVELOPMENT_COMMANDS.md) and expect "No changes".
+ - **Deductions are DB table lookups, not formulas.** `TimesheetCalculatorService.CalculateDeductions` → `DeductionsRepository` range lookups by earnings/year over **two** tables: `CppDeductions` and `TaxDeductions`, both discriminated by a `PayPeriod` enum (`Weekly`/`BiWeekly`/`SemiMonthly`/`Monthly`), and `TaxDeductions` additionally by `TaxType` (`Federal`/`Provincial`). The old 12 per-period tables are gone. EI is the only computed one (`totalEarnings × rates.EmploymentInsurance`, no cap). There are no `CppCalculator`-style classes. Per-worker `WorkerProfileTaxCategory` overrides zero out deductions (subcontractors).
+ - **Night shift is deprecated.** Never computed: `PayStubService` hardcodes `nightShift: 0`; invoices set `NightShiftRate = 0`. Don't add night-shift logic.
+ - **Holiday asymmetry invoice vs pay stub:** invoices hardcode `holidayIsPaid: true` (worked holidays always billed at holiday rate); pay stubs honor the timesheet's `HolidayIsPaid` flag. Worked vs not-worked holidays are two separate flows in both.
+
+commit 2fbf47ededd062135c1dd6ec7638562f50f46e76
+Author: Author 1 [327a76]
+Date:   2026-10-07 10:33:22 -0500
+
+    Clock-in/Clock-out agency
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index 1c4deaa..dba088e 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -71,6 +71,7 @@ Tests:           Covenant.Tests/, Covenant.Integration.Tests/ (Docker), Sigook.F
+ - **Every model/DTO lives in `Covenant.Common/Models/{Domain}/`** — request bodies, responses, filters, view models. No `Models/` folders inside `Covenant.Api`, even for a DTO used by a single endpoint. Keep ASP.NET types (`IFormFile`) out of them: bind files as a separate controller parameter (see `InvoicesController.SendInvoiceEmail`).
+ - **Validators live in `Covenant.Api/Validators/{Domain}/`**, one per file, named `{Model}Validator`. Never inline them next to the model.
+ - All services/repos registered as `AddScoped<>` in `ApiServicesConfiguration.cs`
++- **Clock = .NET `TimeProvider`** (singleton `TimeProvider.System`); never `DateTime.Now` in services. Server "now" is `GetLocalNow().DateTime`; zone-aware "now" from coordinates or an IANA id comes from `TimeProviderExtensions.GetLocalNow(...)` in `Covenant.Common/Utils/Extensions`. Tests use `FakeTimeProvider` (`Microsoft.Extensions.TimeProvider.Testing`)
+ - Repository pattern with interfaces in `Covenant.Common`, implementations in `Covenant.Infrastructure`
+ - Services in `Covenant.Core.BL` depend only on repository interfaces (identity services also use ASP.NET Identity's `UserManager`/`RoleManager`)
+ - EF Core configurations in `Covenant.Infrastructure/Configurations/`; one `IEntityTypeConfiguration` per entity and file
+
+commit f440d5c0ce19597cdf9ae03a77d7a5475ce0bd5b
+Author: Author 1 [327a76]
+Date:   2026-09-28 11:22:30 -0500
+
+    Code enhancements
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index 967d6bd..1c4deaa 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -7,7 +7,7 @@ nuget.org only through `nuget.config`).
+ ## Code Navigation
+ 
+ ```
+-Controllers:     Covenant.Api/Controllers/Identity/                     (AuthorizationController = OpenIddict /connect/* passthrough; AccountController = Razor login/confirm/reset pages; ExternalController = Microsoft 365 sign-in; PasswordController = /Password/forgot|reset; HomeController = /, /Home/Success, /Home/InvalidUser, /Home/Error)
++Controllers:     Covenant.Api/Controllers/Identity/                     (AuthorizationController = OpenIddict /connect/* passthrough; AccountController = POST /Account/ConfirmEmail|CreatePassword|ResendConfirmationLink + legacy email-link redirects; ExternalController = Microsoft 365 sign-in; PasswordController = /Password/forgot|reset; HomeController = / and /Home/InvalidUser, redirects to Sigook.Web)
+                  Covenant.Api/Controllers/Sigook/                       (root: Catalog, File, Location, EmailPreferences)
+                  Covenant.Api/Controllers/Sigook/Account/               (the caller's own account, bearer: UserAccount = api/Account/* + PATCH /identity; UserNotification)
+                  Covenant.Api/Controllers/Sigook/Agency/                (Agency, AgencyLocation)
+@@ -29,9 +29,8 @@ Module controllers: Covenant.Api/{Module}Module/                        (WorkerM
+ Identity config: Covenant.Api/Configuration/OpenIddictConfiguration.cs  (server + local validation, certificates)
+                  Covenant.Api/Configuration/Microsoft365OpenIdConnect.cs (scheme "oidc")
+                  Covenant.Api/Configuration/OpenIddictSeeder.cs         (scopes, Functions client, dev clients)
+-Razor views:     Covenant.Api/Views/Account/, Views/Home/, Views/External/ (login UI, layout _LayoutLogin)
+-                 Covenant.Api/Views/Notifications/Identity/            (account emails) + Billing/, Notifications/, Website/
+-Static assets:   Covenant.Api/wwwroot/                                  (css/login.css, js/site.js, assets/ for the login pages)
++Razor views:     Covenant.Api/Views/Notifications/Identity/            (account emails) + Billing/, Notifications/, Website/ — email/PDF templates only, no pages
++Static assets:   Covenant.Api/wwwroot/assets/images/                    (images referenced by the email templates)
+ OpenAPI:         Covenant.Api/Configuration/OpenApi/                    (document/operation transformers; UI = Scalar at /scalar)
+ Services:        Covenant.Core.BL/Services/                             (RequestService, WorkerService, etc.)
+                  Covenant.Core.BL/Services/Identity/                    (UserAdministrationService, AccountNotificationService, UserSessionValidator, PasswordResetService)
+@@ -70,7 +69,7 @@ Tests:           Covenant.Tests/, Covenant.Integration.Tests/ (Docker), Sigook.F
+ ## Patterns
+ 
+ - **Every model/DTO lives in `Covenant.Common/Models/{Domain}/`** — request bodies, responses, filters, view models. No `Models/` folders inside `Covenant.Api`, even for a DTO used by a single endpoint. Keep ASP.NET types (`IFormFile`) out of them: bind files as a separate controller parameter (see `InvoicesController.SendInvoiceEmail`).
+-- **Validators live in `Covenant.Api/Validators/{Domain}/`**, one per file, named `{Model}Validator`. Never inline them next to the model. Razor form models under `Models/Identity` keep DataAnnotations because MVC tag helpers render their validation summaries.
++- **Validators live in `Covenant.Api/Validators/{Domain}/`**, one per file, named `{Model}Validator`. Never inline them next to the model.
+ - All services/repos registered as `AddScoped<>` in `ApiServicesConfiguration.cs`
+ - Repository pattern with interfaces in `Covenant.Common`, implementations in `Covenant.Infrastructure`
+ - Services in `Covenant.Core.BL` depend only on repository interfaces (identity services also use ASP.NET Identity's `UserManager`/`RoleManager`)
+@@ -97,13 +96,14 @@ Tests:           Covenant.Tests/, Covenant.Integration.Tests/ (Docker), Sigook.F
+ - **`IdentityContext` must not call `base.OnModelCreating`**: the identity tables keep their historical shape (`User`, `Rol`, `UserLogin`/`UserToken` keyed by `UserId` only, no `AspNet*` indexes). It also `Ignore`s `IdentityUserPasskey` (.NET 10). Migrations: `dotnet ef migrations add X -p Covenant.Infrastructure -s Covenant.Api -c IdentityContext -o Migrations/Identity`.
+ - **`Npgsql.EnableLegacyTimestampBehavior` stays after `builder.Build()`** in `Program.cs`. `dotnet ef` and the build-time OpenAPI tool only run `Program` up to the host build, so moving it earlier flips the design-time column type of every `DateTime` (`timestamp with` ↔ `without time zone`) and generates bogus migrations. The flip side: the runtime model never matches the snapshot exactly, so every Npgsql context ignores `RelationalEventId.PendingModelChangesWarning` (EF Core 9+ turns it into an exception inside `Migrate()`). Keep that `ConfigureWarnings` when registering a context.
+ - **Error codes for the password grant are a contract**: private constants at the top of `Controllers/Identity/AuthorizationController.cs` (`invalid_credentials`, `inactive_user`, `email_not_confirmed`, `locked_out`) — SigookApp and Sigook.Web switch on them. Same for the userinfo `role` shape (string for one role, array for several).
++- **Account-activation links point to Sigook.Web** (`{WebClientUrl}/confirm-email|create-password?token=&id=`, built in `AccountNotificationService`). The API serves no HTML: don't add Razor pages back; the old `GET /Account/*` links only redirect.
+ - **Access tokens are unencrypted JWTs** (`DisableAccessTokenEncryption`): SigookApp decodes them. Keep it that way.
+ - **Certificates outside Development** are loaded lazily from Key Vault when OpenIddict builds its options (`Identity:SigningCertificateName` / `EncryptionCertificateName`), not at host build, so `dotnet build` (OpenAPI generation) and `dotnet ef` never touch Key Vault certificates.
+-- **Default auth scheme is the OpenIddict validation (bearer) scheme.** The Identity application cookie backs only the Razor pages and `/connect/authorize`; never make it the default or API 401s turn into login redirects.
++- **Default auth scheme is the OpenIddict validation (bearer) scheme.** The Identity application cookie backs only the Microsoft 365 sign-in and `/connect/authorize` (`LoginPath = /External/Challenge`); never make it the default or API 401s turn into login redirects.
+ - **`sub` vs `NameIdentifier`**: read the caller id through `PrincipalExtensions.GetSubject()`/`TryGetUserId()`; OpenIddict identities carry `sub` and the test authentication handlers carry `ClaimTypes.NameIdentifier`.
+ - **Two Microsoft 365 app registrations.** `Identity:Microsoft365ClientId/ClientSecret` (Key Vault `{env}-api--Identity--Microsoft365Client*`) is the login + Graph `accountEnabled` registration (redirect URIs `{IssuerUri}/signin-oidc`, `User.Read.All`); `Microsoft365Configuration:ClientId/ClientSecret` only sends email through Graph. Don't merge them.
+ - **Sigook.Functions client**: seeded from `Identity:FunctionsClientId` / `FunctionsClientSecret` (Key Vault `{env}-api--Identity--FunctionsClient*`) on every startup; the Functions side reads the same values as `ScheduleTasks:ClientId/ClientSecret` under `{env}-func`.
+-- The identity database still contains the IdentityServer4 tables (`Clients`, `PersistedGrants`, …). `AddOpenIddict` copied the public clients and scopes from them; they are dropped in a later migration once the old `sigook-accounts` App Service is gone.
++- The IdentityServer4 tables (`Clients`, `PersistedGrants`, the old `DataProtectionKeys`, …) are gone: `AddOpenIddict` copied the public clients and scopes from them and `DropIdentityServer4Tables` removed them together with their `__EFMigrationsHistory` rows. Data protection keys live in the API database (`MyKeysContext` on `DefaultConnection`).
+ 
+ ## Commands
+ 
+@@ -111,7 +111,7 @@ Tests:           Covenant.Tests/, Covenant.Integration.Tests/ (Docker), Sigook.F
+ # Build everything
+ dotnet build Covenant.Api.slnx
+ 
+-# Run the API (also serves /connect/*, /Account/*, /scalar)
++# Run the API (also serves /connect/*, /Account/*, /Password/*, /scalar)
+ dotnet run --project Covenant.Api/Covenant.Api.csproj
+ 
+ # Run unit tests
+
+commit 652407f5e4dac28d8f91ccccd72375093c4337a2
+Author: Author 1 [327a76]
+Date:   2026-09-25 17:00:02 -0500
+
+    Sales module enhacements
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index f6dbf91..967d6bd 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -12,7 +12,8 @@ Controllers:     Covenant.Api/Controllers/Identity/                     (Authori
+                  Covenant.Api/Controllers/Sigook/Account/               (the caller's own account, bearer: UserAccount = api/Account/* + PATCH /identity; UserNotification)
+                  Covenant.Api/Controllers/Sigook/Agency/                (Agency, AgencyLocation)
+                  Covenant.Api/Controllers/Sigook/Agency/Accounting/     (Invoices, PayStubs, Reports, LocationTax, Deductions)
+-                 Covenant.Api/Controllers/Sigook/Agency/Sales/          (Requests, CompanyProfiles, Deals, CompanyInteractions, Dashboard — scoped to the sales rep)
++                 Covenant.Api/Controllers/Sigook/Agency/Sales/          (Requests, CompanyProfiles, Dashboard — scoped to the sales rep)
++                 Covenant.Api/Controllers/Sigook/Agency/CompanyProfiles/ (company detail endpoints, incl. sales-only Interactions + Deals under {profileId})
+                  Covenant.Api/Controllers/Sigook/Agency/Candidates/     (Candidates, Notes, PhoneNumbers, Skills, Documents)
+                  Covenant.Api/Controllers/Sigook/Agency/Recruiting/     (Requests, CompanyProfiles, WeeklyBoard — scoped to recruiting)
+                  Covenant.Api/Controllers/Sigook/Agency/Requests/       (Requests, Applicants, Notes, Runners, Shift, Skills, Workers, TimeSheets, WorkersReport)
+
+commit 025e7fb4ad28c4176999385b9bbe6f9bbfc4559b
+Author: Author 1 [327a76]
+Date:   2026-09-24 13:26:25 -0500
+
+    Code improvements
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index ccf7ca2..f6dbf91 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -9,6 +9,7 @@ nuget.org only through `nuget.config`).
+ ```
+ Controllers:     Covenant.Api/Controllers/Identity/                     (AuthorizationController = OpenIddict /connect/* passthrough; AccountController = Razor login/confirm/reset pages; ExternalController = Microsoft 365 sign-in; PasswordController = /Password/forgot|reset; HomeController = /, /Home/Success, /Home/InvalidUser, /Home/Error)
+                  Covenant.Api/Controllers/Sigook/                       (root: Catalog, File, Location, EmailPreferences)
++                 Covenant.Api/Controllers/Sigook/Account/               (the caller's own account, bearer: UserAccount = api/Account/* + PATCH /identity; UserNotification)
+                  Covenant.Api/Controllers/Sigook/Agency/                (Agency, AgencyLocation)
+                  Covenant.Api/Controllers/Sigook/Agency/Accounting/     (Invoices, PayStubs, Reports, LocationTax, Deductions)
+                  Covenant.Api/Controllers/Sigook/Agency/Sales/          (Requests, CompanyProfiles, Deals, CompanyInteractions, Dashboard — scoped to the sales rep)
+@@ -23,7 +24,6 @@ Controllers:     Covenant.Api/Controllers/Identity/                     (Authori
+                  Covenant.Api/Controllers/Sigook/Company/Requests/      (Requests, Shift, Workers, WorkerTimeSheets)
+                  Covenant.Api/Controllers/Sigook/Company/Workers/       (Comments)
+                  Covenant.Api/Controllers/Jobs/                         (ScheduleTasks — called by Sigook.Functions timers)
+-                 Covenant.Api/Security/Controllers/                     (ApiAccountController = api/Account, Identity, UserNotification)
+ Module controllers: Covenant.Api/{Module}Module/                        (WorkerModule — the worker's own endpoints, Policy=Worker)
+ Identity config: Covenant.Api/Configuration/OpenIddictConfiguration.cs  (server + local validation, certificates)
+                  Covenant.Api/Configuration/Microsoft365OpenIdConnect.cs (scheme "oidc")
+@@ -87,7 +87,7 @@ Tests:           Covenant.Tests/, Covenant.Integration.Tests/ (Docker), Sigook.F
+ - **Holiday asymmetry invoice vs pay stub:** invoices hardcode `holidayIsPaid: true` (worked holidays always billed at holiday rate); pay stubs honor the timesheet's `HolidayIsPaid` flag. Worked vs not-worked holidays are two separate flows in both.
+ - **Invoices do NOT bill vacations or bonus** — `VacationsRate`/`BonusRate` are stored on the entity but never enter the totals. Vacation 4% is a pay-stub concept. HST is a single global config rate (`rates.Hst`), not per-province.
+ - **Messaging is custom Azure Service Bus** (`SigookBusClient` + `SigookBackgroundService` + consumers in `Covenant.Core.BL/Consumers/`). There is no MassTransit. Locally the app connects to the staging Service Bus — inject `ISigookBusClient` (mockable).
+-- **Integration tests run on real Postgres** (Testcontainers, `Covenant.Integration.Tests/Configuration/PostgresTestDatabase.cs`): one container per test assembly, a `covenant_template` database built with `EnsureCreated()` + the SQL scripts in `Covenant.Infrastructure/Scripts/`, and one cloned database per test class. There is **no `InitialCreate` migration**, so `Database.Migrate()` cannot build the schema from scratch. Seed data comes from the builders in `Covenant.Integration.Tests/Utils/FakeData.cs` — extend those instead of hand-rolling entity graphs, since Postgres enforces every FK, unique index and NOT NULL that EF InMemory ignored. Compare dates with `DateAssert.Equal` (Postgres stores microseconds, .NET ticks are 100 ns). `AddDefaultTestConfiguration` registers a happy-path `IUserAdministrationService` (`Configuration/UserAdministrationMock.cs`); tests that need `IIdentityServerService` register `UserAccountService` on top of it, and override the mock per test with `builder.ConfigureTestServices` (plain `ConfigureServices` runs before the test `Startup`, so the default wins).
++- **Integration tests run on real Postgres** (Testcontainers, `Covenant.Integration.Tests/Configuration/PostgresTestDatabase.cs`): one container per test assembly, a `covenant_template` database built with `EnsureCreated()` + the SQL scripts in `Covenant.Infrastructure/Scripts/`, and one cloned database per test class. There is **no `InitialCreate` migration**, so `Database.Migrate()` cannot build the schema from scratch. Seed data comes from the builders in `Covenant.Integration.Tests/Utils/FakeData.cs` — extend those instead of hand-rolling entity graphs, since Postgres enforces every FK, unique index and NOT NULL that EF InMemory ignored. Compare dates with `DateAssert.Equal` (Postgres stores microseconds, .NET ticks are 100 ns). `AddDefaultTestConfiguration` registers a happy-path `IUserAdministrationService` (`Configuration/UserAdministrationMock.cs`); tests that need the real `IUserAccountService` register `UserAccountService` on top of it, and override the mock per test with `builder.ConfigureTestServices` (plain `ConfigureServices` runs before the test `Startup`, so the default wins).
+ - **Roles:** exactly 7, lowercase, in `Covenant.Common/Constants/CovenantConstants.cs` — `superadmin, admin, recruiting, sales, company, company.user, worker`. Seeded at startup by `SigookBackgroundService`. Reference via `CovenantConstants.Role.*`, never string literals.
+ 
+ ## Identity Gotchas
+@@ -95,7 +95,7 @@ Tests:           Covenant.Tests/, Covenant.Integration.Tests/ (Docker), Sigook.F
+ - **Two databases, two contexts.** `CovenantContext` (`ConnectionStrings:DefaultConnection`) and `IdentityContext` (`ConnectionStrings:IdentityConnection`, the former IdentityServer database). Both apply configurations from the same assembly filtered by namespace (`IdentityContext.ConfigurationsNamespace`); put identity configurations under `Configurations/Identity/` only.
+ - **`IdentityContext` must not call `base.OnModelCreating`**: the identity tables keep their historical shape (`User`, `Rol`, `UserLogin`/`UserToken` keyed by `UserId` only, no `AspNet*` indexes). It also `Ignore`s `IdentityUserPasskey` (.NET 10). Migrations: `dotnet ef migrations add X -p Covenant.Infrastructure -s Covenant.Api -c IdentityContext -o Migrations/Identity`.
+ - **`Npgsql.EnableLegacyTimestampBehavior` stays after `builder.Build()`** in `Program.cs`. `dotnet ef` and the build-time OpenAPI tool only run `Program` up to the host build, so moving it earlier flips the design-time column type of every `DateTime` (`timestamp with` ↔ `without time zone`) and generates bogus migrations. The flip side: the runtime model never matches the snapshot exactly, so every Npgsql context ignores `RelationalEventId.PendingModelChangesWarning` (EF Core 9+ turns it into an exception inside `Migrate()`). Keep that `ConfigureWarnings` when registering a context.
+-- **Error codes for the password grant are a contract**: `Covenant.Common/Constants/SignInErrors.cs` (`invalid_credentials`, `inactive_user`, `email_not_confirmed`, `locked_out`) — SigookApp and Sigook.Web switch on them. Same for the userinfo `role` shape (string for one role, array for several).
++- **Error codes for the password grant are a contract**: private constants at the top of `Controllers/Identity/AuthorizationController.cs` (`invalid_credentials`, `inactive_user`, `email_not_confirmed`, `locked_out`) — SigookApp and Sigook.Web switch on them. Same for the userinfo `role` shape (string for one role, array for several).
+ - **Access tokens are unencrypted JWTs** (`DisableAccessTokenEncryption`): SigookApp decodes them. Keep it that way.
+ - **Certificates outside Development** are loaded lazily from Key Vault when OpenIddict builds its options (`Identity:SigningCertificateName` / `EncryptionCertificateName`), not at host build, so `dotnet build` (OpenAPI generation) and `dotnet ef` never touch Key Vault certificates.
+ - **Default auth scheme is the OpenIddict validation (bearer) scheme.** The Identity application cookie backs only the Razor pages and `/connect/authorize`; never make it the default or API 401s turn into login redirects.
+
+commit ba170127b2857d054039750b59498d2322bd7935
+Author: Author 1 [327a76]
+Date:   2026-09-23 14:38:53 -0500
+
+    Limit password reset emails and fix integration tests
+    
+    Password reset (Covenant.Api):
+    - Per-IP rate limit (password-reset policy, 10 requests per 10 min, 429)
+      on /Password/forgot, /Password/reset and POST /Account/RequestResetPassword.
+    - Per-user caps on reset codes: 3 per hour, 6 per day (silent, response unchanged).
+    - Link flow moved to PasswordResetService.RequestLink with a 3 per hour cap.
+    - ForwardedHeaders trusts the App Service front end so limits key on the real client IP.
+    
+    Integration tests:
+    - Default happy-path IUserAdministrationService mock in AddDefaultTestConfiguration.
+    - Replace leftover IdentityServer HTTP mocks with UserAdministrationMock and
+      per-test overrides through ConfigureTestServices.
+    
+    Also regenerates openapi.json after the rebase onto dev.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index f48fc8f..ccf7ca2 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -87,7 +87,7 @@ Tests:           Covenant.Tests/, Covenant.Integration.Tests/ (Docker), Sigook.F
+ - **Holiday asymmetry invoice vs pay stub:** invoices hardcode `holidayIsPaid: true` (worked holidays always billed at holiday rate); pay stubs honor the timesheet's `HolidayIsPaid` flag. Worked vs not-worked holidays are two separate flows in both.
+ - **Invoices do NOT bill vacations or bonus** — `VacationsRate`/`BonusRate` are stored on the entity but never enter the totals. Vacation 4% is a pay-stub concept. HST is a single global config rate (`rates.Hst`), not per-province.
+ - **Messaging is custom Azure Service Bus** (`SigookBusClient` + `SigookBackgroundService` + consumers in `Covenant.Core.BL/Consumers/`). There is no MassTransit. Locally the app connects to the staging Service Bus — inject `ISigookBusClient` (mockable).
+-- **Integration tests run on real Postgres** (Testcontainers, `Covenant.Integration.Tests/Configuration/PostgresTestDatabase.cs`): one container per test assembly, a `covenant_template` database built with `EnsureCreated()` + the SQL scripts in `Covenant.Infrastructure/Scripts/`, and one cloned database per test class. There is **no `InitialCreate` migration**, so `Database.Migrate()` cannot build the schema from scratch. Seed data comes from the builders in `Covenant.Integration.Tests/Utils/FakeData.cs` — extend those instead of hand-rolling entity graphs, since Postgres enforces every FK, unique index and NOT NULL that EF InMemory ignored. Compare dates with `DateAssert.Equal` (Postgres stores microseconds, .NET ticks are 100 ns). Tests that need `IIdentityServerService` register `UserAccountService` plus `Mock.Of<IUserAdministrationService>()`.
++- **Integration tests run on real Postgres** (Testcontainers, `Covenant.Integration.Tests/Configuration/PostgresTestDatabase.cs`): one container per test assembly, a `covenant_template` database built with `EnsureCreated()` + the SQL scripts in `Covenant.Infrastructure/Scripts/`, and one cloned database per test class. There is **no `InitialCreate` migration**, so `Database.Migrate()` cannot build the schema from scratch. Seed data comes from the builders in `Covenant.Integration.Tests/Utils/FakeData.cs` — extend those instead of hand-rolling entity graphs, since Postgres enforces every FK, unique index and NOT NULL that EF InMemory ignored. Compare dates with `DateAssert.Equal` (Postgres stores microseconds, .NET ticks are 100 ns). `AddDefaultTestConfiguration` registers a happy-path `IUserAdministrationService` (`Configuration/UserAdministrationMock.cs`); tests that need `IIdentityServerService` register `UserAccountService` on top of it, and override the mock per test with `builder.ConfigureTestServices` (plain `ConfigureServices` runs before the test `Startup`, so the default wins).
+ - **Roles:** exactly 7, lowercase, in `Covenant.Common/Constants/CovenantConstants.cs` — `superadmin, admin, recruiting, sales, company, company.user, worker`. Seeded at startup by `SigookBackgroundService`. Reference via `CovenantConstants.Role.*`, never string literals.
+ 
+ ## Identity Gotchas
+
+commit 8117c161855b4dd249167ca263b00a16adf4c431
+Author: Author 1 [327a76]
+Date:   2026-09-15 13:36:13 -0500
+
+    .Net 10
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index c9ed741..f48fc8f 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -1,11 +1,16 @@
+-# Covenant.Api — .NET 8 Backend
++# Covenant.Api — .NET 10 Backend + OpenIddict identity server + Azure Functions
++
++One solution (`Covenant.Api.slnx`, SDK `10.0.401` pinned in `global.json`, `net10.0` for every project
++through `Directory.Build.props`, package versions in `Directory.Packages.props`, packages from
++nuget.org only through `nuget.config`).
+ 
+ ## Code Navigation
+ 
+ ```
+-Controllers:     Covenant.Api/Controllers/Sigook/                       (root: Catalog, File, Location, EmailPreferences)
++Controllers:     Covenant.Api/Controllers/Identity/                     (AuthorizationController = OpenIddict /connect/* passthrough; AccountController = Razor login/confirm/reset pages; ExternalController = Microsoft 365 sign-in; PasswordController = /Password/forgot|reset; HomeController = /, /Home/Success, /Home/InvalidUser, /Home/Error)
++                 Covenant.Api/Controllers/Sigook/                       (root: Catalog, File, Location, EmailPreferences)
+                  Covenant.Api/Controllers/Sigook/Agency/                (Agency, AgencyLocation)
+-                 Covenant.Api/Controllers/Sigook/Agency/Accounting/     (Invoices, PayStubs, Reports, LocationTax)
++                 Covenant.Api/Controllers/Sigook/Agency/Accounting/     (Invoices, PayStubs, Reports, LocationTax, Deductions)
+                  Covenant.Api/Controllers/Sigook/Agency/Sales/          (Requests, CompanyProfiles, Deals, CompanyInteractions, Dashboard — scoped to the sales rep)
+                  Covenant.Api/Controllers/Sigook/Agency/Candidates/     (Candidates, Notes, PhoneNumbers, Skills, Documents)
+                  Covenant.Api/Controllers/Sigook/Agency/Recruiting/     (Requests, CompanyProfiles, WeeklyBoard — scoped to recruiting)
+@@ -18,20 +23,31 @@ Controllers:     Covenant.Api/Controllers/Sigook/                       (root: C
+                  Covenant.Api/Controllers/Sigook/Company/Requests/      (Requests, Shift, Workers, WorkerTimeSheets)
+                  Covenant.Api/Controllers/Sigook/Company/Workers/       (Comments)
+                  Covenant.Api/Controllers/Jobs/                         (ScheduleTasks — called by Sigook.Functions timers)
++                 Covenant.Api/Security/Controllers/                     (ApiAccountController = api/Account, Identity, UserNotification)
+ Module controllers: Covenant.Api/{Module}Module/                        (WorkerModule — the worker's own endpoints, Policy=Worker)
++Identity config: Covenant.Api/Configuration/OpenIddictConfiguration.cs  (server + local validation, certificates)
++                 Covenant.Api/Configuration/Microsoft365OpenIdConnect.cs (scheme "oidc")
++                 Covenant.Api/Configuration/OpenIddictSeeder.cs         (scopes, Functions client, dev clients)
++Razor views:     Covenant.Api/Views/Account/, Views/Home/, Views/External/ (login UI, layout _LayoutLogin)
++                 Covenant.Api/Views/Notifications/Identity/            (account emails) + Billing/, Notifications/, Website/
++Static assets:   Covenant.Api/wwwroot/                                  (css/login.css, js/site.js, assets/ for the login pages)
++OpenAPI:         Covenant.Api/Configuration/OpenApi/                    (document/operation transformers; UI = Scalar at /scalar)
+ Services:        Covenant.Core.BL/Services/                             (RequestService, WorkerService, etc.)
++                 Covenant.Core.BL/Services/Identity/                    (UserAdministrationService, AccountNotificationService, UserSessionValidator, PasswordResetService)
+                  Covenant.Core.BL/Services/Accounting/                  (PayStubService)
+                  Covenant.Core.BL/Services/Accounting/Shared/           (TimesheetCalculatorService — hours breakdown + deductions)
+                  Covenant.Core.BL/Services/Accounting/Invoices/         (CanadaInvoiceService, UsaInvoiceService)
+ Bus consumers:   Covenant.Core.BL/Consumers/                            (Invitation, NewCandidate, RequestApplicant, Teams, BulkPayStubEmail)
+-Entities:        Covenant.Common/Entities/{Domain}/                     (Accounting/, Agency/, Company/, Request/, Worker/, Candidate/)
+-Models/DTOs:     Covenant.Common/Models/{Domain}/                       (mirrors Entities structure — ALL of them, no exceptions)
+-Repo interfaces: Covenant.Common/Repositories/{Domain}/
++Entities:        Covenant.Common/Entities/{Domain}/                     (Accounting/, Agency/, Company/, Identity/, Request/, Worker/, Candidate/)
++Models/DTOs:     Covenant.Common/Models/{Domain}/                       (mirrors Entities structure — ALL of them, no exceptions; Models/Identity = login view models)
++Repo interfaces: Covenant.Common/Repositories/{Domain}/                 (Identity/IIdentityRepository for InactiveUsers, reset codes, roles, token revocation)
+ Repo impls:      Covenant.Infrastructure/Repositories/{Domain}/
+-EF configs:      Covenant.Infrastructure/Configurations/{Domain}/
+-Migrations:      Covenant.Infrastructure/Migrations/
+-DI registration: Covenant.Api/Configuration/ApiServicesConfiguration.cs
+-Tests:           Covenant.Tests/
++DbContexts:      Covenant.Infrastructure/Contexts/                      (CovenantContext = API DB; IdentityContext = identity DB + OpenIddict stores; MyKeysContext)
++EF configs:      Covenant.Infrastructure/Configurations/{Domain}/       (Configurations/Identity/ belong to IdentityContext only)
++Migrations:      Covenant.Infrastructure/Migrations/                    (CovenantContext) and Migrations/Identity/ (IdentityContext)
++DI registration: Covenant.Api/Configuration/ApiServicesConfiguration.cs (AddRepositories/AddServices/…/AddCovenantIdentity)
++Functions:       Sigook.Functions/Functions/                            (ScheduleTasks timers, CraTables blob trigger) — references Covenant.Common only
++Tests:           Covenant.Tests/, Covenant.Integration.Tests/ (Docker), Sigook.Functions.Tests/
+ ```
+ 
+ ## Naming Conventions
+@@ -53,11 +69,13 @@ Tests:           Covenant.Tests/
+ ## Patterns
+ 
+ - **Every model/DTO lives in `Covenant.Common/Models/{Domain}/`** — request bodies, responses, filters, view models. No `Models/` folders inside `Covenant.Api`, even for a DTO used by a single endpoint. Keep ASP.NET types (`IFormFile`) out of them: bind files as a separate controller parameter (see `InvoicesController.SendInvoiceEmail`).
+-- **Validators live in `Covenant.Api/Validators/{Domain}/`**, one per file, named `{Model}Validator`. Never inline them next to the model.
++- **Validators live in `Covenant.Api/Validators/{Domain}/`**, one per file, named `{Model}Validator`. Never inline them next to the model. Razor form models under `Models/Identity` keep DataAnnotations because MVC tag helpers render their validation summaries.
+ - All services/repos registered as `AddScoped<>` in `ApiServicesConfiguration.cs`
+ - Repository pattern with interfaces in `Covenant.Common`, implementations in `Covenant.Infrastructure`
+-- Services in `Covenant.Core.BL` depend only on repository interfaces
+-- EF Core configurations in `Covenant.Infrastructure/Configurations/`
++- Services in `Covenant.Core.BL` depend only on repository interfaces (identity services also use ASP.NET Identity's `UserManager`/`RoleManager`)
++- EF Core configurations in `Covenant.Infrastructure/Configurations/`; one `IEntityTypeConfiguration` per entity and file
++- **Every API controller carries `[ApiController]`** — the built-in OpenAPI generator (`Microsoft.AspNetCore.OpenApi`) only describes controllers that have it; the identity controllers use `[ApiExplorerSettings(IgnoreApi = true)]` to stay out of the document.
++- Sigook.Functions talks to the API over HTTP with a client-credentials token from `/connect/token`; shared DTOs/enums come from `Covenant.Common`. `PrefixKeyVaultSecretManager` is duplicated on purpose (Api + Functions) so the worker does not reference `Covenant.Infrastructure`.
+ 
+ ## Domain Gotchas
+ 
+@@ -69,21 +87,43 @@ Tests:           Covenant.Tests/
+ - **Holiday asymmetry invoice vs pay stub:** invoices hardcode `holidayIsPaid: true` (worked holidays always billed at holiday rate); pay stubs honor the timesheet's `HolidayIsPaid` flag. Worked vs not-worked holidays are two separate flows in both.
+ - **Invoices do NOT bill vacations or bonus** — `VacationsRate`/`BonusRate` are stored on the entity but never enter the totals. Vacation 4% is a pay-stub concept. HST is a single global config rate (`rates.Hst`), not per-province.
+ - **Messaging is custom Azure Service Bus** (`SigookBusClient` + `SigookBackgroundService` + consumers in `Covenant.Core.BL/Consumers/`). There is no MassTransit. Locally the app connects to the staging Service Bus — inject `ISigookBusClient` (mockable).
+-- **Integration tests run on real Postgres** (Testcontainers, `Covenant.Integration.Tests/Configuration/PostgresTestDatabase.cs`): one container per test assembly, a `covenant_template` database built with `EnsureCreated()` + the SQL scripts in `Covenant.Infrastructure/Scripts/`, and one cloned database per test class. There is **no `InitialCreate` migration**, so `Database.Migrate()` cannot build the schema from scratch. Seed data comes from the builders in `Covenant.Integration.Tests/Utils/FakeData.cs` — extend those instead of hand-rolling entity graphs, since Postgres enforces every FK, unique index and NOT NULL that EF InMemory ignored. Compare dates with `DateAssert.Equal` (Postgres stores microseconds, .NET ticks are 100 ns).
+-- **Roles:** exactly 7, lowercase, in `Covenant.Common/Constants/CovenantConstants.cs` — `superadmin, admin, recruiting, sales, company, company.user, worker`. The old `agency`/`agency.personnel` roles were deleted; reference via `CovenantConstants.Role.*`, never string literals.
++- **Integration tests run on real Postgres** (Testcontainers, `Covenant.Integration.Tests/Configuration/PostgresTestDatabase.cs`): one container per test assembly, a `covenant_template` database built with `EnsureCreated()` + the SQL scripts in `Covenant.Infrastructure/Scripts/`, and one cloned database per test class. There is **no `InitialCreate` migration**, so `Database.Migrate()` cannot build the schema from scratch. Seed data comes from the builders in `Covenant.Integration.Tests/Utils/FakeData.cs` — extend those instead of hand-rolling entity graphs, since Postgres enforces every FK, unique index and NOT NULL that EF InMemory ignored. Compare dates with `DateAssert.Equal` (Postgres stores microseconds, .NET ticks are 100 ns). Tests that need `IIdentityServerService` register `UserAccountService` plus `Mock.Of<IUserAdministrationService>()`.
++- **Roles:** exactly 7, lowercase, in `Covenant.Common/Constants/CovenantConstants.cs` — `superadmin, admin, recruiting, sales, company, company.user, worker`. Seeded at startup by `SigookBackgroundService`. Reference via `CovenantConstants.Role.*`, never string literals.
++
++## Identity Gotchas
++
++- **Two databases, two contexts.** `CovenantContext` (`ConnectionStrings:DefaultConnection`) and `IdentityContext` (`ConnectionStrings:IdentityConnection`, the former IdentityServer database). Both apply configurations from the same assembly filtered by namespace (`IdentityContext.ConfigurationsNamespace`); put identity configurations under `Configurations/Identity/` only.
++- **`IdentityContext` must not call `base.OnModelCreating`**: the identity tables keep their historical shape (`User`, `Rol`, `UserLogin`/`UserToken` keyed by `UserId` only, no `AspNet*` indexes). It also `Ignore`s `IdentityUserPasskey` (.NET 10). Migrations: `dotnet ef migrations add X -p Covenant.Infrastructure -s Covenant.Api -c IdentityContext -o Migrations/Identity`.
++- **`Npgsql.EnableLegacyTimestampBehavior` stays after `builder.Build()`** in `Program.cs`. `dotnet ef` and the build-time OpenAPI tool only run `Program` up to the host build, so moving it earlier flips the design-time column type of every `DateTime` (`timestamp with` ↔ `without time zone`) and generates bogus migrations. The flip side: the runtime model never matches the snapshot exactly, so every Npgsql context ignores `RelationalEventId.PendingModelChangesWarning` (EF Core 9+ turns it into an exception inside `Migrate()`). Keep that `ConfigureWarnings` when registering a context.
++- **Error codes for the password grant are a contract**: `Covenant.Common/Constants/SignInErrors.cs` (`invalid_credentials`, `inactive_user`, `email_not_confirmed`, `locked_out`) — SigookApp and Sigook.Web switch on them. Same for the userinfo `role` shape (string for one role, array for several).
++- **Access tokens are unencrypted JWTs** (`DisableAccessTokenEncryption`): SigookApp decodes them. Keep it that way.
++- **Certificates outside Development** are loaded lazily from Key Vault when OpenIddict builds its options (`Identity:SigningCertificateName` / `EncryptionCertificateName`), not at host build, so `dotnet build` (OpenAPI generation) and `dotnet ef` never touch Key Vault certificates.
++- **Default auth scheme is the OpenIddict validation (bearer) scheme.** The Identity application cookie backs only the Razor pages and `/connect/authorize`; never make it the default or API 401s turn into login redirects.
++- **`sub` vs `NameIdentifier`**: read the caller id through `PrincipalExtensions.GetSubject()`/`TryGetUserId()`; OpenIddict identities carry `sub` and the test authentication handlers carry `ClaimTypes.NameIdentifier`.
++- **Two Microsoft 365 app registrations.** `Identity:Microsoft365ClientId/ClientSecret` (Key Vault `{env}-api--Identity--Microsoft365Client*`) is the login + Graph `accountEnabled` registration (redirect URIs `{IssuerUri}/signin-oidc`, `User.Read.All`); `Microsoft365Configuration:ClientId/ClientSecret` only sends email through Graph. Don't merge them.
++- **Sigook.Functions client**: seeded from `Identity:FunctionsClientId` / `FunctionsClientSecret` (Key Vault `{env}-api--Identity--FunctionsClient*`) on every startup; the Functions side reads the same values as `ScheduleTasks:ClientId/ClientSecret` under `{env}-func`.
++- The identity database still contains the IdentityServer4 tables (`Clients`, `PersistedGrants`, …). `AddOpenIddict` copied the public clients and scopes from them; they are dropped in a later migration once the old `sigook-accounts` App Service is gone.
+ 
+ ## Commands
+ 
+ ```bash
+-# Build
+-dotnet build Covenant.Api/Covenant.Api.csproj
++# Build everything
++dotnet build Covenant.Api.slnx
++
++# Run the API (also serves /connect/*, /Account/*, /scalar)
++dotnet run --project Covenant.Api/Covenant.Api.csproj
+ 
+ # Run unit tests
+ dotnet test Covenant.Tests/Covenant.Tests.csproj
++dotnet test Sigook.Functions.Tests/Sigook.Functions.Tests.csproj
+ 
+ # Run integration tests (needs Docker running — spins up one postgres:16-alpine via Testcontainers)
+ dotnet test Covenant.Integration.Tests/Covenant.Integration.Tests.csproj
+ 
+-# Add migration
+-dotnet ef migrations add MigrationName -p Covenant.Infrastructure -s Covenant.Api
++# Run the Azure Functions locally
++cd Sigook.Functions && func start
++
++# Add migrations (from this folder)
++dotnet ef migrations add MigrationName -p Covenant.Infrastructure -s Covenant.Api -c CovenantContext
++dotnet ef migrations add MigrationName -p Covenant.Infrastructure -s Covenant.Api -c IdentityContext -o Migrations/Identity
+ ```
+
+commit e03fbf5f2cbf0cf587b48faa5f226c2abfae9471
+Author: Author 1 [327a76]
+Date:   2026-09-10 13:14:31 -0500
+
+    Refactor email unsubscribe functionality and update related configurations
+    
+    - Updated unsubscribe URLs in production and staging appsettings to use email parameter.
+    - Removed CandidateUnsubscribeUrl from SendGridConfiguration.
+    - Modified UnsubscribeModel to use email instead of UserId.
+    - Updated InvitationConsumer to build unsubscribe URLs using email.
+    - Added Unsubscribe method in WorkerService to handle email unsubscriptions.
+    - Created integration tests for email preferences and worker comments.
+    - Refactored API endpoints for worker comments and reports to improve clarity and consistency.
+    - Updated frontend API calls to align with new unsubscribe model and worker comments retrieval.
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index a4e3f07..19d138b 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -3,12 +3,14 @@
+ ## Code Navigation
+ 
+ ```
+-Controllers:     Covenant.Api/Controllers/Sigook/                       (root: Catalog, File, Location)
++Controllers:     Covenant.Api/Controllers/Sigook/                       (root: Catalog, File, Location, EmailPreferences)
+                  Covenant.Api/Controllers/Sigook/Agency/                (Agency, AgencyLocation)
+                  Covenant.Api/Controllers/Sigook/Agency/Accounting/     (Invoices, PayStubs, Reports, LocationTax)
+                  Covenant.Api/Controllers/Sigook/Agency/Sales/          (Requests, CompanyProfiles — scoped to the sales rep)
+                  Covenant.Api/Controllers/Sigook/Agency/Candidates/     (Candidates, Notes, PhoneNumbers, Skills, Documents)
+-                 Covenant.Api/Controllers/Sigook/Agency/Workers/        (Workers, Notes, Comments, Holidays, RequestHistory)
++                 Covenant.Api/Controllers/Sigook/Agency/Recruiting/     (Requests, CompanyProfiles, WeeklyBoard — scoped to recruiting)
++                 Covenant.Api/Controllers/Sigook/Agency/Requests/       (Requests, Applicants, Notes, Runners, Shift, Skills, Workers, TimeSheets, WorkersReport)
++                 Covenant.Api/Controllers/Sigook/Agency/Workers/        (Workers, Notes, Comments, Holidays, RequestHistory, WageHistory, TimeSheetHistory)
+                  Covenant.Api/Controllers/Sigook/Agency/Personnel/      (Personnel, Agencies)
+                  Covenant.Api/Controllers/Sigook/Company/               (Company, Users)
+                  Covenant.Api/Controllers/Sigook/Company/Accounting/    (Invoices)
+@@ -16,7 +18,7 @@ Controllers:     Covenant.Api/Controllers/Sigook/                       (root: C
+                  Covenant.Api/Controllers/Sigook/Company/Requests/      (Requests, Shift, Workers, WorkerTimeSheets)
+                  Covenant.Api/Controllers/Sigook/Company/Workers/       (Comments)
+                  Covenant.Api/Controllers/Jobs/                         (ScheduleTasks — called by Sigook.Functions timers)
+-Module controllers: Covenant.Api/{Module}Module/                        (WorkerModule)
++Module controllers: Covenant.Api/{Module}Module/                        (WorkerModule — the worker's own endpoints, Policy=Worker)
+ Services:        Covenant.Core.BL/Services/                             (RequestService, WorkerService, etc.)
+                  Covenant.Core.BL/Services/Accounting/                  (PayStubService)
+                  Covenant.Core.BL/Services/Accounting/Shared/           (TimesheetCalculatorService — hours breakdown + deductions)
+
+commit c2e220304593f65011a2d3fc09db748c06b5a388
+Author: Author 2 [ffe348]
+Date:   2026-09-07 22:22:39 -0500
+
+    Charts endpoints
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index a4e3f07..b1543bb 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -6,7 +6,7 @@
+ Controllers:     Covenant.Api/Controllers/Sigook/                       (root: Catalog, File, Location)
+                  Covenant.Api/Controllers/Sigook/Agency/                (Agency, AgencyLocation)
+                  Covenant.Api/Controllers/Sigook/Agency/Accounting/     (Invoices, PayStubs, Reports, LocationTax)
+-                 Covenant.Api/Controllers/Sigook/Agency/Sales/          (Requests, CompanyProfiles — scoped to the sales rep)
++                 Covenant.Api/Controllers/Sigook/Agency/Sales/          (Requests, CompanyProfiles, Deals, CompanyInteractions, Dashboard — scoped to the sales rep)
+                  Covenant.Api/Controllers/Sigook/Agency/Candidates/     (Candidates, Notes, PhoneNumbers, Skills, Documents)
+                  Covenant.Api/Controllers/Sigook/Agency/Workers/        (Workers, Notes, Comments, Holidays, RequestHistory)
+                  Covenant.Api/Controllers/Sigook/Agency/Personnel/      (Personnel, Agencies)
+
+commit 7cf8839ba0558382cd0277004cb3049051f4fd89
+Author: Author 1 [327a76]
+Date:   2026-08-31 21:00:07 -0500
+
+    Improve Sigook
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index c59820e..a4e3f07 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -10,8 +10,13 @@ Controllers:     Covenant.Api/Controllers/Sigook/                       (root: C
+                  Covenant.Api/Controllers/Sigook/Agency/Candidates/     (Candidates, Notes, PhoneNumbers, Skills, Documents)
+                  Covenant.Api/Controllers/Sigook/Agency/Workers/        (Workers, Notes, Comments, Holidays, RequestHistory)
+                  Covenant.Api/Controllers/Sigook/Agency/Personnel/      (Personnel, Agencies)
++                 Covenant.Api/Controllers/Sigook/Company/               (Company, Users)
++                 Covenant.Api/Controllers/Sigook/Company/Accounting/    (Invoices)
++                 Covenant.Api/Controllers/Sigook/Company/Profile/       (ContactPeople, JobPositions, Locations)
++                 Covenant.Api/Controllers/Sigook/Company/Requests/      (Requests, Shift, Workers, WorkerTimeSheets)
++                 Covenant.Api/Controllers/Sigook/Company/Workers/       (Comments)
+                  Covenant.Api/Controllers/Jobs/                         (ScheduleTasks — called by Sigook.Functions timers)
+-Module controllers: Covenant.Api/{Module}Module/                        (CompanyModule, WorkerModule)
++Module controllers: Covenant.Api/{Module}Module/                        (WorkerModule)
+ Services:        Covenant.Core.BL/Services/                             (RequestService, WorkerService, etc.)
+                  Covenant.Core.BL/Services/Accounting/                  (PayStubService)
+                  Covenant.Core.BL/Services/Accounting/Shared/           (TimesheetCalculatorService — hours breakdown + deductions)
+@@ -62,6 +67,7 @@ Tests:           Covenant.Tests/
+ - **Holiday asymmetry invoice vs pay stub:** invoices hardcode `holidayIsPaid: true` (worked holidays always billed at holiday rate); pay stubs honor the timesheet's `HolidayIsPaid` flag. Worked vs not-worked holidays are two separate flows in both.
+ - **Invoices do NOT bill vacations or bonus** — `VacationsRate`/`BonusRate` are stored on the entity but never enter the totals. Vacation 4% is a pay-stub concept. HST is a single global config rate (`rates.Hst`), not per-province.
+ - **Messaging is custom Azure Service Bus** (`SigookBusClient` + `SigookBackgroundService` + consumers in `Covenant.Core.BL/Consumers/`). There is no MassTransit. Locally the app connects to the staging Service Bus — inject `ISigookBusClient` (mockable).
++- **Integration tests run on real Postgres** (Testcontainers, `Covenant.Integration.Tests/Configuration/PostgresTestDatabase.cs`): one container per test assembly, a `covenant_template` database built with `EnsureCreated()` + the SQL scripts in `Covenant.Infrastructure/Scripts/`, and one cloned database per test class. There is **no `InitialCreate` migration**, so `Database.Migrate()` cannot build the schema from scratch. Seed data comes from the builders in `Covenant.Integration.Tests/Utils/FakeData.cs` — extend those instead of hand-rolling entity graphs, since Postgres enforces every FK, unique index and NOT NULL that EF InMemory ignored. Compare dates with `DateAssert.Equal` (Postgres stores microseconds, .NET ticks are 100 ns).
+ - **Roles:** exactly 7, lowercase, in `Covenant.Common/Constants/CovenantConstants.cs` — `superadmin, admin, recruiting, sales, company, company.user, worker`. The old `agency`/`agency.personnel` roles were deleted; reference via `CovenantConstants.Role.*`, never string literals.
+ 
+ ## Commands
+@@ -70,9 +76,12 @@ Tests:           Covenant.Tests/
+ # Build
+ dotnet build Covenant.Api/Covenant.Api.csproj
+ 
+-# Run tests
++# Run unit tests
+ dotnet test Covenant.Tests/Covenant.Tests.csproj
+ 
++# Run integration tests (needs Docker running — spins up one postgres:16-alpine via Testcontainers)
++dotnet test Covenant.Integration.Tests/Covenant.Integration.Tests.csproj
++
+ # Add migration
+ dotnet ef migrations add MigrationName -p Covenant.Infrastructure -s Covenant.Api
+ ```
+
+commit 4f86f21f6c5ee5f32ea905593f993f677e550ab3
+Author: Author 1 [327a76]
+Date:   2026-08-04 09:02:06 -0500
+
+    Documentation updated and bug fixes
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index b4b19b4..c59820e 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -12,10 +12,11 @@ Controllers:     Covenant.Api/Controllers/Sigook/                       (root: C
+                  Covenant.Api/Controllers/Sigook/Agency/Personnel/      (Personnel, Agencies)
+                  Covenant.Api/Controllers/Jobs/                         (ScheduleTasks — called by Sigook.Functions timers)
+ Module controllers: Covenant.Api/{Module}Module/                        (CompanyModule, WorkerModule)
+-Services:        Covenant.Core.BL/Services/                             (PayStubService, RequestService, WorkerService, etc.)
+-                 Covenant.Core.BL/Services/Shared/                      (TimesheetCalculatorService — hours breakdown + deductions)
+-                 Covenant.Core.BL/Services/Invoices/                    (CanadaInvoiceService, UsaInvoiceService)
+-Bus consumers:   Covenant.Core.BL/Consumers/                            (Email, Invitation, NewCandidate, RequestApplicant, Teams, BulkPayStubEmail)
++Services:        Covenant.Core.BL/Services/                             (RequestService, WorkerService, etc.)
++                 Covenant.Core.BL/Services/Accounting/                  (PayStubService)
++                 Covenant.Core.BL/Services/Accounting/Shared/           (TimesheetCalculatorService — hours breakdown + deductions)
++                 Covenant.Core.BL/Services/Accounting/Invoices/         (CanadaInvoiceService, UsaInvoiceService)
++Bus consumers:   Covenant.Core.BL/Consumers/                            (Invitation, NewCandidate, RequestApplicant, Teams, BulkPayStubEmail)
+ Entities:        Covenant.Common/Entities/{Domain}/                     (Accounting/, Agency/, Company/, Request/, Worker/, Candidate/)
+ Models/DTOs:     Covenant.Common/Models/{Domain}/                       (mirrors Entities structure — ALL of them, no exceptions)
+ Repo interfaces: Covenant.Common/Repositories/{Domain}/
+
+commit e99dd06b64bd3e8c2915dc42ecf6a2073cb51324
+Author: Author 1 [327a76]
+Date:   2026-08-03 20:07:51 -0500
+
+    Sorting folders and files
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index ba46fbd..b4b19b4 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -10,13 +10,14 @@ Controllers:     Covenant.Api/Controllers/Sigook/                       (root: C
+                  Covenant.Api/Controllers/Sigook/Agency/Candidates/     (Candidates, Notes, PhoneNumbers, Skills, Documents)
+                  Covenant.Api/Controllers/Sigook/Agency/Workers/        (Workers, Notes, Comments, Holidays, RequestHistory)
+                  Covenant.Api/Controllers/Sigook/Agency/Personnel/      (Personnel, Agencies)
+-Module controllers: Covenant.Api/{Module}Module/                        (CompanyModule, WorkerModule, ManagerModule)
++                 Covenant.Api/Controllers/Jobs/                         (ScheduleTasks — called by Sigook.Functions timers)
++Module controllers: Covenant.Api/{Module}Module/                        (CompanyModule, WorkerModule)
+ Services:        Covenant.Core.BL/Services/                             (PayStubService, RequestService, WorkerService, etc.)
+                  Covenant.Core.BL/Services/Shared/                      (TimesheetCalculatorService — hours breakdown + deductions)
+                  Covenant.Core.BL/Services/Invoices/                    (CanadaInvoiceService, UsaInvoiceService)
+ Bus consumers:   Covenant.Core.BL/Consumers/                            (Email, Invitation, NewCandidate, RequestApplicant, Teams, BulkPayStubEmail)
+ Entities:        Covenant.Common/Entities/{Domain}/                     (Accounting/, Agency/, Company/, Request/, Worker/, Candidate/)
+-Models/DTOs:     Covenant.Common/Models/{Domain}/                       (mirrors Entities structure)
++Models/DTOs:     Covenant.Common/Models/{Domain}/                       (mirrors Entities structure — ALL of them, no exceptions)
+ Repo interfaces: Covenant.Common/Repositories/{Domain}/
+ Repo impls:      Covenant.Infrastructure/Repositories/{Domain}/
+ EF configs:      Covenant.Infrastructure/Configurations/{Domain}/
+@@ -43,6 +44,8 @@ Tests:           Covenant.Tests/
+ 
+ ## Patterns
+ 
++- **Every model/DTO lives in `Covenant.Common/Models/{Domain}/`** — request bodies, responses, filters, view models. No `Models/` folders inside `Covenant.Api`, even for a DTO used by a single endpoint. Keep ASP.NET types (`IFormFile`) out of them: bind files as a separate controller parameter (see `InvoicesController.SendInvoiceEmail`).
++- **Validators live in `Covenant.Api/Validators/{Domain}/`**, one per file, named `{Model}Validator`. Never inline them next to the model.
+ - All services/repos registered as `AddScoped<>` in `ApiServicesConfiguration.cs`
+ - Repository pattern with interfaces in `Covenant.Common`, implementations in `Covenant.Infrastructure`
+ - Services in `Covenant.Core.BL` depend only on repository interfaces
+
+commit a93bdcb915f6c3bf948b937b985f409d39ebf8bc
+Author: Author 1 [327a76]
+Date:   2026-08-03 14:16:58 -0500
+
+    CRA Tables
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index af3a437..ba46fbd 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -10,7 +10,7 @@ Controllers:     Covenant.Api/Controllers/Sigook/                       (root: C
+                  Covenant.Api/Controllers/Sigook/Agency/Candidates/     (Candidates, Notes, PhoneNumbers, Skills, Documents)
+                  Covenant.Api/Controllers/Sigook/Agency/Workers/        (Workers, Notes, Comments, Holidays, RequestHistory)
+                  Covenant.Api/Controllers/Sigook/Agency/Personnel/      (Personnel, Agencies)
+-Module controllers: Covenant.Api/{Module}Module/                        (AccountingModule, CompanyModule, WorkerModule, ManagerModule)
++Module controllers: Covenant.Api/{Module}Module/                        (CompanyModule, WorkerModule, ManagerModule)
+ Services:        Covenant.Core.BL/Services/                             (PayStubService, RequestService, WorkerService, etc.)
+                  Covenant.Core.BL/Services/Shared/                      (TimesheetCalculatorService — hours breakdown + deductions)
+                  Covenant.Core.BL/Services/Invoices/                    (CanadaInvoiceService, UsaInvoiceService)
+
+commit 8134f2a1c466200b3891e1310bdc0552c356cc31
+Author: Author 1 [327a76]
+Date:   2026-08-02 16:31:49 -0500
+
+    Application enhancements
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index 704b959..af3a437 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -7,7 +7,10 @@ Controllers:     Covenant.Api/Controllers/Sigook/                       (root: C
+                  Covenant.Api/Controllers/Sigook/Agency/                (Agency, AgencyLocation)
+                  Covenant.Api/Controllers/Sigook/Agency/Accounting/     (Invoices, PayStubs, Reports, LocationTax)
+                  Covenant.Api/Controllers/Sigook/Agency/Sales/          (Requests, CompanyProfiles — scoped to the sales rep)
+-Module controllers: Covenant.Api/{Module}Module/                        (AccountingModule, AgencyModule, CompanyModule, WorkerModule, ManagerModule)
++                 Covenant.Api/Controllers/Sigook/Agency/Candidates/     (Candidates, Notes, PhoneNumbers, Skills, Documents)
++                 Covenant.Api/Controllers/Sigook/Agency/Workers/        (Workers, Notes, Comments, Holidays, RequestHistory)
++                 Covenant.Api/Controllers/Sigook/Agency/Personnel/      (Personnel, Agencies)
++Module controllers: Covenant.Api/{Module}Module/                        (AccountingModule, CompanyModule, WorkerModule, ManagerModule)
+ Services:        Covenant.Core.BL/Services/                             (PayStubService, RequestService, WorkerService, etc.)
+                  Covenant.Core.BL/Services/Shared/                      (TimesheetCalculatorService — hours breakdown + deductions)
+                  Covenant.Core.BL/Services/Invoices/                    (CanadaInvoiceService, UsaInvoiceService)
+@@ -50,7 +53,7 @@ Tests:           Covenant.Tests/
+ - **`RequestStatus` enum has only 3 values:** `Open = 1`, `Filled = 3`, `Cancelled = 4` (value `2` intentionally skipped). `Status` is the single source of truth — there is no `IsOpen` flag. Transitions happen automatically inside `Request.AddWorker` / `RejectWorker` / `Cancel` / `Open`; never set `Status` directly.
+ - **Cancellation rule:** `Request.Cancel()` only succeeds when `Status == Open` AND `WorkersQuantityWorking == 0`. To cancel a request with assignees, reject every worker first.
+ - **Controller routes** use the pattern `public const string RouteName = "api/..."` + `[Route(RouteName)]`. To locate an endpoint, grep for `RouteName =`.
+-- **Deductions are DB table lookups, not formulas.** `TimesheetCalculatorService.CalculateDeductions` → `DeductionsRepository` range lookups by earnings/year (CPP, Federal, Provincial). EI is the only computed one (`totalEarnings × rates.EmploymentInsurance`, no cap). There are no `CppCalculator`-style classes. Per-worker `WorkerProfileTaxCategory` overrides zero out deductions (subcontractors).
++- **Deductions are DB table lookups, not formulas.** `TimesheetCalculatorService.CalculateDeductions` → `DeductionsRepository` range lookups by earnings/year over **two** tables: `CppDeductions` and `TaxDeductions`, both discriminated by a `PayPeriod` enum (`Weekly`/`BiWeekly`/`SemiMonthly`/`Monthly`), and `TaxDeductions` additionally by `TaxType` (`Federal`/`Provincial`). The old 12 per-period tables are gone. EI is the only computed one (`totalEarnings × rates.EmploymentInsurance`, no cap). There are no `CppCalculator`-style classes. Per-worker `WorkerProfileTaxCategory` overrides zero out deductions (subcontractors).
+ - **Night shift is deprecated.** Never computed: `PayStubService` hardcodes `nightShift: 0`; invoices set `NightShiftRate = 0`. Don't add night-shift logic.
+ - **Holiday asymmetry invoice vs pay stub:** invoices hardcode `holidayIsPaid: true` (worked holidays always billed at holiday rate); pay stubs honor the timesheet's `HolidayIsPaid` flag. Worked vs not-worked holidays are two separate flows in both.
+ - **Invoices do NOT bill vacations or bonus** — `VacationsRate`/`BonusRate` are stored on the entity but never enter the totals. Vacation 4% is a pay-stub concept. HST is a single global config rate (`rates.Hst`), not per-province.
+
+commit a7952bad11b3d7dc16fb5a01c63e3d727a8cfd9e
+Author: Author 1 [327a76]
+Date:   2026-07-14 15:43:12 -0500
+
+    Update documentation and refactor code across multiple projects
+    
+    - Added roles and permissions documentation in CLAUDE.md
+    - Updated CLAUDE.md in Covenant.Api with new service and consumer details
+    - Documented .NET 6 pinning and shared types in Covenant.IdentityServer
+    - Removed corporate login suggestion from AccountController
+    - Simplified email confirmation logic in UserAdministrationController
+    - Updated Sigook.Functions documentation with current functions
+    - Adjusted store directory structure in Sigook.Web documentation
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index a0a829f..704b959 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -5,10 +5,13 @@
+ ```
+ Controllers:     Covenant.Api/Controllers/Sigook/                       (root: Catalog, File, Location)
+                  Covenant.Api/Controllers/Sigook/Agency/                (Agency, AgencyLocation)
+-                 Covenant.Api/Controllers/Sigook/Agency/Accounting/     (Invoices, PayStubs, Reports)
++                 Covenant.Api/Controllers/Sigook/Agency/Accounting/     (Invoices, PayStubs, Reports, LocationTax)
++                 Covenant.Api/Controllers/Sigook/Agency/Sales/          (Requests, CompanyProfiles — scoped to the sales rep)
+ Module controllers: Covenant.Api/{Module}Module/                        (AccountingModule, AgencyModule, CompanyModule, WorkerModule, ManagerModule)
+ Services:        Covenant.Core.BL/Services/                             (PayStubService, RequestService, WorkerService, etc.)
++                 Covenant.Core.BL/Services/Shared/                      (TimesheetCalculatorService — hours breakdown + deductions)
+                  Covenant.Core.BL/Services/Invoices/                    (CanadaInvoiceService, UsaInvoiceService)
++Bus consumers:   Covenant.Core.BL/Consumers/                            (Email, Invitation, NewCandidate, RequestApplicant, Teams, BulkPayStubEmail)
+ Entities:        Covenant.Common/Entities/{Domain}/                     (Accounting/, Agency/, Company/, Request/, Worker/, Candidate/)
+ Models/DTOs:     Covenant.Common/Models/{Domain}/                       (mirrors Entities structure)
+ Repo interfaces: Covenant.Common/Repositories/{Domain}/
+@@ -34,7 +37,6 @@ Tests:           Covenant.Tests/
+ | Detail model | `{Name}DetailModel.cs` | `PayStubDetailModel.cs` |
+ | List model | `{Name}ListModel.cs` | `InvoiceListModel.cs` |
+ | Filter model | `Get{Name}Filter.cs` | `GetPayStubsFilter.cs` |
+-| Versioned controller | `{Module}{Resource}V{N}Controller.cs` | `AccountingPayStubV4Controller.cs` |
+ 
+ ## Patterns
+ 
+@@ -48,6 +50,12 @@ Tests:           Covenant.Tests/
+ - **`RequestStatus` enum has only 3 values:** `Open = 1`, `Filled = 3`, `Cancelled = 4` (value `2` intentionally skipped). `Status` is the single source of truth — there is no `IsOpen` flag. Transitions happen automatically inside `Request.AddWorker` / `RejectWorker` / `Cancel` / `Open`; never set `Status` directly.
+ - **Cancellation rule:** `Request.Cancel()` only succeeds when `Status == Open` AND `WorkersQuantityWorking == 0`. To cancel a request with assignees, reject every worker first.
+ - **Controller routes** use the pattern `public const string RouteName = "api/..."` + `[Route(RouteName)]`. To locate an endpoint, grep for `RouteName =`.
++- **Deductions are DB table lookups, not formulas.** `TimesheetCalculatorService.CalculateDeductions` → `DeductionsRepository` range lookups by earnings/year (CPP, Federal, Provincial). EI is the only computed one (`totalEarnings × rates.EmploymentInsurance`, no cap). There are no `CppCalculator`-style classes. Per-worker `WorkerProfileTaxCategory` overrides zero out deductions (subcontractors).
++- **Night shift is deprecated.** Never computed: `PayStubService` hardcodes `nightShift: 0`; invoices set `NightShiftRate = 0`. Don't add night-shift logic.
++- **Holiday asymmetry invoice vs pay stub:** invoices hardcode `holidayIsPaid: true` (worked holidays always billed at holiday rate); pay stubs honor the timesheet's `HolidayIsPaid` flag. Worked vs not-worked holidays are two separate flows in both.
++- **Invoices do NOT bill vacations or bonus** — `VacationsRate`/`BonusRate` are stored on the entity but never enter the totals. Vacation 4% is a pay-stub concept. HST is a single global config rate (`rates.Hst`), not per-province.
++- **Messaging is custom Azure Service Bus** (`SigookBusClient` + `SigookBackgroundService` + consumers in `Covenant.Core.BL/Consumers/`). There is no MassTransit. Locally the app connects to the staging Service Bus — inject `ISigookBusClient` (mockable).
++- **Roles:** exactly 7, lowercase, in `Covenant.Common/Constants/CovenantConstants.cs` — `superadmin, admin, recruiting, sales, company, company.user, worker`. The old `agency`/`agency.personnel` roles were deleted; reference via `CovenantConstants.Role.*`, never string literals.
+ 
+ ## Commands
+ 
+
+commit 1d71369cf1d9412d26ebc79120dc8c3c41ee3f8e
+Author: Author 1 [327a76]
+Date:   2026-04-10 15:52:15 -0500
+
+    Friday release
+
+diff --git a/Covenant.Api/CLAUDE.md b/Covenant.Api/CLAUDE.md
+index 1b53a0f..a0a829f 100644
+--- a/Covenant.Api/CLAUDE.md
++++ b/Covenant.Api/CLAUDE.md
+@@ -43,6 +43,12 @@ Tests:           Covenant.Tests/
+ - Services in `Covenant.Core.BL` depend only on repository interfaces
+ - EF Core configurations in `Covenant.Infrastructure/Configurations/`
+ 
++## Domain Gotchas
++
++- **`RequestStatus` enum has only 3 values:** `Open = 1`, `Filled = 3`, `Cancelled = 4` (value `2` intentionally skipped). `Status` is the single source of truth — there is no `IsOpen` flag. Transitions happen automatically inside `Request.AddWorker` / `RejectWorker` / `Cancel` / `Open`; never set `Status` directly.
++- **Cancellation rule:** `Request.Cancel()` only succeeds when `Status == Open` AND `WorkersQuantityWorking == 0`. To cancel a request with assignees, reject every worker first.
++- **Controller routes** use the pattern `public const string RouteName = "api/..."` + `[Route(RouteName)]`. To locate an endpoint, grep for `RouteName =`.
++
+ ## Commands
+ 
+ ```bash

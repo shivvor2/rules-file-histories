@@ -1,0 +1,1349 @@
+commit ee59f5963bc55e1b4576c1f8d6abf703f170b8c0
+Author: Author 1 [d90fea]
+Date:   2026-10-09 21:05:36 +0900
+
+    release: ref-verify 1.3.2
+    
+    pipx and uvx users still had two engine defects that the agent skill already works around: a reference without a DOI could be attached to a same-titled reply, supplement, or book review, and a numeric claim was accepted when only one of its numbers matched. 1.3.2 ships both fixes and tells the uv fallback in SKILL.md to require 1.3.2 or newer.
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index 594544e..365514a 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -74,7 +74,7 @@ order, and keep the first command that prints help:
+ 3. **From PyPI through uv**:
+ 
+    ```bash
+-   uvx --from 'ref-verify>=1.3.0' ref-verify --help
++   uvx --from 'ref-verify>=1.3.2' ref-verify --help
+    ```
+ 
+ The commands below use the bundled form; with engine 2 or 3, replace
+
+commit 947c61663beac295da637064772bf457e16389aa
+Author: Author 1 [d90fea]
+Date:   2026-10-09 19:51:03 +0900
+
+    docs: say what ACCEPT requires since the multi-quantity fix
+    
+    SKILL.md and AGENT_USAGE.md still described ACCEPT only as abstract-level
+    support, so an agent reading them could not tell that a claim with one wrong
+    number among several is now WARN. The "judge from the sentence, even under
+    ACCEPT" step is unchanged.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index da7bf77..594544e 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -163,10 +163,12 @@ Route the result:
+   attempted CLI sources. Continue the manual fallback chain below instead of
+   treating the claim as rejected or supported.
+ 
+-CLI `ACCEPT` is abstract-level evidence only. If the claim describes a
+-mechanism, implementation, or procedure, do not promote that result to the
+-Full Audit verdict; classify the claim in Layer 3 and obtain the required
+-full-text evidence first.
++CLI `ACCEPT` is abstract-level evidence only. It means every number in the
++claim, with its unit, sign, and direction, is supported by the same abstract
++sentence; one number the sentence does not support blocks `ACCEPT` even when
++another number matches. If the claim describes a mechanism, implementation,
++or procedure, do not promote that result to the Full Audit verdict; classify
++the claim in Layer 3 and obtain the required full-text evidence first.
+ 
+ For JSON output, use `abstract_source`, `source_attempts`, and `error_code` to
+ decide the next step:
+
+commit 84e9a56e4e1f5bdeeab247c163f2423e79a563b5
+Author: Author 1 [d90fea]
+Date:   2026-10-09 17:01:46 +0900
+
+    fix: make the skill's pre-submission sweep engine-first and decisive
+    
+    In the v2 end-to-end runs the skill's answers hedged ("can't say for
+    sure it's fabricated") because SKILL.md sent agents to hand-search
+    Semantic Scholar, which returned 429s, and told them to note a
+    single-source limitation. Agents also checked claims with hand-written
+    curl instead of check-file, and engine JSON overflowed the tool-result
+    limit in 11 of 24 runs. The engine never hit a rate limit itself.
+    
+    The sweep now runs check-bib and check-file, judges each claim from the
+    abstract sentence the engine returns (its label can ACCEPT a wrong number
+    and WARN on a verbatim one), keeps Semantic Scholar as a last resort,
+    treats a 429 as no evidence, and leads the answer with decisions. The
+    redundant installed-engine command blocks go, so the file grows by 19
+    lines. All WARN/PARTIAL/REJECT/UNVERIFIABLE, mechanism-claim, and
+    manual-layer rules stay.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index 7aec69b..da7bf77 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -24,7 +24,7 @@ User says "find papers on X" or "cite papers supporting claim Y"?
+   └─ Full Audit (searching from scratch requires content verification)
+ 
+ User says "verify/check my reference list" or pre-submission audit?
+-  └─ CLI available → run check-bib on the list first, then the steps below
++  └─ CLI available → Pre-submission sweep (below) first: check-bib, then check-file
+   └─ ≤5 refs  → Full Audit all
+   └─ >5 refs  → Quick Screen all first; Full Audit MISMATCH/DEAD + any ref
+                  cited for a specific factual claim
+@@ -77,10 +77,11 @@ order, and keep the first command that prints help:
+    uvx --from 'ref-verify>=1.3.0' ref-verify --help
+    ```
+ 
+-In the commands below, `ref-verify` stands for whichever engine resolved. An
+-unavailable engine is not a verification result. If all three fail, follow the
+-manual fallback protocol below. Do not pretend the CLI ran, and do not invent a
+-result from memory.
++The commands below use the bundled form; with engine 2 or 3, replace
++`PYTHONPATH="$SKILL_DIR/src" python3 -m ref_verify.cli` with `ref-verify` (or
++the `uvx` form). An unavailable engine is not a verification result. If all
++three fail, follow the manual fallback protocol below. Do not pretend the CLI
++ran, and do not invent a result from memory.
+ 
+ ### CLI-first workflow
+ 
+@@ -92,16 +93,6 @@ CrossRef has no abstract.
+ 
+ CrossRef metadata screen:
+ 
+-```bash
+-ref-verify verify-doi <doi> \
+-  --title "<provided title>" \
+-  --first-author <provided-first-author-last-name> \
+-  --year <provided-year> \
+-  --json
+-```
+-
+-Bundled-engine form:
+-
+ ```bash
+ PYTHONPATH="$SKILL_DIR/src" python3 -m ref_verify.cli verify-doi <doi> \
+   --title "<provided title>" \
+@@ -129,17 +120,11 @@ Reference list check (BibTeX, RIS, or a plain-text/Markdown bibliography). Run
+ this first when the user hands over a reference list, then check claims:
+ 
+ ```bash
+-ref-verify check-bib <references.bib|references.ris|references.txt> --json
+-```
+-
+-Bundled-engine form:
+-
+-```bash
+-PYTHONPATH="$SKILL_DIR/src" python3 -m ref_verify.cli check-bib <references file> --json
++PYTHONPATH="$SKILL_DIR/src" python3 -m ref_verify.cli check-bib <references.bib|.ris|.txt|.md>
+ ```
+ 
+ When the user wants something to read or share (an advisor, co-authors), add
+-`--report <name>.html` (or `.md`) next to `--json`: the HTML lists the items
++`--report <name>.html` (or `.md`): the HTML lists the items
+ that need a look first and explains each verdict in plain words. Give the user
+ the report path.
+ 
+@@ -161,21 +146,12 @@ Route each result:
+ 
+ Single claim check against a DOI abstract:
+ 
+-```bash
+-ref-verify check-claim <doi> --claim "<specific factual claim>" --json
+-```
+-
+-Bundled-engine form:
+-
+ ```bash
+ PYTHONPATH="$SKILL_DIR/src" python3 -m ref_verify.cli check-claim <doi> --claim "<specific factual claim>" --json
+ ```
+ 
+-By default, `check-claim` uses CrossRef first. If CrossRef has no abstract, it
+-tries DOI-bound OpenAlex, Semantic Scholar, and PubMed fallback sources. Use
+-`--source crossref`, `--source openalex`, `--source semantic-scholar`, or `--source pubmed` for
+-source-specific debugging. Explicit non-CrossRef source selection bypasses
+-CrossRef, so it can isolate an OpenAlex, Semantic Scholar, or PubMed failure.
++`--source crossref|openalex|semantic-scholar|pubmed` forces one source (it
++bypasses CrossRef), for debugging a single source's failure.
+ 
+ Route the result:
+ 
+@@ -219,6 +195,40 @@ existence checks, and it only catches retractions that CrossRef records as a
+ retraction notice. Continue the manual protocol for those layers when the
+ selected mode requires them.
+ 
++### Pre-submission sweep
++
++Use the engine for both jobs. It queries CrossRef and doi.org for references and
++CrossRef, then OpenAlex, Semantic Scholar, and PubMed for abstracts, with a cache;
++do not hand-write `curl` calls for these.
++
++1. **References → `check-bib`.** Save only the reference list (the References
++   section, or the `.bib`); body paragraphs become spurious UNVERIFIED rows. The
++   text output gives one verdict and reason per reference. `--json` is too large
++   for one tool result: write it to a file (`--json > refs-check.json`) and read
++   it in parts.
++2. **Numeric claims → `check-file`.** Write `claims.jsonl`, one
++   `{"id", "doi", "claim"}` per cited sentence with a number (DOI from the
++   reference or check-bib's resolved DOI). Copy numbers, units, and direction
++   words exactly as the manuscript has them (`\SI{172.3}{\joule\per\mole}` is
++   172.3 J/mol); never correct a claim while copying it. Run
++   `PYTHONPATH="$SKILL_DIR/src" python3 -m ref_verify.cli check-file claims.jsonl`.
++   The text output gives each claim's verdict and the abstract sentence it
++   matched (`Evidence`).
++3. **Judge each claim from that sentence, never from memory or the label alone.**
++   - Different value, unit, or direction → the manuscript misstates the paper,
++     even under `ACCEPT`; quote the sentence and give the correct value.
++   - Same value, unit, and direction → quoted abstract support, not a problem
++     (the label stays `WARN` in any verdict table).
++   - Sentence about something else, or about only part of the claim → read the
++     whole abstract (`check-claim` prints it under `paper`) before writing that
++     the abstract does not state it.
++4. **Look up by hand only what the engine left undecided** (`REFERENCE_UNMATCHED`,
++   `DOI_NOT_IN_CROSSREF`, `UNVERIFIABLE`): Layer 1 sources and doi.org. For a
++   citation without a title, search the author and journal plus the topic words of
++   the sentence citing it; a record that fits but has another volume or page means
++   the citation's volume or page is wrong. Mechanism claims still need Layer 3b,
++   and Layers 4–5 still apply where the mode requires.
++
+ ---
+ 
+ ### Quick Screen — metadata + DOI sanity check
+@@ -250,8 +260,9 @@ Run all five layers per paper. The layers are ordered by what they catch — don
+ 
+ Search two sources independently:
+ - CrossRef: `https://api.crossref.org/works?query.bibliographic={title+author}&rows=5`
+-- Semantic Scholar: `https://api.semanticscholar.org/graph/v1/paper/search?query={title+author}&fields=title,authors,year,externalIds,abstract&limit=5`
++- OpenAlex: `https://api.openalex.org/works?search={title+author}&per-page=5`
+ - arXiv for preprints: `https://export.arxiv.org/api/query?search_query=ti:{title}&max_results=3`
++- Semantic Scholar, only when these cannot settle the item (it rate-limits shared clients): `https://api.semanticscholar.org/graph/v1/paper/search?query={title+author}&fields=title,authors,year,externalIds,abstract&limit=5`
+ 
+ A paper is confirmed only if titles essentially match and first-author last name agrees across two sources.
+ 
+@@ -276,10 +287,12 @@ Before fetching anything, classify what kind of claim is being verified:
+ 
+ If the claim is mechanism/implementation-class, an abstract-only check is not sufficient even when the abstract is topically on point. Fetch the abstract as evidence of existence/topic match, but do not resolve the verdict from the abstract alone — continue to Layer 3b below.
+ 
+-Fetch the abstract using this priority order:
++Fetch the abstract with the engine (`check-claim`/`check-file` try sources 1–3 and
++PubMed). By hand, when the engine is unavailable or found no abstract, use this
++priority order:
+ 1. CrossRef raw JSON: `https://api.crossref.org/works/{DOI}` — check the `abstract` field
+ 2. OpenAlex: `https://api.openalex.org/works/doi:{DOI}?mailto={contact_email}` — reconstruct `abstract_inverted_index`
+-3. Semantic Scholar: append `&fields=abstract` to your S2 DOI lookup
++3. Semantic Scholar: `https://api.semanticscholar.org/graph/v1/paper/DOI:{DOI}?fields=abstract`
+ 4. Open-access fallback: `https://api.unpaywall.org/v2/{DOI}?email={contact_email}` — check `is_oa` and `oa_locations`
+ 5. arXiv fallback for preprints: `https://export.arxiv.org/api/query?id_list={arxiv_id}`
+ 6. PubMed Central for life/bio papers: `https://www.ncbi.nlm.nih.gov/pmc/articles/{PMCID}/`
+@@ -345,6 +358,12 @@ Search `"{first author last name}" "{journal name}" retraction` and check the DO
+ 
+ **Quick Screen**: one line per reference (see above).
+ 
++**Pre-submission sweep**: lead with decisions. For each problem: the reference
++as cited, what is wrong, the evidence (engine reason, CrossRef record, or quoted
++abstract sentence), and the fix. Then a short separate list, "Could not be
++confirmed automatically — look these up yourself", for items still unverified
++(theses, unindexed preprints). No commentary on tools, retries, or rate limits.
++
+ **Full Audit**: one card per paper, then a summary table.
+ 
+ ```
+@@ -393,7 +412,7 @@ X / Y verified.  Z need attention.
+ 
+ ## Anti-Hallucination Rules
+ 
+-- Never recall a DOI from memory — fetch from CrossRef or S2.
++- Never recall a DOI from memory — fetch from CrossRef or OpenAlex.
+ - Never describe paper content without fetched source text at the required depth to quote from.
+ - Never fill in missing metadata by guessing or pattern-matching.
+ - If two sources disagree, show both — do not choose silently.
+@@ -410,4 +429,4 @@ X / Y verified.  Z need attention.
+ 
+ **Conference proceedings**: volume/pages often absent from CrossRef; mark `[NOT IN SOURCE]`, not guessed.
+ 
+-**S2 rate limiting**: wait 2s and retry once; if still failing, use CrossRef as primary and note single-source limitation.
++**Rate limits (HTTP 429, e.g. Semantic Scholar)**: a 429 is no evidence either way. Decide from the other sources; mention it only if it leaves an item undecided, and never soften a verdict because of it.
+
+commit 930ead250fd37513b5c68212483f6474880cfb2e
+Author: Author 1 [d90fea]
+Date:   2026-10-08 13:43:10 +0900
+
+    fix: stop verify-doi and check-claim from calling arXiv and KISTI DOIs dead
+    
+    check-bib already asks doi.org which agency registered a DOI that CrossRef
+    lacks, but the single commands still answered a CrossRef 404 with REJECT /
+    DOI_NOT_FOUND, so `verify-doi 10.48550/arXiv.1706.03762` told the user the
+    Transformer paper's DOI does not exist. They now share the same lookup and
+    return DOI_NOT_IN_CROSSREF; check-claim still judges the claim when OpenAlex
+    or Semantic Scholar has the abstract, with Semantic Scholar finding arXiv
+    papers by their arXiv identifier because it returns 404 for the DOI.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index 5a24dfa..7aec69b 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -119,7 +119,9 @@ Route the result:
+ - `PASS`: report the metadata match, then continue Layer 4 DOI landing-page
+   resolution and Layer 5 retraction checks when the selected mode requires them.
+ - `WARN`: report the missing or weak metadata, then continue manual fallback for
+-  the missing layers instead of silently accepting the reference.
++  the missing layers instead of silently accepting the reference. With
++  `DOI_NOT_IN_CROSSREF` the DOI is registered outside CrossRef (arXiv, Zenodo,
++  KISTI); verify title and authors at doi.org and never call the DOI dead.
+ - `REJECT`: stop using that citation as verified; report the mismatch and ask
+   for a corrected DOI or citation unless the user explicitly wants alternatives.
+ 
+@@ -199,7 +201,7 @@ decide the next step:
+ - `CLAIM_AMBIGUOUS`: numeric evidence or context exists, but binding is
+   ambiguous.
+ - `NO_ABSTRACT`: attempted DOI-bound sources did not provide abstract text.
+-- `DOI_NOT_FOUND`: CrossRef has no record for the DOI (HTTP 404), or the selected source did not find a DOI-bound record.
++- `DOI_NOT_FOUND`: neither CrossRef nor doi.org knows the DOI, or the selected source did not find a DOI-bound record.
+ - `PAPER_RETRACTED`: CrossRef lists a retraction notice for the DOI; the claim is rejected before any abstract is read.
+ - `DOI_MISMATCH`: the primary or explicitly selected DOI-bound record did not
+   match the requested DOI.
+@@ -207,8 +209,10 @@ decide the next step:
+   failed, timed out, was rate-limited, or could not be used.
+ - `REFERENCE_RESOLVED`, `REFERENCE_UNMATCHED` (`check-bib` only): a reference
+   without a DOI did or did not match a CrossRef record.
+-- `DOI_NOT_IN_CROSSREF` (`check-bib` only): the DOI exists at another
+-  registration agency, so it is unverified rather than dead.
++- `DOI_NOT_IN_CROSSREF` (`verify-doi`, `check-claim`, `check-file`, `check-bib`): the
++  DOI exists at another registration agency (DataCite, KISTI, JaLC), so it is
++  unverified rather than dead. `check-claim` still judges the claim when OpenAlex
++  or Semantic Scholar has the abstract; otherwise confirm the work at doi.org.
+ 
+ The CLI does not replace Layer 4 DOI landing-page resolution or two-source
+ existence checks, and it only catches retractions that CrossRef records as a
+
+commit 84654756f8781a57b07e25cfa5c4064cd3b421d2
+Author: Author 1 [d90fea]
+Date:   2026-10-08 11:00:20 +0900
+
+    release: ref-verify 1.3.0
+    
+    check-bib, the cache, and HTML reports have been on main and in the agent skill since this week, but
+    PyPI still served 1.2.2, so the README had to send people to a GitHub install. Publishing 1.3.0 lets
+    `pipx install ref-verify` and `uvx ref-verify` reach the same tool.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index c449fe6..5a24dfa 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -74,7 +74,7 @@ order, and keep the first command that prints help:
+ 3. **From PyPI through uv**:
+ 
+    ```bash
+-   uvx --from 'ref-verify>=1.2.1' ref-verify --help
++   uvx --from 'ref-verify>=1.3.0' ref-verify --help
+    ```
+ 
+ In the commands below, `ref-verify` stands for whichever engine resolved. An
+
+commit 46df30a16fb03a4799448dfb28ccc4b084dbda49
+Author: Author 1 [d90fea]
+Date:   2026-10-08 09:47:56 +0900
+
+    fix: put what needs attention first in --report
+    
+    The report mixed the few problems among every passing row, explained
+    UNVERIFIED only in the footer, and showed JSON summary counts that did not
+    add up (warn included the UNVERIFIED rows, so 11+3+5+3 read as 22 of 19).
+    It also checked the report folder only after the whole run, so a typo in the
+    path threw away a two-minute check. Counts now follow the labels shown, a
+    legend sits above the tables, problems come first, and the folder is
+    checked before any lookup.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index ca265cd..c449fe6 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -136,6 +136,11 @@ Bundled-engine form:
+ PYTHONPATH="$SKILL_DIR/src" python3 -m ref_verify.cli check-bib <references file> --json
+ ```
+ 
++When the user wants something to read or share (an advisor, co-authors), add
++`--report <name>.html` (or `.md`) next to `--json`: the HTML lists the items
++that need a look first and explains each verdict in plain words. Give the user
++the report path.
++
+ Route each result:
+ 
+ - `PASS`: the reference matches a CrossRef record (by its DOI, or found by
+
+commit a203d17d4e7861f09a1e50e85f5bd6d0472a4476
+Author: Author 1 [d90fea]
+Date:   2026-10-08 09:38:20 +0900
+
+    fix: stop check-bib from rejecting real references
+    
+    A live run over a real 36-entry Zotero export rejected 4 legitimate papers
+    and both Korean .bib entries with correct DOIs: CrossRef titles carry JATS
+    markup ("Ti <sub>3</sub> AlC <sub>2</sub>", escaped <title> tags), Korean
+    journals keep the Hangul title in original-title and the authors romanized,
+    an edited book lists editors and a subtitle CrossRef lacks, and arXiv DOIs
+    live at DataCite, so CrossRef's 404 read as "dead DOI". Online-first years
+    also turned real papers amber with an unexplained "minor metadata differs".
+    
+    Matching now accepts those forms, a CrossRef 404 is checked against doi.org's
+    registration agency (DOI_NOT_IN_CROSSREF instead of REJECT), reasons name the
+    differing field and both values, and a plain-text DOI that belongs to a paper
+    the reference never mentions is a MISMATCH naming that paper instead of a
+    grey "could not confirm".
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index d4fa6da..ca265cd 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -143,8 +143,12 @@ Route each result:
+ - `WARN` with `REFERENCE_UNMATCHED` (`status: UNVERIFIED`): CrossRef search
+   found no matching record. Report it as unverified and run the manual Quick
+   Screen on it; do not call it fabricated from this result alone.
+-- Other `WARN`: metadata partly differs or the reference text was too thin to
+-  confirm; report the `mismatches` and check manually.
++- `WARN` with `DOI_NOT_IN_CROSSREF` (`status: UNVERIFIED`): the DOI is
++  registered with another agency (arXiv/Zenodo via DataCite, KISTI, JaLC), so
++  its metadata was not compared; confirm it at doi.org, never call it dead.
++- Other `WARN`: metadata partly differs, the reference text was too thin to
++  confirm, or (`status: MISMATCH`) a plain-text reference's DOI belongs to the
++  paper named in `reason`; report the `reason` and check manually.
+ - `REJECT`: dead DOI (`DOI_NOT_FOUND`), retraction (`PAPER_RETRACTED`), or a
+   DOI that points to a different paper. Stop using it as verified.
+ 
+@@ -198,6 +202,8 @@ decide the next step:
+   failed, timed out, was rate-limited, or could not be used.
+ - `REFERENCE_RESOLVED`, `REFERENCE_UNMATCHED` (`check-bib` only): a reference
+   without a DOI did or did not match a CrossRef record.
++- `DOI_NOT_IN_CROSSREF` (`check-bib` only): the DOI exists at another
++  registration agency, so it is unverified rather than dead.
+ 
+ The CLI does not replace Layer 4 DOI landing-page resolution or two-source
+ existence checks, and it only catches retractions that CrossRef records as a
+
+commit 71a9324dcb0b531a13b084678d6368d14ab2877d
+Author: Author 1 [d90fea]
+Date:   2026-10-08 00:55:26 +0900
+
+    feat: check-bib verifies BibTeX/RIS/plain-text reference lists
+    
+    Users usually have a reference list, not DOI/claim pairs, and the most
+    common citation failure is a reference that does not exist or whose DOI
+    points at another paper. Until now every reference had to be fed to
+    verify-doi by hand.
+    
+    check-bib parses BibTeX, RIS, and plain-text/Markdown lists with no new
+    dependencies. A DOI is compared with its CrossRef record (plain-text
+    entries pass only when their text shows the CrossRef title and first
+    author). A reference without a DOI goes through CrossRef bibliographic
+    search and is accepted only on a title match within one year. No match is
+    reported as REFERENCE_UNMATCHED / UNVERIFIED with a "verify manually"
+    reason: the tool failing to find a record is not evidence that the
+    reference is invented, and the output says only what was checked.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index dbf624e..d4fa6da 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -24,6 +24,7 @@ User says "find papers on X" or "cite papers supporting claim Y"?
+   └─ Full Audit (searching from scratch requires content verification)
+ 
+ User says "verify/check my reference list" or pre-submission audit?
++  └─ CLI available → run check-bib on the list first, then the steps below
+   └─ ≤5 refs  → Full Audit all
+   └─ >5 refs  → Quick Screen all first; Full Audit MISMATCH/DEAD + any ref
+                  cited for a specific factual claim
+@@ -122,6 +123,31 @@ Route the result:
+ - `REJECT`: stop using that citation as verified; report the mismatch and ask
+   for a corrected DOI or citation unless the user explicitly wants alternatives.
+ 
++Reference list check (BibTeX, RIS, or a plain-text/Markdown bibliography). Run
++this first when the user hands over a reference list, then check claims:
++
++```bash
++ref-verify check-bib <references.bib|references.ris|references.txt> --json
++```
++
++Bundled-engine form:
++
++```bash
++PYTHONPATH="$SKILL_DIR/src" python3 -m ref_verify.cli check-bib <references file> --json
++```
++
++Route each result:
++
++- `PASS`: the reference matches a CrossRef record (by its DOI, or found by
++  search with `REFERENCE_RESOLVED` and a `resolved_doi`).
++- `WARN` with `REFERENCE_UNMATCHED` (`status: UNVERIFIED`): CrossRef search
++  found no matching record. Report it as unverified and run the manual Quick
++  Screen on it; do not call it fabricated from this result alone.
++- Other `WARN`: metadata partly differs or the reference text was too thin to
++  confirm; report the `mismatches` and check manually.
++- `REJECT`: dead DOI (`DOI_NOT_FOUND`), retraction (`PAPER_RETRACTED`), or a
++  DOI that points to a different paper. Stop using it as verified.
++
+ Single claim check against a DOI abstract:
+ 
+ ```bash
+@@ -170,6 +196,8 @@ decide the next step:
+   match the requested DOI.
+ - `SOURCE_API_ERROR`, `SOURCE_TIMEOUT`, `SOURCE_RATE_LIMITED`, `SOURCE_UNSUPPORTED`: source lookup
+   failed, timed out, was rate-limited, or could not be used.
++- `REFERENCE_RESOLVED`, `REFERENCE_UNMATCHED` (`check-bib` only): a reference
++  without a DOI did or did not match a CrossRef record.
+ 
+ The CLI does not replace Layer 4 DOI landing-page resolution or two-source
+ existence checks, and it only catches retractions that CrossRef records as a
+
+commit 5e842c29eb8cd309d85093f48f9337700d0d6c9a
+Author: Author 1 [d90fea]
+Date:   2026-10-01 21:11:51 +0900
+
+    fix: let npx-installed agents run the bundled engine, and prepare 1.2.1 (#22)
+    
+    Followed the README as a new user (npx skills add into a scratch HOME, then
+    the SKILL.md steps from an unrelated project folder): `ref-verify --help`
+    is not found because npx installs no console script, and the
+    `PYTHONPATH=src` fallback fails because the agent's working directory is
+    the user's project. So skill users never reached the CLI, including this
+    week's retraction and numeric fixes, which npx had in fact installed
+    under src/. PyPI users still get 1.2.0, which passes the retracted
+    Wakefield paper when its "RETRACTED:" title is supplied.
+    
+    SKILL.md now resolves the engine by absolute path ($SKILL_DIR/src) first,
+    then an installed console script, then uvx from PyPI (>=1.2.1). README
+    documents uvx/pipx. Version 1.2.1, and the manual live smoke gate now
+    checks that the retracted paper is rejected. The Korean README sentence
+    left half-edited by the previous change is repaired.
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index 16e37b6..dbf624e 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -45,23 +45,41 @@ not yet cover.
+ 
+ ### CLI Availability Check
+ 
+-Before a DOI-backed check, see whether the executable engine is available:
++The skill ships its own engine: `npx skills add` copies the `src/` folder next
++to this SKILL.md. Before a DOI-backed check, resolve the engine once, in this
++order, and keep the first command that prints help:
+ 
+-```bash
+-ref-verify --help
+-```
++1. **Bundled with this skill** (same version as this SKILL.md; no install, no
++   network for setup):
+ 
+-npx skills add does not pip-install the Python CLI. If the console script is
+-unavailable, do not treat that as a verification result.
++   ```bash
++   PYTHONPATH="$SKILL_DIR/src" python3 -m ref_verify.cli --help
++   ```
+ 
+-If the console script is unavailable but the repository source is present, use:
++   `$SKILL_DIR` is the absolute path of the folder that contains this SKILL.md
++   (Claude Code shows it as the skill's base directory; `npx skills add -g`
++   installs it under `~/.agents/skills/ref-verify`). Never use a relative
++   `src` path: the working directory is the user's project, not the skill
++   folder. Requires Python 3.10 or newer.
+ 
+-```bash
+-PYTHONPATH=src python3 -m ref_verify.cli --help
+-```
++2. **Installed console script** (`pip install ref-verify` or `pipx install ref-verify`):
++
++   ```bash
++   ref-verify --help
++   ```
++
++   npx skills add does not pip-install the Python CLI, so this is often absent.
++
++3. **From PyPI through uv**:
++
++   ```bash
++   uvx --from 'ref-verify>=1.2.1' ref-verify --help
++   ```
+ 
+-If both commands fail, follow the manual fallback protocol below. Do not pretend
+-the CLI ran, and do not invent a result from memory.
++In the commands below, `ref-verify` stands for whichever engine resolved. An
++unavailable engine is not a verification result. If all three fail, follow the
++manual fallback protocol below. Do not pretend the CLI ran, and do not invent a
++result from memory.
+ 
+ ### CLI-first workflow
+ 
+@@ -81,10 +99,10 @@ ref-verify verify-doi <doi> \
+   --json
+ ```
+ 
+-Source-checkout fallback:
++Bundled-engine form:
+ 
+ ```bash
+-PYTHONPATH=src python3 -m ref_verify.cli verify-doi <doi> \
++PYTHONPATH="$SKILL_DIR/src" python3 -m ref_verify.cli verify-doi <doi> \
+   --title "<provided title>" \
+   --first-author <provided-first-author-last-name> \
+   --year <provided-year> \
+@@ -110,10 +128,10 @@ Single claim check against a DOI abstract:
+ ref-verify check-claim <doi> --claim "<specific factual claim>" --json
+ ```
+ 
+-Source-checkout fallback:
++Bundled-engine form:
+ 
+ ```bash
+-PYTHONPATH=src python3 -m ref_verify.cli check-claim <doi> --claim "<specific factual claim>" --json
++PYTHONPATH="$SKILL_DIR/src" python3 -m ref_verify.cli check-claim <doi> --claim "<specific factual claim>" --json
+ ```
+ 
+ By default, `check-claim` uses CrossRef first. If CrossRef has no abstract, it
+
+commit 20d6cd7e3fc8115c19ed6a27fb062986a9d9070e
+Author: Author 1 [d90fea]
+Date:   2026-10-01 09:01:10 +0900
+
+    fix: reject retracted papers, one-sided numeric evidence, and mV/MV unit mixes (#21)
+    
+    Three verified false ACCEPTs undermined the tool's whole promise:
+    
+    - A retracted paper (Wakefield 1998) passed verify-doi with zero mismatches
+      because CrossRef reports retractions under `updated-by`, which was never
+      read. The record now carries `retraction_doi`, verify-doi and check-claim
+      return REJECT with the notice DOI, and a publisher's "RETRACTED:" title
+      prefix no longer masquerades as a title mismatch.
+    - Evidence bounded from one side ("below 50 MPa", "at most 100 MV/m")
+      supported claims bounded from the other side because the evidence
+      comparator was ignored for non-% units.
+    - Unit matching was case-insensitive, so 5 mV satisfied 5 MV. Prefix case
+      now matters for the milli/mega-sensitive units; all-lowercase tokens stay
+      ambiguous so typed claims are not penalised.
+    
+    A dead DOI (CrossRef 404) also returned a bare {"error": ...} without a
+    verdict, unlike check-file; it now returns verdict REJECT / DOI_NOT_FOUND.
+    
+    Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+index 8cd4c12..16e37b6 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -146,15 +146,17 @@ decide the next step:
+ - `CLAIM_AMBIGUOUS`: numeric evidence or context exists, but binding is
+   ambiguous.
+ - `NO_ABSTRACT`: attempted DOI-bound sources did not provide abstract text.
+-- `DOI_NOT_FOUND`: selected source did not find a DOI-bound record.
++- `DOI_NOT_FOUND`: CrossRef has no record for the DOI (HTTP 404), or the selected source did not find a DOI-bound record.
++- `PAPER_RETRACTED`: CrossRef lists a retraction notice for the DOI; the claim is rejected before any abstract is read.
+ - `DOI_MISMATCH`: the primary or explicitly selected DOI-bound record did not
+   match the requested DOI.
+ - `SOURCE_API_ERROR`, `SOURCE_TIMEOUT`, `SOURCE_RATE_LIMITED`, `SOURCE_UNSUPPORTED`: source lookup
+   failed, timed out, was rate-limited, or could not be used.
+ 
+-The CLI does not replace Layer 4 DOI landing-page resolution, two-source
+-existence checks, or retraction checks. Continue the manual protocol for those
+-layers when the selected mode requires them.
++The CLI does not replace Layer 4 DOI landing-page resolution or two-source
++existence checks, and it only catches retractions that CrossRef records as a
++retraction notice. Continue the manual protocol for those layers when the
++selected mode requires them.
+ 
+ ---
+ 
+
+commit 403bb679e472bd62cc4ba394368cbbbab95d34f4
+Author: Author 1 [d90fea]
+Date:   2026-08-10 10:22:51 +0900
+
+    docs(skill): require full text for mechanism claims
+
+diff --git a/SKILL.md b/SKILL.md
+index 05a484d..8cd4c12 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -1,13 +1,13 @@
+ ---
+ name: ref-verify
+-description: "Prevents citation hallucination in academic writing. Invoke when: finding papers to support a specific claim; verifying/checking/auditing existing citations or DOIs; confirming whether a paper actually says what the user claims it says ('is that what the paper says?', 'did they actually show X?'); adding a citation by describing a paper ('add a citation for the paper where X'); running a pre-submission reference sweep. Do NOT invoke for: formatting references in APA/IEEE style, general topic explanations, citation style questions, or prose editing. Selects Quick Screen (seconds per paper) or Full Audit (abstract fetch + claim check) automatically."
++description: "Prevents citation hallucination in academic writing. Invoke when: finding papers to support a specific claim; verifying/checking/auditing existing citations or DOIs; confirming whether a paper actually says what the user claims it says ('is that what the paper says?', 'did they actually show X?'); adding a citation by describing a paper ('add a citation for the paper where X'); running a pre-submission reference sweep. Do NOT invoke for: formatting references in APA/IEEE style, general topic explanations, citation style questions, or prose editing. Selects Quick Screen (seconds per paper) or Full Audit (source-depth claim check) automatically."
+ ---
+ 
+ # ref-verify — Reference Hallucination Guard
+ 
+ The specific failure this skill prevents: LLMs describe paper content from recalled training data rather than from what the abstract actually says. A paper gets attributed findings it doesn't contain, or cited for claims that appear nowhere in the text. The fix is one rule applied consistently:
+ 
+-**Every content statement about a paper must come from a live-fetched abstract, quoted or paraphrased verbatim. If you cannot fetch the abstract, say so explicitly — never fill the gap with recalled description.**
++**Every content statement about a paper must come from a live-fetched source — abstract for topline/headline claims, full text for mechanism/implementation/procedural claims — quoted or paraphrased verbatim. If you cannot fetch the required source, say so explicitly — never fill the gap with recalled description, and never let a topical abstract match stand in for a mechanism-level claim.**
+ 
+ ---
+ 
+@@ -32,7 +32,7 @@ User is writing inline and adds a single citation from memory?
+   └─ Quick Screen minimum; Full Audit if citing for a specific claim
+ ```
+ 
+-The expensive part is Full Audit (5-layer, abstract fetch). Quick Screen costs ~5s per paper. Only escalate to Full Audit when the task genuinely requires content verification.
++The expensive part is Full Audit (5-layer, source-depth evidence fetch). Quick Screen costs ~5s per paper. Only escalate to Full Audit when the task genuinely requires content verification.
+ 
+ ---
+ 
+@@ -132,6 +132,11 @@ Route the result:
+   attempted CLI sources. Continue the manual fallback chain below instead of
+   treating the claim as rejected or supported.
+ 
++CLI `ACCEPT` is abstract-level evidence only. If the claim describes a
++mechanism, implementation, or procedure, do not promote that result to the
++Full Audit verdict; classify the claim in Layer 3 and obtain the required
++full-text evidence first.
++
+ For JSON output, use `abstract_source`, `source_attempts`, and `error_code` to
+ decide the next step:
+ 
+@@ -199,22 +204,69 @@ Extract from confirmed sources and compare: title, all authors (last names), yea
+ 
+ This is where the skill's core value lies. The goal is not just "does this paper exist" but "does this paper actually contain the claim being attributed to it."
+ 
++**Step 0 — Classify the claim.**
++
++Before fetching anything, classify what kind of claim is being verified:
++
++- **Topline/headline claim** — a finding of the kind abstracts conventionally state (overall result, top-line number, general conclusion). Abstract-only evidence is a legitimate source of truth for this class.
++- **Mechanism/implementation/procedural claim** — describes *how* something works or was done: a specific mechanism, algorithm, architecture, parameter, experimental step, control condition, or a numeric value tied to a table/figure/method section rather than the summary result. Abstracts routinely omit this content even when the paper supports it. Signal words: "mechanism," "how," "architecture," "algorithm," "implementation," "procedure," "protocol," "parameter," "control group," "ablation," "table," "figure," or any claim more specific than what a one-paragraph summary would state.
++
++If the claim is mechanism/implementation-class, an abstract-only check is not sufficient even when the abstract is topically on point. Fetch the abstract as evidence of existence/topic match, but do not resolve the verdict from the abstract alone — continue to Layer 3b below.
++
+ Fetch the abstract using this priority order:
+ 1. CrossRef raw JSON: `https://api.crossref.org/works/{DOI}` — check the `abstract` field
+-2. OpenAlex: `https://api.openalex.org/works/doi:{DOI}?mailto=[email]` — reconstruct `abstract_inverted_index`
++2. OpenAlex: `https://api.openalex.org/works/doi:{DOI}?mailto={contact_email}` — reconstruct `abstract_inverted_index`
+ 3. Semantic Scholar: append `&fields=abstract` to your S2 DOI lookup
+-4. Open-access fallback: `https://api.unpaywall.org/v2/{DOI}?email=[email]` — check `is_oa` and `oa_locations`
++4. Open-access fallback: `https://api.unpaywall.org/v2/{DOI}?email={contact_email}` — check `is_oa` and `oa_locations`
+ 5. arXiv fallback for preprints: `https://export.arxiv.org/api/query?id_list={arxiv_id}`
+ 6. PubMed Central for life/bio papers: `https://www.ncbi.nlm.nih.gov/pmc/articles/{PMCID}/`
+ 
++For APIs that require a contact email, replace `{contact_email}` with a real,
++user-authorized address from configuration. Do not send a placeholder address.
++
+ After fetching, check: does the abstract contain the specific claim being cited?
+ 
+ - Abstract explicitly contains the claim (quote it verbatim) → `CONTENT: SUPPORTED`
+ - Abstract is about the topic but doesn't make the specific claim → `CONTENT: PARTIAL — quote what it actually says`
+ - Abstract contradicts the claim → `CONTENT: CONTRADICTED — do not use this citation`
+-- Abstract not accessible after trying all 5 sources → `CONTENT: UNVERIFIABLE — user must check full text`
+-
+-**The rule that cannot be relaxed**: if you describe what a paper "shows" or "demonstrates" or "reports," you must quote or directly paraphrase the fetched abstract text. Summarizing from memory is not permitted even if you feel confident.
++- Abstract not accessible after trying all sources → `CONTENT: UNVERIFIABLE — user must check full text`
++- Claim is mechanism/implementation-class and full text could not be obtained after trying all Layer 3b sources → `CONTENT: ABSTRACT-ONLY — full text unavailable, verification insufficient`. This label must never be upgraded to SUPPORTED/ACCEPT.
++
++**The rule that cannot be relaxed**: if you describe what a paper "shows" or
++"demonstrates" or "reports," you must quote or directly paraphrase fetched
++source text at the required depth. Summarizing from memory is not permitted
++even if you feel confident.
++
++**Layer 3b — Full-Text Confirmation (mechanism/implementation-class claims only)**
++
++Required whenever Step 0 classified the claim as mechanism/implementation-class,
++or whenever the abstract verdict is `PARTIAL` for a claim more specific than the
++abstract's summary level. Skip only for topline claims that received
++`CONTENT: SUPPORTED` directly from the abstract.
++
++Fetch the paper body in this priority order, stopping at the first success:
++
++1. **Local Zotero PDF** — if a Zotero library is configured, query its database
++   for this DOI, resolve the attachment key, and read the linked PDF. A common
++   default is `~/Zotero/zotero.sqlite` with attachments under
++   `~/Zotero/storage/{key}/`; discover the actual path instead of assuming it.
++2. **research-wiki vault** — when the `research-wiki` skill is available,
++   search its configured vault for an already-ingested full-text copy. Do not
++   assume a machine-specific vault path.
++3. **Open-access link** — resolve and fetch the actual full text (not just an
++   availability flag):
++   - Unpaywall: `https://api.unpaywall.org/v2/{DOI}?email={contact_email}`
++     → fetch `best_oa_location.url_for_pdf` (or any `oa_locations[].url_for_pdf`).
++   - arXiv: `https://export.arxiv.org/api/query?id_list={arxiv_id}` → fetch the
++     full paper, not only the `<summary>` field.
++4. **Failure** — if none of the above yields a readable full text, do not treat
++   the abstract as sufficient. Apply the `CONTENT: ABSTRACT-ONLY` label defined
++   above.
++
++When full text is obtained, quote the passage that supports, partially supports,
++or contradicts the claim. For a mechanism/implementation claim, `CONTENT:
++SUPPORTED` requires a full-text quote — an abstract-level topic match cannot
++satisfy it.
+ 
+ **Layer 4 — DOI Resolution**
+ 
+@@ -243,8 +295,9 @@ Journal: [Full name]
+ 
+ EXISTENCE:  ✓ Confirmed (sources) | ⚠ Single-source | ✗ Not found
+ METADATA:   ✓ Consistent | ⚠ Discrepancy: [field: value-A vs value-B]
+-CONTENT:    ✓ Supported — "[verbatim abstract excerpt]"
+-            ⚠ Partial — abstract says: "[what it actually says]"
++CONTENT:    ✓ Supported — "[verbatim excerpt — abstract for topline, full text for mechanism claims]"
++            ⚠ Partial — source says: "[what it actually says]"
++            ⚠ Abstract-only — mechanism/implementation claim, full text unavailable after Zotero/research-wiki/OA attempts
+             ✗ Contradicted | — Unverifiable (tried CrossRef/OpenAlex/S2/Unpaywall/arXiv/PubMed)
+ RETRACTION: ✓ None found | ✗ Retracted
+ 
+@@ -253,10 +306,12 @@ Reason: [one sentence — what's missing or wrong]
+ ────────────────────────────────────────────────
+ ```
+ 
+-CONTENT field must show either a verbatim excerpt or an explicit "Unverifiable" — never a summary written from memory.
++CONTENT field must show either a verbatim excerpt or an explicit non-support
++state such as `ABSTRACT-ONLY` or `UNVERIFIABLE` — never a summary written from
++memory.
+ 
+-**ACCEPT**: two-source confirmed, DOI resolves to right paper, content supported by fetched abstract, no retraction.
+-**WARN**: solvable issue — single source, partial content match, or abstract inaccessible after trying all fallbacks. Safe to use if user verifies the flagged item.
++**ACCEPT**: two-source confirmed, DOI resolves to the right paper, content supported at the required source depth (abstract for topline claims; full text for mechanism/implementation/procedural claims), and no retraction.
++**WARN**: solvable issue — single source, partial content match, abstract inaccessible after trying all fallbacks, or (mechanism/implementation claim) full text inaccessible after trying Zotero/research-wiki/OA fallbacks. The full-text-inaccessible case must carry the ABSTRACT-ONLY label in the summary table (e.g. `WARN (ABSTRACT-ONLY: mechanism claim, PDF unreachable)`) and can never be reported as ACCEPT. Safe to use if user verifies the flagged item.
+ **REJECT**: DOI dead or resolves to wrong paper, paper not found anywhere, content contradicted, or retraction confirmed.
+ 
+ Summary table after all cards:
+@@ -276,10 +331,11 @@ X / Y verified.  Z need attention.
+ ## Anti-Hallucination Rules
+ 
+ - Never recall a DOI from memory — fetch from CrossRef or S2.
+-- Never describe paper content without a fetched abstract to quote from.
++- Never describe paper content without fetched source text at the required depth to quote from.
+ - Never fill in missing metadata by guessing or pattern-matching.
+ - If two sources disagree, show both — do not choose silently.
+-- If the abstract is inaccessible after all five fallback sources, mark UNVERIFIABLE and stop — do not substitute a description from memory.
++- If the source required for the claim depth is inaccessible after all fallbacks, mark UNVERIFIABLE or ABSTRACT-ONLY as defined above — do not substitute a description from memory.
++- Never resolve a mechanism/implementation-class claim from an abstract topic match alone — fetch full text via Layer 3b, or mark ABSTRACT-ONLY and stop.
+ 
+ ---
+ 
+
+commit a41e92fa35e5ec6bcb61430635679d140436fe04
+Author: Author 1 [d90fea]
+Date:   2026-06-08 13:24:37 +0000
+
+    Add OpenAlex fallback and rate limit handling
+
+diff --git a/SKILL.md b/SKILL.md
+index 6702189..05a484d 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -51,6 +51,9 @@ Before a DOI-backed check, see whether the executable engine is available:
+ ref-verify --help
+ ```
+ 
++npx skills add does not pip-install the Python CLI. If the console script is
++unavailable, do not treat that as a verification result.
++
+ If the console script is unavailable but the repository source is present, use:
+ 
+ ```bash
+@@ -65,7 +68,7 @@ the CLI ran, and do not invent a result from memory.
+ Use the CLI first when the user provides a DOI or asks whether a DOI-backed
+ abstract supports a specific factual claim. Current CLI scope is CrossRef
+ metadata verification plus DOI-bound abstract claim checks. Claim checks use
+-CrossRef first, then DOI-bound Semantic Scholar and PubMed fallback when
++CrossRef first, then DOI-bound OpenAlex, Semantic Scholar, and PubMed fallback when
+ CrossRef has no abstract.
+ 
+ CrossRef metadata screen:
+@@ -114,10 +117,10 @@ PYTHONPATH=src python3 -m ref_verify.cli check-claim <doi> --claim "<specific fa
+ ```
+ 
+ By default, `check-claim` uses CrossRef first. If CrossRef has no abstract, it
+-tries DOI-bound Semantic Scholar and PubMed fallback sources. Use
+-`--source crossref`, `--source semantic-scholar`, or `--source pubmed` for
++tries DOI-bound OpenAlex, Semantic Scholar, and PubMed fallback sources. Use
++`--source crossref`, `--source openalex`, `--source semantic-scholar`, or `--source pubmed` for
+ source-specific debugging. Explicit non-CrossRef source selection bypasses
+-CrossRef, so it can isolate a Semantic Scholar or PubMed failure.
++CrossRef, so it can isolate an OpenAlex, Semantic Scholar, or PubMed failure.
+ 
+ Route the result:
+ 
+@@ -141,8 +144,8 @@ decide the next step:
+ - `DOI_NOT_FOUND`: selected source did not find a DOI-bound record.
+ - `DOI_MISMATCH`: the primary or explicitly selected DOI-bound record did not
+   match the requested DOI.
+-- `SOURCE_API_ERROR`, `SOURCE_TIMEOUT`, `SOURCE_UNSUPPORTED`: source lookup
+-  failed, timed out, or could not be used.
++- `SOURCE_API_ERROR`, `SOURCE_TIMEOUT`, `SOURCE_RATE_LIMITED`, `SOURCE_UNSUPPORTED`: source lookup
++  failed, timed out, was rate-limited, or could not be used.
+ 
+ The CLI does not replace Layer 4 DOI landing-page resolution, two-source
+ existence checks, or retraction checks. Continue the manual protocol for those
+@@ -198,10 +201,11 @@ This is where the skill's core value lies. The goal is not just "does this paper
+ 
+ Fetch the abstract using this priority order:
+ 1. CrossRef raw JSON: `https://api.crossref.org/works/{DOI}` — check the `abstract` field
+-2. Semantic Scholar: append `&fields=abstract` to your S2 DOI lookup
+-3. Open-access fallback: `https://api.unpaywall.org/v2/{DOI}?email=[email]` — check `is_oa` and `oa_locations`
+-4. arXiv fallback for preprints: `https://export.arxiv.org/api/query?id_list={arxiv_id}`
+-5. PubMed Central for life/bio papers: `https://www.ncbi.nlm.nih.gov/pmc/articles/{PMCID}/`
++2. OpenAlex: `https://api.openalex.org/works/doi:{DOI}?mailto=[email]` — reconstruct `abstract_inverted_index`
++3. Semantic Scholar: append `&fields=abstract` to your S2 DOI lookup
++4. Open-access fallback: `https://api.unpaywall.org/v2/{DOI}?email=[email]` — check `is_oa` and `oa_locations`
++5. arXiv fallback for preprints: `https://export.arxiv.org/api/query?id_list={arxiv_id}`
++6. PubMed Central for life/bio papers: `https://www.ncbi.nlm.nih.gov/pmc/articles/{PMCID}/`
+ 
+ After fetching, check: does the abstract contain the specific claim being cited?
+ 
+@@ -233,7 +237,7 @@ REFERENCE AUDIT
+ ────────────────────────────────────────────────
+ Paper:   [Title from live source — not from memory]
+ DOI:     [DOI] — [✓ Resolves | ✗ Dead | ✗ Wrong paper | ⚠ Paywalled-403]
+-Authors: [Full list from CrossRef/S2]
++Authors: [Full list from CrossRef/OpenAlex/S2]
+ Year:    [Year] — Source: CrossRef | S2 | arXiv
+ Journal: [Full name]
+ 
+@@ -241,7 +245,7 @@ EXISTENCE:  ✓ Confirmed (sources) | ⚠ Single-source | ✗ Not found
+ METADATA:   ✓ Consistent | ⚠ Discrepancy: [field: value-A vs value-B]
+ CONTENT:    ✓ Supported — "[verbatim abstract excerpt]"
+             ⚠ Partial — abstract says: "[what it actually says]"
+-            ✗ Contradicted | — Unverifiable (tried CrossRef/S2/Unpaywall/arXiv/PubMed)
++            ✗ Contradicted | — Unverifiable (tried CrossRef/OpenAlex/S2/Unpaywall/arXiv/PubMed)
+ RETRACTION: ✓ None found | ✗ Retracted
+ 
+ VERDICT: ACCEPT | WARN | REJECT
+
+commit 97983ac3ba270d3b38342e57efbce52a6d68546e
+Author: Author 1 [d90fea]
+Date:   2026-06-08 01:32:11 +0000
+
+    Update claim fallback docs and tests
+
+diff --git a/SKILL.md b/SKILL.md
+index bcd46f0..6702189 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -63,8 +63,10 @@ the CLI ran, and do not invent a result from memory.
+ ### CLI-first workflow
+ 
+ Use the CLI first when the user provides a DOI or asks whether a DOI-backed
+-abstract supports a specific factual claim. Current CLI scope is CrossRef-backed
+-DOI metadata and CrossRef-abstract claim checks.
++abstract supports a specific factual claim. Current CLI scope is CrossRef
++metadata verification plus DOI-bound abstract claim checks. Claim checks use
++CrossRef first, then DOI-bound Semantic Scholar and PubMed fallback when
++CrossRef has no abstract.
+ 
+ CrossRef metadata screen:
+ 
+@@ -111,15 +113,36 @@ Source-checkout fallback:
+ PYTHONPATH=src python3 -m ref_verify.cli check-claim <doi> --claim "<specific factual claim>" --json
+ ```
+ 
++By default, `check-claim` uses CrossRef first. If CrossRef has no abstract, it
++tries DOI-bound Semantic Scholar and PubMed fallback sources. Use
++`--source crossref`, `--source semantic-scholar`, or `--source pubmed` for
++source-specific debugging. Explicit non-CrossRef source selection bypasses
++CrossRef, so it can isolate a Semantic Scholar or PubMed failure.
++
+ Route the result:
+ 
+ - `ACCEPT`: quote the CLI evidence and continue any required manual DOI
+   resolution, second-source existence, and retraction layers.
+-- `WARN` or `PARTIAL`: report what the CrossRef abstract did and did not
+-  support, then continue manual fallback when more sources are required.
+-- `UNVERIFIABLE`: CrossRef did not expose enough abstract evidence. Continue the
+-  manual fallback chain below instead of treating the claim as rejected or
+-  supported.
++- `WARN` or `PARTIAL`: report what the selected abstract source did and did not
++  support, then continue manual fallback when more layers are required.
++- `UNVERIFIABLE`: no trusted DOI-bound abstract evidence was available from the
++  attempted CLI sources. Continue the manual fallback chain below instead of
++  treating the claim as rejected or supported.
++
++For JSON output, use `abstract_source`, `source_attempts`, and `error_code` to
++decide the next step:
++
++- `CLAIM_SUPPORTED`: explicit abstract support found.
++- `CLAIM_NOT_EXPLICIT`: an abstract was available, but the claim was not
++  explicitly supported.
++- `CLAIM_AMBIGUOUS`: numeric evidence or context exists, but binding is
++  ambiguous.
++- `NO_ABSTRACT`: attempted DOI-bound sources did not provide abstract text.
++- `DOI_NOT_FOUND`: selected source did not find a DOI-bound record.
++- `DOI_MISMATCH`: the primary or explicitly selected DOI-bound record did not
++  match the requested DOI.
++- `SOURCE_API_ERROR`, `SOURCE_TIMEOUT`, `SOURCE_UNSUPPORTED`: source lookup
++  failed, timed out, or could not be used.
+ 
+ The CLI does not replace Layer 4 DOI landing-page resolution, two-source
+ existence checks, or retraction checks. Continue the manual protocol for those
+@@ -218,7 +241,7 @@ EXISTENCE:  ✓ Confirmed (sources) | ⚠ Single-source | ✗ Not found
+ METADATA:   ✓ Consistent | ⚠ Discrepancy: [field: value-A vs value-B]
+ CONTENT:    ✓ Supported — "[verbatim abstract excerpt]"
+             ⚠ Partial — abstract says: "[what it actually says]"
+-            ✗ Contradicted | — Unverifiable (tried CrossRef/S2/Unpaywall/arXiv)
++            ✗ Contradicted | — Unverifiable (tried CrossRef/S2/Unpaywall/arXiv/PubMed)
+ RETRACTION: ✓ None found | ✗ Retracted
+ 
+ VERDICT: ACCEPT | WARN | REJECT
+
+commit f8db131d01b8f652c7ee0d2ebcf7cf65093cd4ac
+Author: Author 1 [d90fea]
+Date:   2026-06-07 13:39:19 +0200
+
+    Document skill CLI fallback workflow
+    
+    Clarifies the skill-level CLI-first workflow, source-checkout command fallbacks, and manual verification routing without requiring MCP.
+
+diff --git a/SKILL.md b/SKILL.md
+index 5e7206e..bcd46f0 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -38,9 +38,33 @@ The expensive part is Full Audit (5-layer, abstract fetch). Quick Screen costs ~
+ 
+ ## Executable Engine
+ 
+-If the `ref-verify` CLI is installed, prefer it for DOI-backed checks before doing manual verification in chat. The CLI gives stable JSON that can be reused by manuscript preflight, MCP tools, and Zotero workflows.
++Use this as a skill-level workflow. Do not build or require MCP for this path.
++The CLI is an execution engine the skill can call from the terminal; the manual
++protocol remains the fallback and the source of truth for layers the CLI does
++not yet cover.
+ 
+-Current CLI scope is CrossRef-backed. If `check-claim` returns `UNVERIFIABLE` because CrossRef has no abstract, continue the manual fallback chain below instead of treating the claim as rejected or supported.
++### CLI Availability Check
++
++Before a DOI-backed check, see whether the executable engine is available:
++
++```bash
++ref-verify --help
++```
++
++If the console script is unavailable but the repository source is present, use:
++
++```bash
++PYTHONPATH=src python3 -m ref_verify.cli --help
++```
++
++If both commands fail, follow the manual fallback protocol below. Do not pretend
++the CLI ran, and do not invent a result from memory.
++
++### CLI-first workflow
++
++Use the CLI first when the user provides a DOI or asks whether a DOI-backed
++abstract supports a specific factual claim. Current CLI scope is CrossRef-backed
++DOI metadata and CrossRef-abstract claim checks.
+ 
+ CrossRef metadata screen:
+ 
+@@ -52,7 +76,28 @@ ref-verify verify-doi <doi> \
+   --json
+ ```
+ 
+-`verify-doi` exits `0` only for `PASS`; `WARN` and `REJECT` return non-zero. Supplying only a DOI checks that CrossRef resolves but is not enough to pass metadata verification.
++Source-checkout fallback:
++
++```bash
++PYTHONPATH=src python3 -m ref_verify.cli verify-doi <doi> \
++  --title "<provided title>" \
++  --first-author <provided-first-author-last-name> \
++  --year <provided-year> \
++  --json
++```
++
++`verify-doi` exits `0` only for `PASS`; `WARN` and `REJECT` return non-zero.
++Supplying only a DOI checks that CrossRef resolves but is not enough to pass
++metadata verification.
++
++Route the result:
++
++- `PASS`: report the metadata match, then continue Layer 4 DOI landing-page
++  resolution and Layer 5 retraction checks when the selected mode requires them.
++- `WARN`: report the missing or weak metadata, then continue manual fallback for
++  the missing layers instead of silently accepting the reference.
++- `REJECT`: stop using that citation as verified; report the mismatch and ask
++  for a corrected DOI or citation unless the user explicitly wants alternatives.
+ 
+ Single claim check against a DOI abstract:
+ 
+@@ -60,9 +105,25 @@ Single claim check against a DOI abstract:
+ ref-verify check-claim <doi> --claim "<specific factual claim>" --json
+ ```
+ 
+-If the CLI is unavailable, follow the manual protocol below. Do not pretend the CLI ran.
++Source-checkout fallback:
++
++```bash
++PYTHONPATH=src python3 -m ref_verify.cli check-claim <doi> --claim "<specific factual claim>" --json
++```
++
++Route the result:
++
++- `ACCEPT`: quote the CLI evidence and continue any required manual DOI
++  resolution, second-source existence, and retraction layers.
++- `WARN` or `PARTIAL`: report what the CrossRef abstract did and did not
++  support, then continue manual fallback when more sources are required.
++- `UNVERIFIABLE`: CrossRef did not expose enough abstract evidence. Continue the
++  manual fallback chain below instead of treating the claim as rejected or
++  supported.
+ 
+-The CLI does not replace Layer 4 DOI landing-page resolution, two-source existence checks, or retraction checks. Continue the manual protocol for those layers when the selected mode requires them.
++The CLI does not replace Layer 4 DOI landing-page resolution, two-source
++existence checks, or retraction checks. Continue the manual protocol for those
++layers when the selected mode requires them.
+ 
+ ---
+ 
+
+commit 6d412d24d3ef899506fe4d702f587486d4e71ad3
+Author: Author 1 [d90fea]
+Date:   2026-06-07 13:10:52 +0200
+
+    Add ref-verify CLI engine
+    
+    Adds a CrossRef-backed ref-verify CLI engine with conservative DOI metadata and abstract claim checks plus regression coverage for false PASS/ACCEPT paths.
+
+diff --git a/SKILL.md b/SKILL.md
+index 9491ffe..5e7206e 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -36,6 +36,36 @@ The expensive part is Full Audit (5-layer, abstract fetch). Quick Screen costs ~
+ 
+ ---
+ 
++## Executable Engine
++
++If the `ref-verify` CLI is installed, prefer it for DOI-backed checks before doing manual verification in chat. The CLI gives stable JSON that can be reused by manuscript preflight, MCP tools, and Zotero workflows.
++
++Current CLI scope is CrossRef-backed. If `check-claim` returns `UNVERIFIABLE` because CrossRef has no abstract, continue the manual fallback chain below instead of treating the claim as rejected or supported.
++
++CrossRef metadata screen:
++
++```bash
++ref-verify verify-doi <doi> \
++  --title "<provided title>" \
++  --first-author <provided-first-author-last-name> \
++  --year <provided-year> \
++  --json
++```
++
++`verify-doi` exits `0` only for `PASS`; `WARN` and `REJECT` return non-zero. Supplying only a DOI checks that CrossRef resolves but is not enough to pass metadata verification.
++
++Single claim check against a DOI abstract:
++
++```bash
++ref-verify check-claim <doi> --claim "<specific factual claim>" --json
++```
++
++If the CLI is unavailable, follow the manual protocol below. Do not pretend the CLI ran.
++
++The CLI does not replace Layer 4 DOI landing-page resolution, two-source existence checks, or retraction checks. Continue the manual protocol for those layers when the selected mode requires them.
++
++---
++
+ ### Quick Screen — metadata + DOI sanity check
+ 
+ Use when the user provides a DOI or full citation and wants a sanity check.
+
+commit 30ed8fed1f2b30b6edae834e8343668e3b47148e
+Author: Author 1 [d90fea]
+Date:   2026-06-01 21:10:35 +0900
+
+    Add ref-verify skill: zero-hallucination reference verification
+    
+    5-layer protocol (existence, metadata, content traceability, DOI resolution,
+    retraction) with Quick Screen / Full Audit two-tier design. Core rule: every
+    content statement about a paper must be sourced from a live-fetched abstract,
+    not recalled from training data.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/SKILL.md b/SKILL.md
+new file mode 100644
+index 0000000..9491ffe
+--- /dev/null
++++ b/SKILL.md
+@@ -0,0 +1,176 @@
++---
++name: ref-verify
++description: "Prevents citation hallucination in academic writing. Invoke when: finding papers to support a specific claim; verifying/checking/auditing existing citations or DOIs; confirming whether a paper actually says what the user claims it says ('is that what the paper says?', 'did they actually show X?'); adding a citation by describing a paper ('add a citation for the paper where X'); running a pre-submission reference sweep. Do NOT invoke for: formatting references in APA/IEEE style, general topic explanations, citation style questions, or prose editing. Selects Quick Screen (seconds per paper) or Full Audit (abstract fetch + claim check) automatically."
++---
++
++# ref-verify — Reference Hallucination Guard
++
++The specific failure this skill prevents: LLMs describe paper content from recalled training data rather than from what the abstract actually says. A paper gets attributed findings it doesn't contain, or cited for claims that appear nowhere in the text. The fix is one rule applied consistently:
++
++**Every content statement about a paper must come from a live-fetched abstract, quoted or paraphrased verbatim. If you cannot fetch the abstract, say so explicitly — never fill the gap with recalled description.**
++
++---
++
++## Mode Decision
++
++Pick the mode before doing any work. The choice controls cost and depth.
++
++```
++User provides DOI(s) for sanity check?
++  └─ ≤10 refs → Quick Screen all
++  └─ >10 refs → Quick Screen all; Full Audit only MISMATCH/DEAD results
++
++User says "find papers on X" or "cite papers supporting claim Y"?
++  └─ Full Audit (searching from scratch requires content verification)
++
++User says "verify/check my reference list" or pre-submission audit?
++  └─ ≤5 refs  → Full Audit all
++  └─ >5 refs  → Quick Screen all first; Full Audit MISMATCH/DEAD + any ref
++                 cited for a specific factual claim
++
++User is writing inline and adds a single citation from memory?
++  └─ Quick Screen minimum; Full Audit if citing for a specific claim
++```
++
++The expensive part is Full Audit (5-layer, abstract fetch). Quick Screen costs ~5s per paper. Only escalate to Full Audit when the task genuinely requires content verification.
++
++---
++
++### Quick Screen — metadata + DOI sanity check
++
++Use when the user provides a DOI or full citation and wants a sanity check.
++
++1. Hit CrossRef: `https://api.crossref.org/works/{DOI}`
++2. Compare returned title + first-author last name against what user provided
++3. Fetch `https://doi.org/{DOI}` — confirm it resolves and lands on the right paper
++4. Report one line per reference:
++
++```
++Smith et al. (2021) 10.1234/example — PASS (title/author match, DOI resolves)
++Jones (2019) 10.5678/other — MISMATCH (CrossRef: Jones & Lee 2019, not Jones alone)
++Kim (2023) 10.9999/fake — DEAD DOI
++```
++
++Escalate to Full Audit if: DOI resolves to a different paper, any field mismatches, or user is citing for a specific factual claim.
++
++---
++
++### Full Audit — for literature search or pre-submission check
++
++Use when: searching for papers to support a claim, or doing a final citation sweep.
++
++Run all five layers per paper. The layers are ordered by what they catch — don't skip forward.
++
++**Layer 1 — Existence**
++
++Search two sources independently:
++- CrossRef: `https://api.crossref.org/works?query.bibliographic={title+author}&rows=5`
++- Semantic Scholar: `https://api.semanticscholar.org/graph/v1/paper/search?query={title+author}&fields=title,authors,year,externalIds,abstract&limit=5`
++- arXiv for preprints: `https://export.arxiv.org/api/query?search_query=ti:{title}&max_results=3`
++
++A paper is confirmed only if titles essentially match and first-author last name agrees across two sources.
++
++- Two-source hit → `CONFIRMED`
++- One-source → `SINGLE-SOURCE ⚠` — proceed with caution, note in output
++- Zero → `NOT FOUND ✗` — stop; report clearly; do not invent a substitute
++
++**Layer 2 — Metadata**
++
++Extract from confirmed sources and compare: title, all authors (last names), year, journal full name, DOI, volume/pages (mark `[NOT IN SOURCE]` if absent). If any field differs between sources, show both — do not silently pick one.
++
++**Layer 3 — Content Traceability** ← most important layer
++
++This is where the skill's core value lies. The goal is not just "does this paper exist" but "does this paper actually contain the claim being attributed to it."
++
++Fetch the abstract using this priority order:
++1. CrossRef raw JSON: `https://api.crossref.org/works/{DOI}` — check the `abstract` field
++2. Semantic Scholar: append `&fields=abstract` to your S2 DOI lookup
++3. Open-access fallback: `https://api.unpaywall.org/v2/{DOI}?email=[email]` — check `is_oa` and `oa_locations`
++4. arXiv fallback for preprints: `https://export.arxiv.org/api/query?id_list={arxiv_id}`
++5. PubMed Central for life/bio papers: `https://www.ncbi.nlm.nih.gov/pmc/articles/{PMCID}/`
++
++After fetching, check: does the abstract contain the specific claim being cited?
++
++- Abstract explicitly contains the claim (quote it verbatim) → `CONTENT: SUPPORTED`
++- Abstract is about the topic but doesn't make the specific claim → `CONTENT: PARTIAL — quote what it actually says`
++- Abstract contradicts the claim → `CONTENT: CONTRADICTED — do not use this citation`
++- Abstract not accessible after trying all 5 sources → `CONTENT: UNVERIFIABLE — user must check full text`
++
++**The rule that cannot be relaxed**: if you describe what a paper "shows" or "demonstrates" or "reports," you must quote or directly paraphrase the fetched abstract text. Summarizing from memory is not permitted even if you feel confident.
++
++**Layer 4 — DOI Resolution**
++
++Fetch `https://doi.org/{DOI}`. Confirm the landing page matches the expected paper. A 403 (bot-blocked) from a URL slug containing the title and volume is not a dead link — note it as paywalled. A redirect to an unrelated page is a critical failure.
++
++**Layer 5 — Retraction**
++
++Search `"{first author last name}" "{journal name}" retraction` and check the DOI landing page for retraction banners. A retracted paper must not be used as a primary source.
++
++---
++
++## Output Format
++
++**Quick Screen**: one line per reference (see above).
++
++**Full Audit**: one card per paper, then a summary table.
++
++```
++REFERENCE AUDIT
++────────────────────────────────────────────────
++Paper:   [Title from live source — not from memory]
++DOI:     [DOI] — [✓ Resolves | ✗ Dead | ✗ Wrong paper | ⚠ Paywalled-403]
++Authors: [Full list from CrossRef/S2]
++Year:    [Year] — Source: CrossRef | S2 | arXiv
++Journal: [Full name]
++
++EXISTENCE:  ✓ Confirmed (sources) | ⚠ Single-source | ✗ Not found
++METADATA:   ✓ Consistent | ⚠ Discrepancy: [field: value-A vs value-B]
++CONTENT:    ✓ Supported — "[verbatim abstract excerpt]"
++            ⚠ Partial — abstract says: "[what it actually says]"
++            ✗ Contradicted | — Unverifiable (tried CrossRef/S2/Unpaywall/arXiv)
++RETRACTION: ✓ None found | ✗ Retracted
++
++VERDICT: ACCEPT | WARN | REJECT
++Reason: [one sentence — what's missing or wrong]
++────────────────────────────────────────────────
++```
++
++CONTENT field must show either a verbatim excerpt or an explicit "Unverifiable" — never a summary written from memory.
++
++**ACCEPT**: two-source confirmed, DOI resolves to right paper, content supported by fetched abstract, no retraction.
++**WARN**: solvable issue — single source, partial content match, or abstract inaccessible after trying all fallbacks. Safe to use if user verifies the flagged item.
++**REJECT**: DOI dead or resolves to wrong paper, paper not found anywhere, content contradicted, or retraction confirmed.
++
++Summary table after all cards:
++
++```
++SUMMARY
++────────────────────────────────────────────────
++1. Smith et al. (2021)  — ACCEPT
++2. Kim & Park (2019)    — WARN (abstract unverifiable; try PMC or institutional access)
++3. Zhang (2023)         — REJECT (DOI resolves to different paper)
++────────────────────────────────────────────────
++X / Y verified.  Z need attention.
++```
++
++---
++
++## Anti-Hallucination Rules
++
++- Never recall a DOI from memory — fetch from CrossRef or S2.
++- Never describe paper content without a fetched abstract to quote from.
++- Never fill in missing metadata by guessing or pattern-matching.
++- If two sources disagree, show both — do not choose silently.
++- If the abstract is inaccessible after all five fallback sources, mark UNVERIFIABLE and stop — do not substitute a description from memory.
++
++---
++
++## Edge Cases
++
++**Preprint vs. published**: record both DOIs; prefer published for citation; note if title changed between versions.
++
++**Author name variants**: "J. Smith" vs "John Smith" — flag but do not merge; let user confirm.
++
++**Conference proceedings**: volume/pages often absent from CrossRef; mark `[NOT IN SOURCE]`, not guessed.
++
++**S2 rate limiting**: wait 2s and retry once; if still failing, use CrossRef as primary and note single-source limitation.

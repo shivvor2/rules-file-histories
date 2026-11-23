@@ -1,0 +1,341 @@
+commit fb3253585a21076022f584ba8e720139276b145b
+Author: Author 1 [0ce52e]
+Date:   2026-02-06 14:07:31 +0100
+
+    docs: update AGENTS.md and llms.txt with recent changes
+    
+    - Added ratatui-themes integration
+    - Added update.rs and credentials.rs modules
+    - Added feedo update CLI command
+    - Added sync module for GReader API
+    - Updated config path (JSON, not TOML)
+    - Added related projects section
+    - Added secure credential storage feature
+
+diff --git a/AGENTS.md b/AGENTS.md
+index df2bcfc..0850a06 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,19 +4,22 @@ This file helps AI agents understand and contribute to the Feedo codebase effect
+ 
+ ## Project Overview
+ 
+-**Feedo** is a terminal RSS reader built with Rust and ratatui. Think Reeder for the command line.
++**Feedo** is a beautiful terminal RSS reader built with Rust and ratatui. Think Reeder for the command line.
+ 
+ 
+ ```
+ feedo/
+ ├── src/
+-│   ├── main.rs          # CLI entry point
++│   ├── main.rs          # CLI entry point, subcommands (update)
+ │   ├── lib.rs           # Library root, public API
+ │   ├── app/             # Application orchestration
+ │   ├── config/          # Configuration (load/save, structs)
++│   ├── credentials.rs   # Encrypted credential storage
+ │   ├── feed/            # Feed fetching & parsing
+ │   ├── opml/            # OPML import/export
+-│   ├── theme/           # UI theming
++│   ├── sync/            # GReader API sync (FreshRSS, Miniflux, etc.)
++│   ├── theme.rs         # Theme wrapper using ratatui-themes
++│   ├── update.rs        # Update checking & self-update
+ │   └── ui/              # Terminal UI (ratatui)
+ ├── Cargo.toml           # Dependencies & metadata
+ └── README.md            # User documentation
+@@ -29,6 +32,7 @@ feedo/
+ | Language | Rust 2024 edition | Memory safety, performance |
+ | Async | Tokio | Non-blocking feed fetching |
+ | TUI | ratatui + crossterm | Modern, well-maintained |
++| Themes | ratatui-themes | Shared 15 themes with Hazelnut |
+ | RSS Parsing | feed-rs | Handles RSS/Atom/JSON Feed |
+ | HTTP | reqwest | Async, rustls for TLS |
+ | Config | serde_json | Human-readable config |
+@@ -47,7 +51,7 @@ feedo/
+ - **Separation of concerns** — Each module has one job
+ - **Async by default** — Network ops never block UI
+ - **State is explicit** — No hidden global state
+-- **Config is XDG-style** — `~/.config/feedo/` on all platforms
++- **Config is consistent** — `~/.config/feedo/` on all platforms
+ 
+ ### File Organization
+ ```rust
+@@ -69,16 +73,29 @@ feedo/
+ 2. Update status bar hint in `src/ui/render.rs`
+ 3. Document in README.md keybindings table
+ 
+-### Adding a New Theme Color
+-1. Add variant to `AccentColor` enum in `src/theme/mod.rs`
+-2. Implement `to_color()` conversion
+-3. Document in README.md theme section
++### Adding a New Theme
++Themes are managed by the `ratatui-themes` crate (shared with Hazelnut).
++1. Add theme to `ratatui-themes` crate
++2. Update both Feedo and Hazelnut dependencies
+ 
+ ### Adding a Config Option
+ 1. Add field to `Config` struct in `src/config/data.rs`
+ 2. Add `#[serde(default = "default_fn")]` for backwards compat
+ 3. Document in README.md configuration section
+ 
++## CLI Commands
++
++```bash
++# Launch the TUI
++feedo
++
++# Check for updates and install
++feedo update
++
++# Show version
++feedo --version
++```
++
+ ## Testing
+ 
+ ```bash
+@@ -135,6 +152,12 @@ Fetching 50 feeds sequentially = 50× latency. Async lets us fetch in parallel w
+ ### Why ratatui over other TUI libs?
+ Active maintenance, good docs, immediate mode rendering fits our architecture.
+ 
++### Why ratatui-themes?
++Shared theme definitions with Hazelnut for consistent look across projects.
++
++### Why encrypted credential storage?
++Secure storage of sync service passwords without requiring OS keychain (works on all platforms).
++
+ ## Troubleshooting
+ 
+ ### Build fails with openssl errors
+@@ -146,13 +169,19 @@ Ensure terminal supports Unicode. Try: `echo "◕ᴥ◕"`
+ ### Feed not parsing
+ Check if it's valid RSS/Atom. Some sites serve HTML at feed URLs.
+ 
+-## The website's URL
++## Website URL
+ 
+ https://feedo.ricardodantas.me
+ 
++## Related Projects
++
++- **Hazelnut** — Terminal file organizer (same author, shared themes)
++- **ratatui-themes** — Shared theme library
++
+ ## Resources
+ 
+ - [ratatui docs](https://docs.rs/ratatui)
++- [ratatui-themes](https://crates.io/crates/ratatui-themes)
+ - [Tokio tutorial](https://tokio.rs/tokio/tutorial)
+ - [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/)
+ - [feed-rs examples](https://github.com/feed-rs/feed-rs)
+
+commit c2ce6f2df81ab17fdd0e69b4b609b55821381705
+Author: Author 1 [0ce52e]
+Date:   2026-02-05 16:11:08 +0100
+
+    docs: add website URL to AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8ddee32..df2bcfc 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,6 +6,7 @@ This file helps AI agents understand and contribute to the Feedo codebase effect
+ 
+ **Feedo** is a terminal RSS reader built with Rust and ratatui. Think Reeder for the command line.
+ 
++
+ ```
+ feedo/
+ ├── src/
+@@ -145,6 +146,10 @@ Ensure terminal supports Unicode. Try: `echo "◕ᴥ◕"`
+ ### Feed not parsing
+ Check if it's valid RSS/Atom. Some sites serve HTML at feed URLs.
+ 
++## The website's URL
++
++https://feedo.ricardodantas.me
++
+ ## Resources
+ 
+ - [ratatui docs](https://docs.rs/ratatui)
+
+commit 7a961d2eba41dcfbc6a57303d7d3f7b3fe96ae1c
+Author: Author 1 [0ce52e]
+Date:   2026-02-03 03:15:44 +0100
+
+    Add AGENTS.md and .claude/ skills for AI agents
+    
+    - AGENTS.md: Comprehensive development guide following Anthropic best practices
+      - Project overview and architecture
+      - Tech stack rationale
+      - Code style guidelines
+      - Common tasks with step-by-step instructions
+      - Testing and building commands
+      - Key design decisions explained
+      - Troubleshooting section
+    
+    - .claude/skills/: Domain-specific knowledge
+      - rust-tui.md: ratatui patterns and best practices
+      - async-rust.md: Tokio async patterns
+      - feed-parsing.md: RSS/Atom parsing with feed-rs
+    
+    This enables AI agents to contribute more effectively to the codebase.
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..8ddee32
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,153 @@
++# AGENTS.md — Feedo Development Guide
++
++This file helps AI agents understand and contribute to the Feedo codebase effectively.
++
++## Project Overview
++
++**Feedo** is a terminal RSS reader built with Rust and ratatui. Think Reeder for the command line.
++
++```
++feedo/
++├── src/
++│   ├── main.rs          # CLI entry point
++│   ├── lib.rs           # Library root, public API
++│   ├── app/             # Application orchestration
++│   ├── config/          # Configuration (load/save, structs)
++│   ├── feed/            # Feed fetching & parsing
++│   ├── opml/            # OPML import/export
++│   ├── theme/           # UI theming
++│   └── ui/              # Terminal UI (ratatui)
++├── Cargo.toml           # Dependencies & metadata
++└── README.md            # User documentation
++```
++
++## Tech Stack
++
++| Component | Choice | Why |
++|-----------|--------|-----|
++| Language | Rust 2024 edition | Memory safety, performance |
++| Async | Tokio | Non-blocking feed fetching |
++| TUI | ratatui + crossterm | Modern, well-maintained |
++| RSS Parsing | feed-rs | Handles RSS/Atom/JSON Feed |
++| HTTP | reqwest | Async, rustls for TLS |
++| Config | serde_json | Human-readable config |
++| Errors | color-eyre + thiserror | Rich error context |
++
++## Code Style
++
++### Rust Conventions
++- **No `unsafe` code** — `#![forbid(unsafe_code)]`
++- **Clippy pedantic** — All lints enabled, fix warnings
++- **Documentation** — Doc comments on all public items
++- **Error handling** — Use `Result<T>`, propagate with `?`
++- **Naming** — `snake_case` functions, `PascalCase` types
++
++### Architecture Patterns
++- **Separation of concerns** — Each module has one job
++- **Async by default** — Network ops never block UI
++- **State is explicit** — No hidden global state
++- **Config is XDG-style** — `~/.config/feedo/` on all platforms
++
++### File Organization
++```rust
++// Module structure pattern:
++// mod.rs — public exports, module docs
++// data.rs — data structures
++// impl files — implementation details
++```
++
++## Common Tasks
++
++### Adding a New Feed Source Type
++1. Add parser in `src/feed/parser.rs`
++2. Update `FeedItem` if new fields needed
++3. Add tests for the new format
++
++### Adding a New Keybinding
++1. Add handler in `src/ui/input.rs` → `handle_normal_key()`
++2. Update status bar hint in `src/ui/render.rs`
++3. Document in README.md keybindings table
++
++### Adding a New Theme Color
++1. Add variant to `AccentColor` enum in `src/theme/mod.rs`
++2. Implement `to_color()` conversion
++3. Document in README.md theme section
++
++### Adding a Config Option
++1. Add field to `Config` struct in `src/config/data.rs`
++2. Add `#[serde(default = "default_fn")]` for backwards compat
++3. Document in README.md configuration section
++
++## Testing
++
++```bash
++# Run all tests
++cargo test
++
++# Run with output
++cargo test -- --nocapture
++
++# Check for issues without building
++cargo clippy --all-targets
++
++# Format code
++cargo fmt
++```
++
++## Building
++
++```bash
++# Development (fast compile)
++cargo build
++
++# Release (optimized, stripped)
++cargo build --release
++
++# Run directly
++cargo run -- --help
++```
++
++## Dependencies Policy
++
++- **Minimize dependencies** — Each dep is a maintenance burden
++- **Prefer pure Rust** — No C bindings if avoidable
++- **Check maintenance status** — Avoid abandoned crates
++- **Pin major versions** — `"1"` not `"*"`
++
++## Git Workflow
++
++- **Commit messages** — Imperative mood, explain *why*
++- **One feature per commit** — Atomic, reviewable changes
++- **Test before push** — `cargo test && cargo clippy`
++
++## Key Design Decisions
++
++### Why `~/.config/feedo` everywhere?
++Cross-platform consistency. Users shouldn't need to remember different paths.
++
++### Why no database?
++JSON config is human-editable, version-controllable, and simple. SQLite can come later if needed.
++
++### Why async for feeds?
++Fetching 50 feeds sequentially = 50× latency. Async lets us fetch in parallel without blocking the UI.
++
++### Why ratatui over other TUI libs?
++Active maintenance, good docs, immediate mode rendering fits our architecture.
++
++## Troubleshooting
++
++### Build fails with openssl errors
++We use rustls, not openssl. Check `reqwest` features in Cargo.toml.
++
++### UI looks broken
++Ensure terminal supports Unicode. Try: `echo "◕ᴥ◕"`
++
++### Feed not parsing
++Check if it's valid RSS/Atom. Some sites serve HTML at feed URLs.
++
++## Resources
++
++- [ratatui docs](https://docs.rs/ratatui)
++- [Tokio tutorial](https://tokio.rs/tokio/tutorial)
++- [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/)
++- [feed-rs examples](https://github.com/feed-rs/feed-rs)

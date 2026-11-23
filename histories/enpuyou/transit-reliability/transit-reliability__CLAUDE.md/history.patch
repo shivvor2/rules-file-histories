@@ -1,0 +1,540 @@
+commit 97001b98e8570cf21bd9d0e79b6dfea2e2fac16f
+Author: Author 1 [6ee8e5]
+Date:   2026-10-15 18:49:02 -0700
+
+    feat: silver stop_visits, an arrival and departure time for every scheduled stop
+    
+    Infer arrivals and departures from fixes along the route shape (pure, tested), run per service
+    date by cogroup, write one row per scheduled stop with intervals, methods, and delays. Spark output
+    equals the pure code; prod rows equal scheduled stop visits; invariants hold. Documents the
+    finding that current_stop_sequence is the next stop even when STOPPED_AT, feet for distances, a
+    source-side feed degradation on 10-14, and the ride-test protocol for gate G1.
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6ac201e..7d147b2 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -77,6 +77,9 @@ Run all of these before committing; CI runs the same.
+   (`workspace.transit_ops.state/checkpoints/<schema_prefix>_bronze_<source>`) together.
+ - `*-smoke.pb` files in the landing volume are manual tests, not collector output
+   (collector files have numeric epoch names).
++- In vehicle positions, `current_stop_sequence` and `stop_id` are the NEXT stop to be served, even
++  with status STOPPED_AT. `shape_dist_traveled` is in feet. Check field semantics against the data
++  before building on a field (decision 0011).
+ - Each pull is a snapshot of one instant. Collection began 2026-10-13 about 21:43 UTC;
+   there is no backfill.
+ - Cloudflare free plan allows 10 ms CPU per cron run; we use 9 to 16 ms and runs still report ok (at risk, decision
+
+commit e00b8e09c484e83f93f0fd78c7b43d917699820e
+Author: Author 1 [6ee8e5]
+Date:   2026-10-15 18:19:13 -0700
+
+    feat: run silver in prod daily; resume bronze ingest; close phase 2
+    
+    Prod bronze rebuilt from raw with the trip-level schedule_relationship column; silver job
+    unpaused (daily 11:45 UTC) after verifying trip snapshots, vehicle positions and quarantine
+    against independent SQL. Records the deploy pass: measurements, corrections (silver snapshots
+    are fewer rows but not fewer bytes; cancellation explains few unseen trips), runbook,
+    commands for pausing and rebuilding, and a status note.
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 848a0a6..6ac201e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -61,8 +61,8 @@ Run all of these before committing; CI runs the same.
+ - Never filter or dedupe in the collector or bronze. The feeds are not recoverable;
+   reduce volume in silver (decision 0002).
+ - Never deploy the `prod` bundle target casually: it is unpaused and spends compute
+-  immediately. Prod ingest has run every 30 min since 2026-10-14; dev
+-  ingest is paused (its tables are stale).
++  immediately. Prod ingest runs every 30 min and the prod silver job daily at
++  11:45 UTC (since 2026-10-16); dev jobs are paused and its tables are stale.
+ - Never commit `.env`, print token values, or put secrets in docs or `wrangler.toml`.
+ - Never query the Databricks warehouse from a public/serving path.
+ 
+
+commit 019a6a049f864bd79f197ac80a3498e3f6ebefcd
+Author: Author 1 [6ee8e5]
+Date:   2026-10-15 13:51:59 -0700
+
+    feat: silver vehicle positions with quarantine and schedule matching
+    
+    Dedupe bronze on (vehicle_id, vehicle_ts), reject bad rows to a quarantine table with a
+    reason, flag trips not in the schedule instead of dropping them. Incremental and idempotent
+    via watermark + MERGE. Runs as the third task of silver_job (renamed from static_refresh_job).
+    Verified in dev against an independent SQL computation; adds docs/silver_tables.md.
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3ba8d21..848a0a6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -38,7 +38,7 @@ A Databricks job (Auto Loader, `availableNow`) parses them with the pure functio
+ `gtfs_rt/parse.py` into bronze Delta tables. Push, not pull: Databricks Free Edition
+ blocks most outbound internet.
+ A daily GitHub Actions workflow lands KCM's static GTFS zip in `raw/gtfs_static/`, and
+-`static_refresh_job` turns it into versioned silver schedule tables (decision 0006).
++`silver_job` turns it into versioned silver schedule tables (decision 0006).
+ 
+ ## Commands
+ 
+
+commit 5c19b37a6c3304b6c44a5d368e0e6160e7bf3f28
+Author: Author 1 [6ee8e5]
+Date:   2026-10-15 13:34:51 -0700
+
+    docs: note static GTFS in architecture; record Cloudflare CPU limit source and enforcement
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 22bacda..3ba8d21 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -37,6 +37,8 @@ bytes to `/Volumes/workspace/transit_landing/raw/<source>/dt=<UTC date>/<epoch_m
+ A Databricks job (Auto Loader, `availableNow`) parses them with the pure functions in
+ `gtfs_rt/parse.py` into bronze Delta tables. Push, not pull: Databricks Free Edition
+ blocks most outbound internet.
++A daily GitHub Actions workflow lands KCM's static GTFS zip in `raw/gtfs_static/`, and
++`static_refresh_job` turns it into versioned silver schedule tables (decision 0006).
+ 
+ ## Commands
+ 
+
+commit e87b35d7063604dd2290aaff1d980793d9713d55
+Author: Author 1 [6ee8e5]
+Date:   2026-10-15 13:06:29 -0700
+
+    docs: record Worker tail results and correct CPU figures
+    
+    Nine runs across the 20:00 boundary: all ok, CPU 9-16 ms (above the 10 ms stated limit
+    without failure), cron started up to 19 s late at the hour.
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7bcff26..22bacda 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -77,7 +77,7 @@ Run all of these before committing; CI runs the same.
+   (collector files have numeric epoch names).
+ - Each pull is a snapshot of one instant. Collection began 2026-10-13 about 21:43 UTC;
+   there is no backfill.
+-- Cloudflare free plan allows 10 ms CPU per cron run; we use 6 to 10 ms (at risk, decision
++- Cloudflare free plan allows 10 ms CPU per cron run; we use 9 to 16 ms and runs still report ok (at risk, decision
+   0003). Check it (see `docs/commands.md`) after any change to the Worker.
+ - Never move sources to a new Worker without first confirming the new cron fires. A new
+   Worker's cron did not fire on 2026-10-13 and caused a gap.
+
+commit b7df25dd0c4539ef86aebf5b534f9d72aa65c4f0
+Author: Author 1 [6ee8e5]
+Date:   2026-10-14 15:13:13 -0700
+
+    docs: wrap up phase 2 with databricks guide, runbook, and learning-goal rules
+    
+    Add a hands-on Databricks guide, prod ingest and checkpoint decision record, phase
+    2 status, measured runbook baselines, daily ingest check, and CLAUDE.md rules to
+    explain and teach as we build.
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d8e1fec..7bcff26 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,6 +7,28 @@ Seattle transit reliability analytics for King County Metro (KCM) planners.
+ - Every check/run/verify procedure: `docs/commands.md`. Add new procedures there.
+ - How data flows from KCM to Databricks, and why: `docs/collection_pipeline.md`.
+ - Decisions: `docs/decisions/`. Free-tier limits and usage: `docs/limits.md`.
++- Learning guide (how to run Databricks and deploy this by hand): `docs/databricks_guide.md`.
++  Measured baselines: `docs/runbook.md`.
++
++## Two goals: build it, and teach the owner
++
++The owner is learning data engineering through this project and wants to be able to deploy,
++operate, and debug it without an agent. So, on every task:
++
++- Explain what you are doing and why, in plain terms, before or as you do it. Name the
++  concept (checkpoint, bundle target, medallion layer) the first time it matters.
++- Prefer showing the manual command and what to look for over doing it silently. Never
++  trust a `SUCCESS` status; verify against the data and say how.
++- When something fails, write down the cause and the general lesson (not just the fix) in
++  `docs/databricks_guide.md` section 8 or a decision record.
++- At the end of each iteration (phase, feature, or incident), before the final commit:
++  1. update `docs/commands.md` with any new or changed procedure;
++  2. update `docs/databricks_guide.md` if a concept, workflow, or failure pattern is new;
++  3. record measured numbers (dated) in `docs/runbook.md` and `docs/limits.md`;
++  4. add a decision in `docs/decisions/` for any non-obvious choice, and a new file in
++     `docs/status/` at each phase boundary;
++  5. say in the reply what the owner should learn or try themselves next.
++- Keep docs in plain language; define a term where first used.
+ 
+ ## Architecture
+ 
+
+commit 9c60fc65d9dcc51f116cc14d3479d20506624dae
+Author: Author 1 [6ee8e5]
+Date:   2026-10-14 14:57:37 -0700
+
+    feat: run bronze ingest in prod every 30 minutes; pause dev
+    
+    Set prod root_path, keep dev paused, and update docs for the per-prefix
+    checkpoint path.
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 83b502e..d8e1fec 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -37,7 +37,8 @@ Run all of these before committing; CI runs the same.
+ - Never filter or dedupe in the collector or bronze. The feeds are not recoverable;
+   reduce volume in silver (decision 0002).
+ - Never deploy the `prod` bundle target casually: it is unpaused and spends compute
+-  immediately. Dev ingest is deliberately paused.
++  immediately. Prod ingest has run every 30 min since 2026-10-14; dev
++  ingest is paused (its tables are stale).
+ - Never commit `.env`, print token values, or put secrets in docs or `wrangler.toml`.
+ - Never query the Databricks warehouse from a public/serving path.
+ 
+@@ -49,7 +50,7 @@ Run all of these before committing; CI runs the same.
+   inside `foreachBatch`, nullable `Int64` for optional ints, job
+   `environment_version: "3"`, and only `availableNow`/`once` triggers.
+ - To rebuild a bronze table, drop the table and delete its checkpoint
+-  (`workspace.transit_ops.state/checkpoints/bronze_<source>`) together.
++  (`workspace.transit_ops.state/checkpoints/<schema_prefix>_bronze_<source>`) together.
+ - `*-smoke.pb` files in the landing volume are manual tests, not collector output
+   (collector files have numeric epoch names).
+ - Each pull is a snapshot of one instant. Collection began 2026-10-13 about 21:43 UTC;
+
+commit 176e772d38362c8742f19101a17efffcdf14e13c
+Author: Author 1 [6ee8e5]
+Date:   2026-10-13 16:47:07 -0700
+
+    docs: fix CLAUDE.md bullet
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index daa1ac9..83b502e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -57,9 +57,10 @@ Run all of these before committing; CI runs the same.
+ - Cloudflare free plan allows 10 ms CPU per cron run; we use 6 to 10 ms (at risk, decision
+   0003). Check it (see `docs/commands.md`) after any change to the Worker.
+ - Never move sources to a new Worker without first confirming the new cron fires. A new
+-  Worker's cron did not fire on 2026-10-13 and caused a gap. Databricks compute and storage
+-  quotas are unpublished, so measure rather than assume.
+-- macOS has no `timeout`; use `perl -e 'alarm N; exec @ARGV' cmd`.
++  Worker's cron did not fire on 2026-10-13 and caused a gap.
++- Databricks compute and storage quotas are unpublished, so measure rather than assume.
++- macOS has no `timeout`; use `perl -e 'alarm N; exec @ARGV' cmd` (but not for
++  `wrangler tail`, whose output is lost when killed that way).
+ 
+ ## Conventions
+ 
+
+commit ff096ba6b8a709480a3d822db8c1bf649ef6ddd2
+Author: Author 1 [6ee8e5]
+Date:   2026-10-13 16:46:59 -0700
+
+    feat: fetch vehicle positions every 20s inside each cron run; add KCM background doc
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b6a6d5b..daa1ac9 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -54,8 +54,10 @@ Run all of these before committing; CI runs the same.
+   (collector files have numeric epoch names).
+ - Each pull is a snapshot of one instant. Collection began 2026-10-13 about 21:43 UTC;
+   there is no backfill.
+-- Cloudflare free plan allows 10 ms CPU per cron run and we use about half; check it
+-  (see `docs/commands.md`) after any change to the Worker. Databricks compute and storage
++- Cloudflare free plan allows 10 ms CPU per cron run; we use 6 to 10 ms (at risk, decision
++  0003). Check it (see `docs/commands.md`) after any change to the Worker.
++- Never move sources to a new Worker without first confirming the new cron fires. A new
++  Worker's cron did not fire on 2026-10-13 and caused a gap. Databricks compute and storage
+   quotas are unpublished, so measure rather than assume.
+ - macOS has no `timeout`; use `perl -e 'alarm N; exec @ARGV' cmd`.
+ 
+
+commit 70e3b7493fd7c5afb770ed0a31da326ef9306317
+Author: Author 1 [6ee8e5]
+Date:   2026-10-13 15:14:13 -0700
+
+    docs: tighten CLAUDE.md
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c4e7e38..b6a6d5b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,19 +1,20 @@
+ # transit-reliability
+ 
+-Seattle transit reliability analytics for King County Metro (KCM) planners. Source of truth
+-for scope and phases: `design_doc.md`. Current state: latest file in `docs/status/`.
+-All commands (check, run, verify, troubleshoot) live in `docs/commands.md`; keep it updated
+-whenever you add a procedure.
++Seattle transit reliability analytics for King County Metro (KCM) planners.
+ 
+-## Architecture in one paragraph
++- Scope and phases: `design_doc.md`. Current state and next steps: the newest file in
++  `docs/status/` (read it first).
++- Every check/run/verify procedure: `docs/commands.md`. Add new procedures there.
++- How data flows from KCM to Databricks, and why: `docs/collection_pipeline.md`.
++- Decisions: `docs/decisions/`. Free-tier limits and usage: `docs/limits.md`.
+ 
+-A Cloudflare Worker (`workers/collector`, cron every minute) fetches the KCM
+-GTFS-Realtime feeds and PUTs the raw bytes to the Databricks volume
+-`/Volumes/workspace/transit_landing/raw/<source>/dt=<UTC date>/<epoch_ms>.pb`. A Databricks
+-job (`ingest_job`, every 30 min in prod) uses Auto Loader (`binaryFile`, `availableNow`) and
+-the pure parsers in `src/transit_reliability/gtfs_rt/parse.py` to append to bronze Delta
+-tables. Push, not pull: Databricks Free Edition restricts outbound internet. Details and
+-reasons: `docs/collection_pipeline.md`, `docs/decisions/`.
++## Architecture
++
++A Cloudflare Worker (`workers/collector`, cron every minute) PUTs raw KCM GTFS-Realtime
++bytes to `/Volumes/workspace/transit_landing/raw/<source>/dt=<UTC date>/<epoch_ms>.pb`.
++A Databricks job (Auto Loader, `availableNow`) parses them with the pure functions in
++`gtfs_rt/parse.py` into bronze Delta tables. Push, not pull: Databricks Free Edition
++blocks most outbound internet.
+ 
+ ## Commands
+ 
+@@ -22,75 +23,49 @@ uv run --group dev python -m pytest -q
+ uv run --group dev python -m ruff check .
+ uv run --group dev python -m mypy src tests
+ cd workers/collector && npm run typecheck && npm test
+-databricks bundle validate -t dev && databricks bundle deploy -t dev
+-databricks bundle run ingest_job -t dev
+ ```
+ 
+-CI (`.github/workflows/pr.yml`) runs the same Python and collector checks. Run all of them
+-before committing.
+-
+-## Gotchas that have already cost time
+-
+-- **Databricks profile:** always use `--profile enpu` (the `DEFAULT` profile is stale).
+-  `databricks api` ignores the bundle profile, so pass `--profile enpu` explicitly.
+-- **Volume names vs paths:** config uses dotted names (`workspace.transit_landing.raw`),
+-  file paths need slashes. Always convert with `bronze.schema.volume_path()`; never
+-  interpolate a dotted name into `/Volumes/...`.
+-- **Serverless compute (Spark Connect):** no `rdd`, no `createDataFrame(rdd)`. Use
+-  `mapInPandas` inside `foreachBatch`. Use nullable `Int64` in pandas for optional ints,
+-  otherwise NaN floats break `LongType`. Job environments need `environment_version: "3"`.
+-- **Only `availableNow`/`once` triggers** work on serverless streaming.
+-- **`entity_id` is not a key.** It looks like `<snapshot epoch>_<n>` and changes every pull.
+-  Vehicles: dedupe on `vehicle_id` + `vehicle_ts` (about 5 duplicate vehicle IDs per
+-  snapshot). Trip updates: `trip_id` + `start_date` + `stop_sequence` + `feed_header_ts`.
+-- **Checkpoint and table go together.** To rebuild a bronze table, drop the table and
+-  delete its checkpoint under `workspace.transit_ops.state/checkpoints/bronze_<source>`.
+-- **Smoke files** (`*-smoke.pb`) sit in the landing volume from early testing. They are
+-  not collector output (collector files are numeric epoch names) and `scripts/` skips them.
+-- **macOS:** no `timeout` command; use `perl -e 'alarm N; exec @ARGV' cmd`.
+-- **Environment:** `.env` holds live credentials. Never commit it, print token values, or
+-  put secrets in docs. Worker secrets are set with `wrangler secret put`, not
+-  `wrangler.toml`.
+-
+-## Data decisions (see `docs/decisions/0002-storage-and-dedupe-strategy.md`)
+-
+-- Raw files and bronze keep every pull; never filter in the collector or bronze. The feeds
+-  are not recoverable and unchanged predictions are the agency baseline for Phase 7.
+-- Reduce in silver: trip updates keep only changes (with first/last seen), alerts keep
+-  versions. About 67% of trip-update rows repeat between pulls.
+-- Each pull is a snapshot of one instant, not a time window. Collection began
+-  2026-10-13 about 21:43 UTC; there is no backfill.
+-- Trip updates dominate volume: about 35,000 rows per snapshot, about 50 million rows and
+-  1.8 GB raw per day.
+-
+-## Free-tier limits (see `docs/limits.md`)
+-
+-- Cloudflare Workers free: 10 ms CPU per cron run (measured 4 to 5 ms, the tightest
+-  limit), 5 crons, 100k requests/day, 200k log events/day.
+-- Databricks Free Edition: compute quota and storage are unpublished; overrun stops compute
+-  for the day. 5 concurrent job tasks, one 2X-Small warehouse. Do not query the warehouse
+-  from any public path. Keep ingest at 30 minutes unless measured. Re-check usage with
+-  `system.billing.usage` after each phase.
+-- Never deploy `prod` casually: it is unpaused and spends compute immediately. The dev
+-  schedule is deliberately `PAUSED`.
++Run all of these before committing; CI runs the same.
++
++## Never
++
++- Never interpolate a dotted volume name (`workspace.transit_landing.raw`) into a file
++  path. Use `bronze.schema.volume_path()`.
++- Never use `entity_id` as a key; it changes every pull. Dedupe vehicles on
++  `vehicle_id` + `vehicle_ts`, trip updates on `trip_id` + `start_date` +
++  `stop_sequence` + `feed_header_ts`.
++- Never filter or dedupe in the collector or bronze. The feeds are not recoverable;
++  reduce volume in silver (decision 0002).
++- Never deploy the `prod` bundle target casually: it is unpaused and spends compute
++  immediately. Dev ingest is deliberately paused.
++- Never commit `.env`, print token values, or put secrets in docs or `wrangler.toml`.
++- Never query the Databricks warehouse from a public/serving path.
++
++## Gotchas
++
++- Databricks CLI: always `--profile enpu` (the `DEFAULT` profile is stale). `databricks api`
++  ignores the bundle profile.
++- Serverless is Spark Connect: no `rdd` or `createDataFrame(rdd)`. Use `mapInPandas`
++  inside `foreachBatch`, nullable `Int64` for optional ints, job
++  `environment_version: "3"`, and only `availableNow`/`once` triggers.
++- To rebuild a bronze table, drop the table and delete its checkpoint
++  (`workspace.transit_ops.state/checkpoints/bronze_<source>`) together.
++- `*-smoke.pb` files in the landing volume are manual tests, not collector output
++  (collector files have numeric epoch names).
++- Each pull is a snapshot of one instant. Collection began 2026-10-13 about 21:43 UTC;
++  there is no backfill.
++- Cloudflare free plan allows 10 ms CPU per cron run and we use about half; check it
++  (see `docs/commands.md`) after any change to the Worker. Databricks compute and storage
++  quotas are unpublished, so measure rather than assume.
++- macOS has no `timeout`; use `perl -e 'alarm N; exec @ARGV' cmd`.
+ 
+ ## Conventions
+ 
+-- Python 3.12, `uv`, ruff (line length 100), mypy strict. Spark and pandas imports happen
+-  inside functions so local tests run without them. Pure logic stays testable locally
+-  (parsers, `parse_record`, `volume_path`).
+-- Bronze column contracts live in `bronze/schema.py`; keep tests in `tests/` against the
+-  fixtures in `tests/fixtures/` (expected counts: 522 / 33,772 / 81 rows).
+-- Conventional commits. Commits end with the Co-Authored-By line from the session
+-  attribution. Push only when asked.
+-- Docs: data reports follow `docs/data_reports/_template.md` and the index in its README.
+-  Record measured numbers with a date. Mark unmeasured claims as unverified.
+-- Dev tables use schema prefix `dev_transit` (`workspace.dev_transit_bronze.*`); prod uses
+-  `transit`.
+-
+-## What to do next
+-
+-Check the latest `docs/status/` file first. As of 2026-10-13: collector live, bronze
+-verified in dev. Pending: 24-hour gap check, prod ingest and compute baseline,
+-`ops.job_runs` table, prod bundle `root_path`/permissions, freshness alert, then Phase 3
+-(static GTFS and silver).
++- Python 3.12, `uv`, ruff (line length 100), mypy strict. Import Spark/pandas inside
++  functions so the logic stays testable locally.
++- Bronze column contracts: `bronze/schema.py`. Tests use `tests/fixtures/*.pb`.
++- Dev tables use schema prefix `dev_transit`; prod uses `transit`.
++- Conventional commits; push only when asked.
++- Data reports follow `docs/data_reports/_template.md`. State measured numbers with a
++  date and mark unmeasured claims as unverified.
++- When behavior changes, update `docs/commands.md` and the relevant doc in the same change.
+
+commit 6c1d0ee3f680a99cec3bed3272981cc8d77f87a2
+Author: Author 1 [6ee8e5]
+Date:   2026-10-13 15:09:36 -0700
+
+    docs: add CLAUDE.md with project-specific guidance
+    
+    Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..c4e7e38
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,96 @@
++# transit-reliability
++
++Seattle transit reliability analytics for King County Metro (KCM) planners. Source of truth
++for scope and phases: `design_doc.md`. Current state: latest file in `docs/status/`.
++All commands (check, run, verify, troubleshoot) live in `docs/commands.md`; keep it updated
++whenever you add a procedure.
++
++## Architecture in one paragraph
++
++A Cloudflare Worker (`workers/collector`, cron every minute) fetches the KCM
++GTFS-Realtime feeds and PUTs the raw bytes to the Databricks volume
++`/Volumes/workspace/transit_landing/raw/<source>/dt=<UTC date>/<epoch_ms>.pb`. A Databricks
++job (`ingest_job`, every 30 min in prod) uses Auto Loader (`binaryFile`, `availableNow`) and
++the pure parsers in `src/transit_reliability/gtfs_rt/parse.py` to append to bronze Delta
++tables. Push, not pull: Databricks Free Edition restricts outbound internet. Details and
++reasons: `docs/collection_pipeline.md`, `docs/decisions/`.
++
++## Commands
++
++```bash
++uv run --group dev python -m pytest -q
++uv run --group dev python -m ruff check .
++uv run --group dev python -m mypy src tests
++cd workers/collector && npm run typecheck && npm test
++databricks bundle validate -t dev && databricks bundle deploy -t dev
++databricks bundle run ingest_job -t dev
++```
++
++CI (`.github/workflows/pr.yml`) runs the same Python and collector checks. Run all of them
++before committing.
++
++## Gotchas that have already cost time
++
++- **Databricks profile:** always use `--profile enpu` (the `DEFAULT` profile is stale).
++  `databricks api` ignores the bundle profile, so pass `--profile enpu` explicitly.
++- **Volume names vs paths:** config uses dotted names (`workspace.transit_landing.raw`),
++  file paths need slashes. Always convert with `bronze.schema.volume_path()`; never
++  interpolate a dotted name into `/Volumes/...`.
++- **Serverless compute (Spark Connect):** no `rdd`, no `createDataFrame(rdd)`. Use
++  `mapInPandas` inside `foreachBatch`. Use nullable `Int64` in pandas for optional ints,
++  otherwise NaN floats break `LongType`. Job environments need `environment_version: "3"`.
++- **Only `availableNow`/`once` triggers** work on serverless streaming.
++- **`entity_id` is not a key.** It looks like `<snapshot epoch>_<n>` and changes every pull.
++  Vehicles: dedupe on `vehicle_id` + `vehicle_ts` (about 5 duplicate vehicle IDs per
++  snapshot). Trip updates: `trip_id` + `start_date` + `stop_sequence` + `feed_header_ts`.
++- **Checkpoint and table go together.** To rebuild a bronze table, drop the table and
++  delete its checkpoint under `workspace.transit_ops.state/checkpoints/bronze_<source>`.
++- **Smoke files** (`*-smoke.pb`) sit in the landing volume from early testing. They are
++  not collector output (collector files are numeric epoch names) and `scripts/` skips them.
++- **macOS:** no `timeout` command; use `perl -e 'alarm N; exec @ARGV' cmd`.
++- **Environment:** `.env` holds live credentials. Never commit it, print token values, or
++  put secrets in docs. Worker secrets are set with `wrangler secret put`, not
++  `wrangler.toml`.
++
++## Data decisions (see `docs/decisions/0002-storage-and-dedupe-strategy.md`)
++
++- Raw files and bronze keep every pull; never filter in the collector or bronze. The feeds
++  are not recoverable and unchanged predictions are the agency baseline for Phase 7.
++- Reduce in silver: trip updates keep only changes (with first/last seen), alerts keep
++  versions. About 67% of trip-update rows repeat between pulls.
++- Each pull is a snapshot of one instant, not a time window. Collection began
++  2026-10-13 about 21:43 UTC; there is no backfill.
++- Trip updates dominate volume: about 35,000 rows per snapshot, about 50 million rows and
++  1.8 GB raw per day.
++
++## Free-tier limits (see `docs/limits.md`)
++
++- Cloudflare Workers free: 10 ms CPU per cron run (measured 4 to 5 ms, the tightest
++  limit), 5 crons, 100k requests/day, 200k log events/day.
++- Databricks Free Edition: compute quota and storage are unpublished; overrun stops compute
++  for the day. 5 concurrent job tasks, one 2X-Small warehouse. Do not query the warehouse
++  from any public path. Keep ingest at 30 minutes unless measured. Re-check usage with
++  `system.billing.usage` after each phase.
++- Never deploy `prod` casually: it is unpaused and spends compute immediately. The dev
++  schedule is deliberately `PAUSED`.
++
++## Conventions
++
++- Python 3.12, `uv`, ruff (line length 100), mypy strict. Spark and pandas imports happen
++  inside functions so local tests run without them. Pure logic stays testable locally
++  (parsers, `parse_record`, `volume_path`).
++- Bronze column contracts live in `bronze/schema.py`; keep tests in `tests/` against the
++  fixtures in `tests/fixtures/` (expected counts: 522 / 33,772 / 81 rows).
++- Conventional commits. Commits end with the Co-Authored-By line from the session
++  attribution. Push only when asked.
++- Docs: data reports follow `docs/data_reports/_template.md` and the index in its README.
++  Record measured numbers with a date. Mark unmeasured claims as unverified.
++- Dev tables use schema prefix `dev_transit` (`workspace.dev_transit_bronze.*`); prod uses
++  `transit`.
++
++## What to do next
++
++Check the latest `docs/status/` file first. As of 2026-10-13: collector live, bronze
++verified in dev. Pending: 24-hour gap check, prod ingest and compute baseline,
++`ops.job_runs` table, prod bundle `root_path`/permissions, freshness alert, then Phase 3
++(static GTFS and silver).

@@ -1,0 +1,375 @@
+commit a1b68e18504be09ac5f3243013e5cb288df8238c
+Author: Author 2 [571907]
+Date:   2026-05-20 14:23:42 -0700
+
+    docs(claude): drop upstream remote from attribution guidance
+    
+    The codebase has diverged architecturally from upstream SitePing
+    (monorepo → single-script-tag widget pivot, 6+ weeks, 145 upstream
+    commits we can't reasonably integrate). Removed the upstream git
+    remote locally; updated CLAUDE.md attribution section to reflect
+    independent maintenance. LICENSE + NOTICE attribution preserved.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 66e17e6..ed2154a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -39,6 +39,6 @@ Single-package, single-script-tag widget. `src/` → `dist/w.js` via `esbuild.co
+ - PRs target `dev`. Never merge to `main` without explicit user instruction.
+ 
+ ## Attribution
+-- ccm-feedback is a fork of [SitePing](https://github.com/NeosiaNexus/SitePing) by Author 1 [c729a7], MIT licensed.
++- ccm-feedback originated as a fork of [SitePing](https://github.com/NeosiaNexus/SitePing) by Author 1 [c729a7], MIT licensed.
+ - `LICENSE` preserves the original copyright. `NOTICE` documents the attribution.
+-- The `upstream` git remote points at `Author 1 [c729a7]/SitePing` and must not be modified.
++- The codebase has diverged architecturally (monorepo → single-script-tag widget) and is maintained independently. The `upstream` git remote has been removed; no upstream sync path remains.
+
+commit a9ed6339ea24528ee168fd736102adc86038acfb
+Author: Author 2 [571907]
+Date:   2026-05-08 10:38:10 -0700
+
+    docs(claude): align with single-build reality
+    
+    Drop the imagined monorepo description (packages/, Turborepo, Prisma) —
+    the repo is one TypeScript package, esbuild to dist/w.js. Fix Shadow DOM
+    mode (open, not closed). Note localhost auto-disable for cloud mode.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 67d75a0..66e17e6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,37 +1,44 @@
+-# @ccm-feedback/*
++# ccm-feedback
+ 
+ ## Build & Test
+-- `bun install` — install dependencies (bun workspaces)
+-- `bun run build` — build all packages via Turborepo + tsup (cached)
+-- `bun run check` — TypeScript type-checking via Turborepo (cached)
+-- `bun run clean` — clean all dist/ directories
+-- `bun run test` — run tests in watch mode
+-- `bun run test:run` — run tests once
++- `bun install` — install dependencies
++- `bun run build` — esbuild → `dist/w.js` (also copied to `public/w.js` by config)
++- `bun run dev` — esbuild watch
++- `bun run serve` — build + serve `public/` on `:5173`
++- `bun run check` — `tsc --noEmit`
+ - `bun run lint` — biome check
+ - `bun run lint:fix` — biome auto-fix
+ 
++There is currently no test suite. Verification = `bun run check` + `bun run lint` + manual browser smoke test on the demo page.
++
+ ## Architecture
+-- **Monorepo** with bun workspaces — 6 packages in `packages/`:
+-  - `@ccm-feedback/core` — shared types, schema, store errors + helpers (internal, not published)
+-  - `@ccm-feedback/widget` — browser feedback widget (Shadow DOM, closed mode). Accepts `store` option for client-side mode (no server needed)
+-  - `@ccm-feedback/adapter-prisma` — server-side Prisma request handlers
+-  - `@ccm-feedback/adapter-memory` — in-memory adapter (testing, demos, serverless)
+-  - `@ccm-feedback/adapter-localstorage` — client-side localStorage adapter (demos, prototyping)
+-  - `@ccm-feedback/cli` — CLI tool for project setup (`ccm-feedback init/sync/status/doctor`)
+-- Widget uses Shadow DOM (mode: closed), overlay lives outside Shadow DOM
+-- DOM anchoring: @medv/finder CSS selector + XPath fallback + text snippet fallback
+-- Annotations stored as % relative to anchor element bounding box
+-- Core is an Internal Package (exports raw TS, no build step), bundled into consumers via `noExternal: ["@ccm-feedback/core"]` in tsup
+-- Turborepo handles build orchestration, dependency ordering (`^build`), and local caching
+-- Prisma schema lives at `prisma/schema.prisma` (repo root). Models: `FeedbackItem` + `FeedbackAnnotation`. Source of truth is `packages/core/src/schema.ts` (`CCM_FEEDBACK_MODELS`).
+-- Demo app (`apps/demo`) uses `resolveStore()` in `src/lib/store.ts` — picks `PrismaStore` when `DATABASE_URL` is set, falls back to the memory store otherwise.
++Single-package, single-script-tag widget. `src/` → `dist/w.js` via `esbuild.config.mjs`. The built file is hosted (Netlify) and consumed via `<script src="…/w.js" data-project="…">`.
++
++- **Entry:** `src/index.ts` reads `data-*` attrs from its own `<script>` tag, then mounts.
++- **Shadow DOM:** widget UI lives in an open Shadow DOM (so host pages and test harnesses can introspect it; CSS isolation comes from the shadow root, not the closed mode). Markers/overlay live outside the shadow root so they hit-test against page elements.
++- **Stores:** common contract `AnnotationStore` in `src/store.ts` with two impls:
++  - `Store` (localStorage) — default, no infra. Key: `ccm-feedback:<projectName>`.
++  - `CloudStore` (`src/cloud-store.ts`) — Supabase PostgREST + Realtime. Activated when both `data-supabase-url` and `data-supabase-key` are set on the script tag (or passed to `init()`). Falls back to localStorage when either is empty. Auto-disabled on localhost / `*.local` so dev never writes to the production demo DB.
++- **DOM anchoring** (`src/dom/`): four-strategy resolver — `@medv/finder` CSS selector, XPath, text snippet w/ prefix/suffix + neighbor text, structural fingerprint (tag chain). Position stored as % of anchor element bounding box.
++- **Annotation kinds:** `target` (element anchor), `pin` (viewport coord), `area` (viewport rect). Schema in `src/types.ts`.
++- **i18n:** English (default) + French in `src/i18n.ts`.
++
++## Supabase (optional cloud mode)
++- Single table `ccm_widget_annotations`. Schema in `supabase/migrations/0001_init.sql`. Subsequent migrations: `0002_status_pin_area.sql`, `0003_realtime.sql`.
++- Widget speaks raw PostgREST + Realtime over `fetch` and native `WebSocket` — no `@supabase/supabase-js` dependency.
++- Self-hosters: create a Supabase project, run all migrations in order, paste the project URL + anon key into the script tag's `data-supabase-url` / `data-supabase-key`. Service role key is **never** used by the widget.
++- Local dev `.env` is for the maintainer's demo project only. `.env.example` documents the shape. The widget runtime never reads env vars.
+ 
+ ## Code Style
+-- TypeScript strict mode with exactOptionalPropertyTypes
++- TypeScript strict mode with `exactOptionalPropertyTypes`
+ - Conventional Commits: `type(scope): description`
+-- i18n: English (default) and French locales
++- Biome for formatting + linting
++
++## Branch flow
++- Work happens on `dev` or worktree branches off `dev`.
++- PRs target `dev`. Never merge to `main` without explicit user instruction.
+ 
+ ## Attribution
+-- CCM Feedback is a fork of [SitePing](https://github.com/NeosiaNexus/SitePing) by Author 1 [c729a7], MIT licensed.
+-- `LICENSE` preserves the original copyright. `NOTICE` documents the attribution. The README footer and the demo's landing footer both link to the upstream repo.
++- ccm-feedback is a fork of [SitePing](https://github.com/NeosiaNexus/SitePing) by Author 1 [c729a7], MIT licensed.
++- `LICENSE` preserves the original copyright. `NOTICE` documents the attribution.
+ - The `upstream` git remote points at `Author 1 [c729a7]/SitePing` and must not be modified.
+
+commit 3b902b579db605bfadcbfa91438047b2cf77a49b
+Author: Author 2 [571907]
+Date:   2026-04-20 10:40:36 -0700
+
+    chore(repo): add NOTICE, local-dev docs, netlify.toml + refresh root docs for ccm-feedback [CCM-277]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b2334a7..67d75a0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,4 +1,4 @@
+-# @siteping/*
++# @ccm-feedback/*
+ 
+ ## Build & Test
+ - `bun install` — install dependencies (bun workspaces)
+@@ -12,19 +12,26 @@
+ 
+ ## Architecture
+ - **Monorepo** with bun workspaces — 6 packages in `packages/`:
+-  - `@siteping/core` — shared types, schema, store errors + helpers (internal, not published)
+-  - `@siteping/widget` — browser feedback widget (Shadow DOM, closed mode). Accepts `store` option for client-side mode (no server needed)
+-  - `@siteping/adapter-prisma` — server-side Prisma request handlers
+-  - `@siteping/adapter-memory` — in-memory adapter (testing, demos, serverless)
+-  - `@siteping/adapter-localstorage` — client-side localStorage adapter (demos, prototyping)
+-  - `@siteping/cli` — CLI tool for project setup (`siteping init/sync/status/doctor`)
++  - `@ccm-feedback/core` — shared types, schema, store errors + helpers (internal, not published)
++  - `@ccm-feedback/widget` — browser feedback widget (Shadow DOM, closed mode). Accepts `store` option for client-side mode (no server needed)
++  - `@ccm-feedback/adapter-prisma` — server-side Prisma request handlers
++  - `@ccm-feedback/adapter-memory` — in-memory adapter (testing, demos, serverless)
++  - `@ccm-feedback/adapter-localstorage` — client-side localStorage adapter (demos, prototyping)
++  - `@ccm-feedback/cli` — CLI tool for project setup (`ccm-feedback init/sync/status/doctor`)
+ - Widget uses Shadow DOM (mode: closed), overlay lives outside Shadow DOM
+ - DOM anchoring: @medv/finder CSS selector + XPath fallback + text snippet fallback
+ - Annotations stored as % relative to anchor element bounding box
+-- Core is an Internal Package (exports raw TS, no build step), bundled into consumers via `noExternal: ["@siteping/core"]` in tsup
++- Core is an Internal Package (exports raw TS, no build step), bundled into consumers via `noExternal: ["@ccm-feedback/core"]` in tsup
+ - Turborepo handles build orchestration, dependency ordering (`^build`), and local caching
++- Prisma schema lives at `prisma/schema.prisma` (repo root). Models: `FeedbackItem` + `FeedbackAnnotation`. Source of truth is `packages/core/src/schema.ts` (`CCM_FEEDBACK_MODELS`).
++- Demo app (`apps/demo`) uses `resolveStore()` in `src/lib/store.ts` — picks `PrismaStore` when `DATABASE_URL` is set, falls back to the memory store otherwise.
+ 
+ ## Code Style
+ - TypeScript strict mode with exactOptionalPropertyTypes
+ - Conventional Commits: `type(scope): description`
+-- i18n: English (default) and French locales — target audience is French freelance clients
++- i18n: English (default) and French locales
++
++## Attribution
++- CCM Feedback is a fork of [SitePing](https://github.com/NeosiaNexus/SitePing) by Author 1 [c729a7], MIT licensed.
++- `LICENSE` preserves the original copyright. `NOTICE` documents the attribution. The README footer and the demo's landing footer both link to the upstream repo.
++- The `upstream` git remote points at `Author 1 [c729a7]/SitePing` and must not be modified.
+
+commit 1be36619c7c0b80d23cb4533fb2ca96beafa7bcf
+Author: Author 1 [c729a7]
+Date:   2026-04-04 18:20:35 +0200
+
+    docs: sync all documentation and CI with adapter-memory/localstorage packages
+    
+    - README: update monorepo package list, E2E test count 17→29
+    - SECURITY: add adapter-memory and adapter-localstorage to scope
+    - CHANGELOG: add core link
+    - CONTRIBUTING: fix version bump table for pre-1.0, update i18n note
+    - CLAUDE.md: update i18n description
+    - CLI README: complete Related Packages table
+    - release-please: register adapter-memory and adapter-localstorage
+    - release.yml: add outputs, artifacts, and publish jobs for new adapters
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 164510b..b2334a7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -27,4 +27,4 @@
+ ## Code Style
+ - TypeScript strict mode with exactOptionalPropertyTypes
+ - Conventional Commits: `type(scope): description`
+-- French UI labels in widget (target audience: French freelance clients)
++- i18n: English (default) and French locales — target audience is French freelance clients
+
+commit bcdbd46cfe7f504f659335176e9454b66f3a4547
+Author: Author 1 [c729a7]
+Date:   2026-04-04 18:09:01 +0200
+
+    docs: update all documentation for adapter pattern and new packages
+    
+    README.md:
+    - Packages table: +adapter-memory, +adapter-localstorage
+    - Architecture diagram: dual-mode (HTTP vs client-side store)
+    - Configuration: document store option alongside endpoint
+    - Test count: 238 → 780+
+    - Roadmap: check off store mode, adapters, conformance suite
+    
+    CONTRIBUTING.md:
+    - Architecture table: 4 → 6 packages
+    - New section "Creating a New Adapter" with step-by-step guide,
+      conformance test suite usage, error re-export pattern
+    
+    CHANGELOG.md:
+    - Add links to adapter-memory and adapter-localstorage changelogs
+    
+    core/README.md:
+    - New "Adapter Pattern" section: error classes, type guards, helpers
+    - New "Testing" section: testSitepingStore() conformance suite
+    
+    widget/README.md:
+    - New "Client-side mode" section with LocalStorageStore example
+    - Config table: add store option, make endpoint conditional
+    - Related Packages: +adapter-memory, +adapter-localstorage
+    
+    adapter-prisma/README.md:
+    - Related Packages: +adapter-memory, +adapter-localstorage
+    
+    CLAUDE.md:
+    - Architecture: 6 packages, store mode, core description updated
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3784ebe..164510b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -11,10 +11,12 @@
+ - `bun run lint:fix` — biome auto-fix
+ 
+ ## Architecture
+-- **Monorepo** with bun workspaces — 4 packages in `packages/`:
+-  - `@siteping/core` — shared types + schema definitions (internal, not published)
+-  - `@siteping/widget` — browser feedback widget (Shadow DOM, closed mode)
++- **Monorepo** with bun workspaces — 6 packages in `packages/`:
++  - `@siteping/core` — shared types, schema, store errors + helpers (internal, not published)
++  - `@siteping/widget` — browser feedback widget (Shadow DOM, closed mode). Accepts `store` option for client-side mode (no server needed)
+   - `@siteping/adapter-prisma` — server-side Prisma request handlers
++  - `@siteping/adapter-memory` — in-memory adapter (testing, demos, serverless)
++  - `@siteping/adapter-localstorage` — client-side localStorage adapter (demos, prototyping)
+   - `@siteping/cli` — CLI tool for project setup (`siteping init/sync/status/doctor`)
+ - Widget uses Shadow DOM (mode: closed), overlay lives outside Shadow DOM
+ - DOM anchoring: @medv/finder CSS selector + XPath fallback + text snippet fallback
+
+commit e6b19a9675ca67eb5fc3888b45718c7e71a34b93
+Author: Author 1 [c729a7]
+Date:   2026-04-03 03:45:02 +0200
+
+    refactor(main): migrate to @siteping/* monorepo with Turborepo
+    
+    BREAKING CHANGE: package renamed from @neosianexus/siteping to @siteping/*
+    
+    - Split into 4 packages: @siteping/core (internal), @siteping/widget,
+      @siteping/adapter-prisma, @siteping/cli
+    - Bun workspaces + Turborepo for build orchestration and caching
+    - Core is an Internal Package (raw TS exports, no build step)
+    - Release-please configured for multi-package independent versioning
+    - CI updated: build before test, per-package publish jobs
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 60b41da..3784ebe 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,17 +1,26 @@
+-# @neosianexus/siteping
++# @siteping/*
+ 
+ ## Build & Test
+-- `bun install` — install dependencies
+-- `bun run build` — build all targets (widget, adapter, cli) via tsup
+-- `bun run check` — TypeScript type-checking
++- `bun install` — install dependencies (bun workspaces)
++- `bun run build` — build all packages via Turborepo + tsup (cached)
++- `bun run check` — TypeScript type-checking via Turborepo (cached)
++- `bun run clean` — clean all dist/ directories
+ - `bun run test` — run tests in watch mode
+ - `bun run test:run` — run tests once
++- `bun run lint` — biome check
++- `bun run lint:fix` — biome auto-fix
+ 
+ ## Architecture
+-- Three separate builds: widget (browser), adapter-prisma (node), cli (node)
++- **Monorepo** with bun workspaces — 4 packages in `packages/`:
++  - `@siteping/core` — shared types + schema definitions (internal, not published)
++  - `@siteping/widget` — browser feedback widget (Shadow DOM, closed mode)
++  - `@siteping/adapter-prisma` — server-side Prisma request handlers
++  - `@siteping/cli` — CLI tool for project setup (`siteping init/sync/status/doctor`)
+ - Widget uses Shadow DOM (mode: closed), overlay lives outside Shadow DOM
+ - DOM anchoring: @medv/finder CSS selector + XPath fallback + text snippet fallback
+ - Annotations stored as % relative to anchor element bounding box
++- Core is an Internal Package (exports raw TS, no build step), bundled into consumers via `noExternal: ["@siteping/core"]` in tsup
++- Turborepo handles build orchestration, dependency ordering (`^build`), and local caching
+ 
+ ## Code Style
+ - TypeScript strict mode with exactOptionalPropertyTypes
+
+commit c07e7c42ce8362a3ee9acd57ad94d9e4be1dd8f3
+Author: Author 1 [c729a7]
+Date:   2026-04-02 18:30:55 +0200
+
+    feat(init): initial release of @neosianexus/siteping v0.1.0
+    
+    Feedback widget for client review during development.
+    Clients draw rectangles on the site, attach a category + message,
+    and feedbacks are persisted via Prisma.
+    
+    Widget (browser):
+    - Shadow DOM isolation (closed mode)
+    - Radial FAB menu (chat, annotate, toggle annotations)
+    - Rectangle annotation with DOM-anchored persistence
+    - Multi-selector anchoring (@medv/finder CSS + XPath + text snippet)
+    - Percentage-relative rects (resilient to layout changes)
+    - Feedback panel with search, type filters, resolve/unresolve
+    - Numbered markers with tooltips
+    - Identity form (name + email, localStorage)
+    - Retry with exponential backoff + localStorage queue
+    - Full event system (onOpen, onClose, onFeedbackSent, etc.)
+    - Spring animations (CSS linear() timing)
+    
+    Adapter (server):
+    - createSitepingHandler({ prisma }) → GET/POST/PATCH
+    - Zod validation with safe error formatting
+    - Client-side dedup via unique clientId
+    - Sanitize on output, not input
+    
+    CLI:
+    - npx @neosianexus/siteping init
+    - Prisma schema injection via prisma-ast (idempotent)
+    - Next.js App Router route generation
+    
+    Build:
+    - tsup 3-target build (browser ESM+CJS, node ESM+CJS, CLI ESM)
+    - TypeScript strict + exactOptionalPropertyTypes
+    - Widget bundle isolated from server deps
+    
+    Tests:
+    - 65 unit tests (Vitest)
+    - 17 E2E tests (Playwright + Chromium)
+    - Full flow tested: draw → popup → submit → marker → API persist
+    
+    CI:
+    - GitHub Actions: lint + check + test + build
+    - Release workflow: auto-publish on tag v*
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..60b41da
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,19 @@
++# @neosianexus/siteping
++
++## Build & Test
++- `bun install` — install dependencies
++- `bun run build` — build all targets (widget, adapter, cli) via tsup
++- `bun run check` — TypeScript type-checking
++- `bun run test` — run tests in watch mode
++- `bun run test:run` — run tests once
++
++## Architecture
++- Three separate builds: widget (browser), adapter-prisma (node), cli (node)
++- Widget uses Shadow DOM (mode: closed), overlay lives outside Shadow DOM
++- DOM anchoring: @medv/finder CSS selector + XPath fallback + text snippet fallback
++- Annotations stored as % relative to anchor element bounding box
++
++## Code Style
++- TypeScript strict mode with exactOptionalPropertyTypes
++- Conventional Commits: `type(scope): description`
++- French UI labels in widget (target audience: French freelance clients)

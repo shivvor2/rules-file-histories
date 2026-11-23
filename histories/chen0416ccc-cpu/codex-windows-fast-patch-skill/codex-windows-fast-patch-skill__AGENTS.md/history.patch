@@ -1,0 +1,167 @@
+commit 8746336fa4a5232ba1598735aa3d975f704e4584
+Author: Author 2 [87ed37]
+Date:   2026-09-26 21:33:37 +0800
+
+    docs: 说明重装范围和当前对话续修流程
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8c0eaf5..552f742 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -16,7 +16,8 @@
+ ## Safety Boundaries
+ 
+ - Never commit secrets, `auth.json`, API keys, OAuth tokens, private keys, browser profiles, local credential stores, or generated auth files.
+-- Repairs that stop, uninstall, reinstall, repackage, or relaunch Codex Desktop must be run from an external executor such as Windows PowerShell or the VS Code Codex extension, not from the Codex Desktop session being repaired.
++- A Codex Desktop conversation may initiate and coordinate its own repair. Deployment that closes or updates Desktop must run in an independent installer verified to survive Desktop shutdown, not in its process tree; merely using a hidden `Start-Process` is insufficient. VS Code or external PowerShell remain alternatives, not requirements for initiating a repair.
++- Before an installation interruption, explain the expected app closure, back up state, and save a handoff with installer status and remaining checks. Tell the user to reopen Codex and continue the original conversation. On resume, inspect the existing installer and result before starting anything; do not repeat a completed installation or describe a failed/missing installation as normal waiting.
+ - The Desktop state target is `$env:USERPROFILE\.codex`. An isolated CLI home such as `$env:USERPROFILE\.codex-cli` is not Desktop state.
+ - Do not set a global `CODEX_HOME`, and do not copy or migrate Desktop state into an isolated CLI home unless a user explicitly requests a separate migration plan.
+ 
+
+commit 28e593bffee78da2a6eb1a5d00a354e4f65ee5cd
+Author: Author 2 [87ed37]
+Date:   2026-09-03 16:19:02 +0800
+
+    fix: stop repacking packages that fail Electron's ASAR integrity check
+    
+    Installing a patched 26.901.1978.0 package produced a Codex Desktop that exited
+    immediately with
+    
+      FATAL:asar_util.cc(143) Integrity check failed for asar archive
+      (5d404e81d10a12c1c8dfc34702caba191df7dc62ae28308f9700e5d5702e3269 vs
+       c0237b78aa7006a895d03f026248315e50b0a971012c09a905c8ee32679bf616)
+    
+    All three MSIX patchers carried their own copy of an integrity updater that
+    looked for the table in a hard-coded `app\Codex.exe` and silently skipped the
+    update when it was not there. 26.9xx renamed the Electron launcher to
+    ChatGPT.exe and kept Codex.exe as a CLI shim that has no integrity table, so
+    every repack after that rename logged
+    
+      Codex.exe ASAR integrity JSON not present; skipping executable integrity update
+    
+    and shipped a launcher still pinned to the pre-patch app.asar hash.
+    `--disable-features=AsarIntegrityCheck` does not help, because the check runs
+    before command-line features are read.
+    
+    scripts/lib/asar-integrity.ps1 replaces the three copies:
+    
+      - Identify the host by content, not by name. Every *.exe directly under the
+        app root is scanned for {file,alg,value} records. resources\ is skipped on
+        purpose: resources\codex.exe is ~300 MB and never hosts the table.
+      - Fail hard when an executable references app.asar but exposes no parsable
+        record. The old silent skip is what shipped the broken package, so an
+        unrecognized future format now stops the repack instead of producing one
+        that cannot start.
+      - Write back at the regex capture-group offset, then assert by re-reading the
+        file. Hex values are replaced in place at equal length, so no PE offset
+        moves.
+      - Update every archive in the table, not only app.asar.
+    
+    Two launcher-name assumptions elsewhere are fixed the same way: the fast-mode
+    patcher's Test-CodexAppPath and the remote-control patcher's preflight now
+    accept either ChatGPT.exe or Codex.exe, so a renamed launcher no longer makes a
+    valid package undiscoverable.
+    
+    scripts/lib/appx-launch.ps1 shares Start-InstalledAppxPackage, which the
+    dynamic-tools patcher lacked: its -Launch started app\Codex.exe directly, which
+    on 26.9xx runs the CLI shim and reports success with no window on screen.
+    Launching through the AppUserModelId is the only reliable path.
+    
+    scripts/test-asar-integrity.ps1 pins the regression with 15 synthetic fixtures:
+    header hashing over the JSON segment only, content-based host detection with a
+    decoy Codex.exe present, the hard-fail path, tamper detection and repair, byte
+    length stability, read-only launchers, idempotency, multi-archive tables, and an
+    optional read-only check of the installed package.
+    
+    Verified end to end on Windows 11 against Desktop 26.901.1978.0. The repack now
+    logs
+    
+      ASAR integrity host: ChatGPT.exe entries=1 [resources\app.asar=SHA256]
+      updated asar integrity in ChatGPT.exe: resources\app.asar 5d404e81... -> c0237b78...
+      asar integrity verification ok: ChatGPT.exe entries=1
+    
+    and Desktop starts and stays up: eight ChatGPT processes from the patched
+    Developer-signed package with a visible window, plus the codex app-server child.
+    Fast Mode wire capture reports service_tier=priority, and
+    install-computer-use-local.ps1 verification passes.
+    
+    Acceptance for a repack is now documented as "Desktop actually starts". Patch
+    marker counts, service_tier captures and -StrictVerifyOnly all passed on the
+    package that died at startup.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ef96c33..8c0eaf5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -23,13 +23,20 @@
+ ## Verification
+ 
+ - For documentation-only changes, run `git diff --check`.
+-- For PowerShell script changes, parse the edited scripts with:
++- For PowerShell script changes, parse the edited scripts with (recursive, so `scripts\lib` is covered):
+ 
+ ```powershell
+-Get-ChildItem -LiteralPath scripts -Filter *.ps1 | ForEach-Object {
++Get-ChildItem -LiteralPath scripts -Filter *.ps1 -Recurse | ForEach-Object {
+   $null = [scriptblock]::Create((Get-Content -Raw -LiteralPath $_.FullName))
+ }
+ ```
+ 
+ - For CommonJS script changes, run `node --check` on each edited `.cjs` file.
++- After touching `scripts\lib\asar-integrity.ps1` or any `Update-ElectronAsarIntegrity` call site, run the regression suite; a wrong integrity hash produces a package that installs and then dies at startup:
++
++```powershell
++powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test-asar-integrity.ps1 -TemporaryRoot D:\tmp\asar-test -CheckInstalledPackage
++```
++
++- After touching package selection, run `scripts\test-staged-package-selection.ps1 -TemporaryRoot <dir>`.
+ - Report exactly which checks were run and whether they passed.
+
+commit db9492dfb76f3ec867ed5a21cafef390b5e51407
+Author: Author 1 [869509]
+Date:   2026-07-06 04:05:04 +0800
+
+    Harden Windows Codex repair workflow
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..ef96c33
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,35 @@
++# Repository Instructions
++
++## Scope
++
++- These instructions apply to the entire repository.
++- This project is Windows-specific. Do not run the MSIX/ASAR repair flows on macOS or Linux.
++- Treat `README.md`, `README.en.md`, and `SKILL.md` as the source of truth for user-facing setup, usage, and agent workflow guidance.
++
++## Before Editing
++
++- Inspect the current branch, working tree, and remote before making changes.
++- Preserve user changes. Do not discard, overwrite, or reset uncommitted work unless the user explicitly asks for it.
++- Prefer a dedicated `codex/` branch for non-trivial work.
++- Keep changes small and focused. If changing Chinese user-facing guidance in `README.md`, update the matching English guidance in `README.en.md` when practical.
++
++## Safety Boundaries
++
++- Never commit secrets, `auth.json`, API keys, OAuth tokens, private keys, browser profiles, local credential stores, or generated auth files.
++- Repairs that stop, uninstall, reinstall, repackage, or relaunch Codex Desktop must be run from an external executor such as Windows PowerShell or the VS Code Codex extension, not from the Codex Desktop session being repaired.
++- The Desktop state target is `$env:USERPROFILE\.codex`. An isolated CLI home such as `$env:USERPROFILE\.codex-cli` is not Desktop state.
++- Do not set a global `CODEX_HOME`, and do not copy or migrate Desktop state into an isolated CLI home unless a user explicitly requests a separate migration plan.
++
++## Verification
++
++- For documentation-only changes, run `git diff --check`.
++- For PowerShell script changes, parse the edited scripts with:
++
++```powershell
++Get-ChildItem -LiteralPath scripts -Filter *.ps1 | ForEach-Object {
++  $null = [scriptblock]::Create((Get-Content -Raw -LiteralPath $_.FullName))
++}
++```
++
++- For CommonJS script changes, run `node --check` on each edited `.cjs` file.
++- Report exactly which checks were run and whether they passed.

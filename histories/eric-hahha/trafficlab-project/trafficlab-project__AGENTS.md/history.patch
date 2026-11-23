@@ -1,0 +1,2737 @@
+commit abd04a280868029c669140bbd025159ffe9a603b
+Author: Author 1 [667fd1]
+Date:   2026-09-08 13:14:34 +0800
+
+    feat(keypoints): default --localizer wheel_pair to CAD wheel-hub-height template
+    
+    build_car_template() pins the wheel keypoints to h=0, but PifPaf Apollo-24
+    *_wheel_center lands on the hub (~0.34 m). localize_wheel_pair projects those
+    points at their template height, so the h=0 assumption pushes the fitted
+    position ~1-1.5 m forward at grazing camera angles (Hsinchu1: +1.47 m vs the
+    seg tight-box footprint centre; +0.07 m with the CAD template).
+    
+    - commit cad_models/nissan_juke_nismo/keypoint_template_nissan_juke_nismo.json
+      (.gitignore negation keeps CAD meshes local, tracks the derived templates)
+    - run_keypoints_openpifpaf.py: --localizer wheel_pair fills an unset
+      --cad-template with it; --cad-template "" opts back out to build_car_template
+    - seg_wheelpair_tool.py follows the child default (no --cad-template passed)
+    - AGENTS.md + wheel-pair localizer doc updated
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3d2dda7..6512197 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -147,11 +147,11 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_keypoints_openpifpaf.py \
+ | Flag | 預設值 | 說明 |
+ |------|---------|-------|
+ | `--checkpoint` | `models/shufflenetv2k16-apollo-24.pkl`（不存在時退回名稱 `shufflenetv2k16-apollo-24`，由 openpifpaf 從 torch.hub 下載到 `~/.cache/torch`） | PifPaf model |
+-| `--cad-template` | *(無)* | 指向 `scripts/build_cad_keypoint_template.py` 產出的車型專屬 24 點模板 JSON（如 `cad_models/nissan_juke_nismo/keypoint_template_nissan_juke_nismo.json`）；設定時直接套用這個模板，取代 `build_car_template(dims)`，`prior_dimensions.json` 會被忽略。載入時會檢查模板的 `kp_names` 是否跟目前的 `KP_NAMES` 順序一致，不一致就報錯要求重新產生 — 完整流程見 `docs/cad-keypoint-template-pipeline.md` |
++| `--cad-template` | `--localizer wheel_pair` 時預設為已入庫的 `cad_models/nissan_juke_nismo/keypoint_template_nissan_juke_nismo.json`（帶真實輪轂高度）；其他 localizer 為 *(無)* | 指向 `scripts/build_cad_keypoint_template.py` 產出的車型專屬 24 點模板 JSON；設定時直接套用這個模板，取代 `build_car_template(dims)`，`prior_dimensions.json` 會被忽略。載入時會檢查模板的 `kp_names` 是否跟目前的 `KP_NAMES` 順序一致，不一致就報錯要求重新產生 — 完整流程見 `docs/cad-keypoint-template-pipeline.md`。要在 wheel_pair 下改回 `build_car_template`，明確傳 `--cad-template ""` |
+ | `--kp-conf` | `0.2` | 關鍵點信心度閾值 |
+ | `--frames` | `-1`（全部） | 限制幀數以便快速測試 |
+ | `--start-frame` | `0` | 開始處理的第一幀；在此之前的幀會被讀取後丟棄，而不是用 seek |
+-| `--localizer` | `procrustes` | `procrustes`（closed-form 擬合，一般情況）、`reprojection`（非線性最小平方，對 PifPaf 像素位置擬合），或 `wheel_pair`（只用同側前後輪關鍵點，適合僅輪胎清楚可見時 — 詳見 `docs/keypoints-openpifpaf-wheel-pair-localizer.md`） |
++| `--localizer` | `procrustes` | `procrustes`（closed-form 擬合，一般情況）、`reprojection`（非線性最小平方，對 PifPaf 像素位置擬合），或 `wheel_pair`（只用同側前後輪關鍵點，適合僅輪胎清楚可見時；會把 `--cad-template` 預設為 nissan_juke_nismo 模板 —— 見上 — 詳見 `docs/keypoints-openpifpaf-wheel-pair-localizer.md`） |
+ | `--out` | 自動 | 覆寫輸出路徑 |
+ 
+ `--method geometric` 選項：
+@@ -383,7 +383,7 @@ python scripts/seg_wheelpair_tool.py
+ **分頁 2 的「執行 wheel pair 修正」實際做三件事**：
+ 
+ 1. 用 `trafficlab/trajectory/seg_mask_adapter.py` 把 seg replay 自己的 `mask_contour` 轉成 `record_car_masks.py` 的檔案格式，寫到 `output/car_masks/<code>/seg-mask_<stem>.from-replay.json.gz`
+-2. 跑 `run_keypoints_openpifpaf.py --method segmentation --seg-masks-json <上面那份> --localizer wheel_pair`，輸出到 `output/wheel_pair/<code>/<stem>.from-seg-masks.json.gz` —— **因此 segmentation 模型整條流程只跑一次**（在步驟 1 的 seg 推論裡），log 會出現 `car-segmenter not loaded` 佐證。檔名帶 `.from-seg-masks` 是為了不覆蓋手動跑 `run_keypoints_openpifpaf.py` 產生在同一個資料夾的 `<stem>.json.gz`
++2. 跑 `run_keypoints_openpifpaf.py --method segmentation --seg-masks-json <上面那份> --localizer wheel_pair`（不傳 `--cad-template`，沿用 wheel_pair 的預設 nissan_juke_nismo 模板），輸出到 `output/wheel_pair/<code>/<stem>.from-seg-masks.json.gz` —— **因此 segmentation 模型整條流程只跑一次**（在步驟 1 的 seg 推論裡），log 會出現 `car-segmenter not loaded` 佐證。檔名帶 `.from-seg-masks` 是為了不覆蓋手動跑 `run_keypoints_openpifpaf.py` 產生在同一個資料夾的 `<stem>.json.gz`
+ 3. 呼叫 `correct_replay()`，輸出 `<stem>.wheelpair_corrected.json.gz`（放在 target replay 旁邊，不覆蓋原檔）
+ 
+ 工具全程不覆蓋任何既有檔案，唯一的例外是各 replay 旁邊的 `<stem>.trajectories.png` 軌跡圖（沿用 `trajectory_tools.py` 的預設輸出路徑，重跑會更新）。
+
+commit 54180feda121e6d93a03c66474e276d9613c34b8
+Author: Author 1 [667fd1]
+Date:   2026-09-08 12:16:39 +0800
+
+    feat(gui): seg yolobox + wheel pair correction tool; PifPaf checkpoint from models/
+    
+    Squash of feat/seg-yolobox-wheelpair-gui.
+    
+    - Standalone three-tab GUI (scripts/seg_wheelpair_tool.py): pick a
+      location, run seg tight-box inference, review the trajectory plot and
+      launch the wheel_pair correction, then compare before/after. Video /
+      config / G_projection are resolved from the location alone.
+    - The correction reuses the seg replay's own mask_contour polygons as the
+      car-segmenter source for the OpenPifPaf pass
+      (trafficlab/trajectory/seg_mask_adapter.py, CLI:
+      scripts/replay_to_seg_masks.py), so YOLO11-seg runs once for the whole
+      workflow. Shared tracker ids let the correction use an identity
+      track_id_map, with a guard for the tracked_id >= 500 collision against
+      run_keypoints_openpifpaf.py's leftover-fragment synthetic ids.
+    - run_keypoints_openpifpaf.py's --checkpoint default now resolves to
+      models/shufflenetv2k16-apollo-24.pkl when present, falling back to the
+      bare name (torch.hub download into ~/.cache/torch). .gitignore gains
+      models/*.pkl.
+    
+    AGENTS.md sections 11 and 12 document the GUI and the mask-recording CLI.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f158fdc..3d2dda7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -146,7 +146,7 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_keypoints_openpifpaf.py \
+ 
+ | Flag | 預設值 | 說明 |
+ |------|---------|-------|
+-| `--checkpoint` | `shufflenetv2k16-apollo-24` | PifPaf model |
++| `--checkpoint` | `models/shufflenetv2k16-apollo-24.pkl`（不存在時退回名稱 `shufflenetv2k16-apollo-24`，由 openpifpaf 從 torch.hub 下載到 `~/.cache/torch`） | PifPaf model |
+ | `--cad-template` | *(無)* | 指向 `scripts/build_cad_keypoint_template.py` 產出的車型專屬 24 點模板 JSON（如 `cad_models/nissan_juke_nismo/keypoint_template_nissan_juke_nismo.json`）；設定時直接套用這個模板，取代 `build_car_template(dims)`，`prior_dimensions.json` 會被忽略。載入時會檢查模板的 `kp_names` 是否跟目前的 `KP_NAMES` 順序一致，不一致就報錯要求重新產生 — 完整流程見 `docs/cad-keypoint-template-pipeline.md` |
+ | `--kp-conf` | `0.2` | 關鍵點信心度閾值 |
+ | `--frames` | `-1`（全部） | 限制幀數以便快速測試 |
+@@ -360,6 +360,55 @@ python scripts/cctv_frame_picker_tool.py
+ 
+ 核心程式碼：`trafficlab/gui/tools/cctv_frame_picker_tool.py`（GUI 本體，共用 `trafficlab/visualization/video_player.py` 的 `VideoPlayer` 與 `undistort_stage.py` 的 `ImageViewer`）；跳幀時沿用 `reference_point_calibration_tool.py` 的 seek-with-sequential-fallback 邏輯，因為部分 AV1 編碼的素材直接 seek 會靜默失敗。
+ 
++### 11. seg yolobox + wheel pair 修正工具
++
++獨立的 GUI 工具，把「seg tight-box 定位」到「wheel_pair 修正」串成一條三分頁的流程。使用者唯一要選的是 location，其餘（影片、config、G_projection）都自動解析。
++
++```bash
++source /opt/anaconda3/bin/activate trafficlab
++python scripts/seg_wheelpair_tool.py
++```
++
++| 分頁 | 內容 |
++|------|------|
++| `1. 推論` | 選 location（只列出同時有 `footage/*.mp4` 與 `G_projection_*.json` 的），按「執行 seg yolobox 推論」跑 `InferencePipeline`，完成後自動跳到分頁 2 |
++| `2. seg yolobox 結果` | 顯示 seg replay 的軌跡圖，下方「執行 wheel pair 修正」按鈕，完成後自動跳到分頁 3 |
++| `3. 修正前後對照` | 左右並排顯示修正前／後的軌跡圖，下方是逐 track 的修正報告 |
++
++| Flag | 說明 |
++|------|------|
++| `--location-code` | 開啟時預先選取的 location（預設：第一個可用的） |
++| `--config-name` | seg 推論要用的 config key（預設 `yolo_seg_tight_box_cpu`；不用 `seg_default` 是因為它綁 `device: mps`） |
++
++**分頁 2 的「執行 wheel pair 修正」實際做三件事**：
++
++1. 用 `trafficlab/trajectory/seg_mask_adapter.py` 把 seg replay 自己的 `mask_contour` 轉成 `record_car_masks.py` 的檔案格式，寫到 `output/car_masks/<code>/seg-mask_<stem>.from-replay.json.gz`
++2. 跑 `run_keypoints_openpifpaf.py --method segmentation --seg-masks-json <上面那份> --localizer wheel_pair`，輸出到 `output/wheel_pair/<code>/<stem>.from-seg-masks.json.gz` —— **因此 segmentation 模型整條流程只跑一次**（在步驟 1 的 seg 推論裡），log 會出現 `car-segmenter not loaded` 佐證。檔名帶 `.from-seg-masks` 是為了不覆蓋手動跑 `run_keypoints_openpifpaf.py` 產生在同一個資料夾的 `<stem>.json.gz`
++3. 呼叫 `correct_replay()`，輸出 `<stem>.wheelpair_corrected.json.gz`（放在 target replay 旁邊，不覆蓋原檔）
++
++工具全程不覆蓋任何既有檔案，唯一的例外是各 replay 旁邊的 `<stem>.trajectories.png` 軌跡圖（沿用 `trajectory_tools.py` 的預設輸出路徑，重跑會更新）。
++
++因為兩份 replay 的 `tracked_id` 都源自同一批 mask，修正預設用 **identity `track_id_map`**（只對應兩邊都有的 id）而不是 `sat_coords` 鄰近猜測。例外：若 target 出現 `tracked_id >= 500`，會跟 `run_keypoints_openpifpaf.py` 給未匹配 PifPaf 碎片的合成 id（per-frame index + 500）撞號，此時自動退回鄰近比對並在 log 標示。
++
++核心程式碼：`trafficlab/gui/tools/seg_wheelpair_tool.py`（GUI 本體，重用 `trafficlab/gui/inference_session.py` 的 `InferenceSession` 與 `undistort_stage.py` 的 `ImageViewer`）、`trafficlab/trajectory/seg_mask_adapter.py`（純資料轉換，CLI 版是 `scripts/replay_to_seg_masks.py`）。
++
++### 12. 把 seg replay 的 mask 轉成 car-segmenter 記錄
++
++`seg_wheelpair_tool.py` 步驟 1 的 CLI 版，也可單獨使用：讓 `--seg-masks-json` 重用 `run_inference.py` 已經算好的 mask，不必再跑一次 segmentation 模型。
++
++```bash
++source /opt/anaconda3/bin/activate trafficlab && \
++PYTHONPATH=$(pwd) python scripts/replay_to_seg_masks.py <seg_replay_json>
++```
++
++| Flag | 預設值 | 說明 |
++|------|--------|------|
++| `-o` / `--output` | 自動 | 預設 `output/car_masks/<code>/seg-mask_<stem>.from-replay.json.gz`（`.from-replay` 標記避免覆蓋真正的 `record_car_masks.py` 錄製檔） |
++| `--car-classes` | `car` | 要輸出成 car instance 的 replay `class` 值，逗號分隔。預設只有 `car`，與 `CarMaskSource` 寫死的 `classes=('car',)` 一致 —— PifPaf 用的是汽車關鍵點模型，讓 `two_wheeler` 的 mask 去搶那些關鍵點只會配錯 |
++| `--location-code` | 自動推斷 | 只影響輸出路徑 |
++
++輸入 replay 必須帶 `mask_contour`（只有 `model.type: "seg"` 的推論會產生）；沒有的話會直接報錯，而不是安靜地輸出一份空的 instance 記錄。
++
+ ## 推論相關注意事項
+ 
+ - GUI 的 inference 分頁與 `scripts/run_inference.py` 都使用 `trafficlab.inference.pipeline.InferencePipeline`。
+
+commit 6aafea6f27eb57192b6272768775a0f806a00bf7
+Author: Author 1 [667fd1]
+Date:   2026-09-08 03:51:00 +0800
+
+    docs(agents): default wheel_pair localizer to --method segmentation
+    
+    wheel_pair keypoint matching gives the best results with the
+    segmentation method on every machine, so record it as the standing
+    exception to the geometric/segmentation choice, plus the note to reuse
+    a record_car_masks.py output via --seg-masks-json.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f62e62b..f158fdc 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -140,6 +140,8 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_keypoints_openpifpaf.py \
+ | `geometric` | 沒有明顯 PifPaf instance-splitting 時，用 bbox IoU 把關鍵點對到 YOLO track id | `--yolo` / `--yolo-conf` / `--yolo-classes` / `--iou-threshold` / `--yolo-boxes-json` / `--yolo-boxes-class` |
+ | `segmentation` | PifPaf 把同一台車拆成兩塊多關鍵點碎片、`geometric` 修不了時用 — 詳見 `docs/keypoints-openpifpaf-segmentation-matching.md` | `--seg-model` / `--seg-conf` / `--seg-device` |
+ 
++例外：搭配 `--localizer wheel_pair` 時，`--method` 一律用 `segmentation`（不分機器）—— 實測 segmentation 的關鍵點比對在 wheel_pair 下結果最好。若同一支影片已有 `record_car_masks.py` 的輸出，帶 `--seg-masks-json` 重用它，不必再跑一次 car-segmenter。
++
+ 共用選項：
+ 
+ | Flag | 預設值 | 說明 |
+
+commit 0dfb3c9231063cbe8781a7230212a46c6066fa07
+Author: Author 1 [667fd1]
+Date:   2026-09-03 17:39:08 +0800
+
+    feat(inference): make ref_method/proj_method configurable via inference config
+    
+    Resolve projection reference point + parallax method from the inference
+    config first, then the G_projection file, then the historical defaults;
+    log the resolved values. Lets one G_projection serve configs with
+    different projection needs — the seg tight-box configs now default to
+    proj_method: match (mask bottom edge is already ~ground level, so down_h
+    would double-correct). Give get_ground_contact_from_box an explicit
+    "match" branch.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 67962ad..f62e62b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -117,6 +117,8 @@ source /opt/anaconda3/bin/activate trafficlab && PYTHONPATH=$(pwd) PYTORCH_ENABL
+ 
+ Config 的 `model` 區塊預設是偵測模型（regression box 直接拿去投影）。設定 `model.type: "seg"` 可以改用 segmentation checkpoint（如 `models/yolo11m-seg.pt`）：box 來源改成從分割 mask 的最大 contour 算出的 tight box，其餘流程（追蹤、投影、kinematics）不變。seg 模式下 `model.classes` 為必填，是 COCO 類別名稱 → 專案內部類別名稱的對照表（例如 `{car: car, motorcycle: two_wheeler}`）；分割模型偵測到的每個物件都會算 tight box，但只有在這張表裡的類別會被定位、寫進輸出，其餘（如 `person`）算完 box 後就跳過。seg 模式的輸出固定寫到 `output/yolobox-seg/model-<model_name>_<tracker_type>/<config_name>/<location_code>/`，忽略一般模式用的 `output/` 輸出根目錄。
+ 
++Config 可加 `projection` 區塊來覆寫接地點推算方式：`projection.ref_method`（`center_bottom_side` / `center_box`）與 `projection.proj_method`（`down_h` 全車高視差修正 / `down_h_2` 半車高 / 其他值一律不修正，慣例寫 `match`）。解析順序是 config `projection` → G_projection JSON 的同名欄位 → 內建預設（`center_bottom_side` / `down_h`），實際採用值會印在 log。用途：同一份 `G_projection_<code>.json` 可讓不同 config 走不同投影行為 —— 例如 seg tight-box 的底邊已接近接地面，適合設 `proj_method: match` 避免對已接地的點再套 `down_h` 重複修正。
++
+ ### 3. keypoints-openpifpaf
+ 
+ 在每一幀上執行 OpenPifPaf Apollo-24 偵測，並透過 height-aware 關鍵點模板比對來定位每輛車。輸出是標準的 TrafficLab replay JSON，可以在 GUI 中載入（衛星座標位置、車頭朝向、車輛外框，以及 CCTV 關鍵點疊圖）。`--method` 是必填參數，用來選擇兩種互斥的逐幀策略之一 — 只有被選中策略自己的 flag 才會生效。
+
+commit 1a2783d1cd79c819122bfd8afec303a6fcd2ca9a
+Author: Author 1 [667fd1]
+Date:   2026-08-31 03:34:42 +0800
+
+    docs(agents): drop stale postprocess section
+    
+    postprocess.py no longer exists in the repo and the step is deprecated.
+    Remove the "後處理（Postprocess）" section from AGENTS.md and renumber
+    the following 常用指令 sections 4-11 -> 3-10 (cad-keypoint-template-pipeline
+    doc's cross-ref updated to 第 8 節).
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b92f8f9..67962ad 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -117,13 +117,7 @@ source /opt/anaconda3/bin/activate trafficlab && PYTHONPATH=$(pwd) PYTORCH_ENABL
+ 
+ Config 的 `model` 區塊預設是偵測模型（regression box 直接拿去投影）。設定 `model.type: "seg"` 可以改用 segmentation checkpoint（如 `models/yolo11m-seg.pt`）：box 來源改成從分割 mask 的最大 contour 算出的 tight box，其餘流程（追蹤、投影、kinematics）不變。seg 模式下 `model.classes` 為必填，是 COCO 類別名稱 → 專案內部類別名稱的對照表（例如 `{car: car, motorcycle: two_wheeler}`）；分割模型偵測到的每個物件都會算 tight box，但只有在這張表裡的類別會被定位、寫進輸出，其餘（如 `person`）算完 box 後就跳過。seg 模式的輸出固定寫到 `output/yolobox-seg/model-<model_name>_<tracker_type>/<config_name>/<location_code>/`，忽略一般模式用的 `output/` 輸出根目錄。
+ 
+-### 3. 後處理（Postprocess）
+-
+-```bash
+-source /opt/anaconda3/bin/activate trafficlab && python postprocess.py --help
+-```
+-
+-### 4. keypoints-openpifpaf
++### 3. keypoints-openpifpaf
+ 
+ 在每一幀上執行 OpenPifPaf Apollo-24 偵測，並透過 height-aware 關鍵點模板比對來定位每輛車。輸出是標準的 TrafficLab replay JSON，可以在 GUI 中載入（衛星座標位置、車頭朝向、車輛外框，以及 CCTV 關鍵點疊圖）。`--method` 是必填參數，用來選擇兩種互斥的逐幀策略之一 — 只有被選中策略自己的 flag 才會生效。
+ 
+@@ -202,7 +196,7 @@ python scripts/run_keypoints_openpifpaf.py --video <video_path> \
+   --seg-masks-json <mask_json_path> --localizer reprojection
+ ```
+ 
+-### 5. 重投影關鍵點視覺化
++### 4. 重投影關鍵點視覺化
+ 
+ 把 replay JSON 裡單一 frame 的逐車輛 `kp_sat`/`sat_coords` 重投影結果畫到衛星影像上，用於檢查重投影結果。
+ 
+@@ -226,7 +220,7 @@ python scripts/plot_reprojection_keypoints.py \
+ 
+ 輸出：預設把 PNG 存在輸入 JSON 旁邊（`<stem>.keypoints_frame<N>.png`）。
+ 
+-### 6. CCTV + SAT 合成輸出
++### 5. CCTV + SAT 合成輸出
+ 
+ 把整份 replay JSON 批次渲染成 PNG：預設每幀左 CCTV、右 SAT 疊圖，並排輸出。
+ 
+@@ -264,7 +258,7 @@ ffmpeg -framerate 25 -i <out_dir>/frame_%04d.png \
+ 
+ （只有在合成出來的寬／高是奇數、`libx264` 不接受時，才需要 `pad` filter。）
+ 
+-### 7. 軌跡繪圖
++### 6. 軌跡繪圖
+ 
+ 涵蓋 `plot`（整條軌跡所有點畫一張圖）與 `frames`（對選定 id 用同一個固定裁切窗口逐幀輸出 PNG，適合接 ffmpeg 轉影片、畫面不跳動）：
+ 
+@@ -292,13 +286,13 @@ source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools
+ source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py --help
+ ```
+ 
+-### 8. 對 script 做語法檢查
++### 7. 對 script 做語法檢查
+ 
+ ```bash
+ source /opt/anaconda3/bin/activate trafficlab && python -m py_compile scripts/run_inference.py
+ ```
+ 
+-### 9. 車輛模板 GCP 校正工具
++### 8. 車輛模板 GCP 校正工具
+ 
+ 獨立的 GUI 工具，把「方向 4：車輛模板作為 PnP GCP」跟「方向 7：多參考物最小二乘法」接在一起：在 CCTV 畫面上點 2 個輪胎接地點，工具用既有 ground homography 把車輛 CAD 模板（24 個關鍵點）套上正確的 sat 位置、朝向與大小，再跟該幀 replay JSON 的 `kp_cctv` 配對，產生多組「頭點像素＋腳點真實位置＋真實高度」參考點，餵給跟方向 7 完全共用的 `trafficlab.projection.reference_point_calibration.calibrate()` 解出 `cam_sat_xy`/`z_cam_meters`。完整使用步驟（5 個分頁）、設計細節與常見問題見 `docs/car-template-calibration-tool-guide.md`。
+ 
+@@ -321,7 +315,7 @@ python scripts/car_template_calibration_tool.py \
+ 
+ 核心程式碼：`trafficlab/projection/car_template_placement.py`（模板數學，純 numpy）、`trafficlab/gui/tools/car_template_calibration_tool.py`（GUI 本體）；共用 `trafficlab/projection/reference_point_calibration.py` 的 `calibrate()`，以及「5. 驗證」tab 用到的 `trafficlab/projection/parallax_reprojection.py`。
+ 
+-### 10. 多參考物最小二乘校正工具
++### 9. 多參考物最小二乘校正工具
+ 
+ 獨立的 GUI 工具，實作方向 7（多參考物最小二乘法）：蒐集 N 個（N ≥ 2）已知真實高度的參考物件的頭／腳像素座標，套用非線性最小二乘同時解出相機的 sat 平面位置（`cam_sat_xy`）與高度（`z_cam_meters`）——是現有 `pars_stage.py` 兩物件手動標定法的推廣，參考物件數量從固定 2 個放寬到任意多個，數學模型相同。完整使用步驟（4 個分頁）與常見問題見 `docs/reference-point-calibration-tool-guide.md`。
+ 
+@@ -344,7 +338,7 @@ python scripts/reference_point_calibration_tool.py \
+ 
+ 核心程式碼：`trafficlab/projection/reference_point_calibration.py`（`ReferencePoint`、`calibrate()`，純 numpy/scipy）、`trafficlab/gui/tools/reference_point_calibration_tool.py`（GUI 本體）；「4. 驗證」tab 共用 `trafficlab/projection/parallax_reprojection.py`（跟 `car_template_calibration_tool` 的「5. 驗證」tab 同一套邏輯）。
+ 
+-### 11. CCTV 影格選取工具
++### 10. CCTV 影格選取工具
+ 
+ 獨立的 GUI 工具，用來從 location 的 footage 裡挑一幀存成 `location/<location_code>/cctv_<location_code>.png`。下拉選單先選 location（只列出 `footage/` 底下有 `.mp4` 的 location），再選該 location 的某支影片；可播放／暫停、上一幀／下一幀，或拖曳 slider／輸入 spinbox 跳到指定幀。輸出圖片維持原影片的寬高，不做任何縮放。
+ 
+
+commit 33bf440ed7c4ca60088f395e63c8bb0dd9231e40
+Author: Author 1 [667fd1]
+Date:   2026-08-31 03:29:09 +0800
+
+    refactor(trajectory): remove deprecated Savitzky-Golay smoothing
+    
+    The trajectory_tools.py smooth / smooth-and-plot subcommands and
+    trafficlab/trajectory/smoothing.py were CLI-only and never called by the
+    GUI or the inference pipeline. plot / frames / scatter stay.
+    
+    Delete smoothing.py (smooth_file / smooth_trajectories / SmoothStats),
+    the two subparsers + run_smooth / run_smooth_and_plot handlers, the
+    now-dead default_smooth_output_path helper in io.py, and the
+    SmoothStats / smooth_* entries from the trajectory package __getattr__.
+    kinematics.py's inference-time heading/speed/lateral smoothing is a
+    separate mechanism and is untouched.
+    
+    AGENTS.md: drop section 8, renumber 9-12 -> 8-11 (cad-keypoint-template
+    doc's cross-ref updated). README + trafficlab/trajectory/README.md
+    examples switched from smooth-and-plot to plot.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a15c299..b92f8f9 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -71,7 +71,7 @@ TrafficLab-3D/
+ │   ├── visualization/           # replay 載入與渲染
+ │   ├── io/                      # replay/config I/O 輔助工具
+ │   ├── motion/                  # 運動學（kinematics）工具
+-│   └── trajectory/              # 推論後的軌跡平滑化與靜態繪圖工具
++│   └── trajectory/              # 推論後的軌跡靜態繪圖工具
+ ├── scripts/                     # CLI 輔助工具與維護用工具
+ ├── location/<location_code>/    # 校正資產、衛星／CCTV 影像、投影檔案與影片素材
+ ├── output/                      # 產生出來的 model/tracker/config/location replay 輸出結果
+@@ -292,36 +292,13 @@ source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools
+ source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py --help
+ ```
+ 
+-### 8. 軌跡平滑化
+-
+-只涵蓋 `smooth`（與其合併捷徑 `smooth-and-plot`）：
+-
+-```bash
+-source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py smooth <replay_json_path>
+-```
+-
+-| Flag | 說明 |
+-|---|---|
+-| `-o`/`--output` | 覆寫輸出路徑；預設 `<stem>.smoothed.json[.gz]`，存在輸入檔旁邊 |
+-| `--window-length` | Savitzky-Golay 窗口長度；短於這個長度的 track 不會被改動 |
+-
+-平滑化用 Savitzky-Golay 濾波、依 `tracked_id` 分組。
+-
+-要平滑化＋繪圖一次做完：
+-
+-```bash
+-source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py smooth-and-plot <replay_json_path> [smooth flags] [plot flags]
+-```
+-
+-flag 是 `smooth` 與上一節「軌跡繪圖」`plot` 的合集，繪圖相關 flag 見上一節。
+-
+-### 9. 對 script 做語法檢查
++### 8. 對 script 做語法檢查
+ 
+ ```bash
+ source /opt/anaconda3/bin/activate trafficlab && python -m py_compile scripts/run_inference.py
+ ```
+ 
+-### 10. 車輛模板 GCP 校正工具
++### 9. 車輛模板 GCP 校正工具
+ 
+ 獨立的 GUI 工具，把「方向 4：車輛模板作為 PnP GCP」跟「方向 7：多參考物最小二乘法」接在一起：在 CCTV 畫面上點 2 個輪胎接地點，工具用既有 ground homography 把車輛 CAD 模板（24 個關鍵點）套上正確的 sat 位置、朝向與大小，再跟該幀 replay JSON 的 `kp_cctv` 配對，產生多組「頭點像素＋腳點真實位置＋真實高度」參考點，餵給跟方向 7 完全共用的 `trafficlab.projection.reference_point_calibration.calibrate()` 解出 `cam_sat_xy`/`z_cam_meters`。完整使用步驟（5 個分頁）、設計細節與常見問題見 `docs/car-template-calibration-tool-guide.md`。
+ 
+@@ -344,7 +321,7 @@ python scripts/car_template_calibration_tool.py \
+ 
+ 核心程式碼：`trafficlab/projection/car_template_placement.py`（模板數學，純 numpy）、`trafficlab/gui/tools/car_template_calibration_tool.py`（GUI 本體）；共用 `trafficlab/projection/reference_point_calibration.py` 的 `calibrate()`，以及「5. 驗證」tab 用到的 `trafficlab/projection/parallax_reprojection.py`。
+ 
+-### 11. 多參考物最小二乘校正工具
++### 10. 多參考物最小二乘校正工具
+ 
+ 獨立的 GUI 工具，實作方向 7（多參考物最小二乘法）：蒐集 N 個（N ≥ 2）已知真實高度的參考物件的頭／腳像素座標，套用非線性最小二乘同時解出相機的 sat 平面位置（`cam_sat_xy`）與高度（`z_cam_meters`）——是現有 `pars_stage.py` 兩物件手動標定法的推廣，參考物件數量從固定 2 個放寬到任意多個，數學模型相同。完整使用步驟（4 個分頁）與常見問題見 `docs/reference-point-calibration-tool-guide.md`。
+ 
+@@ -367,7 +344,7 @@ python scripts/reference_point_calibration_tool.py \
+ 
+ 核心程式碼：`trafficlab/projection/reference_point_calibration.py`（`ReferencePoint`、`calibrate()`，純 numpy/scipy）、`trafficlab/gui/tools/reference_point_calibration_tool.py`（GUI 本體）；「4. 驗證」tab 共用 `trafficlab/projection/parallax_reprojection.py`（跟 `car_template_calibration_tool` 的「5. 驗證」tab 同一套邏輯）。
+ 
+-### 12. CCTV 影格選取工具
++### 11. CCTV 影格選取工具
+ 
+ 獨立的 GUI 工具，用來從 location 的 footage 裡挑一幀存成 `location/<location_code>/cctv_<location_code>.png`。下拉選單先選 location（只列出 `footage/` 底下有 `.mp4` 的 location），再選該 location 的某支影片；可播放／暫停、上一幀／下一幀，或拖曳 slider／輸入 spinbox 跳到指定幀。輸出圖片維持原影片的寬高，不做任何縮放。
+ 
+@@ -423,7 +400,7 @@ output/model-<model_name>_tracker-<tracker_name>/<config_name>/<location_code>/*
+ ```
+ 
+ - `tracked_id` 用來連接跨幀的同一個物件。
+-- `sat_coords` 是平滑化與繪圖使用的標準衛星座標點。
++- `sat_coords` 是繪圖使用的標準衛星座標點。
+ - 當某個工具刻意移動衛星座標點時，`sat_center` 應該同步更新為 `sat_coords`。
+ - `class` 對繪圖來說是選填的，但對摘要與過濾很有用。
+ - `.json.gz` 是推論輸出的標準儲存格式；工具應該要保留 gzip 支援。
+@@ -446,7 +423,7 @@ source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools
+ 
+ ## 產生檔案與 Git 衛生守則
+ 
+-- 預設輸出放進 `output/`；只有純語法檢查／smoke-test 這類用後即丟的產出，才寫到 `/private/tmp`。驗證軌跡工具的改動時，省略 `-o`/`--output`/`--plot-output`，讓輸出留在預設路徑（輸入 JSON 旁邊）就好。
++- 預設輸出放進 `output/`；只有純語法檢查／smoke-test 這類用後即丟的產出，才寫到 `/private/tmp`。驗證軌跡工具的改動時，省略 `-o`/`--output`，讓輸出留在預設路徑（輸入 JSON 旁邊）就好。
+ - 回報完成之前，先檢查 `git status --short`，把自己的變更和使用者原本就有的變更區分開來。
+ - 絕對不要還原使用者無關的變更。
+ 
+
+commit 423ac2e47ce8f6a31441b39e6f0f17ae67b829ac
+Author: Author 1 [667fd1]
+Date:   2026-08-31 03:23:16 +0800
+
+    refactor: remove deprecated CarFusion localization method
+    
+    CarFusion (YOLOv8-Pose one-stage bbox + 14 keypoints + ByteTrack) is
+    deprecated and unmaintained; keypoints-openpifpaf is the kept keypoint
+    localization method.
+    
+    Delete trafficlab/motion/keypoints_carfusion.py,
+    scripts/run_keypoints_carfusion.py, scripts/eval_carfusion.py and the
+    three docs/*carfusion* files. keypoints_carfusion only ever imported
+    constants from keypoints_openpifpaf (one-directional), no other module
+    imports it, and the GUI never touched it.
+    
+    AGENTS.md: drop section 7, renumber 8-13 -> 7-12, drop the module-map
+    bullet, "三種定位方法" -> "兩種". README: structure map, localization
+    paragraph, script list, command block, changelog line. docs:
+    localization-methods.md method F removed, method-survey.md row + survey
+    note, dangling links to the deleted carfusion docs cleaned.
+    
+    models/carfusion_last.pt is gitignored (models/*.pt) so it is untouched
+    here -- delete the local file manually if desired.
+    
+    trafficlab/inference/bytetrack.yaml is intentionally kept for now (see
+    follow-up) even though CarFusion was its only explicit consumer.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c072473..a15c299 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -79,7 +79,6 @@ TrafficLab-3D/
+ ```
+ 
+ - h-aware / OpenPifPaf：邏輯在 `trafficlab/motion/keypoints_openpifpaf.py`，CLI 入口在 `scripts/run_keypoints_openpifpaf.py`。
+-- CarFusion：邏輯在 `trafficlab/motion/keypoints_carfusion.py`，CLI 入口在 `scripts/run_keypoints_carfusion.py`。
+ 
+ ## 指令規則
+ 
+@@ -104,7 +103,7 @@ source /opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 p
+ 
+ ### 2. YOLO 框定位
+ 
+-透過 `scripts/run_inference.py`（`trafficlab.inference.pipeline.InferencePipeline`）執行 YOLO 偵測＋追蹤＋bbox 投影，是 TrafficLab 原生的定位方法，不使用關鍵點。這是三種定位方法之一（另外兩種是下方的「keypoints-openpifpaf」與「keypoints-carfusion」）— 依情境挑選合適的方法，不要把它當成預設要跑的方法。
++透過 `scripts/run_inference.py`（`trafficlab.inference.pipeline.InferencePipeline`）執行 YOLO 偵測＋追蹤＋bbox 投影，是 TrafficLab 原生的定位方法，不使用關鍵點。這是兩種定位方法之一（另一種是下方的「keypoints-openpifpaf」）— 依情境挑選合適的方法，不要把它當成預設要跑的方法。
+ 
+ ```bash
+ source /opt/anaconda3/bin/activate trafficlab && PYTHONPATH=$(pwd) PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name <config_name> <selector>
+@@ -265,39 +264,7 @@ ffmpeg -framerate 25 -i <out_dir>/frame_%04d.png \
+ 
+ （只有在合成出來的寬／高是奇數、`libx264` 不接受時，才需要 `pad` filter。）
+ 
+-### 7. keypoints-carfusion
+-
+-在每一幀上執行 CarFusion 的 YOLOv8-Pose model（單階段 bbox + 14 個關鍵點），並啟用 ByteTrack 跨幀追蹤，把關鍵點投影到衛星座標定位每輛車。輸出是每幀一張的 CCTV+SAT 並排合成圖，外加一份標準的 TrafficLab replay JSON 可載入 GUI。
+-
+-```bash
+-source /opt/anaconda3/bin/activate trafficlab && \
+-python scripts/run_keypoints_carfusion.py \
+-  --video <video_path> \
+-  --weights models/carfusion_last.pt \
+-  --g-proj <g_proj_path> \
+-  --sat <sat_image_path> \
+-  --out <out_dir>
+-```
+-
+-輸出：合成 JPG + `scatter.png` + `detections.json`，都在 `--out` 底下。
+-
+-選項：
+-
+-| Flag | 預設值 | 說明 |
+-|------|---------|-------|
+-| `--weights` | `models/carfusion_last.pt` | YOLOv8-Pose 權重 |
+-| `--start-frame` | `0` | 開始處理的第一幀 |
+-| `--frames` | `-1`（全部） | 限制幀數以便快速測試 |
+-| `--conf` | `0.25` | YOLO 偵測閾值 — 只決定 YOLO 交給 tracker 的內容，不決定最後留下什麼（見下方） |
+-| `--kp-conf` | `0.2` | 每個關鍵點的信心度閾值 |
+-| `--tracker` | `trafficlab/inference/bytetrack.yaml` | 固定版本的 ByteTrack config；不是原生 ultralytics 套件的預設值 |
+-
+-追蹤相關注意事項：
+-- `trafficlab/inference/bytetrack.yaml` 目前把 `track_high_thresh` / `track_low_thresh` / `new_track_thresh` 調低到 `0.01`，`fuse_score: False`，是針對低信心度／部分遮蔽車輛調整過的。在假設套用 ultralytics 預設值之前，先檢查這個檔案目前的實際數值。
+-
+-在標準欄位之外，每個物件額外新增的欄位：`bbox_2d`、`bbox_cctv`、`kp_cctv`（原始 `[x, y, conf] × 14`）、`n_keypoints`、`status`（`ok` / `ambiguous_heading` / `failed_insufficient_kp`）、`have_heading`、`have_measurements`、`sat_floor_box`、`bbox_3d`。頂層欄位：`mp4_path`、`meta`、`location_code`、`mp4_frame_count`、`animation_frame_count`。
+-
+-### 8. 軌跡繪圖
++### 7. 軌跡繪圖
+ 
+ 涵蓋 `plot`（整條軌跡所有點畫一張圖）與 `frames`（對選定 id 用同一個固定裁切窗口逐幀輸出 PNG，適合接 ffmpeg 轉影片、畫面不跳動）：
+ 
+@@ -325,7 +292,7 @@ source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools
+ source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py --help
+ ```
+ 
+-### 9. 軌跡平滑化
++### 8. 軌跡平滑化
+ 
+ 只涵蓋 `smooth`（與其合併捷徑 `smooth-and-plot`）：
+ 
+@@ -348,13 +315,13 @@ source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools
+ 
+ flag 是 `smooth` 與上一節「軌跡繪圖」`plot` 的合集，繪圖相關 flag 見上一節。
+ 
+-### 10. 對 script 做語法檢查
++### 9. 對 script 做語法檢查
+ 
+ ```bash
+ source /opt/anaconda3/bin/activate trafficlab && python -m py_compile scripts/run_inference.py
+ ```
+ 
+-### 11. 車輛模板 GCP 校正工具
++### 10. 車輛模板 GCP 校正工具
+ 
+ 獨立的 GUI 工具，把「方向 4：車輛模板作為 PnP GCP」跟「方向 7：多參考物最小二乘法」接在一起：在 CCTV 畫面上點 2 個輪胎接地點，工具用既有 ground homography 把車輛 CAD 模板（24 個關鍵點）套上正確的 sat 位置、朝向與大小，再跟該幀 replay JSON 的 `kp_cctv` 配對，產生多組「頭點像素＋腳點真實位置＋真實高度」參考點，餵給跟方向 7 完全共用的 `trafficlab.projection.reference_point_calibration.calibrate()` 解出 `cam_sat_xy`/`z_cam_meters`。完整使用步驟（5 個分頁）、設計細節與常見問題見 `docs/car-template-calibration-tool-guide.md`。
+ 
+@@ -377,7 +344,7 @@ python scripts/car_template_calibration_tool.py \
+ 
+ 核心程式碼：`trafficlab/projection/car_template_placement.py`（模板數學，純 numpy）、`trafficlab/gui/tools/car_template_calibration_tool.py`（GUI 本體）；共用 `trafficlab/projection/reference_point_calibration.py` 的 `calibrate()`，以及「5. 驗證」tab 用到的 `trafficlab/projection/parallax_reprojection.py`。
+ 
+-### 12. 多參考物最小二乘校正工具
++### 11. 多參考物最小二乘校正工具
+ 
+ 獨立的 GUI 工具，實作方向 7（多參考物最小二乘法）：蒐集 N 個（N ≥ 2）已知真實高度的參考物件的頭／腳像素座標，套用非線性最小二乘同時解出相機的 sat 平面位置（`cam_sat_xy`）與高度（`z_cam_meters`）——是現有 `pars_stage.py` 兩物件手動標定法的推廣，參考物件數量從固定 2 個放寬到任意多個，數學模型相同。完整使用步驟（4 個分頁）與常見問題見 `docs/reference-point-calibration-tool-guide.md`。
+ 
+@@ -400,7 +367,7 @@ python scripts/reference_point_calibration_tool.py \
+ 
+ 核心程式碼：`trafficlab/projection/reference_point_calibration.py`（`ReferencePoint`、`calibrate()`，純 numpy/scipy）、`trafficlab/gui/tools/reference_point_calibration_tool.py`（GUI 本體）；「4. 驗證」tab 共用 `trafficlab/projection/parallax_reprojection.py`（跟 `car_template_calibration_tool` 的「5. 驗證」tab 同一套邏輯）。
+ 
+-### 13. CCTV 影格選取工具
++### 12. CCTV 影格選取工具
+ 
+ 獨立的 GUI 工具，用來從 location 的 footage 裡挑一幀存成 `location/<location_code>/cctv_<location_code>.png`。下拉選單先選 location（只列出 `footage/` 底下有 `.mp4` 的 location），再選該 location 的某支影片；可播放／暫停、上一幀／下一幀，或拖曳 slider／輸入 spinbox 跳到指定幀。輸出圖片維持原影片的寬高，不做任何縮放。
+ 
+
+commit c940f5a076f60c5a15df821332e7c777d02ad85a
+Author: Author 1 [667fd1]
+Date:   2026-08-31 03:15:51 +0800
+
+    refactor(keypoints): drop --spec-csv / --body-type vehicle spec library
+    
+    The ilyasozkurt/automobile-models-and-specs engines.csv path was never
+    actually downloaded or used (docs marked it "⚠️ 尚未下載"). Remove the
+    --spec-csv / --body-type flags from run_keypoints_openpifpaf.py and
+    check_parallax_correction.py, and delete compute_car_dims_from_spec_csv
+    (plus its now-unused csv/json/re imports) from keypoints_openpifpaf.py.
+    build_car_template stays — it's shared by the calibration GUI tools and
+    cad_keypoint_template.py.
+    
+    Dimension resolution is now prior_dimensions.json (walk up from the
+    G_projection dir) -> built-in _FALLBACK_DIMS, or --cad-template to
+    bypass build_car_template entirely.
+    
+    Docs: AGENTS.md shared-options table, README already clean, and the
+    stale --spec-csv mentions in keypoints-openpifpaf-intro / localization-
+    methods / cad-keypoint-template-pipeline / height-correction-survey.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bf06f49..c072473 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -150,9 +150,7 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_keypoints_openpifpaf.py \
+ | Flag | 預設值 | 說明 |
+ |------|---------|-------|
+ | `--checkpoint` | `shufflenetv2k16-apollo-24` | PifPaf model |
+-| `--spec-csv` | *(無)* | automobile-models-and-specs 的 `engines.csv`；找不到就退回 `prior_dimensions.json`，再找不到就用內建預設值 |
+-| `--body-type` | `Sedan` | 與 `--spec-csv` 搭配使用 |
+-| `--cad-template` | *(無)* | 指向 `scripts/build_cad_keypoint_template.py` 產出的車型專屬 24 點模板 JSON（如 `cad_models/nissan_juke_nismo/keypoint_template_nissan_juke_nismo.json`）；設定時直接套用這個模板，取代 `build_car_template(dims)`，`--spec-csv`/`--body-type` 與 `prior_dimensions.json` 都會被忽略。載入時會檢查模板的 `kp_names` 是否跟目前的 `KP_NAMES` 順序一致，不一致就報錯要求重新產生 — 完整流程見 `docs/cad-keypoint-template-pipeline.md` |
++| `--cad-template` | *(無)* | 指向 `scripts/build_cad_keypoint_template.py` 產出的車型專屬 24 點模板 JSON（如 `cad_models/nissan_juke_nismo/keypoint_template_nissan_juke_nismo.json`）；設定時直接套用這個模板，取代 `build_car_template(dims)`，`prior_dimensions.json` 會被忽略。載入時會檢查模板的 `kp_names` 是否跟目前的 `KP_NAMES` 順序一致，不一致就報錯要求重新產生 — 完整流程見 `docs/cad-keypoint-template-pipeline.md` |
+ | `--kp-conf` | `0.2` | 關鍵點信心度閾值 |
+ | `--frames` | `-1`（全部） | 限制幀數以便快速測試 |
+ | `--start-frame` | `0` | 開始處理的第一幀；在此之前的幀會被讀取後丟棄，而不是用 seek |
+
+commit 3764a37e4bb62e70fe6475b4d7eb8352a9f72e98
+Author: Author 1 [667fd1]
+Date:   2026-08-31 03:10:03 +0800
+
+    refactor(keypoints): drop deprecated --method crop and yolo_crop script
+    
+    --method crop (crop-and-redetect) and the standalone
+    run_keypoints_openpifpaf_yolo_crop.py entry point are deprecated and
+    unmaintained; geometric and segmentation are the two kept per-frame
+    strategies.
+    
+    run_keypoints_openpifpaf.py: remove crop from --method choices, the
+    --crop-redetect / --crop-padding flags, the no-redetect warning, the
+    crop detector_info branch, and the crop-and-redetect block in the frame
+    loop. delete run_keypoints_openpifpaf_yolo_crop.py (no importers).
+    Update AGENTS.md section 4, README, and the openpifpaf docs.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 98a1935..bf06f49 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -126,14 +126,14 @@ source /opt/anaconda3/bin/activate trafficlab && python postprocess.py --help
+ 
+ ### 4. keypoints-openpifpaf
+ 
+-在每一幀上執行 OpenPifPaf Apollo-24 偵測，並透過 height-aware 關鍵點模板比對來定位每輛車。輸出是標準的 TrafficLab replay JSON，可以在 GUI 中載入（衛星座標位置、車頭朝向、車輛外框，以及 CCTV 關鍵點疊圖）。`--method` 是必填參數，用來選擇三種互斥的逐幀策略之一 — 只有被選中策略自己的 flag 才會生效。
++在每一幀上執行 OpenPifPaf Apollo-24 偵測，並透過 height-aware 關鍵點模板比對來定位每輛車。輸出是標準的 TrafficLab replay JSON，可以在 GUI 中載入（衛星座標位置、車頭朝向、車輛外框，以及 CCTV 關鍵點疊圖）。`--method` 是必填參數，用來選擇兩種互斥的逐幀策略之一 — 只有被選中策略自己的 flag 才會生效。
+ 
+ ```bash
+ source /opt/anaconda3/bin/activate trafficlab && \
+ PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_keypoints_openpifpaf.py \
+   --video <video_path> \
+   --g-proj <g_proj_path> \
+-  --method <geometric|crop|segmentation>
++  --method <geometric|segmentation>
+ ```
+ 
+ 輸出：`output/haware/<location_code>/<video_stem>.json.gz` — 但 `--localizer wheel_pair` 例外，會寫到 `output/wheel_pair/<location_code>/<video_stem>.json.gz`（獨立資料夾，避免跟同一支影片的 `procrustes`/`reprojection` 輸出互相覆蓋）。
+@@ -143,7 +143,6 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_keypoints_openpifpaf.py \
+ | Method | 何時選它 | 相關 flag |
+ |--------|---------------|-----------------|
+ | `geometric` | 沒有明顯 PifPaf instance-splitting 時，用 bbox IoU 把關鍵點對到 YOLO track id | `--yolo` / `--yolo-conf` / `--yolo-classes` / `--iou-threshold` / `--yolo-boxes-json` / `--yolo-boxes-class` |
+-| `crop` | 想從裁切圖重跑 PifPaf、找回更多高信心度關鍵點時用 | `--crop-redetect` / `--crop-padding` |
+ | `segmentation` | PifPaf 把同一台車拆成兩塊多關鍵點碎片、`geometric` 修不了時用 — 詳見 `docs/keypoints-openpifpaf-segmentation-matching.md` | `--seg-model` / `--seg-conf` / `--seg-device` |
+ 
+ 共用選項：
+@@ -171,13 +170,6 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_keypoints_openpifpaf.py \
+ | `--yolo-boxes-json` | *(無)* | 使用預先算好的 replay JSON（例如 `pipeline.py` 的輸出）作為 YOLO box 來源，而不是即時跑 model；設定時優先於 `--yolo` |
+ | `--yolo-boxes-class` | `car` | `--yolo-boxes-json` 中要視為汽車的 `class` 值 |
+ 
+-`--method crop` 選項：
+-
+-| Flag | 預設值 | 說明 |
+-|------|---------|-------|
+-| `--crop-redetect` | 關閉 | 以 50% padding 裁切每個 Pass-1 bbox 並重新跑 PifPaf；沒有這個 flag 時，`--method crop` 等同於單純的 Pass-1 PifPaf |
+-| `--crop-padding` | `0.5` | 裁切時 bbox 周圍的 padding 比例 |
+-
+ `--method segmentation` 選項：
+ 
+ | Flag | 預設值 | 說明 |
+
+commit 0607fcef93d3e38b022463f2f4f0224cb08ca64e
+Author: Author 1 [667fd1]
+Date:   2026-08-31 03:00:47 +0800
+
+    refactor(projection): move parallax_correction_check out of diagnostics
+    
+    trafficlab/diagnostics/parallax_correction_check.py was only ever a
+    diagnostic module by name -- every public function except pick_richest_frame
+    is imported by shipped features (export_cctv_sat_composite.py's
+    --right-panel parallax, and the car-template / reference-point calibration
+    tools' verify tabs). Its one diagnostic-only consumer,
+    scripts/check_parallax_correction.py, is itself slated for removal.
+    
+    Rename to trafficlab/projection/parallax_reprojection.py (it's all
+    GProjection.cctv_to_sat pre/post h=0-vs-template work) and repoint the four
+    importers plus doc/comment references. The trafficlab/diagnostics/ package
+    stays (still holds wheel_rectangle_check.py). Module body unchanged apart
+    from the docstring.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f38cfc6..98a1935 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -258,7 +258,7 @@ QT_QPA_PLATFORM=offscreen python scripts/export_cctv_sat_composite.py \
+ | `--sat-image` | `location/<code>/sat_<code>.png` | 覆寫 SAT 背景圖路徑 |
+ | `--kp-conf` | `0.2` | 僅在缺少 `bbox_2d` 時，用來推導 2D box 的關鍵點信心度閾值；`--right-panel parallax` 時也用來判斷 `kp_cctv`/`kp_sat` 配對是否有效 |
+ | `--sat-only` | 關閉 | 完全跳過 CCTV 面板與水平拼接 — 只輸出 SAT 疊圖，也因為不需要而跳過開啟影片檔 |
+-| `--right-panel` | `sat` | `sat`：現有 SAT 疊圖（box/arrow/coords dot/label/keypoints）；`parallax`：改畫 parallax-correction 前後對比 — 每個 `kp_sat`（彩色點+label，已校正）與其未校正的 h=0 apparent point（灰點）連線，逐幀比照 `trafficlab/diagnostics/parallax_correction_check.py` 的畫面。需要能解析出 G_projection config（見 `--g-proj`） |
++| `--right-panel` | `sat` | `sat`：現有 SAT 疊圖（box/arrow/coords dot/label/keypoints）；`parallax`：改畫 parallax-correction 前後對比 — 每個 `kp_sat`（彩色點+label，已校正）與其未校正的 h=0 apparent point（灰點）連線，逐幀比照 `trafficlab/projection/parallax_reprojection.py` 的畫面。需要能解析出 G_projection config（見 `--g-proj`） |
+ | `--g-proj` | `location/<code>/G_projection_<code>.json` | 僅 `--right-panel parallax` 使用；覆寫 G_projection config 路徑 |
+ | `--kp-color-mode` | `track` | 僅 `--right-panel sat` 有效：`track` 依每輛車的 track 顏色來上色（預設，與 GUI 一致）；`part` 改為依車輛部位上色（wheel/light/plate/door/corner/bumper/glass），同部位跨車輛使用相同顏色。`--right-panel parallax` 一律依部位上色，不受此 flag 影響 |
+ | `--no-sat-keypoints` | 關閉 | SAT 面板不畫關鍵點（box/arrow/coords dot/label 不受影響）；只能搭配 `--right-panel sat` |
+@@ -385,7 +385,7 @@ python scripts/car_template_calibration_tool.py \
+ 
+ 一定要有既有的 `G_projection_<code>.json` 才能運作；預設不會覆寫它，結果另存到 `output/car_template_calibration/<location_code>/`，需要在「結果」tab 另外按「套用到 G_projection」才會覆寫（無法復原）。
+ 
+-核心程式碼：`trafficlab/projection/car_template_placement.py`（模板數學，純 numpy）、`trafficlab/gui/tools/car_template_calibration_tool.py`（GUI 本體）；共用 `trafficlab/projection/reference_point_calibration.py` 的 `calibrate()`，以及「5. 驗證」tab 用到的 `trafficlab/diagnostics/parallax_correction_check.py`。
++核心程式碼：`trafficlab/projection/car_template_placement.py`（模板數學，純 numpy）、`trafficlab/gui/tools/car_template_calibration_tool.py`（GUI 本體）；共用 `trafficlab/projection/reference_point_calibration.py` 的 `calibrate()`，以及「5. 驗證」tab 用到的 `trafficlab/projection/parallax_reprojection.py`。
+ 
+ ### 12. 多參考物最小二乘校正工具
+ 
+@@ -408,7 +408,7 @@ python scripts/reference_point_calibration_tool.py \
+ 
+ 一定要有既有的 `G_projection_<code>.json` 才能運作；預設不會覆寫它，結果另存到 `output/reference_point_calibration/<location_code>/`，需要在「結果」tab 另外按「套用到 G_projection」才會覆寫（無法復原）。
+ 
+-核心程式碼：`trafficlab/projection/reference_point_calibration.py`（`ReferencePoint`、`calibrate()`，純 numpy/scipy）、`trafficlab/gui/tools/reference_point_calibration_tool.py`（GUI 本體）；「4. 驗證」tab 共用 `trafficlab/diagnostics/parallax_correction_check.py`（跟 `car_template_calibration_tool` 的「5. 驗證」tab 同一套邏輯）。
++核心程式碼：`trafficlab/projection/reference_point_calibration.py`（`ReferencePoint`、`calibrate()`，純 numpy/scipy）、`trafficlab/gui/tools/reference_point_calibration_tool.py`（GUI 本體）；「4. 驗證」tab 共用 `trafficlab/projection/parallax_reprojection.py`（跟 `car_template_calibration_tool` 的「5. 驗證」tab 同一套邏輯）。
+ 
+ ### 13. CCTV 影格選取工具
+ 
+
+commit 45bd6f6af2d71cfe00fc54d5ec69cd4f8d0e922e
+Author: Author 2 [58cbf2]
+Date:   2026-08-30 16:18:32 +0800
+
+    feat(gui): add CCTV frame-picker tool
+    
+    Standalone GUI tool to browse a location's footage, play/scrub to a
+    frame, and save it as location/<code>/cctv_<code>.png at the source
+    video's native resolution.
+    
+    Also probes and self-corrects two real footage issues found while
+    building it:
+    - CAP_PROP_FRAME_COUNT overstating decodable frames (kee-leyeh-mc.mp4,
+      Hsinchu.mp4, test21-6.mp4) -- fixed via a load-time binary-search
+      probe that trusts the decoder over the container metadata.
+    - The probe initially misjudged test21-4.mp4 (seek fails past frame
+      ~48 but every frame decodes fine sequentially, a known AV1 quirk) by
+      checking decodability via seek alone; fixed by routing the probe
+      through the existing seek-then-sequential-fallback read path.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bbfd4ca..f38cfc6 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -410,6 +410,24 @@ python scripts/reference_point_calibration_tool.py \
+ 
+ 核心程式碼：`trafficlab/projection/reference_point_calibration.py`（`ReferencePoint`、`calibrate()`，純 numpy/scipy）、`trafficlab/gui/tools/reference_point_calibration_tool.py`（GUI 本體）；「4. 驗證」tab 共用 `trafficlab/diagnostics/parallax_correction_check.py`（跟 `car_template_calibration_tool` 的「5. 驗證」tab 同一套邏輯）。
+ 
++### 13. CCTV 影格選取工具
++
++獨立的 GUI 工具，用來從 location 的 footage 裡挑一幀存成 `location/<location_code>/cctv_<location_code>.png`。下拉選單先選 location（只列出 `footage/` 底下有 `.mp4` 的 location），再選該 location 的某支影片；可播放／暫停、上一幀／下一幀，或拖曳 slider／輸入 spinbox 跳到指定幀。輸出圖片維持原影片的寬高，不做任何縮放。
++
++```bash
++source /opt/anaconda3/bin/activate trafficlab
++python scripts/cctv_frame_picker_tool.py
++```
++
++| Flag | 說明 |
++|------|------|
++| `--location-code` | 開啟時預先選取的 location（預設：`location/` 底下第一個符合條件的） |
++| `--video` | 開啟時預先選取的影片路徑（預設：所選 location 的第一支影片） |
++
++按「存成 CCTV 圖片」會寫到 `location/<location_code>/cctv_<location_code>.png`；若檔案已存在會先跳出確認覆寫對話框（無法復原，除非該檔案本身有版本控制）。
++
++核心程式碼：`trafficlab/gui/tools/cctv_frame_picker_tool.py`（GUI 本體，共用 `trafficlab/visualization/video_player.py` 的 `VideoPlayer` 與 `undistort_stage.py` 的 `ImageViewer`）；跳幀時沿用 `reference_point_calibration_tool.py` 的 seek-with-sequential-fallback 邏輯，因為部分 AV1 編碼的素材直接 seek 會靜默失敗。
++
+ ## 推論相關注意事項
+ 
+ - GUI 的 inference 分頁與 `scripts/run_inference.py` 都使用 `trafficlab.inference.pipeline.InferencePipeline`。
+
+commit fb74205ef390babe105768ccf775b92d39b297ce
+Author: Author 1 [667fd1]
+Date:   2026-08-23 14:22:58 +0800
+
+    docs(agents): document export_cctv_sat_composite zoom flags and CAD keypoint template pipeline
+    
+    AGENTS.md's CCTV+SAT composite table was missing --ids/--no-sat-keypoints/
+    --zoom-to-ids/--zoom-margin, and the keypoints-openpifpaf table was missing
+    --cad-template entirely, with no doc covering the Blender-to-template
+    pipeline behind it.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 406653c..bbfd4ca 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -153,6 +153,7 @@ PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_keypoints_openpifpaf.py \
+ | `--checkpoint` | `shufflenetv2k16-apollo-24` | PifPaf model |
+ | `--spec-csv` | *(無)* | automobile-models-and-specs 的 `engines.csv`；找不到就退回 `prior_dimensions.json`，再找不到就用內建預設值 |
+ | `--body-type` | `Sedan` | 與 `--spec-csv` 搭配使用 |
++| `--cad-template` | *(無)* | 指向 `scripts/build_cad_keypoint_template.py` 產出的車型專屬 24 點模板 JSON（如 `cad_models/nissan_juke_nismo/keypoint_template_nissan_juke_nismo.json`）；設定時直接套用這個模板，取代 `build_car_template(dims)`，`--spec-csv`/`--body-type` 與 `prior_dimensions.json` 都會被忽略。載入時會檢查模板的 `kp_names` 是否跟目前的 `KP_NAMES` 順序一致，不一致就報錯要求重新產生 — 完整流程見 `docs/cad-keypoint-template-pipeline.md` |
+ | `--kp-conf` | `0.2` | 關鍵點信心度閾值 |
+ | `--frames` | `-1`（全部） | 限制幀數以便快速測試 |
+ | `--start-frame` | `0` | 開始處理的第一幀；在此之前的幀會被讀取後丟棄，而不是用 seek |
+@@ -252,11 +253,17 @@ QT_QPA_PLATFORM=offscreen python scripts/export_cctv_sat_composite.py \
+ |------|---------|-------|
+ | `--replay` | *(必填)* | replay `.json`/`.json.gz` 的路徑 |
+ | `--out-dir` | *(必填)* | 逐幀 PNG 的輸出目錄 |
++| `--ids` | *(全部)* | 要納入的 `tracked_id` 值，以逗號分隔；某一幀若沒有符合的物件就整幀跳過 |
+ | `--cctv-video` | replay 裡的 `mp4_path` | 覆寫影片路徑 |
+ | `--sat-image` | `location/<code>/sat_<code>.png` | 覆寫 SAT 背景圖路徑 |
+-| `--kp-conf` | `0.2` | 僅在缺少 `bbox_2d` 時，用來推導 2D box 的關鍵點信心度閾值 |
++| `--kp-conf` | `0.2` | 僅在缺少 `bbox_2d` 時，用來推導 2D box 的關鍵點信心度閾值；`--right-panel parallax` 時也用來判斷 `kp_cctv`/`kp_sat` 配對是否有效 |
+ | `--sat-only` | 關閉 | 完全跳過 CCTV 面板與水平拼接 — 只輸出 SAT 疊圖，也因為不需要而跳過開啟影片檔 |
+-| `--kp-color-mode` | `track` | `track` 依每輛車的 track 顏色來上色（預設，與 GUI 一致）；`part` 改為依車輛部位上色（wheel/light/plate/mirror/corner/low/up），同部位跨車輛使用相同顏色 |
++| `--right-panel` | `sat` | `sat`：現有 SAT 疊圖（box/arrow/coords dot/label/keypoints）；`parallax`：改畫 parallax-correction 前後對比 — 每個 `kp_sat`（彩色點+label，已校正）與其未校正的 h=0 apparent point（灰點）連線，逐幀比照 `trafficlab/diagnostics/parallax_correction_check.py` 的畫面。需要能解析出 G_projection config（見 `--g-proj`） |
++| `--g-proj` | `location/<code>/G_projection_<code>.json` | 僅 `--right-panel parallax` 使用；覆寫 G_projection config 路徑 |
++| `--kp-color-mode` | `track` | 僅 `--right-panel sat` 有效：`track` 依每輛車的 track 顏色來上色（預設，與 GUI 一致）；`part` 改為依車輛部位上色（wheel/light/plate/door/corner/bumper/glass），同部位跨車輛使用相同顏色。`--right-panel parallax` 一律依部位上色，不受此 flag 影響 |
++| `--no-sat-keypoints` | 關閉 | SAT 面板不畫關鍵點（box/arrow/coords dot/label 不受影響）；只能搭配 `--right-panel sat` |
++| `--zoom-to-ids` | 關閉 | 把 SAT 面板裁切成單一固定視窗，涵蓋 `--ids` 所指 track 在其出現過的每一幀裡的 `sat_coords`（`--right-panel parallax` 時則涵蓋校正前後兩組關鍵點），所有輸出幀共用同一視窗（畫面不跳動），取代顯示完整 SAT 影像；必須搭配 `--ids` |
++| `--zoom-margin` | `200` | `--zoom-to-ids` 裁切框周圍的 padding，單位為 SAT 影像像素（與 `trajectory_tools.py` 的 `--zoom-margin` 預設值一致） |
+ 
+ 輸出：`--out-dir` 裡每幀一張 `frame_<NNNN>.png`。要把這些幀轉成影片：
+ 
+@@ -300,16 +307,6 @@ python scripts/run_keypoints_carfusion.py \
+ 
+ 在標準欄位之外，每個物件額外新增的欄位：`bbox_2d`、`bbox_cctv`、`kp_cctv`（原始 `[x, y, conf] × 14`）、`n_keypoints`、`status`（`ok` / `ambiguous_heading` / `failed_insufficient_kp`）、`have_heading`、`have_measurements`、`sat_floor_box`、`bbox_3d`。頂層欄位：`mp4_path`、`meta`、`location_code`、`mp4_frame_count`、`animation_frame_count`。
+ 
+-要在不重新跑偵測／追蹤的情況下，把這些欄位回填到這個 schema 出現之前產生的 `detections.json`：
+-
+-```bash
+-source /opt/anaconda3/bin/activate trafficlab && \
+-python scripts/archive/patch_carfusion_replay_fields.py \
+-  --json <detections_json_path> \
+-  --video <video_path> \
+-  --g-proj <g_proj_path>
+-```
+-
+ ### 8. 軌跡繪圖
+ 
+ 涵蓋 `plot`（整條軌跡所有點畫一張圖）與 `frames`（對選定 id 用同一個固定裁切窗口逐幀輸出 PNG，適合接 ffmpeg 轉影片、畫面不跳動）：
+@@ -323,7 +320,8 @@ source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools
+ | `--location-code` / `--sat-image` | 兩者皆可 | replay 缺 `location_code` metadata 時擇一必填；否則預設找 `location/<location_code>/sat_<location_code>.png` |
+ | `--ids` | 兩者皆可 | 篩選 `tracked_id`，逗號分隔 |
+ | `--zoom-margin`（`plot` 需搭配 `--zoom-to-fit`） | 兩者皆可 | 預設 `200`，衛星影像像素；裁切窗口是對軌跡 bounding box 加 padding 算出來的，會視需要放大到跟原圖同比例避免 `imshow` 變形 |
+-| `--show-heading-arrows` / `--show-keypoints`（`frames` 預設顯示，用 `--hide-heading-arrows`/`--hide-keypoints` 關閉） | 兩者皆可 | `--show-keypoints` 依部位（wheel/light/plate/mirror/corner/low/up）上色，跟「CCTV + SAT 合成輸出」`--kp-color-mode part` 同一套配色 |
++| `--show-heading-arrows` / `--show-keypoints`（`frames` 預設顯示，用 `--hide-heading-arrows`/`--hide-keypoints` 關閉） | 兩者皆可 | `--show-keypoints` 依部位（wheel/light/plate/door/corner/bumper/glass）上色，跟「CCTV + SAT 合成輸出」`--kp-color-mode part` 同一套配色 |
++| `--keypoint-trajectories` | 僅 `plot` | 逗號分隔的 `kp_sat` 關鍵點名稱（見 `trafficlab/motion/keypoints_openpifpaf.py` 的 `KP_NAMES`，連字號／底線皆可），把每個指定關鍵點畫成逐 track 連線軌跡，跟一般的 `sat_coords` 軌跡疊在同一張圖上，各關鍵點固定配色（跟 `--show-keypoints` 的部位配色是不同套） |
+ | `--show-id-labels` | 僅 `plot` | 可見軌跡旁渲染同色 `tracked_id` 標籤 |
+ | `--min-points` | 僅 `plot` | 預設跳過少於 5 點的 track |
+ | `--include-out-of-bounds` | 僅 `plot` | 預設跳過完全在衛星影像外的 track |
+
+commit 77a1ff0ad5a577065e4fe03f074e8cbaf2ee40b3
+Author: Author 1 [667fd1]
+Date:   2026-08-23 14:11:13 +0800
+
+    docs(agents): document car-template and reference-point calibration tools
+    
+    Adds sections 11-12 to AGENTS.md describing the two calibration GUI
+    tools (usage, flags, core code pointers) — the code itself was already
+    committed in 034515a and d254b0f, this just fills in the missing docs.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 802340a..406653c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -366,6 +366,52 @@ flag 是 `smooth` 與上一節「軌跡繪圖」`plot` 的合集，繪圖相關
+ source /opt/anaconda3/bin/activate trafficlab && python -m py_compile scripts/run_inference.py
+ ```
+ 
++### 11. 車輛模板 GCP 校正工具
++
++獨立的 GUI 工具，把「方向 4：車輛模板作為 PnP GCP」跟「方向 7：多參考物最小二乘法」接在一起：在 CCTV 畫面上點 2 個輪胎接地點，工具用既有 ground homography 把車輛 CAD 模板（24 個關鍵點）套上正確的 sat 位置、朝向與大小，再跟該幀 replay JSON 的 `kp_cctv` 配對，產生多組「頭點像素＋腳點真實位置＋真實高度」參考點，餵給跟方向 7 完全共用的 `trafficlab.projection.reference_point_calibration.calibrate()` 解出 `cam_sat_xy`/`z_cam_meters`。完整使用步驟（5 個分頁）、設計細節與常見問題見 `docs/car-template-calibration-tool-guide.md`。
++
++```bash
++source /opt/anaconda3/bin/activate trafficlab
++python scripts/car_template_calibration_tool.py \
++  --replay-json <replay_json_path> \
++  --g-proj <g_proj_path>
++```
++
++不帶參數執行會用預設值（`output/wheel_pair/test21/test21-4.json.gz` 與 `location/test21/G_projection_test21.json`，若存在）。
++
++| Flag | 說明 |
++|------|------|
++| `--replay-json` | 已跑過 `run_keypoints_openpifpaf.py`、帶 `kp_cctv` 欄位的 replay JSON；`location_code`／對應影片路徑會自動推斷，不用另外指定影片 |
++| `--g-proj` | 既有 `G_projection_<code>.json`，若給了優先於 `--location-code` |
++| `--location-code` | `--g-proj` 的替代寫法，自動找 `location/<code>/G_projection_<code>.json` |
++
++一定要有既有的 `G_projection_<code>.json` 才能運作；預設不會覆寫它，結果另存到 `output/car_template_calibration/<location_code>/`，需要在「結果」tab 另外按「套用到 G_projection」才會覆寫（無法復原）。
++
++核心程式碼：`trafficlab/projection/car_template_placement.py`（模板數學，純 numpy）、`trafficlab/gui/tools/car_template_calibration_tool.py`（GUI 本體）；共用 `trafficlab/projection/reference_point_calibration.py` 的 `calibrate()`，以及「5. 驗證」tab 用到的 `trafficlab/diagnostics/parallax_correction_check.py`。
++
++### 12. 多參考物最小二乘校正工具
++
++獨立的 GUI 工具，實作方向 7（多參考物最小二乘法）：蒐集 N 個（N ≥ 2）已知真實高度的參考物件的頭／腳像素座標，套用非線性最小二乘同時解出相機的 sat 平面位置（`cam_sat_xy`）與高度（`z_cam_meters`）——是現有 `pars_stage.py` 兩物件手動標定法的推廣，參考物件數量從固定 2 個放寬到任意多個，數學模型相同。完整使用步驟（4 個分頁）與常見問題見 `docs/reference-point-calibration-tool-guide.md`。
++
++```bash
++source /opt/anaconda3/bin/activate trafficlab
++python scripts/reference_point_calibration_tool.py \
++  --video <video_path> \
++  --g-proj <g_proj_path>
++```
++
++不帶參數執行會用預設值（`location/test21/footage/test21-4.mp4` 與 `location/test21/G_projection_test21.json`）。
++
++| Flag | 說明 |
++|------|------|
++| `--video` | 開啟時直接載入這支影片，預設 `location/test21/footage/test21-4.mp4` |
++| `--g-proj` | 既有 `G_projection_<code>.json`（提供 undistort + homography），若給了優先於 `--location-code` |
++| `--location-code` | `--g-proj` 的替代寫法，自動找 `location/<code>/G_projection_<code>.json`，預設 `test21` |
++
++一定要有既有的 `G_projection_<code>.json` 才能運作；預設不會覆寫它，結果另存到 `output/reference_point_calibration/<location_code>/`，需要在「結果」tab 另外按「套用到 G_projection」才會覆寫（無法復原）。
++
++核心程式碼：`trafficlab/projection/reference_point_calibration.py`（`ReferencePoint`、`calibrate()`，純 numpy/scipy）、`trafficlab/gui/tools/reference_point_calibration_tool.py`（GUI 本體）；「4. 驗證」tab 共用 `trafficlab/diagnostics/parallax_correction_check.py`（跟 `car_template_calibration_tool` 的「5. 驗證」tab 同一套邏輯）。
++
+ ## 推論相關注意事項
+ 
+ - GUI 的 inference 分頁與 `scripts/run_inference.py` 都使用 `trafficlab.inference.pipeline.InferencePipeline`。
+
+commit 81adae187dce1522f82677919f3ef938b72c81ee
+Author: Author 1 [667fd1]
+Date:   2026-08-23 13:56:35 +0800
+
+    feat(pipeline): add YOLO segmentation tight-box localization mode
+    
+    Adds model.type: "seg" to InferencePipeline — uses a segmentation
+    checkpoint's mask contours (via mask_to_tight_bbox) instead of the
+    detector's regression box, with output routed to output/yolobox-seg/
+    to avoid colliding with regular-mode runs. GUI inference tab tracks
+    the seg output path for its dirty-config check and wipe action.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index db6b7d8..802340a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -114,7 +114,9 @@ source /opt/anaconda3/bin/activate trafficlab && PYTHONPATH=$(pwd) PYTORCH_ENABL
+ - `--location <location_code>`：處理單一 location
+ - `--mp4 <video_path>`：處理單一 mp4
+ - 加 `--force`：即使輸出已存在也強制重跑
+-- `<config_name>`：YAML（預設 `infr_cfg_test.yaml`，可用 `--config-path` 換）裡定義的 config key，不填則用檔案裡第一個 config
++- `<config_name>`：YAML（預設 `inference_config.yaml`，可用 `--config-path` 換）裡定義的 config key，不填則用檔案裡第一個 config
++
++Config 的 `model` 區塊預設是偵測模型（regression box 直接拿去投影）。設定 `model.type: "seg"` 可以改用 segmentation checkpoint（如 `models/yolo11m-seg.pt`）：box 來源改成從分割 mask 的最大 contour 算出的 tight box，其餘流程（追蹤、投影、kinematics）不變。seg 模式下 `model.classes` 為必填，是 COCO 類別名稱 → 專案內部類別名稱的對照表（例如 `{car: car, motorcycle: two_wheeler}`）；分割模型偵測到的每個物件都會算 tight box，但只有在這張表裡的類別會被定位、寫進輸出，其餘（如 `person`）算完 box 後就跳過。seg 模式的輸出固定寫到 `output/yolobox-seg/model-<model_name>_<tracker_type>/<config_name>/<location_code>/`，忽略一般模式用的 `output/` 輸出根目錄。
+ 
+ ### 3. 後處理（Postprocess）
+ 
+
+commit 09ca47cf8d348b187c61d69d97155c4334e44bd3
+Author: Author 1 [667fd1]
+Date:   2026-08-14 17:43:09 +0800
+
+    docs: rewrite AGENTS.md into Traditional Chinese, collapse CLAUDE.md, rework README.md
+    
+    AGENTS.md restructured with an explicit 工作原則 (rules 1-10) section
+    up front and its command reference translated to Traditional Chinese;
+    CLAUDE.md collapsed down to an @AGENTS.md include; README.md reworked
+    to match.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ef445da..db6b7d8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,430 +1,387 @@
+-# TrafficLab AI Instructions
++# TrafficLab AI 指示文件
+ 
+-This file is for AI coding agents working in this repository.
++本檔案是給在這個 repository 裡工作的 AI coding agent 看的操作細節；README 保持面向使用者、簡潔扼要。
+ 
+-## Repository Purpose
++## 工作原則
+ 
+-TrafficLab 3D is a CCTV-to-satellite traffic analysis workflow. The main runtime
+-areas are:
++除非明確override，否則這些規則適用於此專案中的每一項任務。
++原則：在非小事的工作上，謹慎優先於速度。小事則依判斷行事。
+ 
+-- Calibration: create `G_projection_<location_code>.json` files under `location/<location_code>/`.
+-- Inference: run object detection, tracking, projection, kinematics, and write replay JSON files.
+-- Postprocess: correct, smooth, enrich, filter, or visualize replay JSON outputs after inference.
+-- Visualization: load replay JSON files and render CCTV/SAT synchronized views in the GUI.
++### 規則 1 — 動手前先思考
++明確說明假設。若不確定，應提問而非用猜的。
++當存在歧義時，提出多種可能的解讀。
++若有更簡單的做法，應提出來討論。
++感到困惑時就停下來，並具體指出不清楚的地方。
+ 
+-Prefer keeping each concern in its own package or script. Do not turn one-off
+-experiments into root-level files unless the user explicitly asks for a scratch file.
++### 規則 2 — 遵循該程式碼庫的慣例，即使你不認同
++在程式碼庫裡，「一致性」優先於「個人品味」。
++如果你真心認為某個慣例有害，就提出來討論，不要私自另起爐灶。
+ 
+-## Environment
++### 規則 3 — 手術式修改
++只動你必須動的地方。只清理自己造成的髒亂。
++不要「順便改善」旁邊的程式碼、註解或格式。
++不要重構沒壞的東西。match現有的風格。
+ 
+-- Use the `trafficlab` conda environment for all Python commands.
+-- In this repository, the sandbox can activate the environment directly with:
++### 規則 4 — 以目標為導向的執行
++先定義成功標準，反覆執行直到驗證通過。
++不要只是照步驟做，要定義「成功」是什麼並反覆迭代。
++明確的成功標準能讓你獨立地反覆執行。
+ 
+-```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab
+-```
++### 規則 5 — 出問題要大聲說出來
++如果任何東西被悄悄跳過，那「已完成」這個說法就是錯的。
++如果任何測試被跳過，那「測試通過」這個說法就是錯的。
++預設要主動揭露不確定性，而不是隱藏它。
+ 
+-- Prefer direct activation over `conda run -n trafficlab ...` in this repo.
+-- Reason: `conda run` may fail in sandboxed sessions because Anaconda tries to create temporary files outside the writable area.
+-- When running TrafficLab inference or the GUI on Apple Silicon, set `PYTORCH_ENABLE_MPS_FALLBACK=1`.
+-- On `device: mps`, do not assume `half: true` is always safe.
+-- If inference reaches the model execution stage and then fails with dtype, backend, or FP16-related errors, inspect `half: true` in the selected config before debugging deeper.
+-
+-## Repository Layout
+-
+-- `main.py`: GUI entry point.
+-- `trafficlab/gui/`: PySide6 GUI implementation.
+-- `trafficlab/inference/`: inference pipeline shared by the GUI and CLI.
+-- `trafficlab/projection/`: G-projection and SVG projection helpers.
+-- `trafficlab/visualization/`: replay loading and rendering.
+-- `trafficlab/io/`: replay/config I/O helpers.
+-- `trafficlab/motion/`: kinematics utilities.
+-- `trafficlab/trajectory/`: post-inference trajectory smoothing and static plotting utilities.
+-- `scripts/`: CLI helpers and maintenance utilities.
+-- `location/<location_code>/`: calibration assets, satellite/CCTV images, projection files, and footage.
+-- `output/`: generated model/tracker/config/location replay outputs.
+-- `models/`: local detector/tracker checkpoints.
+-- `kiro/`: specs and historical task notes; do not treat these as runtime code unless asked.
+-
+-Keep reusable code under `trafficlab/<domain>/`. Keep thin command-line wrappers
+-under `scripts/`. Avoid mixing external project files, sample outputs, pycache,
+-or notebooks into runtime packages.
+-
+-## Command Rules
+-
+-- Run Python commands from the repository root.
+-- From the repository root, `import trafficlab` resolves normally after activating the `trafficlab` environment.
+-- If a command must run from outside the repository root, set:
++### 規則 6 — 只在需要判斷力時才用到我（模型）
++可以用我做：分類、草擬、摘要、擷取資訊。
++不要用我做：routing、重試、確定性的轉換。
++如果程式碼能處理，就交給程式碼處理。
+ 
+-```bash
+-PYTHONPATH=/Users/eric/code/TrafficLab-3D-main
+-```
++### 規則 7 — 衝突要攤開來講，不要折衷處理它們或混合使用
++若兩種模式互相矛盾，選一個（較新的／較經過驗證的）。
++說明理由，並標記另一個待清理。
++不要把互相衝突的模式混在一起用。
+ 
+-- Exception: `scripts/run_inference.py` does not add the repository root to `sys.path`, so running it by path (`python scripts/run_inference.py`) raises `ModuleNotFoundError: No module named 'trafficlab'` even with `cwd` at the repository root and the `trafficlab` environment active. Always set `PYTHONPATH` explicitly when invoking it — see the commands under "Run inference without the GUI" below.
++### 規則 8 — 先讀再寫
++在新增程式碼之前，先讀過相關的 exports、直接呼叫方、共用的 utilities。
++「看起來無關」是很危險的想法。若不確定程式碼為何這樣設計，就提問。
+ 
+-- For regular Python scripts:
++### 規則 9 — 測試要驗證意圖，不只是驗證行為
++測試必須表達出「為什麼這個行為重要」，不能只是「做了什麼」。
++如果商業邏輯改變了，測試卻不會失敗，那這個測試就是錯的。
+ 
+-```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && python ...
+-```
+-
+-- For inference or GUI commands that may use MPS fallback:
+-
+-```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 python ...
+-```
++### 規則 10 — 每完成一個重要步驟就checkpoint一次
++摘要已完成的事、已驗證的事，以及還剩下什麼。
++不要從一個你無法複述清楚的狀態繼續做下去。
++如果你失去脈絡，就停下來重新整理狀態。
+ 
+-- Do not rely on the system `python` binary for project tasks.
+-- If a dependency appears missing, first verify that the `trafficlab` environment is active before concluding the package is unavailable.
+-- Prefer `python -m py_compile <files>` for quick syntax checks after edits.
+-- Do not use `conda run -n trafficlab ...` unless direct activation is impossible.
+-- If a command writes outputs for verification, prefer `/private/tmp` or another disposable writable path unless the output is intentionally part of the project.
++## Repository 用途
+ 
+-## Common Commands
++本專案把車禍影片重建成地圖上的 2D 行車軌跡。以資深貢獻者的標準工作：精準、有效率、重視可維護性與清晰度。
+ 
+-### Open the GUI
++## Repository 結構
+ 
+-```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py
++```text
++TrafficLab-3D/
++├── main.py                     # GUI 進入點
++├── trafficlab/
++│   ├── gui/                    # PyQt5 GUI 實作
++│   ├── inference/               # GUI 與 CLI 共用的推論 pipeline
++│   ├── projection/              # G-projection 與 SVG projection 的輔助工具
++│   ├── visualization/           # replay 載入與渲染
++│   ├── io/                      # replay/config I/O 輔助工具
++│   ├── motion/                  # 運動學（kinematics）工具
++│   └── trajectory/              # 推論後的軌跡平滑化與靜態繪圖工具
++├── scripts/                     # CLI 輔助工具與維護用工具
++├── location/<location_code>/    # 校正資產、衛星／CCTV 影像、投影檔案與影片素材
++├── output/                      # 產生出來的 model/tracker/config/location replay 輸出結果
++└── models/                      # 本地端的 detector/tracker checkpoint
+ ```
+ 
+-### Run inference without the GUI
++- h-aware / OpenPifPaf：邏輯在 `trafficlab/motion/keypoints_openpifpaf.py`，CLI 入口在 `scripts/run_keypoints_openpifpaf.py`。
++- CarFusion：邏輯在 `trafficlab/motion/keypoints_carfusion.py`，CLI 入口在 `scripts/run_keypoints_carfusion.py`。
+ 
+-Process all pending videos with a chosen config:
++## 指令規則
++
++- 所有 Python 指令都要先啟動 `trafficlab` conda 環境、並從 repository root 執行：
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTHONPATH=/Users/eric/code/TrafficLab-3D-main PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name slight_smoothing_best --all-pending
++source /opt/anaconda3/bin/activate trafficlab
+ ```
+ 
+-Process one location:
++- 優先直接啟動環境，不要用 `conda run -n trafficlab ...`（sandbox 裡可能因暫存檔寫入權限失敗，除非直接啟動行不通才用）。
++- 從 repo root 執行時 `import trafficlab` 會正常解析；若指令必須在 repo root 以外執行，設定 `PYTHONPATH=<repo_root>`（例如 `PYTHONPATH=$(pwd)`，在 repo root 下執行時）。`scripts/run_inference.py` 是例外，即使在 repo root 也不會自動加進 `sys.path`，一律要明確帶 `PYTHONPATH`（見下方「YOLO 框定位」）。
++- 只有跑 YOLO 模型時，才需要在 Apple Silicon 上加 `PYTORCH_ENABLE_MPS_FALLBACK=1`（GUI 若可能牽涉到推論也算）；`device: mps` 時不要假設 `half: true` 一定安全。
++- 不要依賴系統的 `python` binary；缺 dependency 時先確認 `trafficlab` 環境已啟動再下結論。
+ 
+-```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTHONPATH=/Users/eric/code/TrafficLab-3D-main PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name slight_smoothing_best --location test1
+-```
++## 常用指令
+ 
+-Process one mp4:
++### 1. 開啟 GUI
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTHONPATH=/Users/eric/code/TrafficLab-3D-main PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name slight_smoothing_best --mp4 location/test1/footage/test1_8_100_s.mp4
++source /opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py
+ ```
+ 
+-Force re-run even if output already exists:
++### 2. YOLO 框定位
++
++透過 `scripts/run_inference.py`（`trafficlab.inference.pipeline.InferencePipeline`）執行 YOLO 偵測＋追蹤＋bbox 投影，是 TrafficLab 原生的定位方法，不使用關鍵點。這是三種定位方法之一（另外兩種是下方的「keypoints-openpifpaf」與「keypoints-carfusion」）— 依情境挑選合適的方法，不要把它當成預設要跑的方法。
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTHONPATH=/Users/eric/code/TrafficLab-3D-main PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name slight_smoothing_best --location test1 --force
++source /opt/anaconda3/bin/activate trafficlab && PYTHONPATH=$(pwd) PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name <config_name> <selector>
+ ```
+ 
+-### Postprocess
++- `--all-pending`：處理所有待處理影片
++- `--location <location_code>`：處理單一 location
++- `--mp4 <video_path>`：處理單一 mp4
++- 加 `--force`：即使輸出已存在也強制重跑
++- `<config_name>`：YAML（預設 `infr_cfg_test.yaml`，可用 `--config-path` 換）裡定義的 config key，不填則用檔案裡第一個 config
++
++### 3. 後處理（Postprocess）
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && python postprocess.py --help
++source /opt/anaconda3/bin/activate trafficlab && python postprocess.py --help
+ ```
+ 
+-### H-aware 3D keypoint localization
++### 4. keypoints-openpifpaf
+ 
+-Run OpenPifPaf Apollo-24 detection on every frame and localize each vehicle via
+-height-aware keypoint template matching. Output is a standard TrafficLab replay
+-JSON loadable in the GUI (satellite position, heading, footprint, and CCTV
+-keypoint overlay). `--method` is required and selects one of three mutually
+-exclusive per-frame strategies — only the selected strategy's own flags take
+-effect.
++在每一幀上執行 OpenPifPaf Apollo-24 偵測，並透過 height-aware 關鍵點模板比對來定位每輛車。輸出是標準的 TrafficLab replay JSON，可以在 GUI 中載入（衛星座標位置、車頭朝向、車輛外框，以及 CCTV 關鍵點疊圖）。`--method` 是必填參數，用來選擇三種互斥的逐幀策略之一 — 只有被選中策略自己的 flag 才會生效。
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && \
++source /opt/anaconda3/bin/activate trafficlab && \
+ PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_keypoints_openpifpaf.py \
+-  --video location/test21/footage/test21-4.mp4 \
+-  --g-proj location/test21/G_projection_test21.json \
+-  --method geometric
++  --video <video_path> \
++  --g-proj <g_proj_path> \
++  --method <geometric|crop|segmentation>
+ ```
+ 
+-Output: `output/haware/<location_code>/<video_stem>.json.gz`
++輸出：`output/haware/<location_code>/<video_stem>.json.gz` — 但 `--localizer wheel_pair` 例外，會寫到 `output/wheel_pair/<location_code>/<video_stem>.json.gz`（獨立資料夾，避免跟同一支影片的 `procrustes`/`reprojection` 輸出互相覆蓋）。
+ 
+-`--method` choices:
++`--method` 選項：
+ 
+-| Method | What it does | Relevant flags |
++| Method | 何時選它 | 相關 flag |
+ |--------|---------------|-----------------|
+-| `geometric` | Bridge PifPaf detections to YOLO track IDs via bbox IoU. A PifPaf detection with only one confident keypoint has a zero-area bbox and never clears the IoU threshold on its own — a second pass recovers these: if the lone keypoint falls inside exactly one YOLO box, it's merged into the detection already IoU-matched to that track this frame (the fragment is then dropped so it doesn't also appear as its own object), or, if no such detection exists this frame, the fragment is tagged with the track id directly. | `--yolo` / `--yolo-conf` / `--yolo-classes` / `--iou-threshold` / `--yolo-boxes-json` / `--yolo-boxes-class` |
+-| `crop` | Crop each Pass-1 bbox and re-run PifPaf on the crop to recover more confident keypoints. | `--crop-redetect` / `--crop-padding` |
+-| `segmentation` | Merge PifPaf fragments that belong to the same vehicle using car-segmenter (YOLO11-seg) instance masks instead of a bbox-IoU heuristic — fixes the general PifPaf instance-splitting case (two multi-keypoint fragments from one vehicle) that `geometric`'s single-keypoint recovery can't. Each PifPaf annotation is assigned to whichever mask contains the majority of its confident keypoints; annotations sharing a mask are merged (higher-confidence keypoint wins per slot); fragments matching no mask are kept unmerged. `tracked_id`/`bbox_2d` come from car-segmenter's own instance (ByteTrack tracker id, mask-derived box) — this method does not use `--yolo`/Method B at all. See `docs/keypoints-openpifpaf-segmentation-matching.md`. | `--seg-model` / `--seg-conf` / `--seg-device` |
++| `geometric` | 沒有明顯 PifPaf instance-splitting 時，用 bbox IoU 把關鍵點對到 YOLO track id | `--yolo` / `--yolo-conf` / `--yolo-classes` / `--iou-threshold` / `--yolo-boxes-json` / `--yolo-boxes-class` |
++| `crop` | 想從裁切圖重跑 PifPaf、找回更多高信心度關鍵點時用 | `--crop-redetect` / `--crop-padding` |
++| `segmentation` | PifPaf 把同一台車拆成兩塊多關鍵點碎片、`geometric` 修不了時用 — 詳見 `docs/keypoints-openpifpaf-segmentation-matching.md` | `--seg-model` / `--seg-conf` / `--seg-device` |
+ 
+-Shared options:
++共用選項：
+ 
+-| Flag | Default | Notes |
++| Flag | 預設值 | 說明 |
+ |------|---------|-------|
+ | `--checkpoint` | `shufflenetv2k16-apollo-24` | PifPaf model |
+-| `--spec-csv` | *(none)* | `engines.csv` from automobile-models-and-specs; falls back to `prior_dimensions.json` then built-in defaults |
+-| `--body-type` | `Sedan` | Used with `--spec-csv` |
+-| `--kp-conf` | `0.2` | Keypoint confidence threshold |
+-| `--frames` | `-1` (all) | Limit frames for quick tests |
+-| `--start-frame` | `0` | First frame to process; frames before this are read and discarded, not seeked |
+-| `--localizer` | `procrustes` | `procrustes` (closed-form 2D Procrustes) or `reprojection` (nonlinear least-squares fit against PifPaf pixel positions) |
+-| `--out` | auto | Override output path |
++| `--spec-csv` | *(無)* | automobile-models-and-specs 的 `engines.csv`；找不到就退回 `prior_dimensions.json`，再找不到就用內建預設值 |
++| `--body-type` | `Sedan` | 與 `--spec-csv` 搭配使用 |
++| `--kp-conf` | `0.2` | 關鍵點信心度閾值 |
++| `--frames` | `-1`（全部） | 限制幀數以便快速測試 |
++| `--start-frame` | `0` | 開始處理的第一幀；在此之前的幀會被讀取後丟棄，而不是用 seek |
++| `--localizer` | `procrustes` | `procrustes`（closed-form 擬合，一般情況）、`reprojection`（非線性最小平方，對 PifPaf 像素位置擬合），或 `wheel_pair`（只用同側前後輪關鍵點，適合僅輪胎清楚可見時 — 詳見 `docs/keypoints-openpifpaf-wheel-pair-localizer.md`） |
++| `--out` | 自動 | 覆寫輸出路徑 |
+ 
+-`--method geometric` options:
++`--method geometric` 選項：
+ 
+-| Flag | Default | Notes |
++| Flag | 預設值 | 說明 |
+ |------|---------|-------|
+-| `--yolo` | `models/best.pt` | YOLO model for track-ID matching (ByteTrack); pass `--yolo ""` to disable and leave `tracked_id=None` |
+-| `--yolo-conf` | `0.25` | YOLO detection confidence threshold |
+-| `--yolo-classes` | *(all)* | Comma-separated YOLO class indices to keep — model-specific, check the `--yolo` model's `.names` |
+-| `--iou-threshold` | `0.3` | Minimum bbox IoU to accept a PifPaf↔YOLO match |
+-| `--yolo-boxes-json` | *(none)* | Use a pre-computed replay JSON (e.g. `pipeline.py` output) as the YOLO box source instead of running a live model; takes priority over `--yolo` when set |
+-| `--yolo-boxes-class` | `car` | `class` value in `--yolo-boxes-json` to treat as a car |
++| `--yolo` | `models/best.pt` | 用於 track-ID 比對的 YOLO model（ByteTrack）；傳入 `--yolo ""` 可停用並讓 `tracked_id=None` |
++| `--yolo-conf` | `0.25` | YOLO 偵測信心度閾值 |
++| `--yolo-classes` | *(全部)* | 要保留的 YOLO class index，以逗號分隔 — 依 model 而異，請檢查 `--yolo` 所指 model 的 `.names` |
++| `--iou-threshold` | `0.3` | 接受 PifPaf↔YOLO 比對所需的最小 bbox IoU |
++| `--yolo-boxes-json` | *(無)* | 使用預先算好的 replay JSON（例如 `pipeline.py` 的輸出）作為 YOLO box 來源，而不是即時跑 model；設定時優先於 `--yolo` |
++| `--yolo-boxes-class` | `car` | `--yolo-boxes-json` 中要視為汽車的 `class` 值 |
+ 
+-`--method crop` options:
++`--method crop` 選項：
+ 
+-| Flag | Default | Notes |
++| Flag | 預設值 | 說明 |
+ |------|---------|-------|
+-| `--crop-redetect` | off | Crop each Pass-1 bbox with 50% padding and re-run PifPaf; without this flag `--method crop` is equivalent to plain Pass-1 PifPaf |
+-| `--crop-padding` | `0.5` | Fractional padding around the bbox for the crop |
++| `--crop-redetect` | 關閉 | 以 50% padding 裁切每個 Pass-1 bbox 並重新跑 PifPaf；沒有這個 flag 時，`--method crop` 等同於單純的 Pass-1 PifPaf |
++| `--crop-padding` | `0.5` | 裁切時 bbox 周圍的 padding 比例 |
+ 
+-`--method segmentation` options:
++`--method segmentation` 選項：
+ 
+-| Flag | Default | Notes |
++| Flag | 預設值 | 說明 |
+ |------|---------|-------|
+-| `--seg-model` | `models/yolo11n-seg.pt` | Ultralytics `*-seg` checkpoint for car-segmenter; auto-downloaded into that path on first use if not present locally |
+-| `--seg-conf` | `0.3` | car-segmenter detection confidence threshold |
+-| `--seg-device` | *(auto)* | `cuda` / `mps` / `cpu`, or leave unset to let ultralytics pick |
+-| `--seg-masks-json` | *(none)* | Path to a `record_car_masks.py` output file supplying per-frame car instances (tracker_id/bbox/mask polygon), used instead of running car-segmenter live. When set, `--seg-model`/`--seg-conf`/`--seg-device` are ignored and car-segmenter is never loaded. |
++| `--seg-model` | `models/yolo11m-seg.pt` | car-segmenter 用的 Ultralytics `*-seg` checkpoint；若本地端沒有，首次使用時會自動下載到該路徑 |
++| `--seg-conf` | `0.3` | car-segmenter 偵測信心度閾值 |
++| `--seg-device` | *(自動)* | `cuda` / `mps` / `cpu`，或不設定讓 ultralytics 自行選擇 |
++| `--seg-masks-json` | *(無)* | 指向 `record_car_masks.py` 輸出檔案的路徑，提供逐幀的汽車 instance（tracker_id/bbox/mask polygon），用它取代即時執行 car-segmenter。設定此參數時，`--seg-model`/`--seg-conf`/`--seg-device` 會被忽略，car-segmenter 也完全不會被載入。 |
++
++在標準 14 個欄位之外，每個物件會新增的欄位：`kp_cctv`（GUI 疊圖用的原始 `[x, y, conf] × 24`）、`n_keypoints`、`status`（`ok` / `ambiguous_heading` / `failed_insufficient_kp`）。
+ 
+-Per-object fields added beyond the standard 14: `kp_cctv` (raw `[x, y, conf] × 24`
+-for GUI overlay), `n_keypoints`, `status` (`ok` / `ambiguous_heading` /
+-`failed_insufficient_kp`).
++#### 一次錄製 car-segmenter mask 供重複使用
+ 
+-#### Recording car-segmenter masks once for reuse
++`--method segmentation` 通常每次執行都會即時跑一次 car-segmenter。如果同一支影片需要同時跑 `--localizer procrustes` 和 `--localizer reprojection` 兩個 pass，就會對相同的輸出跑兩次 YOLO11-seg，改成只錄製一次、兩個 pass 共用：
+ 
+-`--method segmentation` normally runs car-segmenter live, once per invocation.
+-If the same video needs both `--localizer procrustes` and `--localizer
+-reprojection` passes, that runs YOLO11-seg twice for identical output. Record
+-it once instead and point both passes at the same file:
++1. 錄製一次：
+ 
+ ```bash
+-python scripts/record_car_masks.py --video location/test21/footage/test21-4.mp4
++python scripts/record_car_masks.py --video <video_path>
+ ```
+ 
+-Output: `output/car_masks/<location_code>/seg-mask_<video_stem>.json.gz` (pure image-space
+-recording — no G-projection, no PifPaf). Then:
++輸出：`output/car_masks/<location_code>/seg-mask_<video_stem>.json.gz`（純影像空間的紀錄 — 沒有 G-projection，也沒有 PifPaf）。
++
++2. 兩個 pass 都指向同一份 mask 檔：
+ 
+ ```bash
+-python scripts/run_keypoints_openpifpaf.py --video location/test21/footage/test21-4.mp4 \
+-  --g-proj location/test21/G_projection_test21.json --method segmentation \
+-  --seg-masks-json output/car_masks/test21/seg-mask_test21-4.json.gz --localizer procrustes
++python scripts/run_keypoints_openpifpaf.py --video <video_path> \
++  --g-proj <g_proj_path> --method segmentation \
++  --seg-masks-json <mask_json_path> --localizer procrustes
+ 
+-python scripts/run_keypoints_openpifpaf.py --video location/test21/footage/test21-4.mp4 \
+-  --g-proj location/test21/G_projection_test21.json --method segmentation \
+-  --seg-masks-json output/car_masks/test21/seg-mask_test21-4.json.gz --localizer reprojection
++python scripts/run_keypoints_openpifpaf.py --video <video_path> \
++  --g-proj <g_proj_path> --method segmentation \
++  --seg-masks-json <mask_json_path> --localizer reprojection
+ ```
+ 
+-### Reprojection keypoint visualization
++### 5. 重投影關鍵點視覺化
+ 
+-Plot per-vehicle `kp_sat` keypoint reprojections and `sat_coords` positions
+-from an h-aware (or other replay-shaped) JSON onto the satellite image for a
+-single frame. Each keypoint gets a black leader line to a
+-`tracked_id-keypoint_name` label; vehicle position points are drawn larger
+-with a black edge (keypoints use a white edge) and are not labeled.
++把 replay JSON 裡單一 frame 的逐車輛 `kp_sat`/`sat_coords` 重投影結果畫到衛星影像上，用於檢查重投影結果。
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && \
++source /opt/anaconda3/bin/activate trafficlab && \
+ python scripts/plot_reprojection_keypoints.py \
+-  output/haware/test21/test21-6_yolo_reprojection.json.gz \
+-  --frame-index 76
++  <replay_json_path> \
++  --frame-index <N>
+ ```
+ 
+-Options:
++選項：
+ 
+-| Flag | Default | Notes |
++| Flag | 預設值 | 說明 |
+ |------|---------|-------|
+-| `--frame-index` | auto | Frame to plot; default auto-picks the frame with the most valid keypoints |
+-| `--ids` | *(all)* | Comma-separated `tracked_id` values to include |
+-| `--location-code` | inferred | Override inferred location code |
+-| `--sat-image` | inferred | Override satellite image path |
+-| `-o` / `--out` | next to input | Output PNG path |
+-| `--dpi` | `200` | Output resolution |
++| `--frame-index` | 自動 | 要繪製的 frame；預設會自動挑選有效關鍵點最多的那一幀 |
++| `--ids` | *(全部)* | 要納入的 `tracked_id` 值，以逗號分隔 |
++| `--location-code` | 自動推斷 | 覆寫推斷出的 location code |
++| `--sat-image` | 自動推斷 | 覆寫衛星影像路徑 |
++| `-o` / `--out` | 與輸入檔同層 | 輸出 PNG 路徑 |
++| `--dpi` | `200` | 輸出解析度 |
+ 
+-Output: PNG saved next to the input JSON by default
+-(`<stem>.keypoints_frame<N>.png`).
++輸出：預設把 PNG 存在輸入 JSON 旁邊（`<stem>.keypoints_frame<N>.png`）。
+ 
+-### CCTV + SAT composite export
++### 6. CCTV + SAT 合成輸出
+ 
+-Batch-render an entire h-aware (or other replay-shaped) JSON to PNGs, reusing
+-the GUI's own headless renderers (`CCTRenderer`, `SatRenderer`) — no new
+-drawing logic. Default mode writes one PNG per frame with the CCTV frame on
+-the left and the SAT overlay (boxes/arrows/labels/keypoints) on the right,
+-scaled to the same height and placed side by side.
++把整份 replay JSON 批次渲染成 PNG：預設每幀左 CCTV、右 SAT 疊圖，並排輸出。
+ 
+ ```bash
+ QT_QPA_PLATFORM=offscreen python scripts/export_cctv_sat_composite.py \
+-  --replay output/haware/test21/test21-4.json.gz \
+-  --out-dir output/haware/test21/composite
++  --replay <replay_json_path> \
++  --out-dir <out_dir>
+ ```
+ 
+-Options:
++選項：
+ 
+-| Flag | Default | Notes |
++| Flag | 預設值 | 說明 |
+ |------|---------|-------|
+-| `--replay` | *(required)* | Path to replay `.json`/`.json.gz` |
+-| `--out-dir` | *(required)* | Directory to write per-frame PNGs |
+-| `--cctv-video` | `mp4_path` in replay | Override video path |
+-| `--sat-image` | `location/<code>/sat_<code>.png` | Override SAT background path |
+-| `--kp-conf` | `0.2` | Keypoint confidence threshold used only to derive a 2D box when `bbox_2d` is missing |
+-| `--sat-only` | off | Skip the CCTV panel and hstack entirely — writes just the SAT overlay, and skips opening the video file since it's not needed |
+-| `--kp-color-mode` | `track` | `track` colors each vehicle's keypoints by its track color (default, matches GUI); `part` colors by car part instead (wheel/light/plate/mirror/corner/low/up), same color across vehicles |
++| `--replay` | *(必填)* | replay `.json`/`.json.gz` 的路徑 |
++| `--out-dir` | *(必填)* | 逐幀 PNG 的輸出目錄 |
++| `--cctv-video` | replay 裡的 `mp4_path` | 覆寫影片路徑 |
++| `--sat-image` | `location/<code>/sat_<code>.png` | 覆寫 SAT 背景圖路徑 |
++| `--kp-conf` | `0.2` | 僅在缺少 `bbox_2d` 時，用來推導 2D box 的關鍵點信心度閾值 |
++| `--sat-only` | 關閉 | 完全跳過 CCTV 面板與水平拼接 — 只輸出 SAT 疊圖，也因為不需要而跳過開啟影片檔 |
++| `--kp-color-mode` | `track` | `track` 依每輛車的 track 顏色來上色（預設，與 GUI 一致）；`part` 改為依車輛部位上色（wheel/light/plate/mirror/corner/low/up），同部位跨車輛使用相同顏色 |
+ 
+-Output: `frame_<NNNN>.png` per frame in `--out-dir`. To turn the sequence into
+-a video:
++輸出：`--out-dir` 裡每幀一張 `frame_<NNNN>.png`。要把這些幀轉成影片：
+ 
+ ```bash
+-ffmpeg -framerate 25 -i output/haware/test21/composite/frame_%04d.png \
++ffmpeg -framerate 25 -i <out_dir>/frame_%04d.png \
+   -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -pix_fmt yuv420p \
+-  output/haware/test21/composite.mp4
++  <out_dir>/composite.mp4
+ ```
+ 
+-(the `pad` filter is only needed when the composite width/height comes out
+-odd, which `libx264` rejects.)
++（只有在合成出來的寬／高是奇數、`libx264` 不接受時，才需要 `pad` filter。）
+ 
+-### CarFusion vehicle pose + tracking
++### 7. keypoints-carfusion
+ 
+-Run CarFusion's YOLOv8-Pose model (one-stage bbox + 14 keypoints) on every
+-frame with ByteTrack cross-frame tracking enabled, project keypoints to
+-satellite coordinates, and fit vehicle center/heading via Procrustes SVD.
+-Output is a side-by-side CCTV+SAT composite per frame plus a standard
+-TrafficLab replay JSON loadable in the GUI.
++在每一幀上執行 CarFusion 的 YOLOv8-Pose model（單階段 bbox + 14 個關鍵點），並啟用 ByteTrack 跨幀追蹤，把關鍵點投影到衛星座標定位每輛車。輸出是每幀一張的 CCTV+SAT 並排合成圖，外加一份標準的 TrafficLab replay JSON 可載入 GUI。
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && \
++source /opt/anaconda3/bin/activate trafficlab && \
+ python scripts/run_keypoints_carfusion.py \
+-  --video location/test21/footage/test21-4.mp4 \
++  --video <video_path> \
+   --weights models/carfusion_last.pt \
+-  --g-proj location/test21/G_projection_test21.json \
+-  --sat location/test21/sat_test21.png \
+-  --out /private/tmp/carfusion_sat/
++  --g-proj <g_proj_path> \
++  --sat <sat_image_path> \
++  --out <out_dir>
+ ```
+ 
+-Output: composite JPGs + `scatter.png` + `detections.json` under `--out`.
++輸出：合成 JPG + `scatter.png` + `detections.json`，都在 `--out` 底下。
+ 
+-Options:
++選項：
+ 
+-| Flag | Default | Notes |
++| Flag | 預設值 | 說明 |
+ |------|---------|-------|
+-| `--weights` | `models/carfusion_last.pt` | YOLOv8-Pose weights |
+-| `--start-frame` | `0` | First frame to process |
+-| `--frames` | `-1` (all) | Limit frames for quick tests |
+-| `--conf` | `0.25` | YOLO detection threshold — only decides what YOLO hands to the tracker, not what survives it (see below) |
+-| `--kp-conf` | `0.2` | Per-keypoint confidence threshold |
+-| `--tracker` | `trafficlab/inference/bytetrack.yaml` | Pinned ByteTrack config; not the bare ultralytics package default |
+-
+-Tracking notes:
+-- `.track()` mode can drop a whole detection from the output entirely (not
+-  leave `tracked_id=None`) if ByteTrack never confirms it as a track. This is
+-  independent of `--conf` — see `docs/keypoints-carfusion-tracking.md` for the
+-  `is_activated` / `fuse_score` mechanics behind this.
+-- `trafficlab/inference/bytetrack.yaml` currently has `track_high_thresh` /
+-  `track_low_thresh` / `new_track_thresh` lowered to `0.01` and
+-  `fuse_score: False`, tuned for low-confidence / partially-cropped vehicles.
+-  Check this file's current values before assuming ultralytics defaults apply.
+-
+-Per-object fields beyond the standard shape: `bbox_2d`, `bbox_cctv`, `kp_cctv`
+-(raw `[x, y, conf] × 14`), `n_keypoints`, `status` (`ok` / `ambiguous_heading` /
+-`failed_insufficient_kp`), `have_heading`, `have_measurements`,
+-`sat_floor_box`, `bbox_3d`. Top-level: `mp4_path`, `meta`, `location_code`,
+-`mp4_frame_count`, `animation_frame_count`.
+-
+-To backfill these fields into a `detections.json` generated before this schema
+-existed, without re-running detection/tracking:
+-
+-```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && \
+-python scripts/archive/patch_carfusion_replay_fields.py \
+-  --json /path/to/detections.json \
+-  --video location/test21/footage/test21-4.mp4 \
+-  --g-proj location/test21/G_projection_test21.json
+-```
++| `--weights` | `models/carfusion_last.pt` | YOLOv8-Pose 權重 |
++| `--start-frame` | `0` | 開始處理的第一幀 |
++| `--frames` | `-1`（全部） | 限制幀數以便快速測試 |
++| `--conf` | `0.25` | YOLO 偵測閾值 — 只決定 YOLO 交給 tracker 的內容，不決定最後留下什麼（見下方） |
++| `--kp-conf` | `0.2` | 每個關鍵點的信心度閾值 |
++| `--tracker` | `trafficlab/inference/bytetrack.yaml` | 固定版本的 ByteTrack config；不是原生 ultralytics 套件的預設值 |
+ 
+-### Trajectory smoothing and plotting
++追蹤相關注意事項：
++- `trafficlab/inference/bytetrack.yaml` 目前把 `track_high_thresh` / `track_low_thresh` / `new_track_thresh` 調低到 `0.01`，`fuse_score: False`，是針對低信心度／部分遮蔽車輛調整過的。在假設套用 ultralytics 預設值之前，先檢查這個檔案目前的實際數值。
+ 
+-The integrated trajectory tools live in `trafficlab/trajectory/` and are exposed
+-through `scripts/trajectory_tools.py`.
++在標準欄位之外，每個物件額外新增的欄位：`bbox_2d`、`bbox_cctv`、`kp_cctv`（原始 `[x, y, conf] × 14`）、`n_keypoints`、`status`（`ok` / `ambiguous_heading` / `failed_insufficient_kp`）、`have_heading`、`have_measurements`、`sat_floor_box`、`bbox_3d`。頂層欄位：`mp4_path`、`meta`、`location_code`、`mp4_frame_count`、`animation_frame_count`。
+ 
+-Show help:
++要在不重新跑偵測／追蹤的情況下，把這些欄位回填到這個 schema 出現之前產生的 `detections.json`：
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py --help
++source /opt/anaconda3/bin/activate trafficlab && \
++python scripts/archive/patch_carfusion_replay_fields.py \
++  --json <detections_json_path> \
++  --video <video_path> \
++  --g-proj <g_proj_path>
+ ```
+ 
+-Smooth one replay JSON:
++### 8. 軌跡繪圖
++
++涵蓋 `plot`（整條軌跡所有點畫一張圖）與 `frames`（對選定 id 用同一個固定裁切窗口逐幀輸出 PNG，適合接 ffmpeg 轉影片、畫面不跳動）：
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py smooth output/example.json.gz
++source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py <plot|frames> <replay_json_path> [flags]
+ ```
+ 
+-Plot one replay JSON:
++| Flag | 適用 | 說明 |
++|---|---|---|
++| `--location-code` / `--sat-image` | 兩者皆可 | replay 缺 `location_code` metadata 時擇一必填；否則預設找 `location/<location_code>/sat_<location_code>.png` |
++| `--ids` | 兩者皆可 | 篩選 `tracked_id`，逗號分隔 |
++| `--zoom-margin`（`plot` 需搭配 `--zoom-to-fit`） | 兩者皆可 | 預設 `200`，衛星影像像素；裁切窗口是對軌跡 bounding box 加 padding 算出來的，會視需要放大到跟原圖同比例避免 `imshow` 變形 |
++| `--show-heading-arrows` / `--show-keypoints`（`frames` 預設顯示，用 `--hide-heading-arrows`/`--hide-keypoints` 關閉） | 兩者皆可 | `--show-keypoints` 依部位（wheel/light/plate/mirror/corner/low/up）上色，跟「CCTV + SAT 合成輸出」`--kp-color-mode part` 同一套配色 |
++| `--show-id-labels` | 僅 `plot` | 可見軌跡旁渲染同色 `tracked_id` 標籤 |
++| `--min-points` | 僅 `plot` | 預設跳過少於 5 點的 track |
++| `--include-out-of-bounds` | 僅 `plot` | 預設跳過完全在衛星影像外的 track |
++| `--out-dir` | 僅 `frames` | 逐幀 PNG 輸出目錄（必填） |
+ 
+-```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py plot output/example.smoothed.json.gz --location-code test1
+-```
++`plot` 跟 `frames` 差別一句話：`plot` 把整條軌跡所有點畫在同一張圖；`frames` 用同一個固定裁切窗口，對選定 id 出現過的每一幀各輸出一張 PNG。
+ 
+-Smooth and plot selected tracks:
++顯示完整說明：
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py smooth-and-plot output/example.json.gz --ids 7,373 --zoom-to-fit
++source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py --help
+ ```
+ 
+-If the replay file does not contain `location_code` metadata, pass either
+-`--location-code <code>` or `--sat-image <path>`.
++### 9. 軌跡平滑化
+ 
+-Zoom in on a specific vehicle and overlay its keypoints:
++只涵蓋 `smooth`（與其合併捷徑 `smooth-and-plot`）：
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py plot output/example.json.gz \
+-  --ids 0 --zoom-to-fit --zoom-margin 100 --show-heading-arrows --show-keypoints
++source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py smooth <replay_json_path>
+ ```
+ 
+-`--zoom-margin` (default `200`) is the padding added around the selected
+-trajectory's bounding box, in satellite-image pixels; the crop window is then
+-grown as needed to match the satellite image's own aspect ratio so `imshow`
+-isn't stretched. `--show-keypoints` overlays `kp_sat`, colored by keypoint
+-name (wheel/light/plate/mirror/corner/low/up) — the same palette as
+-`--kp-color-mode part` under "CCTV + SAT composite export".
++| Flag | 說明 |
++|---|---|
++| `-o`/`--output` | 覆寫輸出路徑；預設 `<stem>.smoothed.json[.gz]`，存在輸入檔旁邊 |
++| `--window-length` | Savitzky-Golay 窗口長度；短於這個長度的 track 不會被改動 |
+ 
+-Render one PNG per frame with the crop window held fixed across every frame
+-(for frame-by-frame comparison or turning into a video):
++平滑化用 Savitzky-Golay 濾波、依 `tracked_id` 分組。
++
++要平滑化＋繪圖一次做完：
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py frames output/example.json.gz \
+-  --ids 0 --zoom-margin 100 --out-dir output/frames_id0
++source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py smooth-and-plot <replay_json_path> [smooth flags] [plot flags]
+ ```
+ 
+-`frames` differs from `plot`: `plot` draws every point of a trajectory onto
+-one image; `frames` computes a single fixed crop window from the selected
+-id(s)' full trajectory (across all frames) once, then renders one PNG per
+-frame that id appears in (position dot, heading arrow, keypoints with
+-leader-line labels) — all frames share that same crop window, so the view
+-doesn't jump around, which is what you want when feeding the sequence to
+-`ffmpeg`. Use `--hide-heading-arrows`/`--hide-keypoints` to turn off either
+-layer.
++flag 是 `smooth` 與上一節「軌跡繪圖」`plot` 的合集，繪圖相關 flag 見上一節。
+ 
+-### Syntax check a script
++### 10. 對 script 做語法檢查
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && python -m py_compile scripts/run_inference.py
++source /opt/anaconda3/bin/activate trafficlab && python -m py_compile scripts/run_inference.py
+ ```
+ 
+-## Inference Notes
++## 推論相關注意事項
+ 
+-- The GUI inference tab and `scripts/run_inference.py` both use `trafficlab.inference.pipeline.InferencePipeline`.
+-- Location inputs are expected under `location/<location_code>/footage/*.mp4`.
+-- G-projection files are expected at one of:
++- GUI 的 inference 分頁與 `scripts/run_inference.py` 都使用 `trafficlab.inference.pipeline.InferencePipeline`。
++- Location 的輸入應該放在 `location/<location_code>/footage/*.mp4` 底下。
++- G-projection 檔案應該放在以下其中一個位置：
+   - `location/<location_code>/G_projection_<location_code>.json`
+   - `location/<location_code>/G_projection_svg_<location_code>.json`
+-- Outputs are written under:
++- 輸出會寫到：
+ 
+ ```text
+ output/model-<model_name>_tracker-<tracker_name>/<config_name>/<location_code>/*.json.gz
+ ```
+ 
+-## Replay JSON Expectations
++- 比較 GUI 與 CLI 的推論行為時，要用相同的 config name、mp4、環境與工作目錄。
++
++## Replay JSON 格式預期
+ 
+-Most post-inference tools expect the standard replay shape:
++大部分推論後工具預期的是標準的 replay 格式：
+ 
+ ```json
+ {
+@@ -444,75 +401,31 @@ Most post-inference tools expect the standard replay shape:
+ }
+ ```
+ 
+-- `tracked_id` links the same object across frames.
+-- `sat_coords` is the canonical satellite point used by smoothing and plotting.
+-- `sat_center` should be updated with `sat_coords` when a tool intentionally moves satellite points.
+-- `class` is optional for plotting but useful for summaries and filtering.
+-- `.json.gz` is the normal storage format for inference outputs; tools should preserve gzip support.
+-
+-## Trajectory Tools Notes
+-
+-- `trafficlab/trajectory/io.py` handles `.json` / `.json.gz` I/O and path resolution.
+-- `trafficlab/trajectory/smoothing.py` smooths `sat_coords` with Savitzky-Golay filtering grouped by `tracked_id`.
+-- `trafficlab/trajectory/plotting.py` renders trajectory points on a satellite image using matplotlib's non-interactive `Agg` backend.
+-- `scripts/trajectory_tools.py` is intentionally a thin CLI wrapper.
+-- Plotting skips tracks with fewer than 5 points by default. Use `--min-points` to override this.
+-- Plotting skips tracks that are completely outside the satellite image bounds by default. Use `--include-out-of-bounds` to override this.
+-- Use `--show-id-labels` to render same-color `tracked_id` labels next to visible trajectories.
+-- Use `--zoom-to-fit` with `--zoom-margin` (default `200`, satellite-image pixels) to zoom in on the selected trajectory; the crop window is computed by padding the trajectory's bounding box directly, not via some ratio tied to the source image's own size (raising `margin_px` reliably widens the view — it doesn't asymptote to almost no effect).
+-- Use `--show-keypoints` to overlay `kp_sat` keypoints on the trajectory plot, colored by part (wheel/light/plate/mirror/corner/low/up).
+-- The `frames` subcommand (`TrajectoryPlotter.compute_zoom_transform()` + `.plot_frame()`) renders one image per frame at a single fixed viewport — the crop window is computed once and shared across every frame, instead of each frame independently zoom-to-fitting (which would make the view jump around). Keypoint labels reuse `plot()`'s `show_id_labels` overlap-avoidance placement logic (`_label_placement`/`_estimate_label_box`/the added `_draw_kp_label`) rather than a separate implementation.
+-- Tracks shorter than `--window-length` are left unchanged.
+-- The plotter looks for `location/<location_code>/sat_<location_code>.png` unless `--sat-image` is supplied.
+-- Do not reintroduce the old standalone `/Users/eric/code/traffic-trajectory-smooth` file layout into this repository. Integrate reusable logic into `trafficlab/trajectory/` and keep sample data outside the repo unless explicitly requested.
+-
+-## External Integration Policy
++- `tracked_id` 用來連接跨幀的同一個物件。
++- `sat_coords` 是平滑化與繪圖使用的標準衛星座標點。
++- 當某個工具刻意移動衛星座標點時，`sat_center` 應該同步更新為 `sat_coords`。
++- `class` 對繪圖來說是選填的，但對摘要與過濾很有用。
++- `.json.gz` 是推論輸出的標準儲存格式；工具應該要保留 gzip 支援。
+ 
+-When integrating another local project or script:
++## 驗證檢查清單
+ 
+-- Inspect the source project first and identify reusable logic, entry points, data files, generated outputs, and environment files.
+-- Copy or port only reusable source code and necessary documentation.
+-- Do not copy `.git/`, `.DS_Store`, `__pycache__/`, generated PNG/JSON outputs, sample datasets, or standalone environment files unless the user explicitly asks.
+-- Put reusable library code under a clear `trafficlab/<domain>/` package.
+-- Put runnable wrappers under `scripts/`.
+-- Add a short domain README when the integration creates a new subsystem.
+-- Prefer adapting code to existing TrafficLab I/O formats instead of creating parallel formats.
+-- Preserve existing user changes in the working tree. If unrelated files are already modified, do not revert or reformat them.
++對程式碼變更，執行範圍最小、但有效的檢查：
+ 
+-## Verification Checklist
+-
+-For code changes, run the narrowest useful checks:
+-
+-- Syntax check touched Python files:
++- 對改動過的 Python 檔案做語法檢查：
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && python -m py_compile path/to/file.py
++source /opt/anaconda3/bin/activate trafficlab && python -m py_compile path/to/file.py
+ ```
+ 
+-- CLI help for changed scripts:
++- 對改動過的 script 檢查 CLI help：
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py --help
++source /opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py --help
+ ```
+ 
+-- For trajectory changes, omit `-o` / `--output` / `--plot-output` so outputs land next to the input JSON by default. Only redirect to `/private/tmp` for pure syntax/smoke tests that produce no meaningful artifact.
+-- For inference changes, use the same config name, mp4, environment, and working directory when comparing GUI and CLI behavior.
+-- For GUI changes, launch with MPS fallback when inference may be touched.
+-
+-## Generated Files and Git Hygiene
+-
+-- Do not commit or intentionally add `__pycache__/`, `.pyc`, `.DS_Store`, temporary plots, or throwaway JSON outputs.
+-- Prefer `/private/tmp` only for pure smoke-test artifacts (syntax checks, throwaway outputs). Trajectory plot and smooth outputs should use the default path next to the input JSON.
+-- Generated inference outputs belong under `output/` only when the user wants to keep them.
+-- Before reporting completion, check `git status --short` and distinguish your changes from pre-existing user changes.
+-- Never revert unrelated user changes.
++## 產生檔案與 Git 衛生守則
+ 
+-## Agent Expectations
++- 預設輸出放進 `output/`；只有純語法檢查／smoke-test 這類用後即丟的產出，才寫到 `/private/tmp`。驗證軌跡工具的改動時，省略 `-o`/`--output`/`--plot-output`，讓輸出留在預設路徑（輸入 JSON 旁邊）就好。
++- 回報完成之前，先檢查 `git status --short`，把自己的變更和使用者原本就有的變更區分開來。
++- 絕對不要還原使用者無關的變更。
+ 
+-- If you need to run Python code, activate `trafficlab` and then use `python ...`.
+-- If you need to run inference, activate `trafficlab` and then use `PYTHONPATH=/Users/eric/code/TrafficLab-3D-main PYTORCH_ENABLE_MPS_FALLBACK=1 python ...`.
+-- If you compare GUI behavior and CLI behavior, keep the config name, mp4, environment, and working directory the same before drawing conclusions.
+-- Do not blame `half: true` for a failure unless the command has already reached actual inference/model execution and the error is consistent with FP16 or MPS backend issues.
+-- Keep README user-facing and concise. Put agent-only operational details here in `AGENTS.md`.
+-- Prefer small, focused changes over broad rewrites.
+-- When adding a new subsystem, document where it lives, how to run it, and what files should not be mixed into it.
+
+commit 207693e8325eaaca616bf37654fa0cd89ca37fc1
+Author: Author 1 [667fd1]
+Date:   2026-08-07 17:32:57 +0800
+
+    docs(agents): document trajectory zoom-margin, keypoint overlay, and frames subcommand
+    
+    Covers the fixes/additions from the previous commit: --zoom-margin's
+    actual meaning, --show-keypoints, and the new `frames` subcommand for
+    fixed-viewport per-frame rendering. Also adds AGENTS.zh-TW.md (untracked
+    until now) as the Chinese mirror of AGENTS.md.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 28a69cb..ef445da 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -372,6 +372,37 @@ source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/traje
+ If the replay file does not contain `location_code` metadata, pass either
+ `--location-code <code>` or `--sat-image <path>`.
+ 
++Zoom in on a specific vehicle and overlay its keypoints:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py plot output/example.json.gz \
++  --ids 0 --zoom-to-fit --zoom-margin 100 --show-heading-arrows --show-keypoints
++```
++
++`--zoom-margin` (default `200`) is the padding added around the selected
++trajectory's bounding box, in satellite-image pixels; the crop window is then
++grown as needed to match the satellite image's own aspect ratio so `imshow`
++isn't stretched. `--show-keypoints` overlays `kp_sat`, colored by keypoint
++name (wheel/light/plate/mirror/corner/low/up) — the same palette as
++`--kp-color-mode part` under "CCTV + SAT composite export".
++
++Render one PNG per frame with the crop window held fixed across every frame
++(for frame-by-frame comparison or turning into a video):
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py frames output/example.json.gz \
++  --ids 0 --zoom-margin 100 --out-dir output/frames_id0
++```
++
++`frames` differs from `plot`: `plot` draws every point of a trajectory onto
++one image; `frames` computes a single fixed crop window from the selected
++id(s)' full trajectory (across all frames) once, then renders one PNG per
++frame that id appears in (position dot, heading arrow, keypoints with
++leader-line labels) — all frames share that same crop window, so the view
++doesn't jump around, which is what you want when feeding the sequence to
++`ffmpeg`. Use `--hide-heading-arrows`/`--hide-keypoints` to turn off either
++layer.
++
+ ### Syntax check a script
+ 
+ ```bash
+@@ -428,6 +459,9 @@ Most post-inference tools expect the standard replay shape:
+ - Plotting skips tracks with fewer than 5 points by default. Use `--min-points` to override this.
+ - Plotting skips tracks that are completely outside the satellite image bounds by default. Use `--include-out-of-bounds` to override this.
+ - Use `--show-id-labels` to render same-color `tracked_id` labels next to visible trajectories.
++- Use `--zoom-to-fit` with `--zoom-margin` (default `200`, satellite-image pixels) to zoom in on the selected trajectory; the crop window is computed by padding the trajectory's bounding box directly, not via some ratio tied to the source image's own size (raising `margin_px` reliably widens the view — it doesn't asymptote to almost no effect).
++- Use `--show-keypoints` to overlay `kp_sat` keypoints on the trajectory plot, colored by part (wheel/light/plate/mirror/corner/low/up).
++- The `frames` subcommand (`TrajectoryPlotter.compute_zoom_transform()` + `.plot_frame()`) renders one image per frame at a single fixed viewport — the crop window is computed once and shared across every frame, instead of each frame independently zoom-to-fitting (which would make the view jump around). Keypoint labels reuse `plot()`'s `show_id_labels` overlap-avoidance placement logic (`_label_placement`/`_estimate_label_box`/the added `_draw_kp_label`) rather than a separate implementation.
+ - Tracks shorter than `--window-length` are left unchanged.
+ - The plotter looks for `location/<location_code>/sat_<location_code>.png` unless `--sat-image` is supplied.
+ - Do not reintroduce the old standalone `/Users/eric/code/traffic-trajectory-smooth` file layout into this repository. Integrate reusable logic into `trafficlab/trajectory/` and keep sample data outside the repo unless explicitly requested.
+
+commit e0e8a2c792c42593fe6631eb9c63aac7e8116fe0
+Author: Author 1 [667fd1]
+Date:   2026-08-07 11:41:03 +0800
+
+    fix(segmentation): default --seg-model into models/, not repo root
+    
+    Ultralytics auto-downloads a bare checkpoint name (e.g. "yolo11n-seg.pt")
+    into the current working directory if it's not already there -- since
+    scripts always run from the repo root, that meant every new checkpoint
+    tried (yolo11n/s/m-seg.pt, while comparing model sizes) landed at the repo
+    root instead of models/, where every other checkpoint in this project
+    lives. Default to models/yolo11n-seg.pt instead so it downloads to the
+    right place the first time.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7e104db..28a69cb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -182,7 +182,7 @@ Shared options:
+ 
+ | Flag | Default | Notes |
+ |------|---------|-------|
+-| `--seg-model` | `yolo11n-seg.pt` | Ultralytics `*-seg` checkpoint for car-segmenter; auto-downloaded on first use if not present locally |
++| `--seg-model` | `models/yolo11n-seg.pt` | Ultralytics `*-seg` checkpoint for car-segmenter; auto-downloaded into that path on first use if not present locally |
+ | `--seg-conf` | `0.3` | car-segmenter detection confidence threshold |
+ | `--seg-device` | *(auto)* | `cuda` / `mps` / `cpu`, or leave unset to let ultralytics pick |
+ | `--seg-masks-json` | *(none)* | Path to a `record_car_masks.py` output file supplying per-frame car instances (tracker_id/bbox/mask polygon), used instead of running car-segmenter live. When set, `--seg-model`/`--seg-conf`/`--seg-device` are ignored and car-segmenter is never loaded. |
+
+commit 807d10d021c9983424f6d1d1a677fa4e936d8cbb
+Author: Author 1 [667fd1]
+Date:   2026-08-07 11:24:55 +0800
+
+    docs(agents): document --method segmentation and --seg-masks-json
+    
+    Cover the third --method (added alongside geometric/crop) and the
+    record_car_masks.py caching workflow: run car-segmenter once, point both
+    a --localizer procrustes and reprojection pass at the same
+    --seg-masks-json file instead of running YOLO11-seg twice.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 86d439c..7e104db 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -125,7 +125,7 @@ source /Users/eric/opt/anaconda3/bin/activate trafficlab && python postprocess.p
+ Run OpenPifPaf Apollo-24 detection on every frame and localize each vehicle via
+ height-aware keypoint template matching. Output is a standard TrafficLab replay
+ JSON loadable in the GUI (satellite position, heading, footprint, and CCTV
+-keypoint overlay). `--method` is required and selects one of two mutually
++keypoint overlay). `--method` is required and selects one of three mutually
+ exclusive per-frame strategies — only the selected strategy's own flags take
+ effect.
+ 
+@@ -145,6 +145,7 @@ Output: `output/haware/<location_code>/<video_stem>.json.gz`
+ |--------|---------------|-----------------|
+ | `geometric` | Bridge PifPaf detections to YOLO track IDs via bbox IoU. A PifPaf detection with only one confident keypoint has a zero-area bbox and never clears the IoU threshold on its own — a second pass recovers these: if the lone keypoint falls inside exactly one YOLO box, it's merged into the detection already IoU-matched to that track this frame (the fragment is then dropped so it doesn't also appear as its own object), or, if no such detection exists this frame, the fragment is tagged with the track id directly. | `--yolo` / `--yolo-conf` / `--yolo-classes` / `--iou-threshold` / `--yolo-boxes-json` / `--yolo-boxes-class` |
+ | `crop` | Crop each Pass-1 bbox and re-run PifPaf on the crop to recover more confident keypoints. | `--crop-redetect` / `--crop-padding` |
++| `segmentation` | Merge PifPaf fragments that belong to the same vehicle using car-segmenter (YOLO11-seg) instance masks instead of a bbox-IoU heuristic — fixes the general PifPaf instance-splitting case (two multi-keypoint fragments from one vehicle) that `geometric`'s single-keypoint recovery can't. Each PifPaf annotation is assigned to whichever mask contains the majority of its confident keypoints; annotations sharing a mask are merged (higher-confidence keypoint wins per slot); fragments matching no mask are kept unmerged. `tracked_id`/`bbox_2d` come from car-segmenter's own instance (ByteTrack tracker id, mask-derived box) — this method does not use `--yolo`/Method B at all. See `docs/keypoints-openpifpaf-segmentation-matching.md`. | `--seg-model` / `--seg-conf` / `--seg-device` |
+ 
+ Shared options:
+ 
+@@ -177,10 +178,43 @@ Shared options:
+ | `--crop-redetect` | off | Crop each Pass-1 bbox with 50% padding and re-run PifPaf; without this flag `--method crop` is equivalent to plain Pass-1 PifPaf |
+ | `--crop-padding` | `0.5` | Fractional padding around the bbox for the crop |
+ 
++`--method segmentation` options:
++
++| Flag | Default | Notes |
++|------|---------|-------|
++| `--seg-model` | `yolo11n-seg.pt` | Ultralytics `*-seg` checkpoint for car-segmenter; auto-downloaded on first use if not present locally |
++| `--seg-conf` | `0.3` | car-segmenter detection confidence threshold |
++| `--seg-device` | *(auto)* | `cuda` / `mps` / `cpu`, or leave unset to let ultralytics pick |
++| `--seg-masks-json` | *(none)* | Path to a `record_car_masks.py` output file supplying per-frame car instances (tracker_id/bbox/mask polygon), used instead of running car-segmenter live. When set, `--seg-model`/`--seg-conf`/`--seg-device` are ignored and car-segmenter is never loaded. |
++
+ Per-object fields added beyond the standard 14: `kp_cctv` (raw `[x, y, conf] × 24`
+ for GUI overlay), `n_keypoints`, `status` (`ok` / `ambiguous_heading` /
+ `failed_insufficient_kp`).
+ 
++#### Recording car-segmenter masks once for reuse
++
++`--method segmentation` normally runs car-segmenter live, once per invocation.
++If the same video needs both `--localizer procrustes` and `--localizer
++reprojection` passes, that runs YOLO11-seg twice for identical output. Record
++it once instead and point both passes at the same file:
++
++```bash
++python scripts/record_car_masks.py --video location/test21/footage/test21-4.mp4
++```
++
++Output: `output/car_masks/<location_code>/seg-mask_<video_stem>.json.gz` (pure image-space
++recording — no G-projection, no PifPaf). Then:
++
++```bash
++python scripts/run_keypoints_openpifpaf.py --video location/test21/footage/test21-4.mp4 \
++  --g-proj location/test21/G_projection_test21.json --method segmentation \
++  --seg-masks-json output/car_masks/test21/seg-mask_test21-4.json.gz --localizer procrustes
++
++python scripts/run_keypoints_openpifpaf.py --video location/test21/footage/test21-4.mp4 \
++  --g-proj location/test21/G_projection_test21.json --method segmentation \
++  --seg-masks-json output/car_masks/test21/seg-mask_test21-4.json.gz --localizer reprojection
++```
++
+ ### Reprojection keypoint visualization
+ 
+ Plot per-vehicle `kp_sat` keypoint reprojections and `sat_coords` positions
+
+commit 437724bbcbd5144ab0bd758ce65eb204e0ad6f9f
+Author: Author 1 [667fd1]
+Date:   2026-08-07 10:45:19 +0800
+
+    docs(agents): document scripts/export_cctv_sat_composite.py
+    
+    Not previously documented at all, including the pre-existing left-CCTV
+    right-SAT composite mode. Add usage, options (including --sat-only and
+    --kp-color-mode from the prior commit), and the ffmpeg step to turn
+    the PNG sequence into a video.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5c263c7..86d439c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -210,6 +210,44 @@ Options:
+ Output: PNG saved next to the input JSON by default
+ (`<stem>.keypoints_frame<N>.png`).
+ 
++### CCTV + SAT composite export
++
++Batch-render an entire h-aware (or other replay-shaped) JSON to PNGs, reusing
++the GUI's own headless renderers (`CCTRenderer`, `SatRenderer`) — no new
++drawing logic. Default mode writes one PNG per frame with the CCTV frame on
++the left and the SAT overlay (boxes/arrows/labels/keypoints) on the right,
++scaled to the same height and placed side by side.
++
++```bash
++QT_QPA_PLATFORM=offscreen python scripts/export_cctv_sat_composite.py \
++  --replay output/haware/test21/test21-4.json.gz \
++  --out-dir output/haware/test21/composite
++```
++
++Options:
++
++| Flag | Default | Notes |
++|------|---------|-------|
++| `--replay` | *(required)* | Path to replay `.json`/`.json.gz` |
++| `--out-dir` | *(required)* | Directory to write per-frame PNGs |
++| `--cctv-video` | `mp4_path` in replay | Override video path |
++| `--sat-image` | `location/<code>/sat_<code>.png` | Override SAT background path |
++| `--kp-conf` | `0.2` | Keypoint confidence threshold used only to derive a 2D box when `bbox_2d` is missing |
++| `--sat-only` | off | Skip the CCTV panel and hstack entirely — writes just the SAT overlay, and skips opening the video file since it's not needed |
++| `--kp-color-mode` | `track` | `track` colors each vehicle's keypoints by its track color (default, matches GUI); `part` colors by car part instead (wheel/light/plate/mirror/corner/low/up), same color across vehicles |
++
++Output: `frame_<NNNN>.png` per frame in `--out-dir`. To turn the sequence into
++a video:
++
++```bash
++ffmpeg -framerate 25 -i output/haware/test21/composite/frame_%04d.png \
++  -vf "pad=ceil(iw/2)*2:ceil(ih/2)*2" -c:v libx264 -pix_fmt yuv420p \
++  output/haware/test21/composite.mp4
++```
++
++(the `pad` filter is only needed when the composite width/height comes out
++odd, which `libx264` rejects.)
++
+ ### CarFusion vehicle pose + tracking
+ 
+ Run CarFusion's YOLOv8-Pose model (one-stage bbox + 14 keypoints) on every
+
+commit ffe65b5c787eaa51454deb5d9693d35ce0de9fc2
+Author: Author 1 [667fd1]
+Date:   2026-08-04 23:59:29 +0800
+
+    docs(agents): fix patch_carfusion_replay_fields.py path after archive move
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 266a817..5c263c7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -262,7 +262,7 @@ existed, without re-running detection/tracking:
+ 
+ ```bash
+ source /Users/eric/opt/anaconda3/bin/activate trafficlab && \
+-python scripts/patch_carfusion_replay_fields.py \
++python scripts/archive/patch_carfusion_replay_fields.py \
+   --json /path/to/detections.json \
+   --video location/test21/footage/test21-4.mp4 \
+   --g-proj location/test21/G_projection_test21.json
+
+commit 9b1d8b946cd35b81ec0f6a94dfc45060cc0957d8
+Author: Author 1 [667fd1]
+Date:   2026-08-04 15:06:32 +0800
+
+    refactor(motion,scripts,docs): rename haware/carfusion to keypoints_openpifpaf/keypoints_carfusion
+    
+    Both localizers are the same conceptual "keypoints" method with two
+    detector backends, and the eval_ script prefix was misleading since
+    none of these scripts compute metrics against ground truth. Rename:
+    
+    - trafficlab/motion/haware_localization.py -> keypoints_openpifpaf.py
+      (HawareLocalizer -> OpenPifPafKeypointsLocalizer, HawareResult ->
+      OpenPifPafKeypointsResult)
+    - trafficlab/motion/carfusion_localization.py -> keypoints_carfusion.py
+      (CarFusionLocalizer -> CarFusionKeypointsLocalizer, CarFusionResult ->
+      CarFusionKeypointsResult)
+    - scripts/eval_haware_replay.py -> run_keypoints_openpifpaf.py
+    - scripts/eval_haware_yolo_crop.py -> run_keypoints_openpifpaf_yolo_crop.py
+    - scripts/eval_carfusion_sat.py -> run_keypoints_carfusion.py
+    - 5 docs renamed to match (haware-*.md/carfusion-*.md -> keypoints-openpifpaf-*.md/keypoints-carfusion-*.md)
+    
+    scripts/eval_carfusion.py (model sanity-check only, no localizer call)
+    and scripts/archive/eval_haware.py (deprecated) are intentionally not
+    renamed. All import sites, docstring usage examples, and doc
+    cross-references updated; informal "H-aware"/"CarFusion" prose labels
+    and the output/haware/... on-disk path convention are left as-is.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ddce5b1..266a817 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -131,7 +131,7 @@ effect.
+ 
+ ```bash
+ source /Users/eric/opt/anaconda3/bin/activate trafficlab && \
+-PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/eval_haware_replay.py \
++PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_keypoints_openpifpaf.py \
+   --video location/test21/footage/test21-4.mp4 \
+   --g-proj location/test21/G_projection_test21.json \
+   --method geometric
+@@ -143,7 +143,7 @@ Output: `output/haware/<location_code>/<video_stem>.json.gz`
+ 
+ | Method | What it does | Relevant flags |
+ |--------|---------------|-----------------|
+-| `geometric` | Bridge PifPaf detections to YOLO track IDs via bbox IoU. A PifPaf detection with only one confident keypoint has a zero-area bbox and never clears the IoU threshold on its own — a second pass recovers these: if the lone keypoint falls inside exactly one YOLO box, it's merged into the detection already IoU-matched to that track this frame (the fragment is then dropped so it doesn't also appear as its own object), or, if no such detection exists this frame, the fragment is tagged with the track id directly. | `--yolo` / `--yolo-conf` / `--yolo-classes` / `--iou-threshold` |
++| `geometric` | Bridge PifPaf detections to YOLO track IDs via bbox IoU. A PifPaf detection with only one confident keypoint has a zero-area bbox and never clears the IoU threshold on its own — a second pass recovers these: if the lone keypoint falls inside exactly one YOLO box, it's merged into the detection already IoU-matched to that track this frame (the fragment is then dropped so it doesn't also appear as its own object), or, if no such detection exists this frame, the fragment is tagged with the track id directly. | `--yolo` / `--yolo-conf` / `--yolo-classes` / `--iou-threshold` / `--yolo-boxes-json` / `--yolo-boxes-class` |
+ | `crop` | Crop each Pass-1 bbox and re-run PifPaf on the crop to recover more confident keypoints. | `--crop-redetect` / `--crop-padding` |
+ 
+ Shared options:
+@@ -155,6 +155,8 @@ Shared options:
+ | `--body-type` | `Sedan` | Used with `--spec-csv` |
+ | `--kp-conf` | `0.2` | Keypoint confidence threshold |
+ | `--frames` | `-1` (all) | Limit frames for quick tests |
++| `--start-frame` | `0` | First frame to process; frames before this are read and discarded, not seeked |
++| `--localizer` | `procrustes` | `procrustes` (closed-form 2D Procrustes) or `reprojection` (nonlinear least-squares fit against PifPaf pixel positions) |
+ | `--out` | auto | Override output path |
+ 
+ `--method geometric` options:
+@@ -165,6 +167,8 @@ Shared options:
+ | `--yolo-conf` | `0.25` | YOLO detection confidence threshold |
+ | `--yolo-classes` | *(all)* | Comma-separated YOLO class indices to keep — model-specific, check the `--yolo` model's `.names` |
+ | `--iou-threshold` | `0.3` | Minimum bbox IoU to accept a PifPaf↔YOLO match |
++| `--yolo-boxes-json` | *(none)* | Use a pre-computed replay JSON (e.g. `pipeline.py` output) as the YOLO box source instead of running a live model; takes priority over `--yolo` when set |
++| `--yolo-boxes-class` | `car` | `class` value in `--yolo-boxes-json` to treat as a car |
+ 
+ `--method crop` options:
+ 
+@@ -206,6 +210,64 @@ Options:
+ Output: PNG saved next to the input JSON by default
+ (`<stem>.keypoints_frame<N>.png`).
+ 
++### CarFusion vehicle pose + tracking
++
++Run CarFusion's YOLOv8-Pose model (one-stage bbox + 14 keypoints) on every
++frame with ByteTrack cross-frame tracking enabled, project keypoints to
++satellite coordinates, and fit vehicle center/heading via Procrustes SVD.
++Output is a side-by-side CCTV+SAT composite per frame plus a standard
++TrafficLab replay JSON loadable in the GUI.
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && \
++python scripts/run_keypoints_carfusion.py \
++  --video location/test21/footage/test21-4.mp4 \
++  --weights models/carfusion_last.pt \
++  --g-proj location/test21/G_projection_test21.json \
++  --sat location/test21/sat_test21.png \
++  --out /private/tmp/carfusion_sat/
++```
++
++Output: composite JPGs + `scatter.png` + `detections.json` under `--out`.
++
++Options:
++
++| Flag | Default | Notes |
++|------|---------|-------|
++| `--weights` | `models/carfusion_last.pt` | YOLOv8-Pose weights |
++| `--start-frame` | `0` | First frame to process |
++| `--frames` | `-1` (all) | Limit frames for quick tests |
++| `--conf` | `0.25` | YOLO detection threshold — only decides what YOLO hands to the tracker, not what survives it (see below) |
++| `--kp-conf` | `0.2` | Per-keypoint confidence threshold |
++| `--tracker` | `trafficlab/inference/bytetrack.yaml` | Pinned ByteTrack config; not the bare ultralytics package default |
++
++Tracking notes:
++- `.track()` mode can drop a whole detection from the output entirely (not
++  leave `tracked_id=None`) if ByteTrack never confirms it as a track. This is
++  independent of `--conf` — see `docs/keypoints-carfusion-tracking.md` for the
++  `is_activated` / `fuse_score` mechanics behind this.
++- `trafficlab/inference/bytetrack.yaml` currently has `track_high_thresh` /
++  `track_low_thresh` / `new_track_thresh` lowered to `0.01` and
++  `fuse_score: False`, tuned for low-confidence / partially-cropped vehicles.
++  Check this file's current values before assuming ultralytics defaults apply.
++
++Per-object fields beyond the standard shape: `bbox_2d`, `bbox_cctv`, `kp_cctv`
++(raw `[x, y, conf] × 14`), `n_keypoints`, `status` (`ok` / `ambiguous_heading` /
++`failed_insufficient_kp`), `have_heading`, `have_measurements`,
++`sat_floor_box`, `bbox_3d`. Top-level: `mp4_path`, `meta`, `location_code`,
++`mp4_frame_count`, `animation_frame_count`.
++
++To backfill these fields into a `detections.json` generated before this schema
++existed, without re-running detection/tracking:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && \
++python scripts/patch_carfusion_replay_fields.py \
++  --json /path/to/detections.json \
++  --video location/test21/footage/test21-4.mp4 \
++  --g-proj location/test21/G_projection_test21.json
++```
++
+ ### Trajectory smoothing and plotting
+ 
+ The integrated trajectory tools live in `trafficlab/trajectory/` and are exposed
+
+commit 42ef24c753bb3f7979572db2969ec93a01e75fc6
+Author: Author 1 [667fd1]
+Date:   2026-08-01 23:13:10 +0800
+
+    docs(agents): document plot_reprojection_keypoints.py usage
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 16d1e43..ddce5b1 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -177,6 +177,35 @@ Per-object fields added beyond the standard 14: `kp_cctv` (raw `[x, y, conf] ×
+ for GUI overlay), `n_keypoints`, `status` (`ok` / `ambiguous_heading` /
+ `failed_insufficient_kp`).
+ 
++### Reprojection keypoint visualization
++
++Plot per-vehicle `kp_sat` keypoint reprojections and `sat_coords` positions
++from an h-aware (or other replay-shaped) JSON onto the satellite image for a
++single frame. Each keypoint gets a black leader line to a
++`tracked_id-keypoint_name` label; vehicle position points are drawn larger
++with a black edge (keypoints use a white edge) and are not labeled.
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && \
++python scripts/plot_reprojection_keypoints.py \
++  output/haware/test21/test21-6_yolo_reprojection.json.gz \
++  --frame-index 76
++```
++
++Options:
++
++| Flag | Default | Notes |
++|------|---------|-------|
++| `--frame-index` | auto | Frame to plot; default auto-picks the frame with the most valid keypoints |
++| `--ids` | *(all)* | Comma-separated `tracked_id` values to include |
++| `--location-code` | inferred | Override inferred location code |
++| `--sat-image` | inferred | Override satellite image path |
++| `-o` / `--out` | next to input | Output PNG path |
++| `--dpi` | `200` | Output resolution |
++
++Output: PNG saved next to the input JSON by default
++(`<stem>.keypoints_frame<N>.png`).
++
+ ### Trajectory smoothing and plotting
+ 
+ The integrated trajectory tools live in `trafficlab/trajectory/` and are exposed
+
+commit 352016014629ebe10cf6f683b86b7cb56f667f95
+Author: Author 1 [667fd1]
+Date:   2026-08-01 22:33:28 +0800
+
+    chore(docs,trajectory): drop stale pifpaf-sat doc, trim scatter plot markers
+    
+    - AGENTS.md: remove the OpenPifPaf wheel-detection scatter-plot section,
+      which documented scripts/eval_pifpaf_sat.py -- that script no longer
+      exists in scripts/
+    - trafficlab/trajectory/plotting.py: halve TrajectoryPlotter.plot()
+      marker size (4 -> 2) and drop the start/end point markers plus their
+      now-stale legend line
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c784076..16d1e43 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -120,20 +120,6 @@ source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTHONPATH=/Users/er
+ source /Users/eric/opt/anaconda3/bin/activate trafficlab && python postprocess.py --help
+ ```
+ 
+-### OpenPifPaf wheel detection scatter plot
+-
+-Plot all OpenPifPaf-detected wheel positions projected onto the satellite image (no YOLO, no tracking):
+-
+-```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/eval_pifpaf_sat.py \
+-  --video location/test21/footage/test21-2.mp4 \
+-  --g-proj location/test21/G_projection_test21.json \
+-  --out /private/tmp/sat_scatter.png \
+-  --frames 100
+-```
+-
+-Options: `--checkpoint` (default `shufflenetv2k16-apollo-24`), `--kp-conf` (default `0.2`), `--frames` (default `-1` = all).
+-
+ ### H-aware 3D keypoint localization
+ 
+ Run OpenPifPaf Apollo-24 detection on every frame and localize each vehicle via
+
+commit ebdb053aac8a6ce4b6fc70b0c20dfbd9a662f919
+Author: Author 1 [667fd1]
+Date:   2026-08-01 21:48:25 +0800
+
+    feat(haware): recover single-keypoint PifPaf fragments in --method geometric
+    
+    A PifPaf detection with only one confident keypoint has a zero-area bbox, so
+    its IoU against every YOLO box is 0 and it never clears --iou-threshold even
+    when it's really just a fragment of a car YOLO already tracks. After the
+    existing bbox-IoU pass, check whether the lone keypoint falls inside exactly
+    one YOLO box; if so, merge it into the detection already IoU-matched to that
+    track this frame (more keypoints -> better localizer fit) and drop the
+    fragment so it doesn't also appear as its own object, or tag it with the
+    track id directly if no such detection exists this frame.
+    
+    Also updates AGENTS.md's H-aware section, which predated the --method flag
+    becoming required and didn't document any of --method's own options.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e0a89d2..c784076 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -139,18 +139,28 @@ Options: `--checkpoint` (default `shufflenetv2k16-apollo-24`), `--kp-conf` (defa
+ Run OpenPifPaf Apollo-24 detection on every frame and localize each vehicle via
+ height-aware keypoint template matching. Output is a standard TrafficLab replay
+ JSON loadable in the GUI (satellite position, heading, footprint, and CCTV
+-keypoint overlay).
++keypoint overlay). `--method` is required and selects one of two mutually
++exclusive per-frame strategies — only the selected strategy's own flags take
++effect.
+ 
+ ```bash
+ source /Users/eric/opt/anaconda3/bin/activate trafficlab && \
+ PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/eval_haware_replay.py \
+   --video location/test21/footage/test21-4.mp4 \
+-  --g-proj location/test21/G_projection_test21.json
++  --g-proj location/test21/G_projection_test21.json \
++  --method geometric
+ ```
+ 
+ Output: `output/haware/<location_code>/<video_stem>.json.gz`
+ 
+-Options:
++`--method` choices:
++
++| Method | What it does | Relevant flags |
++|--------|---------------|-----------------|
++| `geometric` | Bridge PifPaf detections to YOLO track IDs via bbox IoU. A PifPaf detection with only one confident keypoint has a zero-area bbox and never clears the IoU threshold on its own — a second pass recovers these: if the lone keypoint falls inside exactly one YOLO box, it's merged into the detection already IoU-matched to that track this frame (the fragment is then dropped so it doesn't also appear as its own object), or, if no such detection exists this frame, the fragment is tagged with the track id directly. | `--yolo` / `--yolo-conf` / `--yolo-classes` / `--iou-threshold` |
++| `crop` | Crop each Pass-1 bbox and re-run PifPaf on the crop to recover more confident keypoints. | `--crop-redetect` / `--crop-padding` |
++
++Shared options:
+ 
+ | Flag | Default | Notes |
+ |------|---------|-------|
+@@ -161,6 +171,22 @@ Options:
+ | `--frames` | `-1` (all) | Limit frames for quick tests |
+ | `--out` | auto | Override output path |
+ 
++`--method geometric` options:
++
++| Flag | Default | Notes |
++|------|---------|-------|
++| `--yolo` | `models/best.pt` | YOLO model for track-ID matching (ByteTrack); pass `--yolo ""` to disable and leave `tracked_id=None` |
++| `--yolo-conf` | `0.25` | YOLO detection confidence threshold |
++| `--yolo-classes` | *(all)* | Comma-separated YOLO class indices to keep — model-specific, check the `--yolo` model's `.names` |
++| `--iou-threshold` | `0.3` | Minimum bbox IoU to accept a PifPaf↔YOLO match |
++
++`--method crop` options:
++
++| Flag | Default | Notes |
++|------|---------|-------|
++| `--crop-redetect` | off | Crop each Pass-1 bbox with 50% padding and re-run PifPaf; without this flag `--method crop` is equivalent to plain Pass-1 PifPaf |
++| `--crop-padding` | `0.5` | Fractional padding around the bbox for the crop |
++
+ Per-object fields added beyond the standard 14: `kp_cctv` (raw `[x, y, conf] × 24`
+ for GUI overlay), `n_keypoints`, `status` (`ok` / `ambiguous_heading` /
+ `failed_insufficient_kp`).
+
+commit c116a6e6f6ba9c8b69ff86e7b5fa88439dba152f
+Author: Author 1 [667fd1]
+Date:   2026-07-07 21:16:15 +0800
+
+    docs(agents): fix run_inference.py PYTHONPATH requirement and stale config name
+    
+    run_inference.py doesn't add the repo root to sys.path, so it needs
+    PYTHONPATH set explicitly even when run from the repo root. Also fix
+    example --config-name from the nonexistent car_heading_smooth to
+    slight_smoothing_best, which actually exists in infr_cfg_test.yaml.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4bc3478..e0a89d2 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -60,6 +60,8 @@ or notebooks into runtime packages.
+ PYTHONPATH=/Users/eric/code/TrafficLab-3D-main
+ ```
+ 
++- Exception: `scripts/run_inference.py` does not add the repository root to `sys.path`, so running it by path (`python scripts/run_inference.py`) raises `ModuleNotFoundError: No module named 'trafficlab'` even with `cwd` at the repository root and the `trafficlab` environment active. Always set `PYTHONPATH` explicitly when invoking it — see the commands under "Run inference without the GUI" below.
++
+ - For regular Python scripts:
+ 
+ ```bash
+@@ -91,25 +93,25 @@ source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_F
+ Process all pending videos with a chosen config:
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name car_heading_smooth --all-pending
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTHONPATH=/Users/eric/code/TrafficLab-3D-main PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name slight_smoothing_best --all-pending
+ ```
+ 
+ Process one location:
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name car_heading_smooth --location test1
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTHONPATH=/Users/eric/code/TrafficLab-3D-main PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name slight_smoothing_best --location test1
+ ```
+ 
+ Process one mp4:
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name car_heading_smooth --mp4 location/test1/footage/test1_8_100_s.mp4
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTHONPATH=/Users/eric/code/TrafficLab-3D-main PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name slight_smoothing_best --mp4 location/test1/footage/test1_8_100_s.mp4
+ ```
+ 
+ Force re-run even if output already exists:
+ 
+ ```bash
+-source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name car_heading_smooth --location test1 --force
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTHONPATH=/Users/eric/code/TrafficLab-3D-main PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name slight_smoothing_best --location test1 --force
+ ```
+ 
+ ### Postprocess
+@@ -299,7 +301,7 @@ source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/traje
+ ## Agent Expectations
+ 
+ - If you need to run Python code, activate `trafficlab` and then use `python ...`.
+-- If you need to run inference, activate `trafficlab` and then use `PYTORCH_ENABLE_MPS_FALLBACK=1 python ...`.
++- If you need to run inference, activate `trafficlab` and then use `PYTHONPATH=/Users/eric/code/TrafficLab-3D-main PYTORCH_ENABLE_MPS_FALLBACK=1 python ...`.
+ - If you compare GUI behavior and CLI behavior, keep the config name, mp4, environment, and working directory the same before drawing conclusions.
+ - Do not blame `half: true` for a failure unless the command has already reached actual inference/model execution and the error is consistent with FP16 or MPS backend issues.
+ - Keep README user-facing and concise. Put agent-only operational details here in `AGENTS.md`.
+
+commit 22d151fbd12188dde68c33654d19800598002272
+Author: Author 1 [667fd1]
+Date:   2026-06-21 22:52:04 +0800
+
+    新的兩種估計位置和方向的方法haware和carfusion，可用但還有問題
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e1899cb..4bc3478 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -118,6 +118,51 @@ source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_F
+ source /Users/eric/opt/anaconda3/bin/activate trafficlab && python postprocess.py --help
+ ```
+ 
++### OpenPifPaf wheel detection scatter plot
++
++Plot all OpenPifPaf-detected wheel positions projected onto the satellite image (no YOLO, no tracking):
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/eval_pifpaf_sat.py \
++  --video location/test21/footage/test21-2.mp4 \
++  --g-proj location/test21/G_projection_test21.json \
++  --out /private/tmp/sat_scatter.png \
++  --frames 100
++```
++
++Options: `--checkpoint` (default `shufflenetv2k16-apollo-24`), `--kp-conf` (default `0.2`), `--frames` (default `-1` = all).
++
++### H-aware 3D keypoint localization
++
++Run OpenPifPaf Apollo-24 detection on every frame and localize each vehicle via
++height-aware keypoint template matching. Output is a standard TrafficLab replay
++JSON loadable in the GUI (satellite position, heading, footprint, and CCTV
++keypoint overlay).
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && \
++PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/eval_haware_replay.py \
++  --video location/test21/footage/test21-4.mp4 \
++  --g-proj location/test21/G_projection_test21.json
++```
++
++Output: `output/haware/<location_code>/<video_stem>.json.gz`
++
++Options:
++
++| Flag | Default | Notes |
++|------|---------|-------|
++| `--checkpoint` | `shufflenetv2k16-apollo-24` | PifPaf model |
++| `--spec-csv` | *(none)* | `engines.csv` from automobile-models-and-specs; falls back to `prior_dimensions.json` then built-in defaults |
++| `--body-type` | `Sedan` | Used with `--spec-csv` |
++| `--kp-conf` | `0.2` | Keypoint confidence threshold |
++| `--frames` | `-1` (all) | Limit frames for quick tests |
++| `--out` | auto | Override output path |
++
++Per-object fields added beyond the standard 14: `kp_cctv` (raw `[x, y, conf] × 24`
++for GUI overlay), `n_keypoints`, `status` (`ok` / `ambiguous_heading` /
++`failed_insufficient_kp`).
++
+ ### Trajectory smoothing and plotting
+ 
+ The integrated trajectory tools live in `trafficlab/trajectory/` and are exposed
+@@ -239,14 +284,14 @@ source /Users/eric/opt/anaconda3/bin/activate trafficlab && python -m py_compile
+ source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py --help
+ ```
+ 
+-- For trajectory changes, prefer a small disposable smoke test that writes to `/private/tmp`.
++- For trajectory changes, omit `-o` / `--output` / `--plot-output` so outputs land next to the input JSON by default. Only redirect to `/private/tmp` for pure syntax/smoke tests that produce no meaningful artifact.
+ - For inference changes, use the same config name, mp4, environment, and working directory when comparing GUI and CLI behavior.
+ - For GUI changes, launch with MPS fallback when inference may be touched.
+ 
+ ## Generated Files and Git Hygiene
+ 
+ - Do not commit or intentionally add `__pycache__/`, `.pyc`, `.DS_Store`, temporary plots, or throwaway JSON outputs.
+-- Prefer `/private/tmp` for smoke-test artifacts.
++- Prefer `/private/tmp` only for pure smoke-test artifacts (syntax checks, throwaway outputs). Trajectory plot and smooth outputs should use the default path next to the input JSON.
+ - Generated inference outputs belong under `output/` only when the user wants to keep them.
+ - Before reporting completion, check `git status --short` and distinguish your changes from pre-existing user changes.
+ - Never revert unrelated user changes.
+
+commit 7a9e4ba8c02d0e583adf4082ec2b134303ff315f
+Author: Author 1 [667fd1]
+Date:   2026-05-25 19:29:01 +0800
+
+    plot-tool
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 168d6d5..e1899cb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -2,6 +2,19 @@
+ 
+ This file is for AI coding agents working in this repository.
+ 
++## Repository Purpose
++
++TrafficLab 3D is a CCTV-to-satellite traffic analysis workflow. The main runtime
++areas are:
++
++- Calibration: create `G_projection_<location_code>.json` files under `location/<location_code>/`.
++- Inference: run object detection, tracking, projection, kinematics, and write replay JSON files.
++- Postprocess: correct, smooth, enrich, filter, or visualize replay JSON outputs after inference.
++- Visualization: load replay JSON files and render CCTV/SAT synchronized views in the GUI.
++
++Prefer keeping each concern in its own package or script. Do not turn one-off
++experiments into root-level files unless the user explicitly asks for a scratch file.
++
+ ## Environment
+ 
+ - Use the `trafficlab` conda environment for all Python commands.
+@@ -17,6 +30,26 @@ source /Users/eric/opt/anaconda3/bin/activate trafficlab
+ - On `device: mps`, do not assume `half: true` is always safe.
+ - If inference reaches the model execution stage and then fails with dtype, backend, or FP16-related errors, inspect `half: true` in the selected config before debugging deeper.
+ 
++## Repository Layout
++
++- `main.py`: GUI entry point.
++- `trafficlab/gui/`: PySide6 GUI implementation.
++- `trafficlab/inference/`: inference pipeline shared by the GUI and CLI.
++- `trafficlab/projection/`: G-projection and SVG projection helpers.
++- `trafficlab/visualization/`: replay loading and rendering.
++- `trafficlab/io/`: replay/config I/O helpers.
++- `trafficlab/motion/`: kinematics utilities.
++- `trafficlab/trajectory/`: post-inference trajectory smoothing and static plotting utilities.
++- `scripts/`: CLI helpers and maintenance utilities.
++- `location/<location_code>/`: calibration assets, satellite/CCTV images, projection files, and footage.
++- `output/`: generated model/tracker/config/location replay outputs.
++- `models/`: local detector/tracker checkpoints.
++- `kiro/`: specs and historical task notes; do not treat these as runtime code unless asked.
++
++Keep reusable code under `trafficlab/<domain>/`. Keep thin command-line wrappers
++under `scripts/`. Avoid mixing external project files, sample outputs, pycache,
++or notebooks into runtime packages.
++
+ ## Command Rules
+ 
+ - Run Python commands from the repository root.
+@@ -41,6 +74,9 @@ source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_F
+ 
+ - Do not rely on the system `python` binary for project tasks.
+ - If a dependency appears missing, first verify that the `trafficlab` environment is active before concluding the package is unavailable.
++- Prefer `python -m py_compile <files>` for quick syntax checks after edits.
++- Do not use `conda run -n trafficlab ...` unless direct activation is impossible.
++- If a command writes outputs for verification, prefer `/private/tmp` or another disposable writable path unless the output is intentionally part of the project.
+ 
+ ## Common Commands
+ 
+@@ -82,6 +118,38 @@ source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_F
+ source /Users/eric/opt/anaconda3/bin/activate trafficlab && python postprocess.py --help
+ ```
+ 
++### Trajectory smoothing and plotting
++
++The integrated trajectory tools live in `trafficlab/trajectory/` and are exposed
++through `scripts/trajectory_tools.py`.
++
++Show help:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py --help
++```
++
++Smooth one replay JSON:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py smooth output/example.json.gz
++```
++
++Plot one replay JSON:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py plot output/example.smoothed.json.gz --location-code test1
++```
++
++Smooth and plot selected tracks:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py smooth-and-plot output/example.json.gz --ids 7,373 --zoom-to-fit
++```
++
++If the replay file does not contain `location_code` metadata, pass either
++`--location-code <code>` or `--sat-image <path>`.
++
+ ### Syntax check a script
+ 
+ ```bash
+@@ -101,9 +169,94 @@ source /Users/eric/opt/anaconda3/bin/activate trafficlab && python -m py_compile
+ output/model-<model_name>_tracker-<tracker_name>/<config_name>/<location_code>/*.json.gz
+ ```
+ 
++## Replay JSON Expectations
++
++Most post-inference tools expect the standard replay shape:
++
++```json
++{
++  "frames": [
++    {
++      "frame_index": 0,
++      "objects": [
++        {
++          "tracked_id": 101,
++          "class": "Car",
++          "sat_coords": [1234.5, 678.9],
++          "sat_center": [1234.5, 678.9]
++        }
++      ]
++    }
++  ]
++}
++```
++
++- `tracked_id` links the same object across frames.
++- `sat_coords` is the canonical satellite point used by smoothing and plotting.
++- `sat_center` should be updated with `sat_coords` when a tool intentionally moves satellite points.
++- `class` is optional for plotting but useful for summaries and filtering.
++- `.json.gz` is the normal storage format for inference outputs; tools should preserve gzip support.
++
++## Trajectory Tools Notes
++
++- `trafficlab/trajectory/io.py` handles `.json` / `.json.gz` I/O and path resolution.
++- `trafficlab/trajectory/smoothing.py` smooths `sat_coords` with Savitzky-Golay filtering grouped by `tracked_id`.
++- `trafficlab/trajectory/plotting.py` renders trajectory points on a satellite image using matplotlib's non-interactive `Agg` backend.
++- `scripts/trajectory_tools.py` is intentionally a thin CLI wrapper.
++- Plotting skips tracks with fewer than 5 points by default. Use `--min-points` to override this.
++- Plotting skips tracks that are completely outside the satellite image bounds by default. Use `--include-out-of-bounds` to override this.
++- Use `--show-id-labels` to render same-color `tracked_id` labels next to visible trajectories.
++- Tracks shorter than `--window-length` are left unchanged.
++- The plotter looks for `location/<location_code>/sat_<location_code>.png` unless `--sat-image` is supplied.
++- Do not reintroduce the old standalone `/Users/eric/code/traffic-trajectory-smooth` file layout into this repository. Integrate reusable logic into `trafficlab/trajectory/` and keep sample data outside the repo unless explicitly requested.
++
++## External Integration Policy
++
++When integrating another local project or script:
++
++- Inspect the source project first and identify reusable logic, entry points, data files, generated outputs, and environment files.
++- Copy or port only reusable source code and necessary documentation.
++- Do not copy `.git/`, `.DS_Store`, `__pycache__/`, generated PNG/JSON outputs, sample datasets, or standalone environment files unless the user explicitly asks.
++- Put reusable library code under a clear `trafficlab/<domain>/` package.
++- Put runnable wrappers under `scripts/`.
++- Add a short domain README when the integration creates a new subsystem.
++- Prefer adapting code to existing TrafficLab I/O formats instead of creating parallel formats.
++- Preserve existing user changes in the working tree. If unrelated files are already modified, do not revert or reformat them.
++
++## Verification Checklist
++
++For code changes, run the narrowest useful checks:
++
++- Syntax check touched Python files:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && python -m py_compile path/to/file.py
++```
++
++- CLI help for changed scripts:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && python scripts/trajectory_tools.py --help
++```
++
++- For trajectory changes, prefer a small disposable smoke test that writes to `/private/tmp`.
++- For inference changes, use the same config name, mp4, environment, and working directory when comparing GUI and CLI behavior.
++- For GUI changes, launch with MPS fallback when inference may be touched.
++
++## Generated Files and Git Hygiene
++
++- Do not commit or intentionally add `__pycache__/`, `.pyc`, `.DS_Store`, temporary plots, or throwaway JSON outputs.
++- Prefer `/private/tmp` for smoke-test artifacts.
++- Generated inference outputs belong under `output/` only when the user wants to keep them.
++- Before reporting completion, check `git status --short` and distinguish your changes from pre-existing user changes.
++- Never revert unrelated user changes.
++
+ ## Agent Expectations
+ 
+ - If you need to run Python code, activate `trafficlab` and then use `python ...`.
+ - If you need to run inference, activate `trafficlab` and then use `PYTORCH_ENABLE_MPS_FALLBACK=1 python ...`.
+ - If you compare GUI behavior and CLI behavior, keep the config name, mp4, environment, and working directory the same before drawing conclusions.
+ - Do not blame `half: true` for a failure unless the command has already reached actual inference/model execution and the error is consistent with FP16 or MPS backend issues.
++- Keep README user-facing and concise. Put agent-only operational details here in `AGENTS.md`.
++- Prefer small, focused changes over broad rewrites.
++- When adding a new subsystem, document where it lives, how to run it, and what files should not be mixed into it.
+
+commit bd7ea510921a8e39998527b13af4844bfff402af
+Author: Author 1 [667fd1]
+Date:   2026-05-21 17:34:18 +0800
+
+    agents文件
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..168d6d5
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,109 @@
++# TrafficLab AI Instructions
++
++This file is for AI coding agents working in this repository.
++
++## Environment
++
++- Use the `trafficlab` conda environment for all Python commands.
++- In this repository, the sandbox can activate the environment directly with:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab
++```
++
++- Prefer direct activation over `conda run -n trafficlab ...` in this repo.
++- Reason: `conda run` may fail in sandboxed sessions because Anaconda tries to create temporary files outside the writable area.
++- When running TrafficLab inference or the GUI on Apple Silicon, set `PYTORCH_ENABLE_MPS_FALLBACK=1`.
++- On `device: mps`, do not assume `half: true` is always safe.
++- If inference reaches the model execution stage and then fails with dtype, backend, or FP16-related errors, inspect `half: true` in the selected config before debugging deeper.
++
++## Command Rules
++
++- Run Python commands from the repository root.
++- From the repository root, `import trafficlab` resolves normally after activating the `trafficlab` environment.
++- If a command must run from outside the repository root, set:
++
++```bash
++PYTHONPATH=/Users/eric/code/TrafficLab-3D-main
++```
++
++- For regular Python scripts:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && python ...
++```
++
++- For inference or GUI commands that may use MPS fallback:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 python ...
++```
++
++- Do not rely on the system `python` binary for project tasks.
++- If a dependency appears missing, first verify that the `trafficlab` environment is active before concluding the package is unavailable.
++
++## Common Commands
++
++### Open the GUI
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 python main.py
++```
++
++### Run inference without the GUI
++
++Process all pending videos with a chosen config:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name car_heading_smooth --all-pending
++```
++
++Process one location:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name car_heading_smooth --location test1
++```
++
++Process one mp4:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name car_heading_smooth --mp4 location/test1/footage/test1_8_100_s.mp4
++```
++
++Force re-run even if output already exists:
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && PYTORCH_ENABLE_MPS_FALLBACK=1 python scripts/run_inference.py --config-name car_heading_smooth --location test1 --force
++```
++
++### Postprocess
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && python postprocess.py --help
++```
++
++### Syntax check a script
++
++```bash
++source /Users/eric/opt/anaconda3/bin/activate trafficlab && python -m py_compile scripts/run_inference.py
++```
++
++## Inference Notes
++
++- The GUI inference tab and `scripts/run_inference.py` both use `trafficlab.inference.pipeline.InferencePipeline`.
++- Location inputs are expected under `location/<location_code>/footage/*.mp4`.
++- G-projection files are expected at one of:
++  - `location/<location_code>/G_projection_<location_code>.json`
++  - `location/<location_code>/G_projection_svg_<location_code>.json`
++- Outputs are written under:
++
++```text
++output/model-<model_name>_tracker-<tracker_name>/<config_name>/<location_code>/*.json.gz
++```
++
++## Agent Expectations
++
++- If you need to run Python code, activate `trafficlab` and then use `python ...`.
++- If you need to run inference, activate `trafficlab` and then use `PYTORCH_ENABLE_MPS_FALLBACK=1 python ...`.
++- If you compare GUI behavior and CLI behavior, keep the config name, mp4, environment, and working directory the same before drawing conclusions.
++- Do not blame `half: true` for a failure unless the command has already reached actual inference/model execution and the error is consistent with FP16 or MPS backend issues.

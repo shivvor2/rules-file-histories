@@ -1,0 +1,407 @@
+commit 878ffb62c80ca4f230c80429c9d648fdcd6d786f
+Author: Author 1 [b5e78b]
+Date:   2026-09-29 23:25:05 +0530
+
+    docs(memory): agent memory space - scoped Cursor rules, decision log, glossary, feature map, known gaps, docs index
+
+diff --git a/.cursorrules b/.cursorrules
+index f4d16af..bfe78fa 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -5,6 +5,7 @@
+ Before making any changes, read ECOSYSTEM.md and AGENTS.md in the Sudar root directory.
+ These files contain the authoritative architecture, naming conventions, and build decisions.
+ Before adding features, check **docs/STRATEGIC_PATH.md** for current state and prioritized next steps. For the current "Next 3" outcomes, read **PROGRESS.md**.
++For decisions, glossary, feature map, and known gaps, read **docs/memory/** (start at `docs/memory/README.md`). Known traps: `.cursor/rules/sharp-edges.mdc`.
+ 
+ Before marking **user-visible** or **operator-facing** work complete, apply **docs/SHIP_MEMORY_PLAYBOOK.md** and update **UPDATES.md** / **docs/SHIPPED_FEATURES.md** (see **.cursor/rules/sudar-ship-memory.mdc** and **AGENTS.md**).
+ 
+@@ -22,11 +23,11 @@ Before marking **user-visible** or **operator-facing** work complete, apply **do
+ 
+ ## Tech Stack (Do Not Deviate)
+ - Frontend: Next.js 15 (App Router), TypeScript 5, Tailwind CSS 3
+-- Database: Supabase (PostgreSQL via Prisma ORM)
++- Database: Supabase PostgreSQL via `@supabase/ssr` + service-role clients (Prisma folders are leftovers, not used at runtime); canonical DDL in `supabase/migrations/`
+ - Auth: Supabase Auth (shared across Studio + Learn)
+ - State: Zustand for complex client state
+ - Animation: Framer Motion
+-- AI providers: Together AI (primary), OpenAI (secondary), Anthropic (tertiary)
++- AI providers (see `shared/ai/platformChat.ts`): org BYOM / Sudar AI runtime first, then OpenRouter -> Together AI -> OpenAI -> Anthropic
+ - Backend AI: Python 3.11+ FastAPI
+ - Video: Python + FFmpeg + Edge-TTS + Remotion
+ 
+@@ -42,7 +43,7 @@ Before marking **user-visible** or **operator-facing** work complete, apply **do
+ ---
+ 
+ ## Styling Rules
+-- Tailwind CSS only — no inline styles, no external CSS libraries
++- Tailwind CSS only — no inline styles, no external CSS libraries (CSS modules allowed only for complex animations, e.g. `SudarVoiceOrb.module.css`)
+ - Follow mobile-first responsive design on all learner-facing components
+ - Dark mode support must be included for all new components
+ - Use CSS variables for brand colors (defined in tailwind.config.ts)
+@@ -70,11 +71,11 @@ Before marking **user-visible** or **operator-facing** work complete, apply **do
+ ---
+ 
+ ## AI Integration Rules
+-- Always wrap AI calls in try/catch with provider fallback chain: Together AI → OpenAI → Anthropic
+-- Log all AI interactions to the `ai_interactions` Supabase table
++- Always go through the shared chat helpers (`chatCompletion` -> `shared/ai/platformChat.ts`), which apply the provider fallback chain
++- Log tutor exchanges to the `ai_interactions` Supabase table
+ - Never expose AI API keys to the client
+ - Implement exponential backoff on retry (max 3 attempts)
+-- Content moderation via Llama Guard before storing any AI-generated content
++- Authored content must pass the quality gate before it is stored: Zod schema, `moderateContent()` (Llama Guard via Together, OpenAI moderation fallback), rubric score + regeneration. See `.cursor/rules/content-generation.mdc` and `docs/CONTENT_QUALITY.md`
+ 
+ ---
+ 
+
+commit f195cc8030c4049e53c98825ae85f7fd2be1a087
+Author: Author 1 [b5e78b]
+Date:   2026-05-14 23:19:32 +0530
+
+    Ship full-stack localization, tutor memory cadence, mascot system, and SudarVid render security
+    
+    - Localization (Learn + Studio + Intelligence): next-intl with 30+ locale catalogs, RTL/font stacks, learner UI/content language prefs synced to learner_profiles.preferred_language, multilingual Edge/Sarvam TTS, tutor + proactive routes inject content_language, Studio org default UI locale, optional Together AI course covers, Intelligence Sarvam target_language_code + POST /api/image/generate.
+    - Tutor memory LLM cadence: learner Learning Preferences panel (off / per-message / daily / weekly + digest min-days), org Tutor memory governance floors, consolidate-learner-memory cron respects digest cadence and org policy, ai_tutor_context.tutor_memory_llm_last_extraction_at.
+    - Sudar pet/mascot system in Learn (SudarPetHost/Sprite, sprite manifest, persona voice, fire-core assets).
+    - SudarVid render security: signed render-grant access for Learn + Studio jobs, options endpoint, secured render paths.
+    - Image generation: new Learn /api/ai/generate-image proxy + Intelligence image route.
+    - Learner signals: modality content intent, struggle signals, tutor memory cadence lib, learner preferences lib.
+    - Studio: video generate / render-grant / status routes, intelligence course cover helper, Studio localization card.
+    - Migrations: learner_preferences (20260504120000), learner_preferred_language_index (20260513120000).
+    - Ship-memory infra: .cursor/rules/sudar-ship-memory.mdc, docs/SHIP_MEMORY_PLAYBOOK.md, .github/pull_request_template.md.
+    - Docs: UPDATES.md (Latest 2026-05-13), SHIPPED_FEATURES.md, ENV_REFERENCE, SUDARVID_INTEGRATION_RUNBOOK, VERCEL_DEPLOYMENT, sudar-memory, LAMP draft, help-center, teachwithsudar pages.
+
+diff --git a/.cursorrules b/.cursorrules
+index bc22645..f4d16af 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -6,6 +6,8 @@ Before making any changes, read ECOSYSTEM.md and AGENTS.md in the Sudar root dir
+ These files contain the authoritative architecture, naming conventions, and build decisions.
+ Before adding features, check **docs/STRATEGIC_PATH.md** for current state and prioritized next steps. For the current "Next 3" outcomes, read **PROGRESS.md**.
+ 
++Before marking **user-visible** or **operator-facing** work complete, apply **docs/SHIP_MEMORY_PLAYBOOK.md** and update **UPDATES.md** / **docs/SHIPPED_FEATURES.md** (see **.cursor/rules/sudar-ship-memory.mdc** and **AGENTS.md**).
++
+ ---
+ 
+ ## Project Identity
+@@ -138,6 +140,13 @@ constants/         — app constants and copy strings
+ 5. Ensure `learning_events` is written to if learner-facing
+ 6. Test mobile layout if learner-facing
+ 7. Update ECOSYSTEM.md Phase checklist if it completes a milestone
++8. If user-visible or operator-facing: update **UPDATES.md** / **docs/SHIPPED_FEATURES.md** per **docs/SHIP_MEMORY_PLAYBOOK.md** (same PR unless user defers)
++
++---
++
++## Ship memory (user-facing or operator-facing work)
++
++When a feature is merge-ready and affects learners, admins, deployers, or public APIs, follow **docs/SHIP_MEMORY_PLAYBOOK.md** and update **UPDATES.md** / **docs/SHIPPED_FEATURES.md** as described there before considering the task complete. Rule: **.cursor/rules/sudar-ship-memory.mdc** (`alwaysApply: true`).
+ 
+ ---
+ 
+
+commit 3334bda36c94c51feda973a030d0b1f2041b473b
+Author: Author 1 [b5e78b]
+Date:   2026-05-01 04:38:22 +0530
+
+    Ship ALP/LTI, Moodle plugins, Sudar Agents, and governance hardening
+    
+    - Learn/Studio: agent runs API and UI, provisioning (LMS identity, LTI), tutor blocks and resources, SudarVid integration, cron and security helpers
+    
+    - Intelligence: agent orchestrator, policy packs, learner routes and tests
+    
+    - integrations/: alp-sdk and Moodle block_sudaralp + local_sudaralp
+    
+    - Supabase migrations: lms_identity_links, agent_runs; shared notifications and org agent settings
+    
+    - Docs: agents platform, trust/security, research; CI workflow; submodule sudar_vid
+    
+    Made-with: Cursor
+
+diff --git a/.cursorrules b/.cursorrules
+index c7693f0..bc22645 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -19,7 +19,7 @@ Before adding features, check **docs/STRATEGIC_PATH.md** for current state and p
+ ---
+ 
+ ## Tech Stack (Do Not Deviate)
+-- Frontend: Next.js 14 (App Router), TypeScript 5, Tailwind CSS 3
++- Frontend: Next.js 15 (App Router), TypeScript 5, Tailwind CSS 3
+ - Database: Supabase (PostgreSQL via Prisma ORM)
+ - Auth: Supabase Auth (shared across Studio + Learn)
+ - State: Zustand for complex client state
+
+commit 230a3c4c1689bd76d25d0ed7d0902695b3a48135
+Author: Author 1 [b5e78b]
+Date:   2026-04-23 17:51:43 +0530
+
+    chore: rebrand ByteOS -> Sudar across all source files and config
+    
+    Renames all remaining ByteOS references to Sudar. Updates .cursorrules product identity; renames BYTEOS_INTELLIGENCE_URL to SUDAR_INTELLIGENCE_URL (with backwards-compatible fallback) in all Next.js routes, scripts, and .env.example files; updates Sudar Intelligence Python service docstrings and API title/description strings.
+    
+    Made-with: Cursor
+
+diff --git a/.cursorrules b/.cursorrules
+index 23ad8fd..c7693f0 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -1,19 +1,19 @@
+-# ByteOS — Cursor Rules
+-# The Operating System for Learning | "Learns with you, for you."
++# Sudar — Cursor Rules
++# Learning Operating System | "Learns with you, for you."
+ 
+ ## ALWAYS READ ECOSYSTEM.md FIRST
+-Before making any changes, read ECOSYSTEM.md and AGENTS.md in the ByteOS root directory.
++Before making any changes, read ECOSYSTEM.md and AGENTS.md in the Sudar root directory.
+ These files contain the authoritative architecture, naming conventions, and build decisions.
+ Before adding features, check **docs/STRATEGIC_PATH.md** for current state and prioritized next steps. For the current "Next 3" outcomes, read **PROGRESS.md**.
+ 
+ ---
+ 
+ ## Project Identity
+-- Product name: ByteOS
+-- Admin surface: ByteOS Studio (in /sudar-studio)
+-- Learner surface: ByteOS Learn (in /sudar-learn)
+-- AI engine: ByteOS Intelligence (in /sudar-intelligence)
+-- AI Tutor name: "Byte" (never change this name)
++- Product name: Sudar
++- Admin surface: Sudar Studio (in /sudar-studio)
++- Learner surface: Sudar Learn (in /sudar-learn)
++- AI engine: Sudar Intelligence (in /sudar-intelligence)
++- AI Tutor name: "Sudar" (never change this name)
+ - Mission: "Learns with you, for you."
+ 
+ ---
+@@ -44,7 +44,7 @@ Before adding features, check **docs/STRATEGIC_PATH.md** for current state and p
+ - Follow mobile-first responsive design on all learner-facing components
+ - Dark mode support must be included for all new components
+ - Use CSS variables for brand colors (defined in tailwind.config.ts)
+-- ByteOS design tokens: primary brand is deep blue-purple, accent is electric cyan
++- Sudar design tokens: primary brand is deep blue-purple, accent is electric cyan
+ 
+ ---
+ 
+@@ -141,4 +141,4 @@ constants/         — app constants and copy strings
+ 
+ ---
+ 
+-*ByteOS | v1.0 | February 2026*
++*Sudar | v1.0 | April 2026*
+
+commit 9afbbf0fe882c994a634c9d3551c8bb8e7d65f7d
+Author: Author 1 [b5e78b]
+Date:   2026-04-17 21:16:27 +0530
+
+    feat: ship Sudar consolidation and engagement expansion
+    
+    Complete the sudar-* migration wave while shipping learner engagement, proactive tutor, and audio workflow upgrades across Learn, Studio, Intelligence, and docs so the repo state and project narrative stay aligned.
+    
+    Made-with: Cursor
+
+diff --git a/.cursorrules b/.cursorrules
+index 4b089af..23ad8fd 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -10,9 +10,9 @@ Before adding features, check **docs/STRATEGIC_PATH.md** for current state and p
+ 
+ ## Project Identity
+ - Product name: ByteOS
+-- Admin surface: ByteOS Studio (in /byteos-studio)
+-- Learner surface: ByteOS Learn (in /byteos-learn)
+-- AI engine: ByteOS Intelligence (in /byteos-intelligence)
++- Admin surface: ByteOS Studio (in /sudar-studio)
++- Learner surface: ByteOS Learn (in /sudar-learn)
++- AI engine: ByteOS Intelligence (in /sudar-intelligence)
+ - AI Tutor name: "Byte" (never change this name)
+ - Mission: "Learns with you, for you."
+ 
+@@ -110,7 +110,7 @@ Before adding features, check **docs/STRATEGIC_PATH.md** for current state and p
+ 
+ ---
+ 
+-## File Organization (byteos-studio and byteos-learn)
++## File Organization (sudar-studio and sudar-learn)
+ ```
+ app/
+   (auth)/          — auth pages (login, register, onboarding)
+
+commit 22e779bc3394e0b7acf8a37e7df929176ed53f89
+Author: Author 1 [b5e78b]
+Date:   2026-03-04 17:38:41 +0530
+
+    Sync: learn blocks, studio content tools, research docs, preview, analytics, SCORM/media APIs
+    
+    Made-with: Cursor
+
+diff --git a/.cursorrules b/.cursorrules
+index 20a8669..4b089af 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -4,6 +4,7 @@
+ ## ALWAYS READ ECOSYSTEM.md FIRST
+ Before making any changes, read ECOSYSTEM.md and AGENTS.md in the ByteOS root directory.
+ These files contain the authoritative architecture, naming conventions, and build decisions.
++Before adding features, check **docs/STRATEGIC_PATH.md** for current state and prioritized next steps. For the current "Next 3" outcomes, read **PROGRESS.md**.
+ 
+ ---
+ 
+
+commit e773cb148035edb5126f33ac5ba59bb58cf07c8c
+Author: Author 1 [b5e78b]
+Date:   2026-02-26 18:06:15 +0530
+
+    Initial commit: ByteOS - AI-native Learning OS with research foundation
+    
+    Made-with: Cursor
+
+diff --git a/.cursorrules b/.cursorrules
+new file mode 100644
+index 0000000..20a8669
+--- /dev/null
++++ b/.cursorrules
+@@ -0,0 +1,143 @@
++# ByteOS — Cursor Rules
++# The Operating System for Learning | "Learns with you, for you."
++
++## ALWAYS READ ECOSYSTEM.md FIRST
++Before making any changes, read ECOSYSTEM.md and AGENTS.md in the ByteOS root directory.
++These files contain the authoritative architecture, naming conventions, and build decisions.
++
++---
++
++## Project Identity
++- Product name: ByteOS
++- Admin surface: ByteOS Studio (in /byteos-studio)
++- Learner surface: ByteOS Learn (in /byteos-learn)
++- AI engine: ByteOS Intelligence (in /byteos-intelligence)
++- AI Tutor name: "Byte" (never change this name)
++- Mission: "Learns with you, for you."
++
++---
++
++## Tech Stack (Do Not Deviate)
++- Frontend: Next.js 14 (App Router), TypeScript 5, Tailwind CSS 3
++- Database: Supabase (PostgreSQL via Prisma ORM)
++- Auth: Supabase Auth (shared across Studio + Learn)
++- State: Zustand for complex client state
++- Animation: Framer Motion
++- AI providers: Together AI (primary), OpenAI (secondary), Anthropic (tertiary)
++- Backend AI: Python 3.11+ FastAPI
++- Video: Python + FFmpeg + Edge-TTS + Remotion
++
++---
++
++## TypeScript Rules
++- Always use strict TypeScript — no `any` types
++- Define all shared types in the `types/` directory
++- Use Zod for API payload validation
++- Prefer Server Components; only use "use client" when required for interactivity
++- Use `@/` path alias for all project-relative imports
++
++---
++
++## Styling Rules
++- Tailwind CSS only — no inline styles, no external CSS libraries
++- Follow mobile-first responsive design on all learner-facing components
++- Dark mode support must be included for all new components
++- Use CSS variables for brand colors (defined in tailwind.config.ts)
++- ByteOS design tokens: primary brand is deep blue-purple, accent is electric cyan
++
++---
++
++## Database Rules
++- All Supabase queries on the server use the SERVICE ROLE key
++- All Supabase queries on the client use the ANON key
++- Never expose the service role key to the browser
++- Always use Row Level Security (RLS) policies on all tables
++- Every table must have `created_at timestamptz DEFAULT now()`
++- Use `gen_random_uuid()` for all primary keys
++
++---
++
++## API Route Rules
++- API routes live in `app/api/` using Next.js App Router
++- Always validate request bodies with Zod before processing
++- Return consistent JSON: `{ success: boolean, data?: any, error?: string }`
++- All authentication checks at the top of every API route
++- Rate limiting on all public-facing AI endpoints
++
++---
++
++## AI Integration Rules
++- Always wrap AI calls in try/catch with provider fallback chain: Together AI → OpenAI → Anthropic
++- Log all AI interactions to the `ai_interactions` Supabase table
++- Never expose AI API keys to the client
++- Implement exponential backoff on retry (max 3 attempts)
++- Content moderation via Llama Guard before storing any AI-generated content
++
++---
++
++## Event Tracking Rules
++- Every learner interaction MUST write a record to `learning_events`
++- Event types: module_start, module_complete, quiz_attempt, modality_switch,
++  ai_tutor_open, ai_tutor_query, video_play, video_pause, drop_off
++- Include `modality` field on all events (which format was active)
++- Never batch events — write immediately for real-time adaptive engine
++
++---
++
++## Component Architecture Rules
++- Atomic design: atoms → molecules → organisms → templates → pages
++- Co-locate component tests with the component file
++- Extract reusable hooks into `hooks/` directory
++- Never put business logic in UI components — use hooks and lib functions
++
++---
++
++## Code Quality Rules
++- No console.log in committed code (use a logger utility instead)
++- No hardcoded strings — user-facing copy in constants files
++- No hardcoded IDs (org IDs, user IDs, course IDs)
++- No TODO comments without an associated GitHub issue reference
++- All async operations must handle loading, error, and empty states in the UI
++- Accessibility: all interactive elements need aria-labels, keyboard navigation
++
++---
++
++## Comments Policy
++- Only add comments that explain WHY, not WHAT (the code explains what)
++- Explain non-obvious business logic (e.g. why a specific adaptive algorithm threshold was chosen)
++- Never add comments that just narrate the code ("// increment counter", "// return result")
++
++---
++
++## File Organization (byteos-studio and byteos-learn)
++```
++app/
++  (auth)/          — auth pages (login, register, onboarding)
++  (dashboard)/     — main authenticated pages
++  api/             — API routes
++components/
++  ui/              — primitive UI components (Button, Input, Card...)
++  features/        — feature-specific components
++hooks/             — custom React hooks
++lib/
++  supabase/        — Supabase client + server instances
++  ai/              — AI provider clients and utilities
++  utils/           — general utility functions
++types/             — TypeScript type definitions
++constants/         — app constants and copy strings
++```
++
++---
++
++## When Adding a New Feature
++1. Check ECOSYSTEM.md to see if it's planned or conflicts with architecture
++2. Determine: Studio (admin) or Learn (learner)?
++3. Create the Supabase migration if new tables are needed
++4. Add the feature to the appropriate surface
++5. Ensure `learning_events` is written to if learner-facing
++6. Test mobile layout if learner-facing
++7. Update ECOSYSTEM.md Phase checklist if it completes a milestone
++
++---
++
++*ByteOS | v1.0 | February 2026*

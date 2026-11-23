@@ -1,0 +1,1805 @@
+commit 1a646fb9aab5d4930e95a130223c4cf6565e9ac7
+Author: Author 7 [4cc07b]
+Date:   2026-09-30 22:36:34 +0200
+
+    admin assets are now built by Rsbuild with Symfony Reprise instead of Webpack Encore
+    
+    - Encore and its loader/plugin stack are replaced by Rsbuild, Reprise provides entrypoints.json, the Twig tags, and the Stimulus integration
+    - WysiwygTypeExtension reads the CKEditor styles through Reprise's entrypoints lookup instead of parsing the JSON itself
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9825214ce..d31bacfb7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -59,7 +59,7 @@ Think: "Can other Shopsys projects reuse this?" → Yes = `/packages/`, No = `/p
+ ## Key Configuration Files
+ 
+ - **Docker**: `/docker-compose.yml`, `/docker/`
+-- **Build**: `/project-base/app/build.xml` (Phing), `/project-base/app/webpack.config.js`
++- **Build**: `/project-base/app/build.xml` (Phing), `/project-base/app/rsbuild.config.ts`
+ - **Dependencies**: `/composer.json`, `/project-base/storefront/package.json`
+ - **Code Quality**: `/ecs.php`, `/phpstan.neon`, `/project-base/storefront/biome.json`
+ - **Database**: Doctrine ORM with PostgreSQL, migrations in `/project-base/app/src/Migrations/`
+
+commit f7ad04e33603bbdf384f6ca32caaf35d1ce3444d
+Author: Author 3 [20ec12]
+Date:   2026-09-11 19:51:17 +0200
+
+    Add agent skill for creating admin CRUD controllers (#4841)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index dc443d162..9825214ce 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -71,6 +71,7 @@ Think: "Can other Shopsys projects reuse this?" → Yes = `/packages/`, No = `/p
+ - **Find where code lives / how it works / example patterns** → `.agents/skills/codebase-locator`, `codebase-analyzer`, `codebase-pattern-finder`
+ - **Deep research · plan · implement · tests** → `.agents/skills/research-codebase`, `create-plan`, `implement-plan`, `test-writing`
+ - **Reading project-authored skills in the monorepo** (package-first + path remap) → `.agents/skills/monorepo-vs-project/SKILL.md`
++- **Admin CRUD controller for an entity** (controller, handler, datagrid, form, actions, extensions) → `.agents/skills/create-crud-controller/SKILL.md`
+ - **Commit rules & interactive grouped commits** → `.agents/skills/commit-conventions/SKILL.md`, `.agents/skills/commit/SKILL.md`
+ - **Upgrade notes**: when asked to generate them, use `/generate-upgrade-notes` instead of analyzing commits by hand.
+ - **More** — the list above isn't exhaustive; browse `.agents/skills/` for the full set.
+
+commit 1b0864f444382720948550da6f3c12b7726fe8a2
+Author: Author 5 [a822db]
+Date:   2026-08-27 12:31:14 +0200
+
+    extracted commit rules into commit-conventions skill
+    
+    - commit skill now holds only the interactive grouping workflow; the message and
+      atomicity rules live in a reference skill that applies to every commit, not just /commit
+    - AGENTS.md always-on rules now point to commit-conventions so any commit or commit
+      message follows them, including commits made on the user's behalf by other skills
+    - added storefront: area prefix, guidelines link now points to latest docs
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d1c298312..dc443d162 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -54,6 +54,7 @@ Think: "Can other Shopsys projects reuse this?" → Yes = `/packages/`, No = `/p
+     - `packages/`: `protected` (not `private`), no typehints/return types in entities & data objects, no `final` (except FormType, which requires it) — because these are extended in project-base.
+       Full detail → `.agents/skills/coding-conventions/SKILL.md`.
+ - **Multi-domain/multi-language** is supported by default — consider it when changing entities, forms, and the API.
++- **Commits** — every commit or commit message you produce (incl. amend/reword/split, and commits made on the user's behalf by other skills) follows `.agents/skills/commit-conventions/SKILL.md`: atomic functional units, Shopsys message format, never `Co-Authored-By`. Interactive grouping of the working tree → `/commit`.
+ 
+ ## Key Configuration Files
+ 
+@@ -70,5 +71,6 @@ Think: "Can other Shopsys projects reuse this?" → Yes = `/packages/`, No = `/p
+ - **Find where code lives / how it works / example patterns** → `.agents/skills/codebase-locator`, `codebase-analyzer`, `codebase-pattern-finder`
+ - **Deep research · plan · implement · tests** → `.agents/skills/research-codebase`, `create-plan`, `implement-plan`, `test-writing`
+ - **Reading project-authored skills in the monorepo** (package-first + path remap) → `.agents/skills/monorepo-vs-project/SKILL.md`
++- **Commit rules & interactive grouped commits** → `.agents/skills/commit-conventions/SKILL.md`, `.agents/skills/commit/SKILL.md`
+ - **Upgrade notes**: when asked to generate them, use `/generate-upgrade-notes` instead of analyzing commits by hand.
+ - **More** — the list above isn't exhaustive; browse `.agents/skills/` for the full set.
+
+commit b91df891d4a0dabaaffd4406f2b8078db032c8aa
+Author: Author 5 [a822db]
+Date:   2026-07-10 17:42:04 +0200
+
+    fix standards in AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7a77acee2..d1c298312 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -24,7 +24,7 @@ Shopsys Platform is a **monorepo-based e-commerce platform**.
+     - Frontend API (`/packages/frontend-api/`) — GraphQL API
+     - Other packages — additional framework components
+ - **`/project-base/`** (SECONDARY): Application configuration layer
+-    - Configuration files (`config/`)
++    - Configuration files (`app/config/`)
+     - Rare project-specific extensions of package classes
+     - Storefront React app (`storefront/`)
+ 
+@@ -39,7 +39,7 @@ Think: "Can other Shopsys projects reuse this?" → Yes = `/packages/`, No = `/p
+ > the `project-base/` subfolder as the standalone `shopsys/project-base` repo). Those are the **canonical,
+ > project-perspective** copies of the shared skills (codebase-locator/analyzer/pattern-finder,
+ > research-codebase, create-plan, implement-plan, test-writing, shopsys-architecture, shopsys-commands).
+-> They say package-first does *not* apply and treat packages as read-only `vendor/shopsys/` — the opposite
++> They say package-first does _not_ apply and treat packages as read-only `vendor/shopsys/` — the opposite
+ > of the rules here. During monorepo development, follow **this** root file; the same-named skills in
+ > `.agents/skills/` are thin stubs that read the project-base canonical and apply one shared delta,
+ > `.agents/skills/monorepo-vs-project/SKILL.md`. `project-base/AGENTS.md` carries a scope guard saying the same.
+@@ -49,10 +49,10 @@ Think: "Can other Shopsys projects reuse this?" → Yes = `/packages/`, No = `/p
+ - **Package-first** (above): new business logic → `/packages/`; only config and rare extensions → `/project-base/`.
+ - **Commands run in Docker**: PHP/Composer/Phing and storefront/pnpm run **inside containers**; git/`make`/system commands on the **host**. **Never start or stop containers yourself** — if they aren't running, ask the user. → `.agents/skills/shopsys-commands/SKILL.md`
+ - **After GraphQL changes, run `make generate-schema`** to sync backend and storefront (CI fails if they drift).
+-- **Coding conventions** — reuse-first (DRY/KISS), comments explain *why*, docblocks for non-obvious types, and per-folder visibility/typing:
++- **Coding conventions** — reuse-first (DRY/KISS), comments explain _why_, docblocks for non-obvious types, and per-folder visibility/typing:
+     - `project-base/` and `utils/`: `final`, `private`, typehints & return types everywhere.
+     - `packages/`: `protected` (not `private`), no typehints/return types in entities & data objects, no `final` (except FormType, which requires it) — because these are extended in project-base.
+-  Full detail → `.agents/skills/coding-conventions/SKILL.md`.
++      Full detail → `.agents/skills/coding-conventions/SKILL.md`.
+ - **Multi-domain/multi-language** is supported by default — consider it when changing entities, forms, and the API.
+ 
+ ## Key Configuration Files
+
+commit ba78681de09d48e3ec82473afb467e6f77f64f04
+Author: Author 5 [a822db]
+Date:   2026-07-10 16:54:15 +0200
+
+    AGENTS.md: slim monorepo guide, move shared rules to project-base skills
+    
+    - the command catalog and coding principles move out of the root AGENTS.md
+      into project-perspective canonical skills in project-base (coding-conventions,
+      and an enriched shopsys-commands); the monorepo keeps thin stubs that read the
+      canonical and apply the monorepo-vs-project delta
+    - AGENTS.md now carries only the architecture, always-on rules and links
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e8aeed8e3..7a77acee2 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,12 +1,10 @@
+ # AGENTS.md
+ 
+-This file provides guidance to agents when working with code in this repository.
++Guidance for AI agents working in the **Shopsys Platform monorepo**. This file is a signpost: it carries the architecture and always-on rules inline, and links to skills in `.agents/skills/` for the detail. The skills are plain Markdown — follow the links whether or not your agent supports a "skills" mechanism.
+ 
+ ## Architecture Overview
+ 
+-Shopsys Platform is a **monorepo-based e-commerce platform** with a three-tier architecture:
+-
+-### Technology Stack
++Shopsys Platform is a **monorepo-based e-commerce platform**.
+ 
+ - **Backend**: Symfony PHP application with PostgreSQL, Redis, Elasticsearch
+ - **Frontend Admin**: Server-rendered Twig templates with LESS/CSS and JavaScript
+@@ -21,233 +19,41 @@ Shopsys Platform is a **monorepo-based e-commerce platform** with a three-tier a
+ 
+ ### Structure
+ 
+-- **`/packages/`** (PRIMARY): Core framework implementation - All PHP classes, business logic, and reusable components
+-    - Framework Bundle (`/packages/framework/`) - Main business logic
+-    - Frontend API (`/packages/frontend-api/`) - GraphQL API
+-    - Other packages - Additional framework components
++- **`/packages/`** (PRIMARY): Core framework implementation — all PHP classes, business logic, reusable components
++    - Framework Bundle (`/packages/framework/`) — main business logic
++    - Frontend API (`/packages/frontend-api/`) — GraphQL API
++    - Other packages — additional framework components
+ - **`/project-base/`** (SECONDARY): Application configuration layer
+     - Configuration files (`config/`)
+     - Rare project-specific extensions of package classes
+     - Storefront React app (`storefront/`)
+ 
++### Decision Guide
++
++**Code goes in `/packages/`**: business logic, entities, facades, repositories, controllers, forms.
++**Config goes in `/project-base/`**: service configuration, environment settings, routing.
++Think: "Can other Shopsys projects reuse this?" → Yes = `/packages/`, No = `/project-base/`.
++
+ > **Note — `project-base/AGENTS.md` and its skills are authored for downstream projects.** `project-base/`
+ > ships its own `AGENTS.md`, `CLAUDE.md`, and `.agents/skills` to downstream projects (the split publishes
+-> the `project-base/` subfolder as the standalone `shopsys/project-base` repo). Those files are the
+-> **canonical, project-perspective** copies of shared skills (codebase-locator/analyzer/pattern-finder,
++> the `project-base/` subfolder as the standalone `shopsys/project-base` repo). Those are the **canonical,
++> project-perspective** copies of the shared skills (codebase-locator/analyzer/pattern-finder,
+ > research-codebase, create-plan, implement-plan, test-writing, shopsys-architecture, shopsys-commands).
+ > They say package-first does *not* apply and treat packages as read-only `vendor/shopsys/` — the opposite
+-> of the rules here. During monorepo development, follow this root file. The matching skills in
+-> `.agents/skills/` are thin stubs that point back to the project-base canonical and apply one shared
+-> delta — see `.agents/skills/monorepo-vs-project/SKILL.md` (package-first + path remap). `project-base/AGENTS.md`
+-> carries a scope guard telling agents the same thing.
+-
+-### Decision Guide
+-
+-**Code goes in `/packages/`**: Business logic, entities, facades, repositories, controllers, forms
+-**Config goes in `/project-base/`**: Service configuration, environment settings, routing
+-
+-Think: "Can other Shopsys projects reuse this?" → Yes = `/packages/`, No = `/project-base/`
+-
+-## Essential Development Commands
+-
+-### Docker Development Environment (Recommended)
+-
+-**Important Rules for Agent**:
+-
+-- Whenever Docker containers are not running, ALWAYS ask the user to start them manually
+-- NEVER start Docker containers yourself
+-- NEVER stop Docker containers yourself
+-- **Use proper Docker commands for different platforms and tasks**
+-
+-### Docker Command Guidelines
+-
+-**Platform-specific Docker Compose:**
+-
+-- **macOS**: Use helper scripts `./scripts/mutagen-up.sh` and `./scripts/mutagen-down.sh`, or manually use `docker compose --profile mutagen` + `mutagen project start/terminate`
+-- **Linux/Windows**: Use `docker compose`
+-
+-**Commands that MUST run in Docker containers:**
+-
+-- **PHP commands**: `php`, `composer`, Phing targets
+-- **Storefront/pnpm commands**: For storefront development
+-- **Application-specific tools**: PHPStan, tests, etc.
+-
+-**Commands that MUST run OUTSIDE Docker containers:**
+-
+-- **Git commands**: `git status`, `git commit`, `git push`, etc.
+-- **System commands**: `bash`, `ls`, `find`, `grep`, etc.
+-- **Make commands**: `make check-fix`, `make generate-schema`, etc.
+-
+-**Correct Docker Command Patterns:**
+-
+-```bash
+-# Backend/PHP commands
+-docker compose exec php-fpm php phing build-demo-dev-quick
+-docker compose exec php-fpm php phing phpstan
+-docker compose exec php-fpm composer install
+-docker compose exec php-fpm php vendor/bin/phpunit
+-
+-# Storefront commands
+-docker compose exec storefront pnpm run dev
+-docker compose exec storefront pnpm run check--fix
+-docker compose exec storefront pnpm install
+-
+-# System commands (run directly on host)
+-git status
+-git commit -m "message"
+-make check-fix
+-ls -la packages/
+-
+-# macOS only - Start/Stop with helper scripts (recommended)
+-./scripts/mutagen-up.sh   # Start everything (sidecar + mutagen + containers)
+-./scripts/mutagen-down.sh    # Stop everything
+-
+-# macOS only - Manual Mutagen workflow
+-docker compose --profile mutagen up -d  # Start sidecar containers first
+-mutagen project start                    # Start file sync
+-mutagen sync list                        # Check sync status (wait for "Watching")
+-docker compose up -d                     # Start remaining containers
+-mutagen project terminate                # Stop file sync (before stopping containers)
+-docker compose --profile mutagen down    # Stop all containers
+-```
+-
+-```bash
+-# Access services
+-# - Main app: http://127.0.0.1:8000
+-# - Admin: http://127.0.0.1:8000/admin
+-# - Storefront: http://127.0.0.1:3000
+-# - Adminer: http://127.0.0.1:1100
+-```
+-
+-### Backend Development (Phing)
+-
+-```bash
+-# Quick development builds
+-docker compose exec php-fpm php phing build-demo-dev-quick    # Quick dev build with demo data, skip tests
+-docker compose exec php-fpm php phing build-dev-quick         # Quick build preserving existing DB
+-
+-# Database management
+-docker compose exec php-fpm php phing db-create              # Create database
+-docker compose exec php-fpm php phing demo-data              # Load demo data
+-docker compose exec php-fpm php phing db-migrations          # Run migrations
+-docker compose exec php-fpm php phing db-migrations-generate # Generate new migration
+-
+-# Asset builds
+-docker compose exec php-fpm php phing npm-dev               # Development assets with source maps
+-docker compose exec php-fpm php phing npm-watch             # Watch for changes and rebuild
+-docker compose exec php-fpm php phing npm-build             # Production assets
+-
+-# Code quality
+-docker compose exec php-fpm php phing standards-fix         # Fix all coding standards issues
+-docker compose exec php-fpm php phing phpstan              # Static analysis
+-```
+-
+-### Storefront Development
+-
+-```bash
+-# Development
+-docker compose exec storefront pnpm run dev                   # Start dev server (port 3000)
+-docker compose exec storefront pnpm run build                 # Production build
+-
+-# Code quality
+-docker compose exec storefront pnpm run check--fix            # Fix TypeScript + Biome issues
+-docker compose exec storefront pnpm run lint--fix             # Fix Biome issues and formatting
+-docker compose exec storefront pnpm run typecheck            # Check TypeScript
+-
+-# GraphQL
+-docker compose exec storefront pnpm run gql                  # Generate GraphQL types from schema
+-```
+-
+-### Testing Commands
+-
+-```bash
+-# Backend testing (run in Docker)
+-docker compose exec php-fpm php phing tests                # All backend tests (unit, functional, smoke)
+-docker compose exec php-fpm php phing tests-unit           # Unit tests only
+-docker compose exec php-fpm php phing tests-functional     # Functional tests only
+-
+-# Acceptance testing (run on host)
+-make run-acceptance-tests-base    # Run all acceptance tests
+-make open-acceptance-tests-base   # Open Cypress GUI for debugging
+-
+-# Storefront testing (run in Docker)
+-docker compose exec storefront pnpm run test                  # Vitest unit tests
+-docker compose exec storefront pnpm run test--update          # Update test snapshots
+-```
+-
+-### Development Workflow Commands
+-
+-**Note**: Make commands run on host, but they orchestrate Docker commands internally
+-
+-```bash
+-# Full quality check and fix workflow (run on host)
+-make check-fix                 # Run all checks and fixes for backend + storefront
+-
+-# Individual checks (run on host)
+-make php-checks               # Backend standards + static analysis
+-make storefront-checks        # Frontend linting + formatting
+-
+-# GraphQL schema sync (run on host)
+-make generate-schema          # Generate and sync GraphQL schema between backend and storefront
+-```
+-
+-### Database Access Commands
+-
+-**Note**: Database commands use `docker exec` directly (not compose)
+-
+-```bash
+-# Direct PostgreSQL access (when containers are running)
+-docker exec shopsys-framework-postgres psql -U root -d shopsys -c "SELECT * FROM table_name;"
+-
+-# Common database queries
+-docker exec shopsys-framework-postgres psql -U root -d shopsys -c "\dt"  # List all tables
+-docker exec shopsys-framework-postgres psql -U root -d shopsys -c "\d table_name"  # Describe table structure
+-docker exec shopsys-framework-postgres psql -U root -d shopsys -c "\l"  # List databases
+-```
+-
+-Login credentials for PostgreSQL are set in the `project-base/app/.env` file.
+-
+-## Project Structure Guidance
+-
+-### Backend Code Organization
+-
+-- **Entities**: `/project-base/src/Model/` - Domain entities and business logic
+-- **Controllers**: `/project-base/src/Controller/` - Web controllers for admin and frontend
+-- **Forms**: `/project-base/src/Form/` - Symfony form types
+-- **Templates**: `/project-base/templates/` - Twig templates
+-- **Migrations**: `/project-base/src/Migrations/` - Database migrations
+-- **Tests**: `/project-base/tests/` - PHPUnit tests organized by type
+-
+-### Storefront Code Organization
+-
+-- **Pages**: `/project-base/storefront/pages/` - Next.js page components
+-- **Components**: `/project-base/storefront/components/` - Reusable React components
+-- **GraphQL**: `/project-base/storefront/graphql/` - GraphQL queries and generated types
+-- **Types**: `/project-base/storefront/types/` - TypeScript type definitions
+-- **Utils**: `/project-base/storefront/utils/` - Utility functions and hooks
+-
+-### Framework Package Structure
+-
+-- **Framework**: `/packages/framework/` - Core platform functionality
+-- **Frontend API**: `/packages/frontend-api/` - GraphQL API package
+-- **Other packages**: Additional framework components in `/packages/`
+-
+-## Development Workflow
++> of the rules here. During monorepo development, follow **this** root file; the same-named skills in
++> `.agents/skills/` are thin stubs that read the project-base canonical and apply one shared delta,
++> `.agents/skills/monorepo-vs-project/SKILL.md`. `project-base/AGENTS.md` carries a scope guard saying the same.
+ 
+-1. **Environment Setup**: Work with Docker containers (ask user to start if not running)
+-2. **Backend Changes**: Edit code → `docker compose exec php-fpm php phing standards-fix phpstan` → `docker compose exec php-fpm php phing tests`
+-3. **Frontend Changes**: Edit code → `docker compose exec storefront pnpm run check--fix` → `docker compose exec storefront pnpm run test`
+-4. **GraphQL Changes**: After backend schema changes → `make generate-schema`
+-5. **Full Validation**: `make check-fix` before committing
++## Always-on rules
+ 
+-**macOS Users**: Ensure `mutagen project start` is running for file synchronization
+-
+-## Testing Strategy
+-
+-- **Backend**: PHPUnit with unit, functional, and smoke test suites
+-- **Frontend**: Vitest for unit tests, Cypress for acceptance tests
+-- **API**: Frontend API tests in `/project-base/tests/FrontendApiBundle/`
+-- **Acceptance**: Cypress tests cover end-to-end user workflows
++- **Package-first** (above): new business logic → `/packages/`; only config and rare extensions → `/project-base/`.
++- **Commands run in Docker**: PHP/Composer/Phing and storefront/pnpm run **inside containers**; git/`make`/system commands on the **host**. **Never start or stop containers yourself** — if they aren't running, ask the user. → `.agents/skills/shopsys-commands/SKILL.md`
++- **After GraphQL changes, run `make generate-schema`** to sync backend and storefront (CI fails if they drift).
++- **Coding conventions** — reuse-first (DRY/KISS), comments explain *why*, docblocks for non-obvious types, and per-folder visibility/typing:
++    - `project-base/` and `utils/`: `final`, `private`, typehints & return types everywhere.
++    - `packages/`: `protected` (not `private`), no typehints/return types in entities & data objects, no `final` (except FormType, which requires it) — because these are extended in project-base.
++  Full detail → `.agents/skills/coding-conventions/SKILL.md`.
++- **Multi-domain/multi-language** is supported by default — consider it when changing entities, forms, and the API.
+ 
+ ## Key Configuration Files
+ 
+@@ -255,229 +61,14 @@ Login credentials for PostgreSQL are set in the `project-base/app/.env` file.
+ - **Build**: `/project-base/app/build.xml` (Phing), `/project-base/app/webpack.config.js`
+ - **Dependencies**: `/composer.json`, `/project-base/storefront/package.json`
+ - **Code Quality**: `/ecs.php`, `/phpstan.neon`, `/project-base/storefront/biome.json`
+-- **Database**: Doctrine ORM with PostgreSQL, migrations in `/project-base/src/Migrations/`
+-
+-## Important Development Notes
+-
+-- Always use `make generate-schema` after GraphQL schema changes to sync backend and storefront
+-- The platform supports multi-domain/multi-language setups by default
+-- Use `docker compose exec php-fpm php phing build-demo-dev-quick` for fastest development setup with demo data
+-- Run `make check-fix` before committing to ensure code quality standards
+-- Storefront development requires pnpm, backend requires PHP/Composer - both run in Docker containers
+-- Framework packages should only be modified via the monorepo, not directly in `/packages/`
+-- **Always use proper Docker commands**: `docker compose exec` for PHP/storefront commands, direct execution for git/make/system commands
+-
+-## Skills / Slash Commands
+-
+-When the user asks to generate upgrade notes, always use the `/generate-upgrade-notes` command instead of manually analyzing commits.
+-
+-## Core Development Principles
+-
+-**ALWAYS follow these principles when writing or modifying code:**
+-
+-### 1. **DRY (Don't Repeat Yourself)**
+-
+-- **FIRST**: Check if existing functionality can be reused
+-- Look for existing utilities, helpers, methods, and established patterns
+-- Extend or compose existing solutions rather than duplicating logic
+-- Extract common patterns into reusable components
+-
+-### 2. **KISS (Keep It Simple, Stupid)**
+-
+-- Choose the simplest solution that works
+-- Avoid over-engineering and complex custom solutions
+-- Prefer clear, straightforward approaches over clever abstractions
+-- Ask: "Is there a simpler way using existing code?"
+-
+-### 3. **Code Reuse & Composition**
+-
+-- Leverage existing tested and proven functionality
+-- Build complex behavior from simple, existing building blocks
+-- Use framework conventions and established patterns
+-- Prefer composition over inheritance or duplication
+-
+-### 4. **Maintainability First**
+-
+-- Write code that's easy to understand, modify, and debug
+-- Make changes in the fewest places possible
+-- Follow existing code conventions and patterns
+-- Consider long-term maintainability over short-term convenience
+-
+-### 5. **Comments: Quality Over Quantity**
+-
+-- **ONLY add comments when they provide actual value**
+-- Avoid obvious comments that just repeat what the code does
+-- Write self-documenting code with clear method/variable names
+-- Use comments to explain **WHY**, not **WHAT**
+-- Focus on business logic, complex algorithms, or non-obvious decisions
+-
+-**Examples of GOOD comments:**
+-
+-```php
+-// Handle edge case where role doesn't have FULL permission available
+-// Workaround for legacy database structure - remove after migration to v2.0
+-// Algorithm based on RFC 3986 specification
+-```
+-
+-**Examples of BAD comments:**
+-
+-```php
+-// This method returns the name
+-public function getName(): string
+-
+-// Set the user ID
+-$user->setId($id);
+-
+-// Loop through all items
+-foreach ($items as $item) {
+-```
+-
+-### 6. **DocBlocks: Always Specify Non-Obvious Types**
+-
+-- **ALWAYS add docblocks for non-obvious parameters and return types**
+-- Specify exact array contents, class-string types, iterators, callables, etc.
+-- Help IDE autocompletion and static analysis tools
+-- Make code intentions crystal clear for other developers
+-
+-**ALWAYS specify docblocks for:**
+-
+-- `array` - specify what it contains
+-- `class-string` - specify which class
+-- `callable` - specify signature
+-- `iterable` - specify element types
+-- Complex return types
+-- Generic types
+-
+-**Examples of GOOD docblocks:**
+-
+-```php
+-/**
+- * @param class-string<\Shopsys\FrameworkBundle\Component\Context\AbstractContext> $context
+- * @param array<string> $excludedRoles
+- * @param array<int, \Shopsys\FrameworkBundle\Component\Security\Role\Role> $roles
+- * @return array<string, mixed>
+- */
+-public function buildGrid(string $context, array $excludedRoles, array $roles): array
+-
+-/**
+- * @param callable(string): bool $validator
+- * @param iterable<\App\Entity\User> $users
+- * @return \Generator<int, string>
+- */
+-public function processUsers(callable $validator, iterable $users): \Generator
+-```
+-
+-**Examples of BAD docblocks (missing type details):**
+-
+-```php
+-/**
+- * @param array $excludedRoles      // What's in the array?
+- * @param string $context           // Any string or specific format?
+- * @return array                    // Array of what?
+- */
+-public function buildGrid(string $context, array $excludedRoles): array
+-```
+-
+-### 7. **Before Writing New Code, Always Ask:**
+-
+-- "Does this functionality already exist in the codebase?"
+-- "Can I achieve this by combining existing functions/methods?"
+-- "What's the simplest approach using what's already available?"
+-- "Will this be easy to maintain and understand?"
+-- "Does this comment add value or just repeat what the code says?"
+-- "Do my arrays, callables, and complex types have proper docblock specifications?"
+-
+-**Example**: Instead of writing custom iteration logic, use existing "Select All" functionality and build upon it.
+-
+-### 8. **Test code rules**
+-
+-- To inject service in functional and GraphQl test cases do not use `$this->getContainer->get()` but use `@inject` annotation instead
+-
+-### 9. **project-base folder rules**
+-
+-- `project-base` folder includes a final version of files, that will be used as it is in future projects
+-- use `private` visibility instead of `protected`
+-- use typehints and return types everywhere
+-- use `final`
+-
+-### 10. **packages folder rules**
+-
+-- `packages` folder classes are expected to be extended and overridden in the `project-base` so we want to keep code as easily changeable as possible
+-- use `protected` visibility instead of `private`
+-- do not use any typehints or return types in entities and data objects (no parameter types, no return types, no property types)
+-- do not use `final` with one exception being FormType classes, where final is required
+-
+-### 11. **utils folder rules**
+-
+-- `utils/` (including `utils/releaser`) contains internal tooling that is **not released** to downstream Shopsys projects, so it follows the same strict rules as `project-base`
+-- use `final` on classes — there is no extension surface to preserve
+-- use `private` visibility instead of `protected`
+-- use typehints and return types everywhere
+-
+-## Code Best Practices
+-
+-### Documentation Best Practices
+-
+-- **Use `{@inheritdoc}` for simple interface implementations**: When implementing an interface method and the interface docblock is sufficient, use `{@inheritdoc}`
+-- **Provide specific docblocks when adding value**: When you need to specify exact types, provide examples, or add implementation-specific details, write a full docblock
+-- **Don't duplicate generic interface documentation**: Avoid copying basic interface docs without adding specificity
+-
+-**Use `{@inheritdoc}` when:**
+-
+-- Interface docblock is comprehensive and sufficient
+-- No additional type specificity needed
+-- No implementation-specific behavior to document
+-
+-**Use detailed docblocks when:**
+-
+-- Adding specific array/generic type information
+-- Providing concrete examples for the implementation
+-- Documenting implementation-specific behavior
+-- Interface uses generic `mixed` types that you can specify
+-
+-**Examples:**
+-
+-**GOOD - Use {@inheritdoc} (simple case):**
+-
+-```php
+-interface UserRepositoryInterface
+-{
+-    /**
+-     * @param int $id
+-     * @return \App\Entity\User|null
+-     */
+-    public function findById(int $id): ?User;
+-}
+-
+-class UserRepository implements UserRepositoryInterface
+-{
+-    /**
+-     * {@inheritdoc}
+-     */
+-    public function findById(int $id): ?User { /* implementation */ }
+-}
+-```
+-
+-**GOOD - Use specific docblock (adds value):**
++- **Database**: Doctrine ORM with PostgreSQL, migrations in `/project-base/app/src/Migrations/`
+ 
+-```php
+-interface DataTransformerInterface
+-{
+-    /**
+-     * @param mixed $value
+-     * @return mixed
+-     */
+-    public function transform(mixed $value);
+-}
++## Skills — the detail lives here
+ 
+-class RolesGridDataTransformer implements DataTransformerInterface
+-{
+-    /**
+-     * Transforms role identifiers array to multidimensional form structure
+-     *
+-     * @param array<string>|mixed $value Array of role identifiers (e.g., ['ROLE_ORDER_VIEW'])
+-     * @return array<string, array<string, bool>> Multidimensional array [roleConstant][permission] = bool
+-     */
+-    public function transform(mixed $value): array { /* implementation */ }
+-}
+-```
++- **Commands** (build, DB, tests, checks, schema, Mutagen) → `.agents/skills/shopsys-commands/SKILL.md`
++- **Coding conventions & docblocks** → `.agents/skills/coding-conventions/SKILL.md`
++- **Find where code lives / how it works / example patterns** → `.agents/skills/codebase-locator`, `codebase-analyzer`, `codebase-pattern-finder`
++- **Deep research · plan · implement · tests** → `.agents/skills/research-codebase`, `create-plan`, `implement-plan`, `test-writing`
++- **Reading project-authored skills in the monorepo** (package-first + path remap) → `.agents/skills/monorepo-vs-project/SKILL.md`
++- **Upgrade notes**: when asked to generate them, use `/generate-upgrade-notes` instead of analyzing commits by hand.
++- **More** — the list above isn't exhaustive; browse `.agents/skills/` for the full set.
+
+commit 8983043f5bc0cc8c9340570019501fc19e3133a5
+Author: Author 5 [a822db]
+Date:   2026-07-10 15:33:55 +0200
+
+    monorepo: point shared skills at project-base canonicals
+    
+    The shared technique skills are now authored from the project perspective
+    and live canonically in project-base/.agents/skills. Replace their monorepo
+    copies with thin stubs that read the canonical and apply one shared delta
+    (package-first + the app/ -> project-base/app/ and vendor/shopsys/<pkg> ->
+    packages/<pkg> remap), defined once in the new monorepo-vs-project skill.
+    Frontmatter is unchanged so the agents register and trigger as before.
+    
+    Root AGENTS.md notes that project-base ships its own agent docs and explains
+    the stub/delta arrangement.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f8916081a..e8aeed8e3 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -30,6 +30,17 @@ Shopsys Platform is a **monorepo-based e-commerce platform** with a three-tier a
+     - Rare project-specific extensions of package classes
+     - Storefront React app (`storefront/`)
+ 
++> **Note — `project-base/AGENTS.md` and its skills are authored for downstream projects.** `project-base/`
++> ships its own `AGENTS.md`, `CLAUDE.md`, and `.agents/skills` to downstream projects (the split publishes
++> the `project-base/` subfolder as the standalone `shopsys/project-base` repo). Those files are the
++> **canonical, project-perspective** copies of shared skills (codebase-locator/analyzer/pattern-finder,
++> research-codebase, create-plan, implement-plan, test-writing, shopsys-architecture, shopsys-commands).
++> They say package-first does *not* apply and treat packages as read-only `vendor/shopsys/` — the opposite
++> of the rules here. During monorepo development, follow this root file. The matching skills in
++> `.agents/skills/` are thin stubs that point back to the project-base canonical and apply one shared
++> delta — see `.agents/skills/monorepo-vs-project/SKILL.md` (package-first + path remap). `project-base/AGENTS.md`
++> carries a scope guard telling agents the same thing.
++
+ ### Decision Guide
+ 
+ **Code goes in `/packages/`**: Business logic, entities, facades, repositories, controllers, forms
+
+commit de37af4261c713ee06e68031326eaee600acac42
+Author: Author 1 [05c5f3]
+Date:   2026-05-13 12:41:34 +0200
+
+    AGENTS.md: documented utils folder rules
+    
+    - captures the convention that `utils/` tooling follows project-base rules (final, typehints) rather than packages/ rules
+    - prompted by inadvertently dropping `final` for test mocking; future agents should extract an interface instead
+
+diff --git a/AGENTS.md b/AGENTS.md
+index fbdcbf0ce..f8916081a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -396,6 +396,13 @@ public function buildGrid(string $context, array $excludedRoles): array
+ - do not use any typehints or return types in entities and data objects (no parameter types, no return types, no property types)
+ - do not use `final` with one exception being FormType classes, where final is required
+ 
++### 11. **utils folder rules**
++
++- `utils/` (including `utils/releaser`) contains internal tooling that is **not released** to downstream Shopsys projects, so it follows the same strict rules as `project-base`
++- use `final` on classes — there is no extension surface to preserve
++- use `private` visibility instead of `protected`
++- use typehints and return types everywhere
++
+ ## Code Best Practices
+ 
+ ### Documentation Best Practices
+
+commit 4a5cf26f31572b14d1570bcca599f2be0c3ccf2c
+Author: Author 6 [50210e]
+Date:   2026-04-03 10:55:34 +0200
+
+    docs: updated storefront references from ESLint/Prettier to Biome
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5e03bb36e..fbdcbf0ce 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -139,8 +139,8 @@ docker compose exec storefront pnpm run dev                   # Start dev server
+ docker compose exec storefront pnpm run build                 # Production build
+ 
+ # Code quality
+-docker compose exec storefront pnpm run check--fix            # Fix TypeScript + ESLint + Prettier issues
+-docker compose exec storefront pnpm run lint--fix             # Fix ESLint + format issues
++docker compose exec storefront pnpm run check--fix            # Fix TypeScript + Biome issues
++docker compose exec storefront pnpm run lint--fix             # Fix Biome issues and formatting
+ docker compose exec storefront pnpm run typecheck            # Check TypeScript
+ 
+ # GraphQL
+@@ -243,7 +243,7 @@ Login credentials for PostgreSQL are set in the `project-base/app/.env` file.
+ - **Docker**: `/docker-compose.yml`, `/docker/`
+ - **Build**: `/project-base/app/build.xml` (Phing), `/project-base/app/webpack.config.js`
+ - **Dependencies**: `/composer.json`, `/project-base/storefront/package.json`
+-- **Code Quality**: `/ecs.php`, `/phpstan.neon`, `/project-base/storefront/eslint.config.mjs`
++- **Code Quality**: `/ecs.php`, `/phpstan.neon`, `/project-base/storefront/biome.json`
+ - **Database**: Doctrine ORM with PostgreSQL, migrations in `/project-base/src/Migrations/`
+ 
+ ## Important Development Notes
+
+commit cee7a0b4d8be46edb308cb04c6bb12acc58e6845
+Author: Author 5 [a822db]
+Date:   2026-02-23 15:40:57 +0100
+
+    AI: AGENTS.md is now the single source of truth
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 64f90c81b..5e03bb36e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,12 +6,6 @@ This file provides guidance to agents when working with code in this repository.
+ 
+ Shopsys Platform is a **monorepo-based e-commerce platform** with a three-tier architecture:
+ 
+-### Monorepo Structure
+-
+-- **Framework packages** (glass-box): `/packages/` - Reusable framework bundles and components
+-- **Project-base** (open-box): `/project-base/` - Customizable application foundation with Symfony backend
+-- **Storefront** (React/Next.js): `/project-base/storefront/` - Modern React frontend with TypeScript
+-
+ ### Technology Stack
+ 
+ - **Backend**: Symfony PHP application with PostgreSQL, Redis, Elasticsearch
+@@ -19,6 +13,30 @@ Shopsys Platform is a **monorepo-based e-commerce platform** with a three-tier a
+ - **Storefront**: Next.js/React with TypeScript, Tailwind CSS, GraphQL, pnpm
+ - **API**: GraphQL Frontend API for backend-storefront communication
+ 
++## Monorepo Architecture
++
++### Package-First Development
++
++**Core Principle**: All new PHP business logic MUST be implemented in `/packages/`, NOT in `/project-base/`.
++
++### Structure
++
++- **`/packages/`** (PRIMARY): Core framework implementation - All PHP classes, business logic, and reusable components
++    - Framework Bundle (`/packages/framework/`) - Main business logic
++    - Frontend API (`/packages/frontend-api/`) - GraphQL API
++    - Other packages - Additional framework components
++- **`/project-base/`** (SECONDARY): Application configuration layer
++    - Configuration files (`config/`)
++    - Rare project-specific extensions of package classes
++    - Storefront React app (`storefront/`)
++
++### Decision Guide
++
++**Code goes in `/packages/`**: Business logic, entities, facades, repositories, controllers, forms
++**Config goes in `/project-base/`**: Service configuration, environment settings, routing
++
++Think: "Can other Shopsys projects reuse this?" → Yes = `/packages/`, No = `/project-base/`
++
+ ## Essential Development Commands
+ 
+ ### Docker Development Environment (Recommended)
+@@ -34,7 +52,7 @@ Shopsys Platform is a **monorepo-based e-commerce platform** with a three-tier a
+ 
+ **Platform-specific Docker Compose:**
+ 
+-- **macOS**: Use helper scripts `./scripts/mutagen-up.sh`, `./scripts/mutagen-stop.sh` and `./scripts/mutagen-down.sh`
++- **macOS**: Use helper scripts `./scripts/mutagen-up.sh` and `./scripts/mutagen-down.sh`, or manually use `docker compose --profile mutagen` + `mutagen project start/terminate`
+ - **Linux/Windows**: Use `docker compose`
+ 
+ **Commands that MUST run in Docker containers:**
+@@ -238,6 +256,10 @@ Login credentials for PostgreSQL are set in the `project-base/app/.env` file.
+ - Framework packages should only be modified via the monorepo, not directly in `/packages/`
+ - **Always use proper Docker commands**: `docker compose exec` for PHP/storefront commands, direct execution for git/make/system commands
+ 
++## Skills / Slash Commands
++
++When the user asks to generate upgrade notes, always use the `/generate-upgrade-notes` command instead of manually analyzing commits.
++
+ ## Core Development Principles
+ 
+ **ALWAYS follow these principles when writing or modifying code:**
+
+commit abaf1b3ec4774b063001dea6312c7fb9c4cdd8ab
+Author: Author 1 [05c5f3]
+Date:   2025-12-11 15:05:21 +0100
+
+    installation on macOS uses mutagen without mutagen-compose as it is deprecated and not working with latest Docker API
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2f1e76e56..64f90c81b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -34,7 +34,7 @@ Shopsys Platform is a **monorepo-based e-commerce platform** with a three-tier a
+ 
+ **Platform-specific Docker Compose:**
+ 
+-- **macOS**: Use `mutagen-compose` instead of `docker compose`
++- **macOS**: Use helper scripts `./scripts/mutagen-up.sh`, `./scripts/mutagen-stop.sh` and `./scripts/mutagen-down.sh`
+ - **Linux/Windows**: Use `docker compose`
+ 
+ **Commands that MUST run in Docker containers:**
+@@ -52,22 +52,34 @@ Shopsys Platform is a **monorepo-based e-commerce platform** with a three-tier a
+ **Correct Docker Command Patterns:**
+ 
+ ```bash
+-# Backend/PHP commands (use appropriate compose command)
++# Backend/PHP commands
+ docker compose exec php-fpm php phing build-demo-dev-quick
+ docker compose exec php-fpm php phing phpstan
+ docker compose exec php-fpm composer install
+-mutagen-compose exec php-fpm php vendor/bin/phpunit  # macOS
++docker compose exec php-fpm php vendor/bin/phpunit
+ 
+-# Storefront commands (use appropriate compose command)
++# Storefront commands
+ docker compose exec storefront pnpm run dev
+ docker compose exec storefront pnpm run check--fix
+-mutagen-compose exec storefront pnpm install  # macOS
++docker compose exec storefront pnpm install
+ 
+ # System commands (run directly on host)
+ git status
+ git commit -m "message"
+ make check-fix
+ ls -la packages/
++
++# macOS only - Start/Stop with helper scripts (recommended)
++./scripts/mutagen-up.sh   # Start everything (sidecar + mutagen + containers)
++./scripts/mutagen-down.sh    # Stop everything
++
++# macOS only - Manual Mutagen workflow
++docker compose --profile mutagen up -d  # Start sidecar containers first
++mutagen project start                    # Start file sync
++mutagen sync list                        # Check sync status (wait for "Watching")
++docker compose up -d                     # Start remaining containers
++mutagen project terminate                # Stop file sync (before stopping containers)
++docker compose --profile mutagen down    # Stop all containers
+ ```
+ 
+ ```bash
+@@ -80,8 +92,6 @@ ls -la packages/
+ 
+ ### Backend Development (Phing)
+ 
+-**Note**: Replace `docker compose` with `mutagen-compose` on macOS
+-
+ ```bash
+ # Quick development builds
+ docker compose exec php-fpm php phing build-demo-dev-quick    # Quick dev build with demo data, skip tests
+@@ -105,8 +115,6 @@ docker compose exec php-fpm php phing phpstan              # Static analysis
+ 
+ ### Storefront Development
+ 
+-**Note**: Replace `docker compose` with `mutagen-compose` on macOS
+-
+ ```bash
+ # Development
+ docker compose exec storefront pnpm run dev                   # Start dev server (port 3000)
+@@ -123,8 +131,6 @@ docker compose exec storefront pnpm run gql                  # Generate GraphQL
+ 
+ ### Testing Commands
+ 
+-**Note**: Replace `docker compose` with `mutagen-compose` on macOS
+-
+ ```bash
+ # Backend testing (run in Docker)
+ docker compose exec php-fpm php phing tests                # All backend tests (unit, functional, smoke)
+@@ -205,7 +211,7 @@ Login credentials for PostgreSQL are set in the `project-base/app/.env` file.
+ 4. **GraphQL Changes**: After backend schema changes → `make generate-schema`
+ 5. **Full Validation**: `make check-fix` before committing
+ 
+-**Remember**: Use `mutagen-compose` instead of `docker compose` on macOS
++**macOS Users**: Ensure `mutagen project start` is running for file synchronization
+ 
+ ## Testing Strategy
+ 
+@@ -226,7 +232,7 @@ Login credentials for PostgreSQL are set in the `project-base/app/.env` file.
+ 
+ - Always use `make generate-schema` after GraphQL schema changes to sync backend and storefront
+ - The platform supports multi-domain/multi-language setups by default
+-- Use `docker compose exec php-fpm php phing build-demo-dev-quick` for fastest development setup with demo data (use `mutagen-compose` on macOS)
++- Use `docker compose exec php-fpm php phing build-demo-dev-quick` for fastest development setup with demo data
+ - Run `make check-fix` before committing to ensure code quality standards
+ - Storefront development requires pnpm, backend requires PHP/Composer - both run in Docker containers
+ - Framework packages should only be modified via the monorepo, not directly in `/packages/`
+
+commit 48498c04403ce1fcf82845f7f6941d7e015a86ab
+Author: Author 4 [a8af67]
+Date:   2025-09-16 21:04:34 +0200
+
+    add AGENTS.md and adjust .gitignore
+     - AGENTS.md is used by other agents and programs (warp, codex CLI, Cursor, Gemini CLI)
+
+diff --git a/CLAUDE.md b/AGENTS.md
+similarity index 99%
+copy from CLAUDE.md
+copy to AGENTS.md
+index bda3c5710..2f1e76e56 100644
+--- a/CLAUDE.md
++++ b/AGENTS.md
+@@ -1,6 +1,6 @@
+-# CLAUDE.md
++# AGENTS.md
+ 
+-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++This file provides guidance to agents when working with code in this repository.
+ 
+ ## Architecture Overview
+ 
+@@ -23,7 +23,7 @@ Shopsys Platform is a **monorepo-based e-commerce platform** with a three-tier a
+ 
+ ### Docker Development Environment (Recommended)
+ 
+-**Important Rules for Claude Code**:
++**Important Rules for Agent**:
+ 
+ - Whenever Docker containers are not running, ALWAYS ask the user to start them manually
+ - NEVER start Docker containers yourself
+
+commit 7483ed893f9b4d871e313adc50d6f44ee7f5a2e5
+Author: Author 1 [05c5f3]
+Date:   2025-08-11 10:47:30 +0200
+
+    fix coding standards CLAUDE.md
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4086ba082..bda3c5710 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -355,12 +355,14 @@ public function buildGrid(string $context, array $excludedRoles): array
+ - To inject service in functional and GraphQl test cases do not use `$this->getContainer->get()` but use `@inject` annotation instead
+ 
+ ### 9. **project-base folder rules**
++
+ - `project-base` folder includes a final version of files, that will be used as it is in future projects
+ - use `private` visibility instead of `protected`
+ - use typehints and return types everywhere
+ - use `final`
+ 
+ ### 10. **packages folder rules**
++
+ - `packages` folder classes are expected to be extended and overridden in the `project-base` so we want to keep code as easily changeable as possible
+ - use `protected` visibility instead of `private`
+ - do not use any typehints or return types in entities and data objects (no parameter types, no return types, no property types)
+
+commit 15c05b138ff7a1a09f8be03ef9d78d1d7746d781
+Author: Author 1 [05c5f3]
+Date:   2025-08-05 17:45:45 +0200
+
+    updated CLAUDE.md with additional code rules
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0efe6dfb1..4086ba082 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -350,6 +350,22 @@ public function buildGrid(string $context, array $excludedRoles): array
+ 
+ **Example**: Instead of writing custom iteration logic, use existing "Select All" functionality and build upon it.
+ 
++### 8. **Test code rules**
++
++- To inject service in functional and GraphQl test cases do not use `$this->getContainer->get()` but use `@inject` annotation instead
++
++### 9. **project-base folder rules**
++- `project-base` folder includes a final version of files, that will be used as it is in future projects
++- use `private` visibility instead of `protected`
++- use typehints and return types everywhere
++- use `final`
++
++### 10. **packages folder rules**
++- `packages` folder classes are expected to be extended and overridden in the `project-base` so we want to keep code as easily changeable as possible
++- use `protected` visibility instead of `private`
++- do not use any typehints or return types in entities and data objects (no parameter types, no return types, no property types)
++- do not use `final` with one exception being FormType classes, where final is required
++
+ ## Code Best Practices
+ 
+ ### Documentation Best Practices
+
+commit 021bf4d06011606af9e36dd0a355f19d28386648
+Author: Author 3 [20ec12]
+Date:   2025-07-07 10:01:04 +0200
+
+    add documentation
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 74a136e8b..0efe6dfb1 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -354,11 +354,11 @@ public function buildGrid(string $context, array $excludedRoles): array
+ 
+ ### Documentation Best Practices
+ 
+-- **Use `@inheritdoc` for simple interface implementations**: When implementing an interface method and the interface docblock is sufficient, use `@inheritdoc`
++- **Use `{@inheritdoc}` for simple interface implementations**: When implementing an interface method and the interface docblock is sufficient, use `{@inheritdoc}`
+ - **Provide specific docblocks when adding value**: When you need to specify exact types, provide examples, or add implementation-specific details, write a full docblock
+ - **Don't duplicate generic interface documentation**: Avoid copying basic interface docs without adding specificity
+ 
+-**Use `@inheritdoc` when:**
++**Use `{@inheritdoc}` when:**
+ 
+ - Interface docblock is comprehensive and sufficient
+ - No additional type specificity needed
+@@ -373,7 +373,7 @@ public function buildGrid(string $context, array $excludedRoles): array
+ 
+ **Examples:**
+ 
+-**GOOD - Use @inheritdoc (simple case):**
++**GOOD - Use {@inheritdoc} (simple case):**
+ 
+ ```php
+ interface UserRepositoryInterface
+@@ -388,7 +388,7 @@ interface UserRepositoryInterface
+ class UserRepository implements UserRepositoryInterface
+ {
+     /**
+-     * @inheritdoc
++     * {@inheritdoc}
+      */
+     public function findById(int $id): ?User { /* implementation */ }
+ }
+
+commit 74fcdccee2d0b39c113d6db30fd598ffacf29732
+Author: Author 3 [20ec12]
+Date:   2025-07-08 19:40:41 +0200
+
+    update cloude rules
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 9512d4d17..74a136e8b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -28,7 +28,47 @@ Shopsys Platform is a **monorepo-based e-commerce platform** with a three-tier a
+ - Whenever Docker containers are not running, ALWAYS ask the user to start them manually
+ - NEVER start Docker containers yourself
+ - NEVER stop Docker containers yourself
+-- **For ALL container commands:** Use `docker exec`
++- **Use proper Docker commands for different platforms and tasks**
++
++### Docker Command Guidelines
++
++**Platform-specific Docker Compose:**
++
++- **macOS**: Use `mutagen-compose` instead of `docker compose`
++- **Linux/Windows**: Use `docker compose`
++
++**Commands that MUST run in Docker containers:**
++
++- **PHP commands**: `php`, `composer`, Phing targets
++- **Storefront/pnpm commands**: For storefront development
++- **Application-specific tools**: PHPStan, tests, etc.
++
++**Commands that MUST run OUTSIDE Docker containers:**
++
++- **Git commands**: `git status`, `git commit`, `git push`, etc.
++- **System commands**: `bash`, `ls`, `find`, `grep`, etc.
++- **Make commands**: `make check-fix`, `make generate-schema`, etc.
++
++**Correct Docker Command Patterns:**
++
++```bash
++# Backend/PHP commands (use appropriate compose command)
++docker compose exec php-fpm php phing build-demo-dev-quick
++docker compose exec php-fpm php phing phpstan
++docker compose exec php-fpm composer install
++mutagen-compose exec php-fpm php vendor/bin/phpunit  # macOS
++
++# Storefront commands (use appropriate compose command)
++docker compose exec storefront pnpm run dev
++docker compose exec storefront pnpm run check--fix
++mutagen-compose exec storefront pnpm install  # macOS
++
++# System commands (run directly on host)
++git status
++git commit -m "message"
++make check-fix
++ls -la packages/
++```
+ 
+ ```bash
+ # Access services
+@@ -40,77 +80,86 @@ Shopsys Platform is a **monorepo-based e-commerce platform** with a three-tier a
+ 
+ ### Backend Development (Phing)
+ 
++**Note**: Replace `docker compose` with `mutagen-compose` on macOS
++
+ ```bash
+ # Quick development builds
+-php phing build-demo-dev-quick    # Quick dev build with demo data, skip tests
+-php phing build-dev-quick         # Quick build preserving existing DB
++docker compose exec php-fpm php phing build-demo-dev-quick    # Quick dev build with demo data, skip tests
++docker compose exec php-fpm php phing build-dev-quick         # Quick build preserving existing DB
+ 
+ # Database management
+-php phing db-create              # Create database
+-php phing demo-data              # Load demo data
+-php phing db-migrations          # Run migrations
+-php phing db-migrations-generate # Generate new migration
++docker compose exec php-fpm php phing db-create              # Create database
++docker compose exec php-fpm php phing demo-data              # Load demo data
++docker compose exec php-fpm php phing db-migrations          # Run migrations
++docker compose exec php-fpm php phing db-migrations-generate # Generate new migration
+ 
+ # Asset builds
+-php phing npm-dev               # Development assets with source maps
+-php phing npm-watch             # Watch for changes and rebuild
+-php phing npm-build             # Production assets
++docker compose exec php-fpm php phing npm-dev               # Development assets with source maps
++docker compose exec php-fpm php phing npm-watch             # Watch for changes and rebuild
++docker compose exec php-fpm php phing npm-build             # Production assets
+ 
+ # Code quality
+-php phing standards-fix         # Fix all coding standards issues
+-php phing phpstan              # Static analysis
++docker compose exec php-fpm php phing standards-fix         # Fix all coding standards issues
++docker compose exec php-fpm php phing phpstan              # Static analysis
+ ```
+ 
+-### Storefront Development (in /project-base/storefront/)
++### Storefront Development
++
++**Note**: Replace `docker compose` with `mutagen-compose` on macOS
+ 
+ ```bash
+ # Development
+-pnpm run dev                   # Start dev server (port 3000)
+-pnpm run build                 # Production build
++docker compose exec storefront pnpm run dev                   # Start dev server (port 3000)
++docker compose exec storefront pnpm run build                 # Production build
+ 
+ # Code quality
+-pnpm run check--fix            # Fix TypeScript + ESLint + Prettier issues
+-pnpm run lint--fix             # Fix ESLint + format issues
+-pnpm run typecheck            # Check TypeScript
++docker compose exec storefront pnpm run check--fix            # Fix TypeScript + ESLint + Prettier issues
++docker compose exec storefront pnpm run lint--fix             # Fix ESLint + format issues
++docker compose exec storefront pnpm run typecheck            # Check TypeScript
+ 
+ # GraphQL
+-pnpm run gql                  # Generate GraphQL types from schema
++docker compose exec storefront pnpm run gql                  # Generate GraphQL types from schema
+ ```
+ 
+ ### Testing Commands
+ 
++**Note**: Replace `docker compose` with `mutagen-compose` on macOS
++
+ ```bash
+-# Backend testing
+-php phing tests                # All backend tests (unit, functional, smoke)
+-php phing tests-unit           # Unit tests only
+-php phing tests-functional     # Functional tests only
++# Backend testing (run in Docker)
++docker compose exec php-fpm php phing tests                # All backend tests (unit, functional, smoke)
++docker compose exec php-fpm php phing tests-unit           # Unit tests only
++docker compose exec php-fpm php phing tests-functional     # Functional tests only
+ 
+-# Acceptance testing (Cypress)
++# Acceptance testing (run on host)
+ make run-acceptance-tests-base    # Run all acceptance tests
+ make open-acceptance-tests-base   # Open Cypress GUI for debugging
+ 
+-# Storefront testing
+-cd project-base/storefront
+-pnpm run test                  # Vitest unit tests
+-pnpm run test--update          # Update test snapshots
++# Storefront testing (run in Docker)
++docker compose exec storefront pnpm run test                  # Vitest unit tests
++docker compose exec storefront pnpm run test--update          # Update test snapshots
+ ```
+ 
+ ### Development Workflow Commands
+ 
++**Note**: Make commands run on host, but they orchestrate Docker commands internally
++
+ ```bash
+-# Full quality check and fix workflow
++# Full quality check and fix workflow (run on host)
+ make check-fix                 # Run all checks and fixes for backend + storefront
+ 
+-# Individual checks
++# Individual checks (run on host)
+ make php-checks               # Backend standards + static analysis
+ make storefront-checks        # Frontend linting + formatting
+ 
+-# GraphQL schema sync
++# GraphQL schema sync (run on host)
+ make generate-schema          # Generate and sync GraphQL schema between backend and storefront
+ ```
+ 
+ ### Database Access Commands
+ 
++**Note**: Database commands use `docker exec` directly (not compose)
++
+ ```bash
+ # Direct PostgreSQL access (when containers are running)
+ docker exec shopsys-framework-postgres psql -U root -d shopsys -c "SELECT * FROM table_name;"
+@@ -151,11 +200,13 @@ Login credentials for PostgreSQL are set in the `project-base/app/.env` file.
+ ## Development Workflow
+ 
+ 1. **Environment Setup**: Work with Docker containers (ask user to start if not running)
+-2. **Backend Changes**: Edit code → `php phing standards-fix` → `php phing tests`
+-3. **Frontend Changes**: Edit code → `pnpm run check--fix` → `pnpm run test`
++2. **Backend Changes**: Edit code → `docker compose exec php-fpm php phing standards-fix phpstan` → `docker compose exec php-fpm php phing tests`
++3. **Frontend Changes**: Edit code → `docker compose exec storefront pnpm run check--fix` → `docker compose exec storefront pnpm run test`
+ 4. **GraphQL Changes**: After backend schema changes → `make generate-schema`
+ 5. **Full Validation**: `make check-fix` before committing
+ 
++**Remember**: Use `mutagen-compose` instead of `docker compose` on macOS
++
+ ## Testing Strategy
+ 
+ - **Backend**: PHPUnit with unit, functional, and smoke test suites
+@@ -175,7 +226,194 @@ Login credentials for PostgreSQL are set in the `project-base/app/.env` file.
+ 
+ - Always use `make generate-schema` after GraphQL schema changes to sync backend and storefront
+ - The platform supports multi-domain/multi-language setups by default
+-- Use `php phing build-demo-dev-quick` for fastest development setup with demo data
++- Use `docker compose exec php-fpm php phing build-demo-dev-quick` for fastest development setup with demo data (use `mutagen-compose` on macOS)
+ - Run `make check-fix` before committing to ensure code quality standards
+-- Storefront development requires Node.js/pnpm, backend requires PHP/Composer
++- Storefront development requires pnpm, backend requires PHP/Composer - both run in Docker containers
+ - Framework packages should only be modified via the monorepo, not directly in `/packages/`
++- **Always use proper Docker commands**: `docker compose exec` for PHP/storefront commands, direct execution for git/make/system commands
++
++## Core Development Principles
++
++**ALWAYS follow these principles when writing or modifying code:**
++
++### 1. **DRY (Don't Repeat Yourself)**
++
++- **FIRST**: Check if existing functionality can be reused
++- Look for existing utilities, helpers, methods, and established patterns
++- Extend or compose existing solutions rather than duplicating logic
++- Extract common patterns into reusable components
++
++### 2. **KISS (Keep It Simple, Stupid)**
++
++- Choose the simplest solution that works
++- Avoid over-engineering and complex custom solutions
++- Prefer clear, straightforward approaches over clever abstractions
++- Ask: "Is there a simpler way using existing code?"
++
++### 3. **Code Reuse & Composition**
++
++- Leverage existing tested and proven functionality
++- Build complex behavior from simple, existing building blocks
++- Use framework conventions and established patterns
++- Prefer composition over inheritance or duplication
++
++### 4. **Maintainability First**
++
++- Write code that's easy to understand, modify, and debug
++- Make changes in the fewest places possible
++- Follow existing code conventions and patterns
++- Consider long-term maintainability over short-term convenience
++
++### 5. **Comments: Quality Over Quantity**
++
++- **ONLY add comments when they provide actual value**
++- Avoid obvious comments that just repeat what the code does
++- Write self-documenting code with clear method/variable names
++- Use comments to explain **WHY**, not **WHAT**
++- Focus on business logic, complex algorithms, or non-obvious decisions
++
++**Examples of GOOD comments:**
++
++```php
++// Handle edge case where role doesn't have FULL permission available
++// Workaround for legacy database structure - remove after migration to v2.0
++// Algorithm based on RFC 3986 specification
++```
++
++**Examples of BAD comments:**
++
++```php
++// This method returns the name
++public function getName(): string
++
++// Set the user ID
++$user->setId($id);
++
++// Loop through all items
++foreach ($items as $item) {
++```
++
++### 6. **DocBlocks: Always Specify Non-Obvious Types**
++
++- **ALWAYS add docblocks for non-obvious parameters and return types**
++- Specify exact array contents, class-string types, iterators, callables, etc.
++- Help IDE autocompletion and static analysis tools
++- Make code intentions crystal clear for other developers
++
++**ALWAYS specify docblocks for:**
++
++- `array` - specify what it contains
++- `class-string` - specify which class
++- `callable` - specify signature
++- `iterable` - specify element types
++- Complex return types
++- Generic types
++
++**Examples of GOOD docblocks:**
++
++```php
++/**
++ * @param class-string<\Shopsys\FrameworkBundle\Component\Context\AbstractContext> $context
++ * @param array<string> $excludedRoles
++ * @param array<int, \Shopsys\FrameworkBundle\Component\Security\Role\Role> $roles
++ * @return array<string, mixed>
++ */
++public function buildGrid(string $context, array $excludedRoles, array $roles): array
++
++/**
++ * @param callable(string): bool $validator
++ * @param iterable<\App\Entity\User> $users
++ * @return \Generator<int, string>
++ */
++public function processUsers(callable $validator, iterable $users): \Generator
++```
++
++**Examples of BAD docblocks (missing type details):**
++
++```php
++/**
++ * @param array $excludedRoles      // What's in the array?
++ * @param string $context           // Any string or specific format?
++ * @return array                    // Array of what?
++ */
++public function buildGrid(string $context, array $excludedRoles): array
++```
++
++### 7. **Before Writing New Code, Always Ask:**
++
++- "Does this functionality already exist in the codebase?"
++- "Can I achieve this by combining existing functions/methods?"
++- "What's the simplest approach using what's already available?"
++- "Will this be easy to maintain and understand?"
++- "Does this comment add value or just repeat what the code says?"
++- "Do my arrays, callables, and complex types have proper docblock specifications?"
++
++**Example**: Instead of writing custom iteration logic, use existing "Select All" functionality and build upon it.
++
++## Code Best Practices
++
++### Documentation Best Practices
++
++- **Use `@inheritdoc` for simple interface implementations**: When implementing an interface method and the interface docblock is sufficient, use `@inheritdoc`
++- **Provide specific docblocks when adding value**: When you need to specify exact types, provide examples, or add implementation-specific details, write a full docblock
++- **Don't duplicate generic interface documentation**: Avoid copying basic interface docs without adding specificity
++
++**Use `@inheritdoc` when:**
++
++- Interface docblock is comprehensive and sufficient
++- No additional type specificity needed
++- No implementation-specific behavior to document
++
++**Use detailed docblocks when:**
++
++- Adding specific array/generic type information
++- Providing concrete examples for the implementation
++- Documenting implementation-specific behavior
++- Interface uses generic `mixed` types that you can specify
++
++**Examples:**
++
++**GOOD - Use @inheritdoc (simple case):**
++
++```php
++interface UserRepositoryInterface
++{
++    /**
++     * @param int $id
++     * @return \App\Entity\User|null
++     */
++    public function findById(int $id): ?User;
++}
++
++class UserRepository implements UserRepositoryInterface
++{
++    /**
++     * @inheritdoc
++     */
++    public function findById(int $id): ?User { /* implementation */ }
++}
++```
++
++**GOOD - Use specific docblock (adds value):**
++
++```php
++interface DataTransformerInterface
++{
++    /**
++     * @param mixed $value
++     * @return mixed
++     */
++    public function transform(mixed $value);
++}
++
++class RolesGridDataTransformer implements DataTransformerInterface
++{
++    /**
++     * Transforms role identifiers array to multidimensional form structure
++     *
++     * @param array<string>|mixed $value Array of role identifiers (e.g., ['ROLE_ORDER_VIEW'])
++     * @return array<string, array<string, bool>> Multidimensional array [roleConstant][permission] = bool
++     */
++    public function transform(mixed $value): array { /* implementation */ }
++}
++```
+
+commit 49fca9a2ad9a149dd88b6ee9917615b24bb620f0
+Author: Author 2 [d44416]
+Date:   2025-06-19 14:48:44 +0200
+
+    🤖 simplify Docker workflow and remove Mutagen references
+    
+    • Removed all Mutagen references and mutagen-compose commands
+    • Eliminated Docker/Mutagen choice complexity and x-mutagen checks
+    • Standardized to docker exec for all container commands
+    • Updated environment setup to assume containers running
+    • Added CLAUDE.local.md to gitignore (all directory levels)
+    • Simplified Docker rules for Claude Code
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2bdd78d86..9512d4d17 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -23,54 +23,21 @@ Shopsys Platform is a **monorepo-based e-commerce platform** with a three-tier a
+ 
+ ### Docker Development Environment (Recommended)
+ 
+-**Choose the appropriate command based on your setup:**
+-
+-#### Option 1: Standard Docker (Linux/Windows or macOS without Mutagen)
+-
+-```bash
+-# Start containers
+-docker compose up -d
+-
+-# Check container status
+-docker compose ps
+-
+-# Stop containers
+-docker compose down
+-```
+-
+-#### Option 2: Mutagen (macOS only, for better file sync performance)
+-
+-```bash
+-# Start containers with mutagen
+-mutagen-compose up -d
+-
+-# Check container status
+-mutagen-compose ps
+-
+-# Stop containers
+-mutagen-compose down
+-```
+-
+-**How to determine which to use:**
++**Important Rules for Claude Code**:
+ 
+-- Check if `x-mutagen` section exists in the root `docker-compose.yml` file
+-- If `x-mutagen` is present → use `mutagen-compose` commands (macOS only)
+-- If `x-mutagen` is not present → use `docker compose` commands
++- Whenever Docker containers are not running, ALWAYS ask the user to start them manually
++- NEVER start Docker containers yourself
++- NEVER stop Docker containers yourself
++- **For ALL container commands:** Use `docker exec`
+ 
+ ```bash
+-# Access services (same for both options)
++# Access services
+ # - Main app: http://127.0.0.1:8000
+ # - Admin: http://127.0.0.1:8000/admin
++# - Storefront: http://127.0.0.1:3000
+ # - Adminer: http://127.0.0.1:1100
+ ```
+ 
+-**Important Rules for Claude Code**:
+-
+-- Always check if Docker containers are running first with `docker compose ps` or `mutagen-compose ps`
+-- If containers are not running and you need to execute commands, ask the user to start them manually instead of starting them yourself
+-- Determine the correct command (docker compose vs mutagen-compose) by checking for `x-mutagen` section in root docker-compose.yml
+-- **For ALL container commands:** Use `docker exec` with standard Docker, or `mutagen-compose exec` with Mutagen setups
+-
+ ### Backend Development (Phing)
+ 
+ ```bash
+@@ -144,8 +111,6 @@ make generate-schema          # Generate and sync GraphQL schema between backend
+ 
+ ### Database Access Commands
+ 
+-**Standard Docker:**
+-
+ ```bash
+ # Direct PostgreSQL access (when containers are running)
+ docker exec shopsys-framework-postgres psql -U root -d shopsys -c "SELECT * FROM table_name;"
+@@ -156,18 +121,6 @@ docker exec shopsys-framework-postgres psql -U root -d shopsys -c "\d table_name
+ docker exec shopsys-framework-postgres psql -U root -d shopsys -c "\l"  # List databases
+ ```
+ 
+-**Mutagen (use these commands if your setup has x-mutagen):**
+-
+-```bash
+-# Direct PostgreSQL access (when containers are running)
+-mutagen-compose exec postgres psql -U root -d shopsys -c "SELECT * FROM table_name;"
+-
+-# Common database queries
+-mutagen-compose exec postgres psql -U root -d shopsys -c "\dt"  # List all tables
+-mutagen-compose exec postgres psql -U root -d shopsys -c "\d table_name"  # Describe table structure
+-mutagen-compose exec postgres psql -U root -d shopsys -c "\l"  # List databases
+-```
+-
+ Login credentials for PostgreSQL are set in the `project-base/app/.env` file.
+ 
+ ## Project Structure Guidance
+@@ -197,7 +150,7 @@ Login credentials for PostgreSQL are set in the `project-base/app/.env` file.
+ 
+ ## Development Workflow
+ 
+-1. **Environment Setup**: Use Docker with `docker compose up -d`
++1. **Environment Setup**: Work with Docker containers (ask user to start if not running)
+ 2. **Backend Changes**: Edit code → `php phing standards-fix` → `php phing tests`
+ 3. **Frontend Changes**: Edit code → `pnpm run check--fix` → `pnpm run test`
+ 4. **GraphQL Changes**: After backend schema changes → `make generate-schema`
+
+commit 1820b9edc7608165c8dc834fd4ede21c6682513d
+Author: Author 1 [05c5f3]
+Date:   2025-06-13 10:36:26 +0200
+
+    added CLAUDE.md for better understanding of project
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 000000000..2bdd78d86
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,228 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Architecture Overview
++
++Shopsys Platform is a **monorepo-based e-commerce platform** with a three-tier architecture:
++
++### Monorepo Structure
++
++- **Framework packages** (glass-box): `/packages/` - Reusable framework bundles and components
++- **Project-base** (open-box): `/project-base/` - Customizable application foundation with Symfony backend
++- **Storefront** (React/Next.js): `/project-base/storefront/` - Modern React frontend with TypeScript
++
++### Technology Stack
++
++- **Backend**: Symfony PHP application with PostgreSQL, Redis, Elasticsearch
++- **Frontend Admin**: Server-rendered Twig templates with LESS/CSS and JavaScript
++- **Storefront**: Next.js/React with TypeScript, Tailwind CSS, GraphQL, pnpm
++- **API**: GraphQL Frontend API for backend-storefront communication
++
++## Essential Development Commands
++
++### Docker Development Environment (Recommended)
++
++**Choose the appropriate command based on your setup:**
++
++#### Option 1: Standard Docker (Linux/Windows or macOS without Mutagen)
++
++```bash
++# Start containers
++docker compose up -d
++
++# Check container status
++docker compose ps
++
++# Stop containers
++docker compose down
++```
++
++#### Option 2: Mutagen (macOS only, for better file sync performance)
++
++```bash
++# Start containers with mutagen
++mutagen-compose up -d
++
++# Check container status
++mutagen-compose ps
++
++# Stop containers
++mutagen-compose down
++```
++
++**How to determine which to use:**
++
++- Check if `x-mutagen` section exists in the root `docker-compose.yml` file
++- If `x-mutagen` is present → use `mutagen-compose` commands (macOS only)
++- If `x-mutagen` is not present → use `docker compose` commands
++
++```bash
++# Access services (same for both options)
++# - Main app: http://127.0.0.1:8000
++# - Admin: http://127.0.0.1:8000/admin
++# - Adminer: http://127.0.0.1:1100
++```
++
++**Important Rules for Claude Code**:
++
++- Always check if Docker containers are running first with `docker compose ps` or `mutagen-compose ps`
++- If containers are not running and you need to execute commands, ask the user to start them manually instead of starting them yourself
++- Determine the correct command (docker compose vs mutagen-compose) by checking for `x-mutagen` section in root docker-compose.yml
++- **For ALL container commands:** Use `docker exec` with standard Docker, or `mutagen-compose exec` with Mutagen setups
++
++### Backend Development (Phing)
++
++```bash
++# Quick development builds
++php phing build-demo-dev-quick    # Quick dev build with demo data, skip tests
++php phing build-dev-quick         # Quick build preserving existing DB
++
++# Database management
++php phing db-create              # Create database
++php phing demo-data              # Load demo data
++php phing db-migrations          # Run migrations
++php phing db-migrations-generate # Generate new migration
++
++# Asset builds
++php phing npm-dev               # Development assets with source maps
++php phing npm-watch             # Watch for changes and rebuild
++php phing npm-build             # Production assets
++
++# Code quality
++php phing standards-fix         # Fix all coding standards issues
++php phing phpstan              # Static analysis
++```
++
++### Storefront Development (in /project-base/storefront/)
++
++```bash
++# Development
++pnpm run dev                   # Start dev server (port 3000)
++pnpm run build                 # Production build
++
++# Code quality
++pnpm run check--fix            # Fix TypeScript + ESLint + Prettier issues
++pnpm run lint--fix             # Fix ESLint + format issues
++pnpm run typecheck            # Check TypeScript
++
++# GraphQL
++pnpm run gql                  # Generate GraphQL types from schema
++```
++
++### Testing Commands
++
++```bash
++# Backend testing
++php phing tests                # All backend tests (unit, functional, smoke)
++php phing tests-unit           # Unit tests only
++php phing tests-functional     # Functional tests only
++
++# Acceptance testing (Cypress)
++make run-acceptance-tests-base    # Run all acceptance tests
++make open-acceptance-tests-base   # Open Cypress GUI for debugging
++
++# Storefront testing
++cd project-base/storefront
++pnpm run test                  # Vitest unit tests
++pnpm run test--update          # Update test snapshots
++```
++
++### Development Workflow Commands
++
++```bash
++# Full quality check and fix workflow
++make check-fix                 # Run all checks and fixes for backend + storefront
++
++# Individual checks
++make php-checks               # Backend standards + static analysis
++make storefront-checks        # Frontend linting + formatting
++
++# GraphQL schema sync
++make generate-schema          # Generate and sync GraphQL schema between backend and storefront
++```
++
++### Database Access Commands
++
++**Standard Docker:**
++
++```bash
++# Direct PostgreSQL access (when containers are running)
++docker exec shopsys-framework-postgres psql -U root -d shopsys -c "SELECT * FROM table_name;"
++
++# Common database queries
++docker exec shopsys-framework-postgres psql -U root -d shopsys -c "\dt"  # List all tables
++docker exec shopsys-framework-postgres psql -U root -d shopsys -c "\d table_name"  # Describe table structure
++docker exec shopsys-framework-postgres psql -U root -d shopsys -c "\l"  # List databases
++```
++
++**Mutagen (use these commands if your setup has x-mutagen):**
++
++```bash
++# Direct PostgreSQL access (when containers are running)
++mutagen-compose exec postgres psql -U root -d shopsys -c "SELECT * FROM table_name;"
++
++# Common database queries
++mutagen-compose exec postgres psql -U root -d shopsys -c "\dt"  # List all tables
++mutagen-compose exec postgres psql -U root -d shopsys -c "\d table_name"  # Describe table structure
++mutagen-compose exec postgres psql -U root -d shopsys -c "\l"  # List databases
++```
++
++Login credentials for PostgreSQL are set in the `project-base/app/.env` file.
++
++## Project Structure Guidance
++
++### Backend Code Organization
++
++- **Entities**: `/project-base/src/Model/` - Domain entities and business logic
++- **Controllers**: `/project-base/src/Controller/` - Web controllers for admin and frontend
++- **Forms**: `/project-base/src/Form/` - Symfony form types
++- **Templates**: `/project-base/templates/` - Twig templates
++- **Migrations**: `/project-base/src/Migrations/` - Database migrations
++- **Tests**: `/project-base/tests/` - PHPUnit tests organized by type
++
++### Storefront Code Organization
++
++- **Pages**: `/project-base/storefront/pages/` - Next.js page components
++- **Components**: `/project-base/storefront/components/` - Reusable React components
++- **GraphQL**: `/project-base/storefront/graphql/` - GraphQL queries and generated types
++- **Types**: `/project-base/storefront/types/` - TypeScript type definitions
++- **Utils**: `/project-base/storefront/utils/` - Utility functions and hooks
++
++### Framework Package Structure
++
++- **Framework**: `/packages/framework/` - Core platform functionality
++- **Frontend API**: `/packages/frontend-api/` - GraphQL API package
++- **Other packages**: Additional framework components in `/packages/`
++
++## Development Workflow
++
++1. **Environment Setup**: Use Docker with `docker compose up -d`
++2. **Backend Changes**: Edit code → `php phing standards-fix` → `php phing tests`
++3. **Frontend Changes**: Edit code → `pnpm run check--fix` → `pnpm run test`
++4. **GraphQL Changes**: After backend schema changes → `make generate-schema`
++5. **Full Validation**: `make check-fix` before committing
++
++## Testing Strategy
++
++- **Backend**: PHPUnit with unit, functional, and smoke test suites
++- **Frontend**: Vitest for unit tests, Cypress for acceptance tests
++- **API**: Frontend API tests in `/project-base/tests/FrontendApiBundle/`
++- **Acceptance**: Cypress tests cover end-to-end user workflows
++
++## Key Configuration Files
++
++- **Docker**: `/docker-compose.yml`, `/docker/`
++- **Build**: `/project-base/app/build.xml` (Phing), `/project-base/app/webpack.config.js`
++- **Dependencies**: `/composer.json`, `/project-base/storefront/package.json`
++- **Code Quality**: `/ecs.php`, `/phpstan.neon`, `/project-base/storefront/eslint.config.mjs`
++- **Database**: Doctrine ORM with PostgreSQL, migrations in `/project-base/src/Migrations/`
++
++## Important Development Notes
++
++- Always use `make generate-schema` after GraphQL schema changes to sync backend and storefront
++- The platform supports multi-domain/multi-language setups by default
++- Use `php phing build-demo-dev-quick` for fastest development setup with demo data
++- Run `make check-fix` before committing to ensure code quality standards
++- Storefront development requires Node.js/pnpm, backend requires PHP/Composer
++- Framework packages should only be modified via the monorepo, not directly in `/packages/`

@@ -1,0 +1,133 @@
+commit 50fa6c0c6537a74d293bbc09af1fb513e73fb191
+Author: Author 1 [8fe900]
+Date:   2026-10-06 13:59:07 +0200
+
+    chore: migrate apps and workshops to @aws-blocks/[email]
+    
+    - tabletop-app: @aws-blocks/blocks 0.6.0 -> 0.7.0
+    - tabletop-flutter: @aws-blocks/blocks 0.6.0 -> 0.7.0, @aws-blocks/core ^0.5.0 -> ^0.6.0
+    - [email] sends a plain `throw new Error` to the client as 500 "Internal error".
+      Every player-facing error in both apps and all 16 workshop solution files now
+      throws ApiError with a status and a stable name (GameNotFound, NotYourTurn, ...).
+    - Workshop READMEs: blocks import snippets include ApiError so attendees who
+      replace the import line keep it; module 01 explains why errors use ApiError.
+    - 09-deploy and app docs: the deployed Agent runs on Bedrock AgentCore Runtime,
+      not SQS + Lambda; cost notes mention the CloudWatch alarm/SNS topic and PITR.
+
+diff --git a/tabletop-app/CLAUDE.md b/tabletop-app/CLAUDE.md
+index b09279d..73147c0 100644
+--- a/tabletop-app/CLAUDE.md
++++ b/tabletop-app/CLAUDE.md
+@@ -111,12 +111,12 @@ but as real AWS services when deployed:
+ 
+ | Block        | Local                          | Deployed                             |
+ |--------------|--------------------------------|--------------------------------------|
+-| Agent        | Ollama or canned, in-process   | **SQS → Lambda → Bedrock**, async    |
++| Agent        | Ollama or canned, in-process   | **Bedrock AgentCore Runtime → Bedrock**, async |
+ | Realtime     | local WebSocket on :3001       | API Gateway WebSocket (WSS)          |
+ | DistributedTable | file mock                  | DynamoDB (+ GSIs)                    |
+-| AsyncJob     | runs synchronously in-process  | separate SQS-triggered invocation    |
+ 
+-The Agent's `stream()` enqueues an AsyncJob and `complete()` waits for a `done` chunk
+-over Realtime. Locally that round-trips in one process; deployed it crosses Lambda
+-invocations. Anything that works locally but not deployed is almost always a
++The Agent's `stream()` submits the turn and returns a `channelId` right away, and
++`complete()` waits for a `done` chunk over Realtime. Locally the agent loop runs in the
++dev-server process; deployed it runs on a Bedrock AgentCore Runtime and publishes chunks
++through API Gateway WebSocket. Anything that works locally but not deployed is almost always a
+ Bedrock/IAM/model-availability issue — check CloudWatch, not the code, first.
+
+commit 0a161737e7d3a9f354fa5d2da4e1a6a13ea8c84a
+Author: salihgueler (Kiro)
+Date:   2026-08-13 16:00:15 +0200
+
+    Replace AppSync Events with API Gateway WebSocket across docs and comments
+    
+    Realtime deploys as an API Gateway WebSocket API in current AWS Blocks
+    releases. Updated steering, tabletop-app README/AGENTS/CLAUDE, React
+    workshop READMEs (01, 06, 09), and the module 06-08 solution comments in
+    both workshops. The 50-char namespace-cap rationale was rewritten as an
+    advisory (short IDs keep channel paths, logs, and URLs readable) since
+    the hard service limit no longer exists. Also bumped the verified-against
+    version note in workshop/01 from 0.2.0 to 0.2.7.
+    
+    Testing: repo-wide grep for AppSync returns zero hits; all 8 workshop
+    solutions typecheck against @aws-blocks/[email]; both standalone
+    backends typecheck; workshop solution files remain byte-identical
+    between workshop/ and workshop-flutter/.
+
+diff --git a/tabletop-app/CLAUDE.md b/tabletop-app/CLAUDE.md
+index a6eeac2..b09279d 100644
+--- a/tabletop-app/CLAUDE.md
++++ b/tabletop-app/CLAUDE.md
+@@ -52,7 +52,8 @@ work until the backend typechecks clean.
+   the wrong tool for a listing you run constantly. List via a constant partition key + a
+   GSI instead (see the `byCreated` index on `games`, queried with `listKey: { equals: 'all' }`).
+ - **Short Scope/Realtime IDs.** The scope is `'tt'` and namespaces are short (`state`,
+-  `chat`, `thinking`) because AppSync caps channel namespace names at 50 chars.
++  `chat`, `thinking`) because the full channel path includes stack + scope prefixes —
++  short names keep logs and URLs readable.
+ - The frontend imports the typed `api` / `authApi` from the `aws-blocks` workspace
+   package — never reaches into backend internals.
+ 
+@@ -111,7 +112,7 @@ but as real AWS services when deployed:
+ | Block        | Local                          | Deployed                             |
+ |--------------|--------------------------------|--------------------------------------|
+ | Agent        | Ollama or canned, in-process   | **SQS → Lambda → Bedrock**, async    |
+-| Realtime     | local WebSocket on :3001       | AppSync Events (WSS)                 |
++| Realtime     | local WebSocket on :3001       | API Gateway WebSocket (WSS)          |
+ | DistributedTable | file mock                  | DynamoDB (+ GSIs)                    |
+ | AsyncJob     | runs synchronously in-process  | separate SQS-triggered invocation    |
+ 
+
+commit 59ae6fd11faac13f17c6498c968f19c3e6de851c
+Author: Author 1 [8fe900]
+Date:   2026-07-07 16:12:14 +0200
+
+    Initial Workshop.
+
+diff --git a/tabletop-app/CLAUDE.md b/tabletop-app/CLAUDE.md
+index 9265ce3..a6eeac2 100644
+--- a/tabletop-app/CLAUDE.md
++++ b/tabletop-app/CLAUDE.md
+@@ -48,8 +48,9 @@ work until the backend typechecks clean.
+   stray exports.
+ - **Auth:** use `auth.createApi()` and `auth.requireAuth(context)`. Don't hand-roll
+   auth wrappers.
+-- **DistributedTable has no scan.** List via a constant partition key + a GSI (see the
+-  `byCreated` index on `games`, queried with `listKey: { equals: 'all' }`).
++- **Don't scan to list.** DistributedTable has a `scan()`, but it's a full-table walk —
++  the wrong tool for a listing you run constantly. List via a constant partition key + a
++  GSI instead (see the `byCreated` index on `games`, queried with `listKey: { equals: 'all' }`).
+ - **Short Scope/Realtime IDs.** The scope is `'tt'` and namespaces are short (`state`,
+   `chat`, `thinking`) because AppSync caps channel namespace names at 50 chars.
+ - The frontend imports the typed `api` / `authApi` from the `aws-blocks` workspace
+@@ -87,14 +88,20 @@ so many games run concurrently and isolated. Agents stream their reasoning to th
+ ### ⚠️ Model config gotcha (bit us in production)
+ 
+ Deployed agents point at an **explicit Bedrock inference-profile ID**
+-(`DEPLOYED_MODEL` = `us.anthropic.claude-sonnet-4-6`), NOT a `BedrockModels.*` preset.
+-The presets in the installed `@aws-blocks/blocks` still resolve to Claude Sonnet 4 /
+-Haiku 4.5, which Bedrock now rejects as **"Legacy" (access denied)** — that failure is
+-swallowed by the fallbacks above, so the only visible symptom is degraded/static
+-actions in prod while local (Ollama) looks fine. If agents "stop working when
+-deployed," check the deployed Lambda logs for `runAgent error` first, then confirm the
+-model ID is a current, invokable profile. Model fallback chain: **deployed → Bedrock**,
+-**local → Ollama `llama3.1:8b`**, **offline → canned** (deterministic).
++(`DEPLOYED_MODEL` = `global.anthropic.claude-sonnet-4-6`, Claude Sonnet 4.6), NOT a
++`BedrockModels.*` preset. We pin it because presets track "current best" and can shift
++under you across `@aws-blocks/blocks` upgrades — pinning keeps deployed behavior stable
++and auditable. (The pinned id is the same one `BedrockModels.BALANCED` resolves to today;
++the `global.` prefix is a region-agnostic inference profile.)
++
++The failure mode to know: if Bedrock ever retires the pinned model, the agent's health
++check fails and the call falls back — and because agent errors are swallowed into the
++canned/static fallbacks above, the only visible symptom is degraded/static actions in prod
++while local (Ollama) looks fine. If agents "stop working when deployed," check the deployed
++Lambda logs for `runAgent error` first, then confirm `DEPLOYED_MODEL` is a current,
++invokable inference profile and update that one line. Model fallback chain:
++**deployed → Bedrock**, **local → Ollama `llama3.1:8b`**, **offline → canned**
++(deterministic).
+ 
+ ## Local vs deployed (why "works locally, breaks deployed" happens)
+ 

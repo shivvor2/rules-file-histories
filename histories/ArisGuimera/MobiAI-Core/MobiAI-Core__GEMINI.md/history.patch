@@ -1,0 +1,94 @@
+commit c44df29ce1e6a8c097d9a607b2d21d1ab4974abd
+Author: Author 1 [16c1ef]
+Date:   2026-05-24 17:58:11 -0300
+
+    refactor(skills): renombrar plugins/ a skills/ en todo el repo
+    
+    El nombre `plugins/` era confuso para encontrar skills en el repo —
+    hoy todo lo que vive ahí son skills (no agents ni MCPs todavía).
+    Renombro la carpeta a `skills/` y actualizo todas las referencias:
+    
+    - carpeta raíz: `git mv plugins skills` (preserva historia)
+    - testdata: `cli/internal/catalog/testdata/sample/plugins` → `skills`
+    - `cli/internal/embedded/embedded.go`: `//go:embed all:plugins` →
+      `all:skills`
+    - `cli/internal/embedded/gen/main.go`: copia source `../plugins` →
+      `../skills` y dst `plugins/` → `skills/`
+    - `cli/internal/embedded/extract.go`: strip prefix y `ReadDir`
+    - `cli/internal/cmd/skills.go`: `ensureEmbeddedExtracted` ahora
+      extrae a `<root>/skills/` y el marketplace sintetizado apunta a
+      `./skills/<pack>`
+    - `.claude-plugin/marketplace.json`: `source` actualizado
+    - `.cursor-plugin/plugin.json`: lista de skills actualizada
+    - `.gitattributes`: paths LF
+    - `.gitignore`: embedded path
+    - `.codex/INSTALL.md`: instrucciones de symlinks
+    - `.github/workflows/sync-android-skills.yml`: paths del vendor
+    - Docs: README, NOTICE, CONTRIBUTING, CLAUDE, GEMINI, docs/crear-skills
+    - Tests del catálogo
+    
+    El campo JSON `"plugins"` del marketplace.json se queda como está,
+    es parte del contrato del estándar agentskills.io / Claude plugin —
+    sólo cambia el path al directorio que apunta.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index da39d4a..38d607a 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -1,2 +1,2 @@
+-@./plugins/core/skills/using-mobiai/SKILL.md
+-@./plugins/core/skills/using-mobiai/references/gemini-tools.md
++@./skills/core/skills/using-mobiai/SKILL.md
++@./skills/core/skills/using-mobiai/references/gemini-tools.md
+
+commit 625e61c30213d67befbc94f7fc30b93194482f53
+Author: Author 1 [16c1ef]
+Date:   2026-04-21 20:51:05 -0300
+
+    feat(gemini): actualizar paths a plugins/core/skills/using-mobiai/
+    
+    - gemini-extension.json version 0.5.0 -> 2.0.0
+    - GEMINI.md @-refs ahora apuntan a la ubicacion nueva del bootstrap skill
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 4c47089..da39d4a 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -1,2 +1,2 @@
+-@./skills/using-mobiai/SKILL.md
+-@./skills/using-mobiai/references/gemini-tools.md
++@./plugins/core/skills/using-mobiai/SKILL.md
++@./plugins/core/skills/using-mobiai/references/gemini-tools.md
+
+commit 824c6156e11d82fa478d64aba201dcc29e2ecf45
+Author: Author 1 [16c1ef]
+Date:   2026-04-09 00:16:22 -0300
+
+    feat: compatibilidad multi-plataforma — Cursor, Copilot CLI, Codex, Gemini CLI
+    
+    Agrega soporte real para todas las plataformas de IA, siguiendo el
+    patron de superpowers:
+    
+    - Tool mappings: references/ con copilot-tools.md, codex-tools.md,
+      gemini-tools.md para traducir nombres de herramientas por plataforma
+    - Platform configs: .cursor-plugin/plugin.json, gemini-extension.json,
+      GEMINI.md, AGENTS.md, .codex/INSTALL.md
+    - Hook multi-plataforma: session-start detecta plataforma via env vars
+      y emite JSON en el formato correcto (Cursor, Claude Code, Copilot CLI)
+    - Escape bash puro: reemplaza cadena python3/node/sed por parameter
+      substitution (mas rapido, sin dependencias externas)
+    - README: seccion de instalacion y actualizacion por plataforma
+    - .gitattributes: LF enforcement para scripts y polyglot wrapper
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..4c47089
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1,2 @@
++@./skills/using-mobiai/SKILL.md
++@./skills/using-mobiai/references/gemini-tools.md

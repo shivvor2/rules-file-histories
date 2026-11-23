@@ -1,0 +1,162 @@
+commit d14e6b48cdda43b6dda56f0b32f6d18115ef1736
+Author: Author 1 [58b5a4]
+Date:   2026-04-24 17:55:40 -0400
+
+    fix: repo audit — error UX, docs, security, validation
+    
+    - Error messages: 503/429/401 now show plain English instead of JSON blobs
+    - creators.yml: empty or missing now gives step-by-step fix instructions
+    - GEMINI.md: corrected model name to gemini-2.5-flash, updated troubleshooting
+    - OPENAI.md: new full setup guide
+    - SECURITY.md: private vulnerability reporting via GitHub
+    - README: swipe_file.md added to output table, content_type explained clearly
+    - .gitignore: scripts/ excluded (personal/marketing tools stay local)
+    - Gallery: medal rank badges with animated crown for #1
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 9722059..80d8f8f 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -1,6 +1,6 @@
+ # Gemini Setup — FREE ✨ (Recommended)
+ 
+-Gemini 1.5 Flash is the default AI provider for viral-ops and it's **completely free**.
++Gemini is the default AI provider for viral-ops and it's **completely free**.
+ 
+ No billing required. No credit card. Just a Google account.
+ 
+@@ -12,7 +12,7 @@ No billing required. No credit card. Just a Google account.
+ | Tokens per day | 1,000,000 |
+ | Cost | $0 |
+ 
+-A full viral-ops run (10 videos analyzed) uses roughly 15,000–20,000 tokens. You could run it 50+ times a day on the free tier.
++A full viral-ops run (3 videos analyzed) uses roughly 5,000–8,000 tokens. You have plenty of room.
+ 
+ ## Setup
+ 
+@@ -38,16 +38,18 @@ GEMINI_API_KEY=your_key_here
+ ai_provider: gemini
+ ```
+ 
+-That's it. No billing setup, no quotas to worry about.
++That's it. No billing setup, no credit card.
+ 
+ ## Model
+ 
+-viral-ops uses `gemini-2.0-flash` — Google's latest fast model, optimized for high-volume tasks. It's accurate, quick, and handles the JSON-structured analysis prompts reliably.
++viral-ops uses `gemini-2.5-flash` — Google's latest fast model. It's accurate, cheap, and handles the analysis prompts reliably.
+ 
+ ## Troubleshooting
+ 
+-**`GEMINI_API_KEY not set`** — check your `.env` file is in the project root and you've run `source .venv/bin/activate` before running `viral-ops`.
++**`GEMINI_API_KEY not set`** — your `.env` file is either missing or not in the project root folder. Make sure you ran `cp templates/.env.example .env` and filled in your key.
+ 
+-**`429 Resource exhausted`** — you've hit the 15 RPM limit. This shouldn't happen with viral-ops (10 sequential calls), but if it does, wait 60 seconds and retry.
++**Rate limit hit** — Gemini's free tier allows 15 requests per minute. If you see a rate limit error, wait a minute and try again. viral-ops adds a small delay between calls automatically to reduce this.
+ 
+-**`Invalid API key`** — regenerate the key at AI Studio and update `.env`.
++**High demand / 503 error** — Google's servers are busy. This is temporary. Wait 60 seconds and run again.
++
++**`Invalid API key`** — go back to [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey), create a new key, and update your `.env`.
+
+commit 8f0204dd90baf4ac702050f7b23031f4e8a9720a
+Author: Author 1 [58b5a4]
+Date:   2026-04-23 19:25:59 -0400
+
+    feat: smarter AI analysis — top 3 default, save outliers, analyze command
+    
+    - Default --top reduced from 10 to 3 (avoids rate limits, faster runs)
+    - All outliers saved to outliers.json after every scan
+    - New 'viral-ops analyze' command to analyze any saved outlier on demand
+    - Switch to gemini-2.5-flash (confirmed working on free tier)
+    - Remove aggressive 60s retry; fail fast with clear provider suggestion
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 8abff77..9722059 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -42,7 +42,7 @@ That's it. No billing setup, no quotas to worry about.
+ 
+ ## Model
+ 
+-viral-ops uses `gemini-1.5-flash` — Google's fastest model, optimized for high-volume tasks. It's accurate, quick, and handles the JSON-structured analysis prompts reliably.
++viral-ops uses `gemini-2.0-flash` — Google's latest fast model, optimized for high-volume tasks. It's accurate, quick, and handles the JSON-structured analysis prompts reliably.
+ 
+ ## Troubleshooting
+ 
+
+commit 288ba54d373c48ea6ef204502d36bfd9bc2d4cf9
+Author: Author 1 [58b5a4]
+Date:   2026-04-23 17:08:57 -0400
+
+    docs: add Gemini and Claude provider setup guides
+    
+    GEMINI.md covers free tier (15 RPM, 1M tokens/day, $0) with
+    step-by-step key setup. CLAUDE.md covers paid setup, model used,
+    per-run cost estimate, and troubleshooting for both.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..8abff77
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1,53 @@
++# Gemini Setup — FREE ✨ (Recommended)
++
++Gemini 1.5 Flash is the default AI provider for viral-ops and it's **completely free**.
++
++No billing required. No credit card. Just a Google account.
++
++## Free tier limits
++
++| Limit | Amount |
++|---|---|
++| Requests per minute | 15 |
++| Tokens per day | 1,000,000 |
++| Cost | $0 |
++
++A full viral-ops run (10 videos analyzed) uses roughly 15,000–20,000 tokens. You could run it 50+ times a day on the free tier.
++
++## Setup
++
++**1. Go to Google AI Studio**
++
++[aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)
++
++Sign in with your Google account.
++
++**2. Create an API key**
++
++Click **Create API key** → select any Google Cloud project (or let it create one for you) → copy the key.
++
++**3. Add it to your `.env`**
++
++```bash
++GEMINI_API_KEY=your_key_here
++```
++
++**4. Set it in `profile.yml`**
++
++```yaml
++ai_provider: gemini
++```
++
++That's it. No billing setup, no quotas to worry about.
++
++## Model
++
++viral-ops uses `gemini-1.5-flash` — Google's fastest model, optimized for high-volume tasks. It's accurate, quick, and handles the JSON-structured analysis prompts reliably.
++
++## Troubleshooting
++
++**`GEMINI_API_KEY not set`** — check your `.env` file is in the project root and you've run `source .venv/bin/activate` before running `viral-ops`.
++
++**`429 Resource exhausted`** — you've hit the 15 RPM limit. This shouldn't happen with viral-ops (10 sequential calls), but if it does, wait 60 seconds and retry.
++
++**`Invalid API key`** — regenerate the key at AI Studio and update `.env`.

@@ -1,0 +1,469 @@
+commit 2af855fc7f4adfcbf47c7cfe1482a9d6fead0442
+Author: Author 1 [8dbb49]
+Date:   2026-07-30 15:11:42 +0200
+
+    docs: plain words replace "provenance"; drop the Node and install rationales (#191)
+    
+    Ban "provenance" from all prose and code comments across README, AGENTS,
+    docs, and src. Each use gets plain words fitted to its sentence ("how it was
+    measured", "where the number comes from", "its source and trust tier",
+    "measurement-tagged"); the docs/dev "Provenance." section label becomes
+    "Sources.". Code identifiers (countProvenance, spanWallProvenance,
+    GroupSpansProvenance) are left as-is.
+    
+    New README opening: "measures where a page's time goes ... Every number says
+    how it was measured and how far to trust it." The Node 24+ requirement drops
+    to "(the current LTS)" and the install comment drops the Vite-port gloss.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 0963f8a..8818b72 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,7 +1,7 @@
+ # Driving wpd from an agent
+ 
+ For an agent consuming `wpd`. wpd finds and investigates; it does not grade, rank, or recommend. It
+-hands you typed, provenance-stamped numbers and a clean exit code; the judgment stays with you.
++hands you typed, measurement-tagged numbers and a clean exit code; the judgment stays with you.
+ 
+ ## The loop
+ 
+
+commit fa8f1b541e4b5e6d0e9899e2c6e0d7d97499b4cd
+Author: Author 1 [8dbb49]
+Date:   2026-07-30 14:38:19 +0200
+
+    Ship AGENTS.md in the package and point --help at it (#188)
+    
+    * Ship AGENTS.md in the package and point --help at it
+    
+    AGENTS.md was not in package.json's files list, so the published tarball
+    omitted it even though docs/dev/agents-md.md describes it landing at
+    node_modules/@jantimon/web-performance-debugger/AGENTS.md. Add it to files.
+    
+    wpd --help now ends with the absolute paths of the installed AGENTS.md and
+    README.md, resolved at runtime from the package root (parent of dist/, the
+    same derivation version.ts uses), each printed only if the file exists. The
+    path is absolute on purpose: an agent should open it on this machine, and the
+    home-dir privacy rule guards pasted reports, not --help on the caller's own
+    terminal.
+    
+    pack-smoke asserts both the tarball AGENTS.md and the help epilog so a
+    regression cannot ship silently; doc-links.test.mjs covers the pure resolver.
+    
+    * Name wpd, not "it", in the AGENTS.md opening
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 95c27a4..0963f8a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,6 +1,6 @@
+ # Driving wpd from an agent
+ 
+-For an agent consuming `wpd`. It finds and investigates; it does not grade, rank, or recommend. It
++For an agent consuming `wpd`. wpd finds and investigates; it does not grade, rank, or recommend. It
+ hands you typed, provenance-stamped numbers and a clean exit code; the judgment stays with you.
+ 
+ ## The loop
+
+commit b0f5861c4f0af72791d39fd1f4959ab41829d716
+Author: Author 1 [8dbb49]
+Date:   2026-07-30 14:07:54 +0200
+
+    docs: tighten AGENTS.md and record its shape as a decision (#185)
+    
+    Cut AGENTS.md from 8 sections to 5, delegating the counterintuitive-field
+    reference to the README's Consuming-the-JSON section and folding the bot-wall
+    corner into the refusals section. Every behavioral rule and gotcha stays: the
+    never-read-the-recording rule, null-vs-0 with its n/a-FAIL example, the
+    refusal-is-the-answer boundary, the scope boundary, and the pointer block.
+    
+    Add docs/dev/agents-md.md so the file's length and structure are a documented
+    decision: the dilution finding, the directional length numbers with their
+    evidence honestly labelled, the commands-first and explicit-boundary shapes,
+    the delegation rule, the on-demand-in-a-consumer-repo nuance, and the standing
+    would-removing-this-cause-mistakes test for additions.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1c5379d..95c27a4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,15 +1,14 @@
+ # Driving wpd from an agent
+ 
+-For an agent or script consuming `wpd`. `wpd` finds and investigates; it does not grade, rank, or
+-recommend. It hands you typed, provenance-stamped numbers and a clean exit code. Synthesis and
+-judgment stay with you. This is the operating contract; the [README](README.md) holds the depth.
++For an agent consuming `wpd`. It finds and investigates; it does not grade, rank, or recommend. It
++hands you typed, provenance-stamped numbers and a clean exit code; the judgment stays with you.
+ 
+ ## The loop
+ 
+-1. **Record.** `wpd record <module> [flags]` writes a recording plus siblings. One `record` is exactly
+-   one capture pass.
+-2. **Query.** Read the recording with the `query` verbs. **Never read the recording file directly** --
+-   it can be many MB. Drill instead:
++1. **Record.** `wpd record <module> [flags]` writes a recording plus siblings. One `record` is one
++   capture pass.
++2. **Query.** Read the recording through the `query` verbs. **Never read the recording file directly**
++   -- it can be many MB. Drill instead:
+ 
+ ```
+ query spans <file>              # overview: one row per span, one shape across chrome/firefox/node
+@@ -17,78 +16,45 @@ query spans <file>              # overview: one row per span, one shape across c
+        -> query get <file> <id>       # one raw event (stack + args); needs --deep or firefox
+ ```
+ 
+-- Every verb accepts `latest` in place of `<file>` (a cwd-keyed pointer, never resolved by mtime).
++- Every verb takes `latest` in place of `<file>` (a cwd-keyed pointer, never resolved by mtime).
+ - Span identity is **kind + label**. A bare label that matches more than one kind is a collision;
+   qualify it (`run`, `step:first increment`, `measure:hydrate`).
+-- `query spans --label X` with no match is a **filter**: it discloses the empty result and exits 0.
++- `query spans --label X` with no match is a **filter**: it reports the empty result and exits 0.
+   `query span X` with no match is a **lookup**: it exits 1. Pick the verb for the branch you want.
+ - Other verbs: `query cpu` (hot functions + rollup), `query frame <id>` (one function's callers and
+   callees), `query blame --forced` (forced-layout read sites), `query events` (the raw log).
+ 
+-## Output format
++## Output
+ 
+-- **Always pass `--format json` or `--format toon`.** Both are plain: no ANSI, regardless of TTY.
++- **Always pass `--format json` or `--format toon`.** Both are plain: no ANSI, whatever the TTY.
+   [TOON](https://github.com/toon-format/toon) is a compact, JSON-shaped text format that spends fewer
+-  tokens than JSON; JSON is the same shape.
+-- Structured output never colorizes, so you do not need `--color never`.
++  tokens than JSON.
+ - The view shapes are typed and exported from the package root (`SpansResult`, `SpanAnatomy`,
+-  `CpuOverview`, `BlameEntry`, `DiffView`, `CpuDiffResult`, ...). Import them; do not hand-roll the shape.
++  `CpuOverview`, `CpuDiffResult`, ...). Import them; do not hand-roll a shape.
+ 
+-## Field names that are not the obvious ones
++## Reading the numbers: three traps
+ 
+-- A function's display name is **`fn`**, not `name` (`CpuOverview.hot[].fn`, `CpuFunctionDelta.fn`).
+-  Its self time is `selfMs`/`selfPct`; its source is `source` (`file:line`) and `file`.
+-- The JS headline is **`jsSelfMs`**. `activeMs` is the larger non-idle total (js + gc + engine) -- do
+-  **not** denominate a package share on it.
+-- The per-package split is **`byPackage[]`**, rows of `{ key, selfMs, selfPct, functions }`.
+-- **`siteRelation`** (`same-origin` | `same-site` | `cross-site`) appears only on an origin-bucket key
+-  (`(cdn.example.com)`) of a `--url` run. It is a URL-mechanical fact, never an ownership or
+-  "third-party" claim.
+-- A span's headline wall is **`wallMs`**, on the clock **`wallClock`** names (`"trace"` or `"page"`).
+-  On a step span the bar tiles iteration 0 under **`windowMs`**, which can differ from the median
+-  `wallMs`.
+-- Per-span slices are one **`UnifiedSlices`** shape (`js.byPackage`, `style`, `layout`, `paint`, `gc`,
+-  `other`, `idle`) across every target.
+-- **`meta.capture`** is a scalar naming the one capture mode: `"default"` | `"breakdown"` | `"deep"` |
+-  `"gecko"` | `"gecko-deep"` | `"node-cpu"` | `"node-alloc"`. It is a single scalar, not an array.
+-- **`aggregation`** on a span says what its numbers mean: `"sum"` (run span, total across iterations),
+-  `"first"` (a step or unrepeated measure, one iteration), `"median"` (a repeated measure, with
+-  `samples`/`wallMinMs`/`wallMaxMs`). Read it before comparing two spans.
+-- **`engineSoftNav`** is present on a driver step only where the engine's own soft-navigation API fired
+-  (Chrome 151+); absent means "the engine emitted none or lacks support", not "no navigation".
+-
+-## Null vs 0, and n/a-FAIL: never fabricate
+-
+-Every count and slice a capture mode could not observe is an explicit **`null`** (not-measured), never
+-`0` (which reads as "measured clean"). Read it as "wpd did not measure this here", and do not coerce it
+-to 0 as if it were a signal.
+-
+-- A gate on a metric the capture did not measure is a **loud `n/a` FAIL**, never a silent pass:
+-  `assert --max-forced 0` on a `--breakdown` recording FAILs, because forced counts need `--deep`.
+-- When you normalize across recordings of different capture modes, read `slice?.ms ?? 0` at the
+-  read site -- do not treat null-vs-0 as a per-target signal (the same target reports `paint` as
+-  `null` on a run-only recording and a measured `0` once a stored breakdown exists).
++- **`null` is not `0`.** A count or slice the capture could not observe is an explicit `null`
++  (not-measured), never `0` (measured clean). Do not coerce it. A gate on such a metric is a loud
++  `n/a` FAIL, never a silent pass: `assert --max-forced 0` on a `--breakdown` recording FAILs, because
++  forced counts need `--deep`.
++- **`jsSelfMs` is the JS headline.** Do not denominate a package share on `activeMs` -- the larger
++  non-idle total (js + gc + engine).
++- **A function's display name is `fn`, not `name`** (its self time is `selfMs`, its source `source`).
++- The full field reference: [README, Consuming the JSON](README.md#consuming-the-json).
+ 
+ ## Exit codes and refusals: treat the refusal as the answer
+ 
+-- **A failed gate exits non-zero.** `assert` with a blown budget, `diff`/`cpu-diff` with
+-  `--fail-on-regression` on a real regression: exit code 1. A clean run exits 0. Gate on the exit code.
++- **A failed gate exits non-zero.** `assert` over a blown budget, `diff`/`cpu-diff` with
++  `--fail-on-regression` on a real regression: exit 1. A clean run exits 0. Gate on the exit code.
+ - **wpd refuses rather than fabricate.** `diff`/`cpu-diff` across an incompatible pair (a different
+-  browser, runtime, capture mode, workload, `--iterations`, `--warmup`, headless flavour, or
+-  `--cpu-throttle`) names the mismatch and **declines to gate** instead of inventing a regression. The
+-  refusal text is the answer -- do not retry to force a number.
+-- The **workload** is the executed flow (lane + host page + module), not just the target string, so a
+-  different module against the same host is a different workload and refuses.
+-
+-## Bot-wall refusal
+-
+-When `record --url` navigates onto a bot-challenge interstitial (Cloudflare, DataDome, and the like),
+-`wpd` **refuses and writes a screenshot** rather than measure the challenge page as if it were the
+-site. `wpd` never bypasses, waits out, or solves a challenge.
+-
+-- To measure the challenge page **on purpose**, pass `--allow-bot-wall`. The recording then carries a
+-  loud note that the numbers describe the challenge page, not the site, and a `query cpu` origin bucket
+-  naming the challenge vendor confirms which wall it was.
++  browser, runtime, capture mode, workload, iterations, warmup, headless flavour, or throttle) names
++  the mismatch and declines to gate. The refusal text is the answer -- do not retry to force a number.
++  The **workload** is the whole flow (lane + host page + module): the same host with a different module
++  refuses too.
++- **Bot-wall.** On `record --url` onto a bot-challenge page (Cloudflare, DataDome), wpd refuses and
++  writes a screenshot rather than measure the challenge as the site. `--allow-bot-wall` measures it on
++  purpose, with a loud note that the numbers describe the challenge page.
+ 
+ ## Where to read more
+ 
+
+commit 4044c140b1c80bf8233d397c1f176bf04e3f8b01
+Author: Author 1 [8dbb49]
+Date:   2026-07-30 13:55:34 +0200
+
+    docs: fix the README for a cold first-time reader (#184)
+    
+    Move Install and a compact requirements line to the top, so a would-be
+    user finds the global-install command and the Node 24 floor without
+    scrolling past the whole manual.
+    
+    Add a Troubleshooting index: one symptom-to-section row for each common
+    failure (bot wall, wall dash on hard navigation, null INP on synthetic
+    clicks, the interaction-split dash, the sandbox launch error, the pnpm
+    browser-download block, sourcemap failures, and comparability refusals).
+    
+    Gloss the cold terms on first use: CLS, TOON (with a link), base::TimeTicks
+    as Chromium's internal monotonic clock, and the .stack trace category.
+    
+    Reframe the docs/dev handoffs (frame floor, which spans get CPU, React
+    addon) as maintainer depth, since the user-facing answer already sits in
+    the prose above each link.
+    
+    Sweep internal references out of the user-facing docs: drop "schema 5"
+    from an AGENTS.md heading and the meta.passes mention, and replace the
+    SECURITY.md source-file pointer with the fetch policy in words.
+    
+    Remove the orphaned routing-section shots: the four committed PNGs, the
+    four symptom-*.tape files that render them, and the demo-gif README
+    section documenting them all fed a "Start from your symptom" README
+    section that no longer exists.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7eb2da1..1c5379d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -27,13 +27,14 @@ query spans <file>              # overview: one row per span, one shape across c
+ 
+ ## Output format
+ 
+-- **Always pass `--format json` or `--format toon`.** Both are plain: no ANSI, regardless of TTY. TOON
+-  is compact and token-efficient; JSON is the same shape.
++- **Always pass `--format json` or `--format toon`.** Both are plain: no ANSI, regardless of TTY.
++  [TOON](https://github.com/toon-format/toon) is a compact, JSON-shaped text format that spends fewer
++  tokens than JSON; JSON is the same shape.
+ - Structured output never colorizes, so you do not need `--color never`.
+ - The view shapes are typed and exported from the package root (`SpansResult`, `SpanAnatomy`,
+   `CpuOverview`, `BlameEntry`, `DiffView`, `CpuDiffResult`, ...). Import them; do not hand-roll the shape.
+ 
+-## Field names that are not the obvious ones (schema 5)
++## Field names that are not the obvious ones
+ 
+ - A function's display name is **`fn`**, not `name` (`CpuOverview.hot[].fn`, `CpuFunctionDelta.fn`).
+   Its self time is `selfMs`/`selfPct`; its source is `source` (`file:line`) and `file`.
+@@ -49,7 +50,7 @@ query spans <file>              # overview: one row per span, one shape across c
+ - Per-span slices are one **`UnifiedSlices`** shape (`js.byPackage`, `style`, `layout`, `paint`, `gc`,
+   `other`, `idle`) across every target.
+ - **`meta.capture`** is a scalar naming the one capture mode: `"default"` | `"breakdown"` | `"deep"` |
+-  `"gecko"` | `"gecko-deep"` | `"node-cpu"` | `"node-alloc"`. (There is no `meta.passes` array.)
++  `"gecko"` | `"gecko-deep"` | `"node-cpu"` | `"node-alloc"`. It is a single scalar, not an array.
+ - **`aggregation`** on a span says what its numbers mean: `"sum"` (run span, total across iterations),
+   `"first"` (a step or unrepeated measure, one iteration), `"median"` (a repeated measure, with
+   `samples`/`wallMinMs`/`wallMaxMs`). Read it before comparing two spans.
+
+commit 8a2497f87aeeefb294d0084035b93a10478146fe
+Author: Author 1 [8dbb49]
+Date:   2026-07-30 09:03:55 +0200
+
+    Add diff --format json|toon and polish CLI help (#174)
+    
+    Emit the field-by-field diff as a DiffView (GroupDiffView for a run-group)
+    under --format json|toon, plus the hidden --json alias, so an agent can
+    consume the comparison structurally. Human output and --fail-on-regression
+    exit codes are unchanged; the view carries the metric rows, comparability
+    axes, gated regressions, advisory slice deltas and gate refusals.
+    
+    CLI help: the tagline names Chrome/Firefox/Node and CPU self-time; --help and
+    record --help gain quick-start epilogs; query events --kind lists gc; query
+    get accepts the shared --json alias; --breakdown/--deep note their mutual
+    exclusivity and where to read the result; the query blame em-dash becomes --.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ee28175..7eb2da1 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -31,7 +31,7 @@ query spans <file>              # overview: one row per span, one shape across c
+   is compact and token-efficient; JSON is the same shape.
+ - Structured output never colorizes, so you do not need `--color never`.
+ - The view shapes are typed and exported from the package root (`SpansResult`, `SpanAnatomy`,
+-  `CpuOverview`, `BlameEntry`, `CpuDiffResult`, ...). Import them; do not hand-roll the shape.
++  `CpuOverview`, `BlameEntry`, `DiffView`, `CpuDiffResult`, ...). Import them; do not hand-roll the shape.
+ 
+ ## Field names that are not the obvious ones (schema 5)
+ 
+
+commit 6e84b4034bc52e98fcf00d67bcb9f05a410ee167
+Author: Author 1 [8dbb49]
+Date:   2026-07-29 21:13:30 +0200
+
+    Clearer error messages and a tidier query-spans JSON contract (#166)
+    
+    A missing run export now names the module path and the one-line fix, replacing the placeholder 'run' / 'run' export across node, node-alloc, harness, and driver. Every verb honors WPD_DEBUG=1 through one emitFailure helper: the message always prints, the full stack follows when the env is set, and the hint trails on the message's own line so the last stderr line still names the real error. A trace wpd cannot parse is reframed as a capture fault at the record-pipeline read boundary (readTraceEvents), keeping the mechanical detail. query get on a missing id points at query events.
+    
+    query span forced read-sites move from the at 'file:line:col' string to structured { source, line, column }, matching query blame --forced; the human table reconstructs the cell. query spans rows gain a compact frameFloor { floorMs, multiple } when the wall is frame-floor dominated, with a subtle bar-header and table marker. No schema bump.
+    
+    AGENTS.md documents query spans --label (filter, exit 0) vs query span (lookup, exit 1).
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9918ba7..ee28175 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -20,6 +20,8 @@ query spans <file>              # overview: one row per span, one shape across c
+ - Every verb accepts `latest` in place of `<file>` (a cwd-keyed pointer, never resolved by mtime).
+ - Span identity is **kind + label**. A bare label that matches more than one kind is a collision;
+   qualify it (`run`, `step:first increment`, `measure:hydrate`).
++- `query spans --label X` with no match is a **filter**: it discloses the empty result and exits 0.
++  `query span X` with no match is a **lookup**: it exits 1. Pick the verb for the branch you want.
+ - Other verbs: `query cpu` (hot functions + rollup), `query frame <id>` (one function's callers and
+   callees), `query blame --forced` (forced-layout read sites), `query events` (the raw log).
+ 
+
+commit 02c8299560c6d4d7fc5b63bf90ef81a5eefd046e
+Author: Author 1 [8dbb49]
+Date:   2026-07-29 19:10:20 +0200
+
+    docs: outward OSS surface (security, contributing, agents, verification) (#162)
+    
+    * docs: add the outward OSS surface (security, contributing, agents, verification)
+    
+    Make wpd's existing internals legible from outside, without touching any
+    measurement code:
+    
+    - SECURITY.md: a private disclosure channel plus the security posture as a
+      feature (browser sandbox on by default with a loud opt-out, bounded and
+      host-checked remote fetches, no telemetry, artifacts stay local).
+    - CONTRIBUTING.md: the three-command on-ramp, the four test lanes with
+      self-skipping e2e, and the probe bar stated as the defining contract.
+    - AGENTS.md: the programmatic contract (record to query drill path, plain
+      --format json/toon, schema-5 field names, null-vs-0 and refusal
+      semantics, the bot-wall refusal).
+    - docs/verification.md: how the numbers are verified (the probe rule,
+      [measured]/[source] tags, the drift-tested facts ledger, refusal over
+      fabrication, trust tiers, three probe findings), linked from the README.
+    - README: an at-a-glance block and a table of contents around the body;
+      correct the stored schema epoch to "5".
+    - Changesets: switch the changelog generator to @changesets/changelog-github
+      with disableThanks, so each entry links its pull request and carries no
+      author credit.
+    
+    * Regenerate the lockfile on the CI platform so optional deps survive
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..9918ba7
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,97 @@
++# Driving wpd from an agent
++
++For an agent or script consuming `wpd`. `wpd` finds and investigates; it does not grade, rank, or
++recommend. It hands you typed, provenance-stamped numbers and a clean exit code. Synthesis and
++judgment stay with you. This is the operating contract; the [README](README.md) holds the depth.
++
++## The loop
++
++1. **Record.** `wpd record <module> [flags]` writes a recording plus siblings. One `record` is exactly
++   one capture pass.
++2. **Query.** Read the recording with the `query` verbs. **Never read the recording file directly** --
++   it can be many MB. Drill instead:
++
++```
++query spans <file>              # overview: one row per span, one shape across chrome/firefox/node
++  -> query span <file> <kind:label>   # one span's full anatomy
++       -> query get <file> <id>       # one raw event (stack + args); needs --deep or firefox
++```
++
++- Every verb accepts `latest` in place of `<file>` (a cwd-keyed pointer, never resolved by mtime).
++- Span identity is **kind + label**. A bare label that matches more than one kind is a collision;
++  qualify it (`run`, `step:first increment`, `measure:hydrate`).
++- Other verbs: `query cpu` (hot functions + rollup), `query frame <id>` (one function's callers and
++  callees), `query blame --forced` (forced-layout read sites), `query events` (the raw log).
++
++## Output format
++
++- **Always pass `--format json` or `--format toon`.** Both are plain: no ANSI, regardless of TTY. TOON
++  is compact and token-efficient; JSON is the same shape.
++- Structured output never colorizes, so you do not need `--color never`.
++- The view shapes are typed and exported from the package root (`SpansResult`, `SpanAnatomy`,
++  `CpuOverview`, `BlameEntry`, `CpuDiffResult`, ...). Import them; do not hand-roll the shape.
++
++## Field names that are not the obvious ones (schema 5)
++
++- A function's display name is **`fn`**, not `name` (`CpuOverview.hot[].fn`, `CpuFunctionDelta.fn`).
++  Its self time is `selfMs`/`selfPct`; its source is `source` (`file:line`) and `file`.
++- The JS headline is **`jsSelfMs`**. `activeMs` is the larger non-idle total (js + gc + engine) -- do
++  **not** denominate a package share on it.
++- The per-package split is **`byPackage[]`**, rows of `{ key, selfMs, selfPct, functions }`.
++- **`siteRelation`** (`same-origin` | `same-site` | `cross-site`) appears only on an origin-bucket key
++  (`(cdn.example.com)`) of a `--url` run. It is a URL-mechanical fact, never an ownership or
++  "third-party" claim.
++- A span's headline wall is **`wallMs`**, on the clock **`wallClock`** names (`"trace"` or `"page"`).
++  On a step span the bar tiles iteration 0 under **`windowMs`**, which can differ from the median
++  `wallMs`.
++- Per-span slices are one **`UnifiedSlices`** shape (`js.byPackage`, `style`, `layout`, `paint`, `gc`,
++  `other`, `idle`) across every target.
++- **`meta.capture`** is a scalar naming the one capture mode: `"default"` | `"breakdown"` | `"deep"` |
++  `"gecko"` | `"gecko-deep"` | `"node-cpu"` | `"node-alloc"`. (There is no `meta.passes` array.)
++- **`aggregation`** on a span says what its numbers mean: `"sum"` (run span, total across iterations),
++  `"first"` (a step or unrepeated measure, one iteration), `"median"` (a repeated measure, with
++  `samples`/`wallMinMs`/`wallMaxMs`). Read it before comparing two spans.
++- **`engineSoftNav`** is present on a driver step only where the engine's own soft-navigation API fired
++  (Chrome 151+); absent means "the engine emitted none or lacks support", not "no navigation".
++
++## Null vs 0, and n/a-FAIL: never fabricate
++
++Every count and slice a capture mode could not observe is an explicit **`null`** (not-measured), never
++`0` (which reads as "measured clean"). Read it as "wpd did not measure this here", and do not coerce it
++to 0 as if it were a signal.
++
++- A gate on a metric the capture did not measure is a **loud `n/a` FAIL**, never a silent pass:
++  `assert --max-forced 0` on a `--breakdown` recording FAILs, because forced counts need `--deep`.
++- When you normalize across recordings of different capture modes, read `slice?.ms ?? 0` at the
++  read site -- do not treat null-vs-0 as a per-target signal (the same target reports `paint` as
++  `null` on a run-only recording and a measured `0` once a stored breakdown exists).
++
++## Exit codes and refusals: treat the refusal as the answer
++
++- **A failed gate exits non-zero.** `assert` with a blown budget, `diff`/`cpu-diff` with
++  `--fail-on-regression` on a real regression: exit code 1. A clean run exits 0. Gate on the exit code.
++- **wpd refuses rather than fabricate.** `diff`/`cpu-diff` across an incompatible pair (a different
++  browser, runtime, capture mode, workload, `--iterations`, `--warmup`, headless flavour, or
++  `--cpu-throttle`) names the mismatch and **declines to gate** instead of inventing a regression. The
++  refusal text is the answer -- do not retry to force a number.
++- The **workload** is the executed flow (lane + host page + module), not just the target string, so a
++  different module against the same host is a different workload and refuses.
++
++## Bot-wall refusal
++
++When `record --url` navigates onto a bot-challenge interstitial (Cloudflare, DataDome, and the like),
++`wpd` **refuses and writes a screenshot** rather than measure the challenge page as if it were the
++site. `wpd` never bypasses, waits out, or solves a challenge.
++
++- To measure the challenge page **on purpose**, pass `--allow-bot-wall`. The recording then carries a
++  loud note that the numbers describe the challenge page, not the site, and a `query cpu` origin bucket
++  naming the challenge vendor confirms which wall it was.
++
++## Where to read more
++
++- Capture modes and what each yields: [README, Choose a capture](README.md#choose-a-capture-what-you-want-to-know).
++- The full JSON type table: [README, Consuming the JSON](README.md#consuming-the-json).
++- The query verbs: [README, The query verbs](README.md#the-query-verbs).
++- Trust tiers (which numbers are exact, which directional): [README, The numbers](README.md#the-numbers-and-how-far-to-trust-them)
++  and [docs/verification.md](docs/verification.md).
++- The scope boundary (what wpd leaves to you): [docs/dev/orchestrator-boundary.md](docs/dev/orchestrator-boundary.md).

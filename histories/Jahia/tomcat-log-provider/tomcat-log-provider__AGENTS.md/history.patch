@@ -1,0 +1,275 @@
+commit abee64f1171eb0db6b5d4e52458ca354e8e4cb4f
+Author: Author 1 [76cead]
+Date:   2026-07-15 09:27:56 +0200
+
+    test: SUPPORT-646 coverage + doc corrections (#23)
+    
+    * test: add coverage for tail bounds, write-rejection, mutation, lifecycle, privileges and binary (SUPPORT-646)
+    
+    Add Mockito 5.14.2 (test scope; inline mock-maker is the 5.x default) and cover
+    the untested/under-tested behaviour identified in Stage 4 gaps G1-G13:
+    
+    JUnit (42 tests green):
+    - G1/S16: logTail API-shape guard (no caller-controlled path param)
+    - G2/S17-19: write ops hard-throw UnsupportedOperationException
+    - G3/S11-13,S15: real tail bounds (5000-line cap, 256 KB byte window, <=0 default, catalina.base unset)
+    - G4/S8: on-disk root hardcoded to catalina.base/logs, no mountPath seam
+    - G5/S30: JCR privilege gating via mockStatic(JCRSessionFactory)
+    - G6/S20-24,S29: saveSettings branches via mockStatic(BundleUtils)
+    - G7/S25-29: mount lifecycle via behaviour-preserving createProvider() test seam
+    - G8/S31-34: TomcatLogBinaryImpl streaming over real VFS FileContent
+    - G9/S35: Escaping illegal JCR chars (round-trip guarded for offline)
+    - G11/S37: shipped default .cfg sentinel + mountPath
+    
+    Cypress (run deferred to Stage 6):
+    - G12/S39: direct hierarchical tomcatLog.tail query + getTail fixture
+    - G13/S50: saveSettings mutation denied without permission
+    
+    Production change is a single behaviour-preserving test seam: extract
+    createProvider() and relax @Deactivate stopProvider() to package-private.
+    
+    Signed-off-by: Author 1 [76cead]
+    
+    * docs: correct permission, GraphQL shape and version drift (SUPPORT-646)
+    
+    - D1: access requires the fine-grained tomcatLogProviderAdmin permission
+      (shipped via the tomcat-log-provider-administrator role), not the admin
+      permission / systemsite administrators group.
+    - D6: GraphQL API is the hierarchical tomcatLog { settings, tail, saveSettings }
+      namespace, not flat root fields (tomcatLogSettings/Tail/SaveSettings).
+    - D7: sync package.json version to the authoritative pom 2.0.7-SNAPSHOT.
+    
+    No product code changed; no product bug (tail path-traversal and mountPath
+    filesystem exposure both confirmed non-exploitable and pinned by tests).
+    
+    Signed-off-by: Author 1 [76cead]
+    
+    ---------
+    
+    Signed-off-by: Author 1 [76cead]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 7c39fa2..7f94d6a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -29,13 +29,19 @@ VFS2 root: `StandardFileSystemManager.resolveFile("file:" + logPath)`.
+ 
+ ## GraphQL API
+ 
+-| Operation | Name | Notes |
++All operations are nested under a single hierarchical `tomcatLog` namespace on the
++root `Query`/`Mutation` types (one field on each, returning `TomcatLogProviderQuery` /
++`TomcatLogProviderMutation`) — **not** flat root fields.
++
++| Operation | Path | Notes |
+ |-----------|------|-------|
+-| Query | `tomcatLogSettings` → `{mountPath, logPath}` | `logPath` is read-only |
+-| Query | `tomcatLogTail(lines?)` → `[String]` | Returns last N lines of `jahia.log`; used for live tail polling |
+-| Mutation | `tomcatLogSaveSettings(mountPath!)` → Boolean | Writes config + triggers remount |
++| Query | `tomcatLog { settings { mountPath, logPath } }` | `logPath` is read-only |
++| Query | `tomcatLog { tail(lines?) }` → `[String]` | Returns last N lines of `jahia.log` (default 200, capped 5000); used for live tail polling |
++| Mutation | `tomcatLog { saveSettings(mountPath!) }` → Boolean | Writes config + triggers remount |
+ 
+-All require `admin` permission.
++All operations require the `tomcatLogProviderAdmin` permission (shipped via the
++`tomcat-log-provider-administrator` role in `src/main/import/roles.xml`), enforced with
++`@GraphQLRequiresPermission("tomcatLogProviderAdmin")`.
+ 
+ ## Admin UI
+ 
+@@ -52,7 +58,7 @@ Input id: `#tlp-mount-path`.
+ - Save button + **Ctrl+Enter** shortcut (fires when field non-empty)
+ - **Browse in jContent** button: converts `/sites/{siteKey}/files{rest}` → `/jahia/jcontent/{siteKey}/en/media/files{rest}`; disabled when mount path doesn't match `/sites/*/files/*`
+ - URL derived from component state (not Apollo cache) — avoids stale URL after mutation
+-- Live tail viewer: polls `tomcatLogTail` query, auto-scrolls to bottom; pauses when user scrolls up
++- Live tail viewer: polls the `tomcatLog { tail }` query, auto-scrolls to bottom; pauses when user scrolls up
+ 
+ ## Build
+ 
+
+commit 28caced3eb553d98cb9eaad2f8f045fbf9f1f66c
+Author: Author 1 [76cead]
+Date:   2026-06-21 11:47:15 +0200
+
+    refactor: rename root package org.jahia.modules.* to org.jahia.community.* (#18)
+    
+    Move the module's own base package from org.jahia.modules.external.tomcat.log
+    to org.jahia.community.external.tomcat.log, aligning it with the org.jahia.community
+    groupId already used by this community module.
+    
+    - git mv of the package directories (main + test) preserves history
+    - repointed bnd _dsannotations scan to the new package
+    - Jahia External Provider API imports (org.jahia.modules.external.*) and the
+      explicit OSGi config PID (org.jahia.modules.tomcatlogprovider) are unchanged
+    - updated AGENTS.md package references
+    
+    Verified: 11 unit tests pass; full Cypress E2E 26/26 pass on the deployed bundle.
+    
+    Signed-off-by: Author 1 [76cead]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index cb2470c..7c39fa2 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,10 +5,10 @@ Jahia OSGi module that mounts Tomcat log files as a JCR virtual filesystem via a
+ ## Key Facts
+ 
+ - **artifactId**: `tomcat-log-provider` (module key: `tomcatLogProvider`)
+-- **Java package**: `org.jahia.modules.external.tomcat.log` (GraphQL extensions in `.graphql` sub-package)
++- **Java package**: `org.jahia.community.external.tomcat.log` (GraphQL extensions in `.graphql` sub-package)
+ - **jahia-depends**: `default,external-provider,graphql-dxm-provider` (defined in `pom.xml` properties)
+ - **OSGi config PID**: `org.jahia.modules.tomcatlogprovider` (set via `@Component property = SERVICE_PID + "=..."`)
+-- **OSGi DS annotations scan**: `_dsannotations = org.jahia.modules.external.tomcat.log.*` (in pom.xml maven-bundle-plugin)
++- **OSGi DS annotations scan**: `_dsannotations = org.jahia.community.external.tomcat.log.*` (in pom.xml maven-bundle-plugin)
+ - `logPath` — resolved from `${catalina.base}/logs` at runtime (read-only)
+ - `mountPath` — configurable; default: `/sites/systemsite/files/tomcat-logs`
+ 
+
+commit 3fad90b8170cdc1cfa8e0a3d5642cf764a8decf7
+Author: Author 1 [76cead]
+Date:   2026-05-17 08:17:14 +0200
+
+    docs(AGENTS): correct package, jahia-depends, OSGi PID and list BinaryImpl
+    
+    AGENTS.md listed the wrong Java package (org.jahia.community.tomcatlogprovider),
+    an incorrect jahia-depends list (with serverSettings, missing external-provider),
+    and a wrong OSGi configuration PID. Aligned these with the actual source code
+    and pom.xml, and added TomcatLogBinaryImpl to the architecture table.
+    
+    Signed-off-by: Author 1 [76cead]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 2ceaa23..cb2470c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,9 +5,10 @@ Jahia OSGi module that mounts Tomcat log files as a JCR virtual filesystem via a
+ ## Key Facts
+ 
+ - **artifactId**: `tomcat-log-provider` (module key: `tomcatLogProvider`)
+-- **Java package**: `org.jahia.community.tomcatlogprovider`
+-- **jahia-depends**: `default,graphql-dxm-provider,serverSettings`
+-- **OSGi config PID**: `org.jahia.community.tomcatLogProvider`
++- **Java package**: `org.jahia.modules.external.tomcat.log` (GraphQL extensions in `.graphql` sub-package)
++- **jahia-depends**: `default,external-provider,graphql-dxm-provider` (defined in `pom.xml` properties)
++- **OSGi config PID**: `org.jahia.modules.tomcatlogprovider` (set via `@Component property = SERVICE_PID + "=..."`)
++- **OSGi DS annotations scan**: `_dsannotations = org.jahia.modules.external.tomcat.log.*` (in pom.xml maven-bundle-plugin)
+ - `logPath` — resolved from `${catalina.base}/logs` at runtime (read-only)
+ - `mountPath` — configurable; default: `/sites/systemsite/files/tomcat-logs`
+ 
+@@ -17,6 +18,7 @@ Jahia OSGi module that mounts Tomcat log files as a JCR virtual filesystem via a
+ |-------|------|
+ | `TomcatLogMountPointService` | Merged `ManagedService` + mount lifecycle; `updated()`, `remount()`, `@Deactivate` |
+ | `TomcatLogDataSource` | `ExternalDataSource`; maps VFS2 `FileObject` → `ExternalData` for log files/folders |
++| `TomcatLogBinaryImpl` | JCR `Binary` impl over VFS2 `FileContent` for streaming log file bytes |
+ | `TomcatLogProviderGraphQLExtensionsProvider` | Registers GraphQL extensions |
+ | `TomcatLogProviderQueryExtension` | GraphQL settings query + log tail query |
+ | `TomcatLogProviderMutationExtension` | GraphQL save mutation |
+
+commit 7f3d17e7c0b0f90d83d56bd4130d6511b38a36fc
+Author: Author 1 [76cead]
+Date:   2026-05-10 14:28:38 +0200
+
+    Rename CLAUDE.md to AGENTS.md and add CLAUDE.md reference
+    
+    Signed-off-by: Author 1 [76cead]
+
+diff --git a/CLAUDE.md b/AGENTS.md
+similarity index 100%
+copy from CLAUDE.md
+copy to AGENTS.md
+
+commit 7a5fb8351b22be2cb51cc4b7d753139880b30c69
+Author: Author 1 [76cead]
+Date:   2026-04-25 21:30:36 +0200
+
+    Addition of Claude basic context
+    
+    Signed-off-by: Author 1 [76cead]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..2ceaa23
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,81 @@
++# tomcat-log-provider
++
++Jahia OSGi module that mounts Tomcat log files as a JCR virtual filesystem via an `ExternalContentStoreProvider` (VFS2 over the local filesystem). Provides a live log viewer for `jahia.log`. Admin UI at `/jahia/administration/tomcatLogProvider` and `/jahia/administration/tomcatLogViewer`.
++
++## Key Facts
++
++- **artifactId**: `tomcat-log-provider` (module key: `tomcatLogProvider`)
++- **Java package**: `org.jahia.community.tomcatlogprovider`
++- **jahia-depends**: `default,graphql-dxm-provider,serverSettings`
++- **OSGi config PID**: `org.jahia.community.tomcatLogProvider`
++- `logPath` — resolved from `${catalina.base}/logs` at runtime (read-only)
++- `mountPath` — configurable; default: `/sites/systemsite/files/tomcat-logs`
++
++## Architecture
++
++| Class | Role |
++|-------|------|
++| `TomcatLogMountPointService` | Merged `ManagedService` + mount lifecycle; `updated()`, `remount()`, `@Deactivate` |
++| `TomcatLogDataSource` | `ExternalDataSource`; maps VFS2 `FileObject` → `ExternalData` for log files/folders |
++| `TomcatLogProviderGraphQLExtensionsProvider` | Registers GraphQL extensions |
++| `TomcatLogProviderQueryExtension` | GraphQL settings query + log tail query |
++| `TomcatLogProviderMutationExtension` | GraphQL save mutation |
++
++`TomcatLogMountPointService` creates `new ExternalContentStoreProvider()`, sets `dynamicallyMounted = false`.
++
++VFS2 root: `StandardFileSystemManager.resolveFile("file:" + logPath)`.
++
++## GraphQL API
++
++| Operation | Name | Notes |
++|-----------|------|-------|
++| Query | `tomcatLogSettings` → `{mountPath, logPath}` | `logPath` is read-only |
++| Query | `tomcatLogTail(lines?)` → `[String]` | Returns last N lines of `jahia.log`; used for live tail polling |
++| Mutation | `tomcatLogSaveSettings(mountPath!)` → Boolean | Writes config + triggers remount |
++
++All require `admin` permission.
++
++## Admin UI
++
++Two-level admin route structure:
++- Parent group: `tomcatLog` at `administration-server:99` (`isSelectable: false`)
++- Config panel: `tomcatLogProvider` at `administration-server-tomcatLog:1` → `/jahia/administration/tomcatLogProvider`
++- Log viewer: `tomcatLogViewer` at `administration-server-tomcatLog:2` → `/jahia/administration/tomcatLogViewer`
++
++CSS prefix: `tlp_`.  
++Input id: `#tlp-mount-path`.
++
++### Features
++
++- Save button + **Ctrl+Enter** shortcut (fires when field non-empty)
++- **Browse in jContent** button: converts `/sites/{siteKey}/files{rest}` → `/jahia/jcontent/{siteKey}/en/media/files{rest}`; disabled when mount path doesn't match `/sites/*/files/*`
++- URL derived from component state (not Apollo cache) — avoids stale URL after mutation
++- Live tail viewer: polls `tomcatLogTail` query, auto-scrolls to bottom; pauses when user scrolls up
++
++## Build
++
++```bash
++mvn clean install
++yarn build
++yarn lint
++```
++
++## Tests (Cypress Docker)
++
++```bash
++cd tests
++cp .env.example .env
++yarn install
++./ci.build.sh && ./ci.startup.sh
++```
++
++- Tests: `tests/cypress/e2e/01-tomcatLogProvider.cy.ts`
++- Tests cover: GraphQL API (settings fields, roundtrip), log file JCR node, admin UI (configuration + log viewer), Browse in jContent, Ctrl+Enter
++- `cy.window().then(win => cy.stub(win, 'open').as('windowOpen'))` used to test Browse in jContent without opening new tab
++
++## Gotchas
++
++- `${catalina.base}/logs` must be accessible from within the Jahia JVM; path is resolved at `@Activate` time — if Tomcat logs are in a non-standard location, the mount will appear empty
++- Provisioning manifests use bare filenames (`include: 'provisioning.yml'`) — Jahia engine prepends `assets/` automatically; do **not** add the prefix
++- CSS Modules in Cypress: match with `[class*="tlp_..."]`
++- The parent route (`tomcatLog`) has `isSelectable: false` — it's a group node only; both child routes must be clicked individually in the admin sidebar

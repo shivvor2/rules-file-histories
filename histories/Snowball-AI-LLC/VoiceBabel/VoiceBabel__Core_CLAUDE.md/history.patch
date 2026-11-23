@@ -1,0 +1,268 @@
+commit e7d6598be0da8110c2642f98c711956bf4ce49b0
+Author: Author 1 [9a33f5]
+Date:   2026-04-20 16:06:29 -0700
+
+    Refactor engine selection: subjective × objective × available filtering
+    
+    Split engine availability into two orthogonal axes and push the filter
+    into AppDelegate so Managers receive only the engines that can actually
+    run. Managers no longer re-check availability per engine — they iterate
+    the list they're handed.
+    
+    - Subjective axis: SettingsStore.transcriptionEnabled /
+      translationEngineEnabled ([String: Bool]). Set via UI toggles, persisted
+      in UserDefaults, defaulted to true for new engines via init backfill.
+    - Objective axis: Config/EngineAvailability.swift — @MainActor probe
+      (pure-function, not cached) returns EngineAvailability with specific
+      UnavailabilityReason (missingApiKey / osTooOld / localModelNotLoaded).
+    - AppDelegate merges Publishers.CombineLatest over priority, enabled,
+      apiKeyVersion, isReadyState → effective list = priority ∩ enabled
+      ∩ available. Pushes the filtered list into Managers on every change.
+    - Managers simplify: Transcription/TranslationManager throw
+      noEngineAvailable when priority is empty, iterate the list as-is, no
+      longer own effectiveStartEngine / fallback-mode state.
+    - Services/LocalTranslator.swift: new protocol + LocalTranslatorFactory
+      that encapsulates the macOS 15.0+ gate, so call sites hold a plain
+      LocalTranslator? without @available or #if canImport clutter.
+    - LocalWhisperService / CloudOpenAIService: language becomes a per-call
+      parameter (Manager resolves "ui" and auto-detect), timeouts computed
+      internally. Post-processing (tag filter, Chinese conversion) moved
+      from LocalWhisperService to TranscriptionManager via TextPostProcessor.
+    - Status bar: drop ApiMode enum and mode-varying icon. Icon now reflects
+      app state only (idle/recording/processing/error). "Last transcription:
+      <engine>" / "Last translation: <engine>" menu items report the engine
+      used post-hoc, set via setLastTranscriptionEngine / setLastTranslationEngine.
+    - SettingsView: each engine renders as a row with Toggle (subjective),
+      icon, name/unavailability reason, and Primary/Disabled/Unavailable
+      badge. Primary tracks first enabled+available row, not row 0. Section
+      footer turns red when effective list is empty. SettingsWindowController
+      injects EngineAvailabilityProbe for live rendering.
+    - EngineeringOptions: drop enableModeFallback (superseded by the
+      priority-is-empty gate).
+    - Tests: drop #if canImport(Translation) wrapper around
+      AppleTranslationError tests — error type no longer needs the gate.
+    - Update CLAUDE.md in Config / Core / Services / UI to describe the new
+      shape; add EngineAvailability.swift and LocalTranslator.swift to the
+      Xcode target.
+    
+    NetworkHealthMonitor is retained but unwired: recoverFromFallback and
+    isInFallbackMode no longer exist after this refactor. Flagged for
+    follow-up removal.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/Core/CLAUDE.md b/Core/CLAUDE.md
+index 694b939..9a2f591 100644
+--- a/Core/CLAUDE.md
++++ b/Core/CLAUDE.md
+@@ -4,9 +4,9 @@ Core application logic — recording state machine, hotkey detection, auto-send,
+ 
+ | File | Description |
+ |------|-------------|
+-| **AppController.swift** | Core state machine and flow orchestrator (idle/recording/processing/waitingToSend/error). Manages recording lifecycle, dispatches to TranscriptionManager and TranslationManager, handles two-step translation orchestration (transcribe then translate). currentApiMode and isInFallbackMode are computed from TranscriptionManager |
++| **AppController.swift** | Core state machine and flow orchestrator (idle/recording/processing/waitingToSend/error). `beginRecording(mode:)` is the single entry point — enforces availability preconditions by checking `!priority.isEmpty` on the (pre-filtered) Manager priority lists before starting. Dispatches to TranscriptionManager / TranslationManager via async/await. No mode/fallback-state properties — the effective engine is reported post-hoc via `onTranscriptionResult` / `onTranslationResult` callbacks |
+ | **HotkeyManager.swift** | Option key gesture detection via NSEvent monitors. Push-to-talk (hold >400ms), single tap (toggle transcribe), double tap (toggle translate), ESC (cancel). State machine: idle -> optionDown -> pushToTalkActive/waitingSecondTap |
+ | **AutoSendManager.swift** | Auto-send logic after transcription output. Three modes: off (do nothing), always (Enter after short delay), delayed (countdown timer with cancel support). Communicates state changes back to AppController via onStateChange callback |
+-| **TranscriptionManager.swift** | Audio-to-text orchestration — iterates configured engines (cloud / local) in priority order, applies network-error fallback on cloud failures, duration-based timeout on local. Owns effectiveStartEngine and isInFallbackMode state |
+-| **TranslationManager.swift** | Text translation via priority engine queue (Apple Translation or Cloud GPT) with engine fallback on failure. Stateless: only config + callbacks |
++| **TranscriptionManager.swift** | Audio-to-text orchestration. `transcribe(samples:audioDuration:) async throws -> TranscriptionResult`. Iterates `priority` as received — AppDelegate pre-filters the list to enabled ∩ available engines, so the Manager does NOT re-check availability per engine. Early-throws `TranscriptionError.noEngineAvailable` when `priority.isEmpty`. Resolves transcription language from `SettingsStore`, runs `TextPostProcessor.process` on the winning text, returns structured `attempts: [EngineAttempt]`. Stateless |
++| **TranslationManager.swift** | Text translation. `translate(text:) async throws -> TranslationResult`. Owns both target-language and source-language resolution. Iterates `translationEnginePriority` (AppDelegate pre-filtered); early-throws `TranslationError.noEngineAvailable` when empty. Keeps a defensive `TranslationError.internalInconsistency` throw for the `apple` branch (localTranslator is separately injected and can legitimately be nil on macOS 14, so the switch still guards). Stateless |
+ | **AudioRecorder.swift** | Audio capture via AVAudioEngine. `startRecording()` / `stopRecording() -> [Float]?`. Silence detection via `static averageRMS(of:)`. No encoding — raw PCM samples only |
+
+commit 659594302b57dc21bd42bff0459f25c3b292bde6
+Author: Author 1 [9a33f5]
+Date:   2026-04-16 18:20:28 -0700
+
+    Update CLAUDE.md files for pipeline refactor and directory reorganization
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/Core/CLAUDE.md b/Core/CLAUDE.md
+index 0b1e2df..694b939 100644
+--- a/Core/CLAUDE.md
++++ b/Core/CLAUDE.md
+@@ -1,11 +1,12 @@
+ # Core/
+ 
+-Core application logic — recording state machine, hotkey detection, auto-send, transcription pipeline, and translation pipeline.
++Core application logic — recording state machine, hotkey detection, auto-send, transcription manager, and translation manager.
+ 
+ | File | Description |
+ |------|-------------|
+-| **RecordingController.swift** | Core dispatcher — recording state machine (idle/recording/processing/waitingToSend/error), audio lifecycle, audio validation, and fallback-state ownership (isInFallbackMode / currentApiMode). Delegates transcription to TranscriptionPipeline, translation to TranslationPipeline, auto-send to AutoSendManager |
++| **AppController.swift** | Core state machine and flow orchestrator (idle/recording/processing/waitingToSend/error). Manages recording lifecycle, dispatches to TranscriptionManager and TranslationManager, handles two-step translation orchestration (transcribe then translate). currentApiMode and isInFallbackMode are computed from TranscriptionManager |
+ | **HotkeyManager.swift** | Option key gesture detection via NSEvent monitors. Push-to-talk (hold >400ms), single tap (toggle transcribe), double tap (toggle translate), ESC (cancel). State machine: idle -> optionDown -> pushToTalkActive/waitingSecondTap |
+-| **AutoSendManager.swift** | Auto-send logic after transcription output. Three modes: off (do nothing), always (Enter after short delay), delayed (countdown timer with cancel support). Communicates state changes back to RecordingController via onStateChange callback |
+-| **TranscriptionPipeline.swift** | Audio-to-text orchestration — iterates configured engines (cloud / local) in priority order, applies network-error fallback on cloud failures, duration-based timeout on local. Stateless: only config + callbacks. Shared by RecordingController (transcription mode) and TranslationPipeline (Step 1) |
+-| **TranslationPipeline.swift** | Two-step translation flow: Step 1 delegates to TranscriptionPipeline; Step 2 translates the resulting text via priority engine queue (Apple Translation or Cloud GPT) with engine fallback on failure. Uses TextPostProcessor for output post-processing |
++| **AutoSendManager.swift** | Auto-send logic after transcription output. Three modes: off (do nothing), always (Enter after short delay), delayed (countdown timer with cancel support). Communicates state changes back to AppController via onStateChange callback |
++| **TranscriptionManager.swift** | Audio-to-text orchestration — iterates configured engines (cloud / local) in priority order, applies network-error fallback on cloud failures, duration-based timeout on local. Owns effectiveStartEngine and isInFallbackMode state |
++| **TranslationManager.swift** | Text translation via priority engine queue (Apple Translation or Cloud GPT) with engine fallback on failure. Stateless: only config + callbacks |
++| **AudioRecorder.swift** | Audio capture via AVAudioEngine. `startRecording()` / `stopRecording() -> [Float]?`. Silence detection via `static averageRMS(of:)`. No encoding — raw PCM samples only |
+
+commit 3bab0ec2792d6d300e29d83eb44d5bdabf7c1bf9
+Author: Author 1 [9a33f5]
+Date:   2026-04-16 16:04:15 -0700
+
+    Document TranscriptionPipeline in CLAUDE.md files
+    
+    Add TranscriptionPipeline to the architecture diagram in the root
+    CLAUDE.md and to the Core module file table, and update
+    RecordingController/TranslationPipeline descriptions to reflect the
+    new delegation boundary.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/Core/CLAUDE.md b/Core/CLAUDE.md
+index 40e10de..0b1e2df 100644
+--- a/Core/CLAUDE.md
++++ b/Core/CLAUDE.md
+@@ -1,10 +1,11 @@
+ # Core/
+ 
+-Core application logic — recording state machine, hotkey detection, auto-send, and translation pipeline.
++Core application logic — recording state machine, hotkey detection, auto-send, transcription pipeline, and translation pipeline.
+ 
+ | File | Description |
+ |------|-------------|
+-| **RecordingController.swift** | Core dispatcher — recording state machine (idle/recording/processing/waitingToSend/error), API mode routing (local/cloud), transcription fallback chain, audio validation. Delegates auto-send to AutoSendManager, translation to TranslationPipeline |
++| **RecordingController.swift** | Core dispatcher — recording state machine (idle/recording/processing/waitingToSend/error), audio lifecycle, audio validation, and fallback-state ownership (isInFallbackMode / currentApiMode). Delegates transcription to TranscriptionPipeline, translation to TranslationPipeline, auto-send to AutoSendManager |
+ | **HotkeyManager.swift** | Option key gesture detection via NSEvent monitors. Push-to-talk (hold >400ms), single tap (toggle transcribe), double tap (toggle translate), ESC (cancel). State machine: idle -> optionDown -> pushToTalkActive/waitingSecondTap |
+ | **AutoSendManager.swift** | Auto-send logic after transcription output. Three modes: off (do nothing), always (Enter after short delay), delayed (countdown timer with cancel support). Communicates state changes back to RecordingController via onStateChange callback |
+-| **TranslationPipeline.swift** | Two-step translation flow: transcribe audio (cloud or local), then translate text via priority engine queue (Apple Translation or Cloud GPT). Engine fallback on failure. Uses TextPostProcessor for output post-processing |
++| **TranscriptionPipeline.swift** | Audio-to-text orchestration — iterates configured engines (cloud / local) in priority order, applies network-error fallback on cloud failures, duration-based timeout on local. Stateless: only config + callbacks. Shared by RecordingController (transcription mode) and TranslationPipeline (Step 1) |
++| **TranslationPipeline.swift** | Two-step translation flow: Step 1 delegates to TranscriptionPipeline; Step 2 translates the resulting text via priority engine queue (Apple Translation or Cloud GPT) with engine fallback on failure. Uses TextPostProcessor for output post-processing |
+
+commit 79a4178e17690d2a387bee4cc025b194654d7d98
+Author: Author 1 [9a33f5]
+Date:   2026-04-16 10:56:00 -0700
+
+    Remove text cleanup feature + switch log language to zh
+    
+    The GPT-4o-mini text cleanup pipeline (TextCleanupService + TextCleanupMode
+    enum + Settings picker) is deleted. Transcription output now goes
+    straight through TextPostProcessor to the active window without an
+    optional GPT rewrite step.
+    
+    Scope of removal:
+    - Deleted Services/TextCleanupService.swift (service + 4-case
+      TextCleanupMode enum + prompt templates)
+    - Simplified RecordingController.outputText() — removed the guard +
+      async cleanup branch, leaving a single straight path
+    - Removed textCleanupService wiring from AppDelegate (property, init,
+      rebuild-on-API-key-change, updateServices param, Combine subscription)
+    - Removed the "Text Processing" Section (Text Cleanup picker) from
+      SettingsView
+    - Dropped textCleanupMode from SettingsStore (Keys, @Published, init),
+      SettingsDefaults, and Config
+    - Dropped TextCleanupModeTests class from RecordingControllerTests
+    - Removed 14 Text-cleanup-prefixed log strings from LogStrings.xcstrings
+      and 5 UI strings (Text Cleanup, Off, Natural, Formal, Casual) from
+      Localizable.xcstrings
+    - Removed 4 TextCleanupService.swift refs from pbxproj
+    - Updated 4 CLAUDE.md docs (root, Services, Core, Config) to reflect
+      the simpler post-transcription pipeline
+    
+    Also flipped EngineeringOptions.logLanguage from "en" to "zh" per
+    user request.
+    
+    Legacy UserDefaults with textCleanupMode set (e.g. "neutral") are
+    harmless — the key is no longer read and the picker no longer exists.
+    EngineeringOptions.chatCompletionsURL is retained; it is still used by
+    CloudOpenAIService.chatTranslate() for two-step translation.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/Core/CLAUDE.md b/Core/CLAUDE.md
+index 1314d59..40e10de 100644
+--- a/Core/CLAUDE.md
++++ b/Core/CLAUDE.md
+@@ -4,7 +4,7 @@ Core application logic — recording state machine, hotkey detection, auto-send,
+ 
+ | File | Description |
+ |------|-------------|
+-| **RecordingController.swift** | Core dispatcher — recording state machine (idle/recording/processing/waitingToSend/error), API mode routing (local/cloud), transcription fallback chain, text cleanup pipeline, audio validation. Delegates auto-send to AutoSendManager, translation to TranslationPipeline |
++| **RecordingController.swift** | Core dispatcher — recording state machine (idle/recording/processing/waitingToSend/error), API mode routing (local/cloud), transcription fallback chain, audio validation. Delegates auto-send to AutoSendManager, translation to TranslationPipeline |
+ | **HotkeyManager.swift** | Option key gesture detection via NSEvent monitors. Push-to-talk (hold >400ms), single tap (toggle transcribe), double tap (toggle translate), ESC (cancel). State machine: idle -> optionDown -> pushToTalkActive/waitingSecondTap |
+ | **AutoSendManager.swift** | Auto-send logic after transcription output. Three modes: off (do nothing), always (Enter after short delay), delayed (countdown timer with cancel support). Communicates state changes back to RecordingController via onStateChange callback |
+ | **TranslationPipeline.swift** | Two-step translation flow: transcribe audio (cloud or local), then translate text via priority engine queue (Apple Translation or Cloud GPT). Engine fallback on failure. Uses TextPostProcessor for output post-processing |
+
+commit 154177117b21a212929e71b6cafbc14ed4f87b7d
+Author: Author 1 [9a33f5]
+Date:   2026-04-16 10:47:33 -0700
+
+    Remove Realtime transcription feature
+    
+    The GA WebSocket streaming transcription path (RealtimeOpenAIService) is
+    removed. The app now supports two API modes: Local (WhisperKit offline)
+    and Cloud (gpt-4o-transcribe HTTP). Translation is unaffected — it
+    continues to work via Apple Translation or Cloud GPT over the existing
+    transcription modes.
+    
+    Scope of removal:
+    - Deleted Services/RealtimeOpenAIService.swift (service + state machine)
+    - Dropped ApiMode.realtime enum case; collapsed switches to local/cloud
+    - Removed RecordingController's startRealtimeRecording/stopRealtimeRecording
+      and the realtime branches in cancelRecording/recoverFromFallback
+    - Collapsed AudioRecorder to single-mode: dropped onAudioChunk,
+      streamingMode, convertToPCM16, and the streaming branch in
+      processAudioBuffer. startRecording() signature simplifies to just
+      maxDuration
+    - Cleaned EngineeringOptions: removed realtimeWebSocketURL,
+      realtimeSampleRate, realtimeDeltaMode, realtimeResultTimeout
+    - Removed 24 Realtime-prefixed log strings from LogStrings.xcstrings
+      and 4 Realtime/WebSocket UI strings from Localizable.xcstrings
+    - Removed 3 realtime assertions from CloudOpenAIServiceTests
+    - Updated 4 CLAUDE.md docs (root, Services, Core, Audio) and inline
+      code comments to reflect the two-mode architecture
+    - Removed 4 RealtimeOpenAIService.swift references from pbxproj
+    
+    Legacy UserDefaults with defaultApiMode = "realtime" now fall through
+    to .local via the unmatched switch default — no migration needed, no
+    crash, no stale UI artifact.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/Core/CLAUDE.md b/Core/CLAUDE.md
+index 00a9447..1314d59 100644
+--- a/Core/CLAUDE.md
++++ b/Core/CLAUDE.md
+@@ -4,7 +4,7 @@ Core application logic — recording state machine, hotkey detection, auto-send,
+ 
+ | File | Description |
+ |------|-------------|
+-| **RecordingController.swift** | Core dispatcher — recording state machine (idle/recording/processing/waitingToSend/error), API mode routing (local/cloud/realtime), transcription fallback chain, text cleanup pipeline, audio validation. Delegates auto-send to AutoSendManager, translation to TranslationPipeline |
++| **RecordingController.swift** | Core dispatcher — recording state machine (idle/recording/processing/waitingToSend/error), API mode routing (local/cloud), transcription fallback chain, text cleanup pipeline, audio validation. Delegates auto-send to AutoSendManager, translation to TranslationPipeline |
+ | **HotkeyManager.swift** | Option key gesture detection via NSEvent monitors. Push-to-talk (hold >400ms), single tap (toggle transcribe), double tap (toggle translate), ESC (cancel). State machine: idle -> optionDown -> pushToTalkActive/waitingSecondTap |
+ | **AutoSendManager.swift** | Auto-send logic after transcription output. Three modes: off (do nothing), always (Enter after short delay), delayed (countdown timer with cancel support). Communicates state changes back to RecordingController via onStateChange callback |
+ | **TranslationPipeline.swift** | Two-step translation flow: transcribe audio (cloud or local), then translate text via priority engine queue (Apple Translation or Cloud GPT). Engine fallback on failure. Uses TextPostProcessor for output post-processing |
+
+commit 140496d673d33e76a101334d75daeca915b0ec4f
+Author: Author 1 [9a33f5]
+Date:   2026-04-15 17:25:50 -0700
+
+    Refactor: extract modules from RecordingController, reorganize into Core/
+    
+    Extract TextPostProcessor (tag filtering, Chinese script conversion) to
+    Utilities/, AutoSendManager (delayed send logic) and TranslationPipeline
+    (two-step translation flow) to new Core/ directory. Move RecordingController
+    and HotkeyManager to Core/ to keep root clean.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/Core/CLAUDE.md b/Core/CLAUDE.md
+new file mode 100644
+index 0000000..00a9447
+--- /dev/null
++++ b/Core/CLAUDE.md
+@@ -0,0 +1,10 @@
++# Core/
++
++Core application logic — recording state machine, hotkey detection, auto-send, and translation pipeline.
++
++| File | Description |
++|------|-------------|
++| **RecordingController.swift** | Core dispatcher — recording state machine (idle/recording/processing/waitingToSend/error), API mode routing (local/cloud/realtime), transcription fallback chain, text cleanup pipeline, audio validation. Delegates auto-send to AutoSendManager, translation to TranslationPipeline |
++| **HotkeyManager.swift** | Option key gesture detection via NSEvent monitors. Push-to-talk (hold >400ms), single tap (toggle transcribe), double tap (toggle translate), ESC (cancel). State machine: idle -> optionDown -> pushToTalkActive/waitingSecondTap |
++| **AutoSendManager.swift** | Auto-send logic after transcription output. Three modes: off (do nothing), always (Enter after short delay), delayed (countdown timer with cancel support). Communicates state changes back to RecordingController via onStateChange callback |
++| **TranslationPipeline.swift** | Two-step translation flow: transcribe audio (cloud or local), then translate text via priority engine queue (Apple Translation or Cloud GPT). Engine fallback on failure. Uses TextPostProcessor for output post-processing |

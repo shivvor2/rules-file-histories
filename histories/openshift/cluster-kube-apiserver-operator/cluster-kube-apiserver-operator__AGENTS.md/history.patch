@@ -1,0 +1,172 @@
+commit 0ba9af73c8dd7b598ee391a79e0d3ae4143b8ac0
+Author: Author 1 [237f7f]
+Date:   2026-07-02 12:14:17 +0200
+
+    Fix inaccuracies in AGENTS.md and ARCHITECTURE.md
+    
+    - Clarify E2E test framework usage: Ginkgo v2 specs are for OTE, not go test
+    - Add missing observer registrations: cloudprovider, proxy, encryption, TLS profile
+    - Add missing apiserver observer paths: user client CA bundle, send-retry-after
+    - Fix target config validation description to name actual checked paths
+    - Fix recovery mechanism: renders from template, not copy-and-modify
+    - Add missing controllers: StaleConditionsController, EventWatcher
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e3e18267..5df94347 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -66,5 +66,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for full guidelines. Key rules:
+ ## Testing
+ 
+ - **Unit tests:** co-located `*_test.go` files, table-driven, `go test ./pkg/... ./cmd/...`
+-- **E2E tests:** suites under `test/e2e*/`, each with its own Makefile target. `test/e2e/` and `test/e2e-encryption-kms/` use Ginkgo v2; the rest use standard Go testing.
++- **E2E tests:** suites under `test/e2e*/`, each with its own Makefile target. `test/e2e/` and `test/e2e-encryption-kms/` contain Ginkgo v2 specs for the OTE framework; `test/e2e/` also has standard Go test files. The remaining directories use standard Go testing only.
+ - **OTE framework:** `cluster-kube-apiserver-operator-tests-ext` binary. See [CONTRIBUTING.md](CONTRIBUTING.md#openshift-tests-extension-ote) for usage.
+
+commit 11ba0533a9d93875015031af26672c33f399b1d8
+Author: Author 1 [237f7f]
+Date:   2026-07-02 11:42:39 +0200
+
+    Address review feedback on AGENTS.md and ARCHITECTURE.md
+    
+    - Clarify project structure descriptions (OTE expansion, cert list, observer wording)
+    - Fix cert refresh/validity ratio description to reflect per-cert variation
+    - Move bindata make targets to Build and Test section
+    - Add enhancement proposal requirement to Contributing section
+    - Remove incorrect API enablement bullet (based on unmerged work)
+    - List all 12 certificate rotation controllers in ARCHITECTURE.md
+    - Fix startup monitor description: remove incorrect KMS claim, document SNO enablement and rollback
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f4e73f13..e3e18267 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -13,6 +13,8 @@ make verify                      # Formatting, vetting, golang version checks
+ make test-e2e                    # E2E operator tests (3h timeout, serial)
+ make test-e2e-encryption-aescbc  # Encryption tests with aescbc provider (4h)
+ make test-e2e-encryption-kms     # KMS encryption tests (4h)
++make update-bindata-v4.1.0       # Copy apirequestcounts CRD from vendor/
++make verify-bindata-v4.1.0       # Verify apirequestcounts CRD is in sync
+ ```
+ 
+ Go version: see `go.mod`.
+@@ -21,12 +23,12 @@ Go version: see `go.mod`.
+ 
+ | Directory | Purpose |
+ |-----------|---------|
+-| `cmd/cluster-kube-apiserver-operator/` | Operator binary entry point (operator, render, installer, pruner, startup-monitor, cert controllers) |
+-| `cmd/cluster-kube-apiserver-operator-tests-ext/` | OTE test runner entry point |
++| `cmd/cluster-kube-apiserver-operator/` | Operator binary entry point (operator, render, installer, pruner, startup-monitor, cert controllers, and more) |
++| `cmd/cluster-kube-apiserver-operator-tests-ext/` | OpenShift Tests Extension (OTE) test runner entry point |
+ | `pkg/operator/starter.go` | Operator initialization — creates clients, informers, and starts all controllers |
+ | `pkg/operator/targetconfigcontroller/` | Renders observed config + defaults into kube-apiserver ConfigMaps/Secrets |
+-| `pkg/operator/configobservation/` | Configuration observers — each subdirectory watches a cluster resource type |
+-| `pkg/operator/certrotationcontroller/` | Certificate rotation for serving, LB, aggregator, and kubelet certs |
++| `pkg/operator/configobservation/` | Configuration observers — each observer watches a cluster state to infer the operand config |
++| `pkg/operator/certrotationcontroller/` | Certificate rotation for serving, LB, aggregator, kubelet, etc. certs |
+ | `pkg/operator/resourcesynccontroller/` | Syncs ConfigMaps/Secrets between namespaces |
+ | `pkg/operator/operatorclient/` | Namespace constants and operator client interfaces |
+ | `pkg/cmd/render/` | Bootstrap manifest renderer for cluster installation |
+@@ -48,8 +50,7 @@ Config observers follow a specific pattern: each observer function receives the
+ - **Logging:** `k8s.io/klog/v2` with verbosity levels
+ - **Error handling:** wrap with `fmt.Errorf("context: %w", err)`
+ - **Feature gates:** controllers that depend on feature gates use `FeatureGateAccessor` from library-go; wait for gates before starting
+-- **Cert rotation:** `Refresh` should be ~80% of `Validity`. The `certificates.openshift.io/refresh-period` annotation is informational — actual rotation is decided by `notBefore`/`notAfter` on the secret. Cert rotation logic lives in `library-go/pkg/operator/certrotation/`.
+-- **API enablement:** `defaultGroupVersionsByFeatureGate` in `pkg/operator/configobservation/apienablement/` maps feature gates to API GroupVersions for `--runtime-config`. The vendored kube version is `k8s.io/component-base/version.DefaultKubeBinaryVersion`. Do not use `Scheme.PrioritizedVersionsForGroup` for version ordering — it returns registration order, not semantic order.
++- **Cert rotation:** `Refresh` relative to `Validity` varies per certificate (e.g. ~50% for short-lived certs, ~80% for long-lived ones). The `certificates.openshift.io/refresh-period` annotation is informational — actual rotation is decided by `notBefore`/`notAfter` on the secret. Cert rotation logic lives in `library-go/pkg/operator/certrotation/`.
+ - **Upstream changes:** controllers that wrap library-go functionality should have fixes made upstream in [library-go](https://github.com/openshift/library-go), not here
+ 
+ ## Contributing
+@@ -58,9 +59,9 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for full guidelines. Key rules:
+ 
+ - Do not modify files under `vendor/`. Use `go mod tidy && go mod vendor`.
+ - `bindata/assets.go` uses Go's `embed` directive to embed asset files — update the embedded files, not this file.
+-- The `apirequestcounts` CRD in bindata is copied from `vendor/`; use `make update-bindata-v4.1.0` to refresh and `make verify-bindata-v4.1.0` to check.
+ - Write unit tests for every change. E2E tests for significant features.
+ - Backwards compatibility matters — deprecate before removing.
++- Before modifying the operator API, ensure there is a corresponding enhancement proposal in [openshift/enhancements](https://github.com/openshift/enhancements). API changes require design review and approval.
+ 
+ ## Testing
+ 
+
+commit ecca0ca46b41a2521c80c37162b32d3a46fdc39a
+Author: Author 1 [237f7f]
+Date:   2026-06-25 12:46:24 +0200
+
+    Add AGENTS.md and ARCHITECTURE.md for developer and AI agent reference
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 00000000..f4e73f13
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,69 @@
++# Cluster Kube API Server Operator
++
++A static pod operator that manages the lifecycle of `kube-apiserver` on OpenShift control plane nodes. Built on the [library-go](https://github.com/openshift/library-go) static pod operator framework, it observes cluster configuration, rotates certificates, manages encryption at rest, and reconciles the target kube-apiserver config into static pod manifests. Installed by the [Cluster Version Operator](https://github.com/openshift/cluster-version-operator) (CVO).
++
++See [ARCHITECTURE.md](ARCHITECTURE.md) for the full design and data flow.
++
++## Build and Test
++
++```bash
++make build                       # Build all binaries (operator + OTE test runner)
++make test                        # Unit tests (./pkg/... ./cmd/...)
++make verify                      # Formatting, vetting, golang version checks
++make test-e2e                    # E2E operator tests (3h timeout, serial)
++make test-e2e-encryption-aescbc  # Encryption tests with aescbc provider (4h)
++make test-e2e-encryption-kms     # KMS encryption tests (4h)
++```
++
++Go version: see `go.mod`.
++
++## Project Structure
++
++| Directory | Purpose |
++|-----------|---------|
++| `cmd/cluster-kube-apiserver-operator/` | Operator binary entry point (operator, render, installer, pruner, startup-monitor, cert controllers) |
++| `cmd/cluster-kube-apiserver-operator-tests-ext/` | OTE test runner entry point |
++| `pkg/operator/starter.go` | Operator initialization — creates clients, informers, and starts all controllers |
++| `pkg/operator/targetconfigcontroller/` | Renders observed config + defaults into kube-apiserver ConfigMaps/Secrets |
++| `pkg/operator/configobservation/` | Configuration observers — each subdirectory watches a cluster resource type |
++| `pkg/operator/certrotationcontroller/` | Certificate rotation for serving, LB, aggregator, and kubelet certs |
++| `pkg/operator/resourcesynccontroller/` | Syncs ConfigMaps/Secrets between namespaces |
++| `pkg/operator/operatorclient/` | Namespace constants and operator client interfaces |
++| `pkg/cmd/render/` | Bootstrap manifest renderer for cluster installation |
++| `pkg/recovery/` | Disaster recovery API server pod generation |
++| `bindata/` | Embedded assets: default config, static pod template, alerts, RBAC, bootstrap manifests |
++| `manifests/` | CVO deployment manifests (namespace, deployment, RBAC, ServiceMonitors) |
++| `test/e2e*/` | E2E test suites (operator, encryption, encryption-rotation, encryption-perf, KMS, SNO) |
++| `test/library/` | Shared test utilities |
++
++## Controller Pattern
++
++Controllers use the library-go `factory.Controller` base. Each controller has a `sync(ctx, syncContext)` method called by the framework on informer events or periodic resyncs. The operator wires them in `pkg/operator/starter.go` via `RunOperator()`.
++
++Config observers follow a specific pattern: each observer function receives the existing config and returns `(observedConfig, errors)`. Observers are registered in `pkg/operator/configobservation/configobservercontroller/observe_config_controller.go`.
++
++## Key Conventions
++
++- **Namespaces:** `openshift-kube-apiserver-operator` (operator), `openshift-kube-apiserver` (operand), `openshift-config` (user config), `openshift-config-managed` (platform config). Constants in `pkg/operator/operatorclient/interfaces.go`.
++- **Logging:** `k8s.io/klog/v2` with verbosity levels
++- **Error handling:** wrap with `fmt.Errorf("context: %w", err)`
++- **Feature gates:** controllers that depend on feature gates use `FeatureGateAccessor` from library-go; wait for gates before starting
++- **Cert rotation:** `Refresh` should be ~80% of `Validity`. The `certificates.openshift.io/refresh-period` annotation is informational — actual rotation is decided by `notBefore`/`notAfter` on the secret. Cert rotation logic lives in `library-go/pkg/operator/certrotation/`.
++- **API enablement:** `defaultGroupVersionsByFeatureGate` in `pkg/operator/configobservation/apienablement/` maps feature gates to API GroupVersions for `--runtime-config`. The vendored kube version is `k8s.io/component-base/version.DefaultKubeBinaryVersion`. Do not use `Scheme.PrioritizedVersionsForGroup` for version ordering — it returns registration order, not semantic order.
++- **Upstream changes:** controllers that wrap library-go functionality should have fixes made upstream in [library-go](https://github.com/openshift/library-go), not here
++
++## Contributing
++
++See [CONTRIBUTING.md](CONTRIBUTING.md) for full guidelines. Key rules:
++
++- Do not modify files under `vendor/`. Use `go mod tidy && go mod vendor`.
++- `bindata/assets.go` uses Go's `embed` directive to embed asset files — update the embedded files, not this file.
++- The `apirequestcounts` CRD in bindata is copied from `vendor/`; use `make update-bindata-v4.1.0` to refresh and `make verify-bindata-v4.1.0` to check.
++- Write unit tests for every change. E2E tests for significant features.
++- Backwards compatibility matters — deprecate before removing.
++
++## Testing
++
++- **Unit tests:** co-located `*_test.go` files, table-driven, `go test ./pkg/... ./cmd/...`
++- **E2E tests:** suites under `test/e2e*/`, each with its own Makefile target. `test/e2e/` and `test/e2e-encryption-kms/` use Ginkgo v2; the rest use standard Go testing.
++- **OTE framework:** `cluster-kube-apiserver-operator-tests-ext` binary. See [CONTRIBUTING.md](CONTRIBUTING.md#openshift-tests-extension-ote) for usage.

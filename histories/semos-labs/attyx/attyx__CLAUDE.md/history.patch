@@ -1,0 +1,816 @@
+commit c7ac882fc6cef1dc57a63a8249c5861db45ceca0
+Author: github-actions[bot]
+Date:   2026-06-27 22:25:00 +0000
+
+    chore: merge release v0.4.14 into main (#286)
+    
+    Automated PR to merge `release-0.4.14` back into `main` after release
+    `v0.4.14`.
+    
+    ---------
+    
+    Co-authored-by: Author 1 [1263bf]
+    Co-authored-by: Author 1 [1263bf]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index fd80f3e..7838eed 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -142,3 +142,13 @@ For multi-step tasks, state a brief plan:
+ ```
+ 
+ Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
++
++## graphify
++
++This project has a knowledge graph at graphify-out/ with god nodes, community structure, and cross-file relationships.
++
++Rules:
++- For codebase questions, first run `graphify query "<question>"` when graphify-out/graph.json exists. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
++- If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.
++- Read graphify-out/GRAPH_REPORT.md only for broad architecture review or when query/path/explain do not surface enough context.
++- After modifying code, run `graphify update .` to keep the graph current (AST-only, no API cost).
+
+commit 20b2729bcd0376be942111bc158a7e0cc35cb86d
+Author: Author 1 [1263bf]
+Date:   2026-05-07 15:19:37 +0400
+
+    feat: Server-side rendering (#219)
+    
+    Moves the VT engine from client to daemon so session switching ships
+    cell grids instead of replaying raw PTY bytes. Switch latency drops from
+    hundreds of milliseconds to a single-digit millisecond range. Also
+    defers the daemon-side shell spawn until the client supplies real window
+    dims, so the first prompt always renders at the actual width — no more
+    cold-launch wrap.
+    
+    ## Why
+    
+    The daemon was a byte-level multiplexer: on every focus change it
+    replayed the raw PTY ring, and the client re-parsed those bytes through
+    the VT engine to rebuild cell state. For sessions with multiple TUIs
+    (Claude Code, vim, htop) each switch was 60–200ms of per-pane replay
+    parsing.
+    
+    With the engine on the daemon, a rendered cell grid already exists per
+    pane — switching just ships the grid, nothing to re-parse. This PR makes
+    that the default path while keeping the legacy byte-stream path alive
+    for wire compat.
+    
+    ## How
+    
+    - **Daemon owns an `Engine` per pane** (heap-allocated so
+    `[32]?DaemonSession` stays stack-safe). PTY bytes feed into both the
+    existing ring buffer and the engine.
+    - **Wire format** (`grid_sync.zig`): `grid_snapshot` (chunked) +
+    `scrollback_chunk` messages ship `PackedCell` (28 bytes, extern struct,
+    stable layout). Themes are not baked in — the client resolves `Color →
+    RGB` at publish time.
+    - **Capability negotiation** in `hello`/`hello_ack` (new `caps: u32`
+    trailing field, backward-compatible). Both peers must advertise
+    `CAP_GRID_SYNC` to enter grid-sync mode; otherwise the daemon serves
+    byte-stream. A legacy peer advertises `caps=0` and the intersection is
+    0.
+    - **Hot-upgrade preserved**: `fromRestored` replays the inherited ring
+    into a fresh engine so sessions survive the daemon handoff without
+    protocol-format bumps to `upgrade.bin`.
+    - **Per-client tracking** on the daemon (`active_pane_last_gen` +
+    `active_pane_last_sb` per slot) drives snapshot + scrollback emission.
+    `handleFocusPanes` ships the initial snapshot, a one-shot scrollback
+    burst (up to 1024 rows), title, and cwd in a single handshake — no
+    SIGWINCH nudge, no `replay_end`.
+    - **Incremental scrollback**: `sendScrollbackRange` emits newly-scrolled
+    rows (oldest-first) before every snapshot when scrollback grew, and the
+    client's `RingBuffer.appendScrollbackRow` extends its ring with the
+    *actual* scrolled-off cells (not the client's own stale top-of-screen
+    rows — that was an earlier design dead end).
+    - **On-demand scrollback RPC** (`get_scrollback_range` /
+    `scrollback_range`): when the user scrolls past what's hydrated in the
+    client's ring, the client requests older rows and the daemon replies
+    newest-first via `prependRow`. Gated per-pane on the current
+    `scrollbackCount` to avoid RPC spam while PgUp is held.
+    - **Metadata propagation**: `pane_title` (OSC 0/2), existing
+    `pane_fg_cwd` re-sourced from engine's OSC 7 `working_directory`
+    (xyron's `OSC 7339 cwd_changed` flows through this), and cwd cached so
+    late-arriving clients get it on focus even if the periodic tick fired
+    before their `focus_panes` was processed.
+    - **Shared message helper** (`applyDaemonContentMessage`): the xyron
+    startup-drain loop and the main event loop now both delegate
+    content-message handling to the same helper, so new message types can't
+    silently fall into an `else => {}` branch in one of the two places.
+    
+    ## Cold-launch correctness: deferred PTY spawn
+    
+    The new architecture surfaced a pre-existing race. The daemon was
+    forking the shell at config-default dims (typically 80×24) before the
+    client could compute the real window size on the main thread. The shell
+    drew its first prompt at 80 cols, with hard newlines baked into the
+    engine's cell grid, and grid-sync faithfully shipped those wrapped cells
+    to the viewer. The visible wrap then stuck around until the user typed
+    something (zle reset-prompt) — window resize alone didn't fix it because
+    the wrong layout was already in the engine grid, and SIGWINCH-redraws
+    don't wipe content above the cursor.
+    
+    Fix: panes are now born in deferred-spawn state — `Pty.initInactive()`,
+    no engine, spawn params stashed in a heap-side `DeferredSpawnParams`.
+    The first `pane_resize` triggers the actual fork+exec at the supplied
+    dims, and the engine is allocated to match. Attach-time `session.resize`
+    skips deferred panes (attach dims are still config defaults at that
+    point); the explicit `pane_resize` from the client's startup drain is
+    what activates the spawn at real dims.
+    
+    The client's startup drain (`event_loop.zig` Phase 1) shrinks
+    accordingly: wait for `g_pending_resize` from the main thread, send one
+    `pane_resize`, drain until the prompt lands. The previous post-resize
+    400ms drain + row-nudge dance are gone — there's no stale prompt to
+    redraw because there was no shell running yet.
+    
+    ## User-facing behavior
+    
+    - Session switch: **60–200ms → 5–15ms**.
+    - Cold launch: prompt renders at the correct window width on the first
+    frame — no more wrap that unsticks on first keystroke.
+    - Fresh install after update: client hot-upgrades the daemon on version
+    mismatch; on next connect both sides negotiate grid-sync and kick in
+    automatically. No user action needed.
+    - Mixed-version fallback: stays on byte-stream cleanly — daemons with
+    the old binary still work with new clients and vice versa.
+    
+    ## Seamless daemon migration
+    
+    The hard constraint: existing daemon sessions must survive the update
+    with no user intervention. The existing hot-upgrade path
+    (`performUpgrade` + `upgrade.bin` + inherited PTY fds) is untouched. New
+    daemon replays each pane's ring buffer into a fresh engine on startup —
+    sessions, scrollback, and foreground processes persist across the
+    version bump. Deferred-spawn state is process-local: only
+    freshly-created sessions on the new daemon enter that state, migrated
+    sessions keep their already-running PTYs.
+    
+    ## Collateral fixes along the way
+    
+    - **xyron SIGWINCH** (xyron repo): first prompt was wrapping at stale
+    dims until user input, because xyron's SIGWINCH handler only flipped a
+    flag that wasn't observed until the next `readLine` iteration. Added a
+    drain of `winch_pending` at the top of `keys.readKey`'s poll loop so
+    resizes that arrive between render and poll still trigger a repaint. The
+    deferred-spawn change above eliminates the upstream cause for fresh
+    sessions; this fix still matters for resizes during a running TUI.
+    - **Startup drain loop** in `event_loop.zig` was silently dropping any
+    message type other than `pane_output`/`grid_snapshot`/`scrollback_chunk`
+    into `else => {}`. Now shares the same content-message handler as the
+    main loop.
+    - **Resize invalidation** of client-side scrollback cache when cols
+    change (otherwise old-width rows corrupt scrollback display).
+    - **Windows build** stays on byte-stream (advertises `caps=0`) since the
+    grid-sync receivers live in client code that doesn't compile for
+    Windows. Daemon-side message arms are no-op stubs so an exhaustive
+    switch still compiles.
+    
+    ## Test plan
+    
+    - [x] `zig build test` — all 1068 tests pass.
+    - [x] Fresh install cold-start — grid-sync active, `daemon_caps=0x1` on
+    hello, prompt at correct width on first frame.
+    - [x] Session switch with multiple TUIs loaded.
+    - [x] `ll`-style output on short screens (stresses incremental
+    scrollback).
+    - [x] Tab titles (OSC 0/2) update live.
+    - [x] `new tab` inherits focused pane's cwd on first focus (xyron and
+    non-xyron shells).
+    - [x] Hot-upgrade from old daemon to this version — sessions preserved.
+    - [ ] Old client binary → new daemon — smoke test on byte-stream
+    fallback.
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1e87a60..fd80f3e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -85,3 +85,60 @@ All tests must run in headless mode. No rendering required for core tests.
+ - Keep descriptions concise and practical — a user reading these should immediately understand what changed and how it affects them.
+ - Always include PR links for each fix or feature (e.g. `(#178)`). Link to the specific PR that introduced the change.
+ 
++# Behavioral guidelines
++
++## 1. Think Before Coding
++
++**Don't assume. Don't hide confusion. Surface tradeoffs.**
++
++Before implementing:
++- State your assumptions explicitly. If uncertain, ask.
++- If multiple interpretations exist, present them - don't pick silently.
++- If a simpler approach exists, say so. Push back when warranted.
++- If something is unclear, stop. Name what's confusing. Ask.
++
++## 2. Simplicity First
++
++**Minimum code that solves the problem. Nothing speculative.**
++
++- No features beyond what was asked.
++- No abstractions for single-use code.
++- No "flexibility" or "configurability" that wasn't requested.
++- No error handling for impossible scenarios.
++- If you write 200 lines and it could be 50, rewrite it.
++
++Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
++
++## 3. Surgical Changes
++
++**Touch only what you must. Clean up only your own mess.**
++
++When editing existing code:
++- Don't "improve" adjacent code, comments, or formatting.
++- Don't refactor things that aren't broken.
++- Match existing style, even if you'd do it differently.
++- If you notice unrelated dead code, mention it - don't delete it.
++
++When your changes create orphans:
++- Remove imports/variables/functions that YOUR changes made unused.
++- Don't remove pre-existing dead code unless asked.
++
++The test: Every changed line should trace directly to the user's request.
++
++## 4. Goal-Driven Execution
++
++**Define success criteria. Loop until verified.**
++
++Transform tasks into verifiable goals:
++- "Add validation" → "Write tests for invalid inputs, then make them pass"
++- "Fix the bug" → "Write a test that reproduces it, then make it pass"
++- "Refactor X" → "Ensure tests pass before and after"
++
++For multi-step tasks, state a brief plan:
++```
++1. [Step] → verify: [check]
++2. [Step] → verify: [check]
++3. [Step] → verify: [check]
++```
++
++Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
+
+commit 16c0441b189e8de3a3c6c547f5b5f94fdca45931
+Author: github-actions[bot]
+Date:   2026-03-28 23:31:01 +0000
+
+    chore: merge release v0.3.5 into main (#181)
+    
+    Automated PR to merge `release-0.3.5` back into `main` after release
+    `v0.3.5`.
+    
+    ---------
+    
+    Co-authored-by: Author 1 [1263bf]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 64847df..1e87a60 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -49,6 +49,10 @@ src/
+ - Do not swallow errors silently.
+ - Parsing: ignore malformed sequences gracefully by default; log them in strict mode.
+ 
++## Configuration
++
++- When adding or renaming a config option, always update `src/config/default_config.toml` to include it with a comment explaining what it does.
++
+ ## Performance
+ 
+ - No per-character allocations.
+@@ -79,4 +83,5 @@ All tests must run in headless mode. No rendering required for core tests.
+ - Focus on the user-facing side of features: what users can do, how to use it, and why it matters.
+ - No technical deep dives, internal architecture details, or implementation specifics.
+ - Keep descriptions concise and practical — a user reading these should immediately understand what changed and how it affects them.
++- Always include PR links for each fix or feature (e.g. `(#178)`). Link to the specific PR that introduced the change.
+ 
+
+commit 78bb85326b3d2e123475a0f1cbc8b5c93a1e5dfc
+Author: Author 1 [1263bf]
+Date:   2026-03-18 16:47:49 +0400
+
+    feat: Windows support (#137)
+    
+    ## Summary
+    
+    Adds complete Windows support to Attyx, targeting Windows 10 (1809+) and
+    Windows 11.
+    
+    <img width="1712" height="1031" alt="Screenshot 2026-03-16 at 6 42 40
+    AM"
+    src="https://github.com/user-attachments/assets/b6651b0d-3a37-47e6-90b0-17b377f4c771"
+    />
+    
+    ### Platform layer
+    - Win32 window with DPI awareness, 60fps message loop, DWM dark title
+    bar, transparency/acrylic
+    - Live window resize during drag (WM_ENTERSIZEMOVE timer-based
+    rendering)
+    - D3D11 rendering pipeline — device, swap chain, vertex buffers, HLSL
+    shaders, glyph atlas
+    - DirectWrite font loading + Direct2D glyph rasterization, box-drawing,
+    ligature stubs
+    - Full keyboard/mouse input mapping, clipboard (UTF-8↔UTF-16),
+    right-click context menu
+    
+    ### ConPTY host process architecture
+    - Per-pane **host process** (`attyx.exe --host <pane_id>`) owns ConPTY +
+    shell
+    - Daemon communicates with hosts via named pipes (framed protocol:
+    DATA_IN/OUT, RESIZE, KILL, READY, EXITED)
+    - Hosts survive daemon restarts — on hot upgrade, old daemon
+    disconnects, hosts buffer output, new daemon reconnects
+    - Zero zombie processes (no HPCON keeper needed)
+    - `CREATE_NO_WINDOW` for host processes — no console flash on new tabs
+    
+    ### Hot upgrade (zero-downtime)
+    - Daemon serializes session state (pane IDs, not HANDLEs) to
+    `upgrade.bin`
+    - Spawns new daemon (no handle inheritance needed)
+    - New daemon reconnects to existing host pipes — shells keep running
+    - Old daemon exits cleanly
+    - Race condition fixed: old daemon doesn't delete `upgrade.bin` before
+    new daemon reads it
+    
+    ### Auto-update
+    - Unified appcast format (`appcast.xml`) with `os` and `arch` attributes
+    per enclosure — serves macOS + Windows from one feed
+    - Windows daemon checks appcast every 6h via WinHTTP (HTTPS)
+    - Native dark-themed update window (custom-painted Win32, matches
+    installer design) with release notes, download progress, Install/Later
+    buttons
+    - `ATTYX_FEED_URL` env var override for local testing
+    - macOS updater updated to filter by `os="macos"` from unified feed
+    (backward compat with legacy per-arch feeds)
+    - Test script: `scripts/test-update-windows.ps1`
+    
+    ### Shell integration
+    - **zsh (MSYS2)**: Bundled sysroot with coreutils, grep, sed, gawk.
+    ZDOTDIR redirect for shell integration injection. Git for Windows
+    `usr/bin` auto-detected and added to PATH (provides vi, less, nano, ssh)
+    - **PowerShell**: `-Command` with dot-sourcing (loads `$PROFILE` —
+    oh-my-posh, Starship work). PSReadLine predictive IntelliSense enabled.
+    Terminal title via OSC 2. `$LASTEXITCODE` preserved across prompt hooks
+    - **cmd.exe**: PROMPT string with OSC 7/7337
+    - **Git Bash**: Auto-detected in shell picker when Git for Windows is
+    installed
+    - **History**: Sensible defaults (HISTFILE, HISTSIZE=10000,
+    SAVEHIST=10000, APPEND_HISTORY, SHARE_HISTORY)
+    - **Registry PATH refresh**: Each new tab reads current user+system PATH
+    from Windows registry — tools installed after daemon started (bun,
+    cargo, node) are immediately available
+    
+    ### IPC / daemon
+    - Named pipe transport (replacing Unix sockets)
+    - All IPC commands implemented: tabs, splits, popup, theme_set, targeted
+    pane ops, config reload, session management
+    - Foreground process name tracking via ToolHelp32 (walks process tree
+    from host PID to deepest leaf — shows vim, git, node in tab titles)
+    - Open config (Ctrl-,) via ShellExecuteW
+    
+    ### Feature parity
+    Full action dispatch, copy mode, tabs, splits, popups, search, command
+    palette, theme picker, session picker, shell picker, statusbar — all
+    wired through the same platform-independent Zig core.
+    
+    `src/term/` (pure terminal engine) is 100% reused. The Zig core (config,
+    keybinds, parser, state machine) is fully shared. Only the platform
+    layer and daemon transport are new.
+    
+    ### CI
+    `windows-latest` added to the test matrix. Cross-compile check for
+    x86_64-windows and aarch64-windows.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 703378d..64847df 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -66,6 +66,12 @@ Every feature must include at least one of:
+ 
+ All tests must run in headless mode. No rendering required for core tests.
+ 
++## Pull Requests
++
++- Never add "Generated with Claude Code" or similar attribution lines.
++- Never add a "Files" section listing changed files — the diff shows that.
++- Keep the description focused on what changed and why, not inventory.
++
+ ## Release Notes
+ 
+ - All release notes go in the `releases/` folder as Markdown files.
+
+commit 6bbf6bb9f47543e8574cb8e95eaadd687f8571c8
+Author: Author 1 [1263bf]
+Date:   2026-03-04 21:31:53 +0400
+
+    Release notes
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index fd6f612..703378d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -66,10 +66,11 @@ Every feature must include at least one of:
+ 
+ All tests must run in headless mode. No rendering required for core tests.
+ 
+-## Terminal Model Rules
++## Release Notes
+ 
+-- Maintain explicit mode flags.
+-- Alternate screen must be a separate buffer.
+-- Scrollback belongs only to the main screen.
+-- Do not mix rendering logic into state logic.
++- All release notes go in the `releases/` folder as Markdown files.
++- One file per version, named `v<version>.md` (e.g. `releases/v0.1.45.md`).
++- Focus on the user-facing side of features: what users can do, how to use it, and why it matters.
++- No technical deep dives, internal architecture details, or implementation specifics.
++- Keep descriptions concise and practical — a user reading these should immediately understand what changed and how it affects them.
+ 
+
+commit b628dae581545099dbe7d3803e808ac2c1962903
+Author: Author 1 [1263bf]
+Date:   2026-03-04 20:01:52 +0400
+
+    Visual mode + keyboard-driven selection
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index deaec05..fd6f612 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -30,7 +30,7 @@ src/
+ 
+ ## File Size
+ 
+-- **No file may exceed 600 lines.** This is a hard limit required for AI-assisted development.
++- **No file may exceed roughly 600 lines, small overflow is allowed.** This is a hard limit required for AI-assisted development.
+ - If a file approaches this limit, split it into focused modules before adding more code.
+ 
+ ## Code Style (Zig)
+
+commit 1e4270e6da8c08f7e948c5d4d379f9647cf9c0a6
+Author: Author 1 [1263bf]
+Date:   2026-03-02 03:19:58 +0400
+
+    Cleanup
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index fbf0ec6..deaec05 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -73,24 +73,3 @@ All tests must run in headless mode. No rendering required for core tests.
+ - Scrollback belongs only to the main screen.
+ - Do not mix rendering logic into state logic.
+ 
+-## Scope Control
+-
+-Do NOT implement before MVP is complete:
+-- Tabs, splits, ligatures
+-- Kitty graphics protocol
+-- IME, UI overlays
+-- Experimental protocol extensions
+-
+-Focus on minimal VT correctness first.
+-
+-## Implementation Order (Do Not Skip)
+-
+-1. Grid + cursor + printable bytes + `\n \r \b \t`
+-2. Headless snapshot system + golden tests
+-3. ESC detection + CSI parsing skeleton
+-4. Minimal CSI: cursor movement, erase line/screen, SGR reset + 16 colors
+-5. Scroll + scrollback
+-6. Alternate screen (`?1049h / ?1049l`)
+-7. Damage tracking (dirty rows first)
+-
+-Do not implement advanced features before the above is stable and tested.
+
+commit 152637a796ca1720a5dc71b79db4e6be4d326e04
+Author: Author 1 [1263bf]
+Date:   2026-02-24 03:59:46 +0400
+
+    Config reload, app icon
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ce15dfd..fbf0ec6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -28,6 +28,11 @@ src/
+ - Parser must never modify state directly.
+ - Renderer must never influence parsing or state.
+ 
++## File Size
++
++- **No file may exceed 600 lines.** This is a hard limit required for AI-assisted development.
++- If a file approaches this limit, split it into focused modules before adding more code.
++
+ ## Code Style (Zig)
+ 
+ - Use explicit types in public APIs.
+
+commit 1c7ca704d286cc3abccf9dc6b6c6c1cb7a1203e1
+Author: Author 1 [1263bf]
+Date:   2026-02-24 01:02:16 +0400
+
+    Infra -- config, font rendering
+
+diff --git a/.cursor/rules/clean-code.mdc b/CLAUDE.md
+similarity index 61%
+copy from .cursor/rules/clean-code.mdc
+copy to CLAUDE.md
+index 62e53b5..ce15dfd 100644
+--- a/.cursor/rules/clean-code.mdc
++++ b/CLAUDE.md
+@@ -1,10 +1,4 @@
+----
+-description: Clean code and architecture rules for Attyx
+-globs: "*"
+-alwaysApply: true
+----
+-
+-# Attyx Cursor Rules
++# Attyx — Claude Instructions
+ 
+ ## Project Philosophy
+ 
+@@ -14,73 +8,41 @@ alwaysApply: true
+ - Minimalism > abstraction.
+ - The core must be testable without rendering or PTY.
+ 
+----
+-
+ ## Architecture
+ 
+-### Strict Layer Separation
++### Layer Separation
+ 
+ ```
+ src/
+-term/ # Pure terminal engine (no side effects)
+-headless/ # Deterministic runner + tests
+-app/ # PTY + OS integration
+-render/ # GPU + font rendering
++  term/     # Pure terminal engine (no side effects)
++  headless/ # Deterministic runner + tests
++  app/      # PTY + OS integration
++  render/   # GPU + font rendering
+ ```
+ 
+ ### Rules
+ 
+ - `term/` must not depend on PTY, windowing, rendering, clipboard, or platform APIs.
+ - `term/` must be fully deterministic and pure.
+-- Parser emits `Action` values.
+-- State applies `Action`.
+-- Renderer consumes state.
++- Parser emits `Action` values. State applies `Action`. Renderer consumes state.
+ - Parser must never modify state directly.
+ - Renderer must never influence parsing or state.
+ 
+----
+-
+-## Implementation Order (Do Not Skip)
+-
+-1. Grid + cursor + printable bytes + `\n \r \b \t`
+-2. Headless snapshot system + golden tests
+-3. ESC detection + CSI parsing skeleton
+-4. Minimal CSI support:
+-   - Cursor movement
+-   - Erase line/screen
+-   - SGR reset + 16 colors
+-5. Scroll + scrollback
+-6. Alternate screen (`?1049h / ?1049l`)
+-7. Damage tracking (dirty rows first)
+-
+-Do not implement advanced features before the above is stable and tested.
+-
+----
+-
+ ## Code Style (Zig)
+ 
+ - Use explicit types in public APIs.
+ - Avoid metaprogramming unless it reduces complexity.
+ - No global mutable state.
+-- Keep modules small and focused.
+-- Keep functions short and readable.
+-- Avoid clever abstractions.
+-- Favor data-oriented structs.
+-- No hidden allocations.
+-- Every allocation must have a clear ownership model.
++- Keep modules small and focused; keep functions short and readable.
++- Avoid clever abstractions. Favor data-oriented structs.
++- No hidden allocations. Every allocation must have a clear ownership model.
+ - Pass `std.mem.Allocator` explicitly.
+ 
+----
+-
+ ## Error Handling
+ 
+ - Use Zig errors, not sentinel values.
+ - Do not swallow errors silently.
+-- Parsing:
+-  - Default mode: ignore malformed sequences gracefully.
+-  - Strict mode: log malformed sequences.
+-
+----
++- Parsing: ignore malformed sequences gracefully by default; log them in strict mode.
+ 
+ ## Performance
+ 
+@@ -90,18 +52,14 @@ Do not implement advanced features before the above is stable and tested.
+ - State updates should be O(1) per action where possible.
+ - No premature micro-optimizations.
+ 
+----
+-
+ ## Testing (Mandatory)
+ 
+-- Every feature must include:
+-  - A golden snapshot test, or
+-  - A state hash test, or
+-  - A parser unit test.
+-- All tests must run in headless mode.
+-- No rendering required for core tests.
++Every feature must include at least one of:
++- A golden snapshot test
++- A state hash test
++- A parser unit test
+ 
+----
++All tests must run in headless mode. No rendering required for core tests.
+ 
+ ## Terminal Model Rules
+ 
+@@ -110,18 +68,24 @@ Do not implement advanced features before the above is stable and tested.
+ - Scrollback belongs only to the main screen.
+ - Do not mix rendering logic into state logic.
+ 
+----
+-
+ ## Scope Control
+ 
+ Do NOT implement before MVP is complete:
+-
+-- Tabs
+-- Splits
+-- Ligatures
++- Tabs, splits, ligatures
+ - Kitty graphics protocol
+-- IME
+-- UI overlays
++- IME, UI overlays
+ - Experimental protocol extensions
+ 
+ Focus on minimal VT correctness first.
++
++## Implementation Order (Do Not Skip)
++
++1. Grid + cursor + printable bytes + `\n \r \b \t`
++2. Headless snapshot system + golden tests
++3. ESC detection + CSI parsing skeleton
++4. Minimal CSI: cursor movement, erase line/screen, SGR reset + 16 colors
++5. Scroll + scrollback
++6. Alternate screen (`?1049h / ?1049l`)
++7. Damage tracking (dirty rows first)
++
++Do not implement advanced features before the above is stable and tested.
+
+commit 4dcc281aa4fa606941dece92da095a01968d4be4
+Author: Author 1 [1263bf]
+Date:   2026-02-22 22:41:13 +0400
+
+    Init
+
+diff --git a/.cursor/rules/clean-code.mdc b/.cursor/rules/clean-code.mdc
+new file mode 100644
+index 0000000..62e53b5
+--- /dev/null
++++ b/.cursor/rules/clean-code.mdc
+@@ -0,0 +1,127 @@
++---
++description: Clean code and architecture rules for Attyx
++globs: "*"
++alwaysApply: true
++---
++
++# Attyx Cursor Rules
++
++## Project Philosophy
++
++- Attyx is a deterministic VT-compatible state machine.
++- Clarity > cleverness.
++- Correctness > feature count.
++- Minimalism > abstraction.
++- The core must be testable without rendering or PTY.
++
++---
++
++## Architecture
++
++### Strict Layer Separation
++
++```
++src/
++term/ # Pure terminal engine (no side effects)
++headless/ # Deterministic runner + tests
++app/ # PTY + OS integration
++render/ # GPU + font rendering
++```
++
++### Rules
++
++- `term/` must not depend on PTY, windowing, rendering, clipboard, or platform APIs.
++- `term/` must be fully deterministic and pure.
++- Parser emits `Action` values.
++- State applies `Action`.
++- Renderer consumes state.
++- Parser must never modify state directly.
++- Renderer must never influence parsing or state.
++
++---
++
++## Implementation Order (Do Not Skip)
++
++1. Grid + cursor + printable bytes + `\n \r \b \t`
++2. Headless snapshot system + golden tests
++3. ESC detection + CSI parsing skeleton
++4. Minimal CSI support:
++   - Cursor movement
++   - Erase line/screen
++   - SGR reset + 16 colors
++5. Scroll + scrollback
++6. Alternate screen (`?1049h / ?1049l`)
++7. Damage tracking (dirty rows first)
++
++Do not implement advanced features before the above is stable and tested.
++
++---
++
++## Code Style (Zig)
++
++- Use explicit types in public APIs.
++- Avoid metaprogramming unless it reduces complexity.
++- No global mutable state.
++- Keep modules small and focused.
++- Keep functions short and readable.
++- Avoid clever abstractions.
++- Favor data-oriented structs.
++- No hidden allocations.
++- Every allocation must have a clear ownership model.
++- Pass `std.mem.Allocator` explicitly.
++
++---
++
++## Error Handling
++
++- Use Zig errors, not sentinel values.
++- Do not swallow errors silently.
++- Parsing:
++  - Default mode: ignore malformed sequences gracefully.
++  - Strict mode: log malformed sequences.
++
++---
++
++## Performance
++
++- No per-character allocations.
++- Parser operates on slices and indexes.
++- Do not build temporary strings for CSI parsing.
++- State updates should be O(1) per action where possible.
++- No premature micro-optimizations.
++
++---
++
++## Testing (Mandatory)
++
++- Every feature must include:
++  - A golden snapshot test, or
++  - A state hash test, or
++  - A parser unit test.
++- All tests must run in headless mode.
++- No rendering required for core tests.
++
++---
++
++## Terminal Model Rules
++
++- Maintain explicit mode flags.
++- Alternate screen must be a separate buffer.
++- Scrollback belongs only to the main screen.
++- Do not mix rendering logic into state logic.
++
++---
++
++## Scope Control
++
++Do NOT implement before MVP is complete:
++
++- Tabs
++- Splits
++- Ligatures
++- Kitty graphics protocol
++- IME
++- UI overlays
++- Experimental protocol extensions
++
++Focus on minimal VT correctness first.

@@ -1,0 +1,346 @@
+commit 99b808192d0f84e97b5795cb5765b72d69f63d8a
+Author: Author 1 [38a699]
+Date:   2026-10-19 15:39:53 +0100
+
+    Prove the two durability claims the README marked as untested
+    
+    The README's first promise is "durable, governed structure", and its
+    proof-per-claim list admitted two claims had no test: that a comparability
+    decision is persisted (the whole of ADR-004's decision), and that state
+    survives a restart. Both proofs are now in the tier that fits them.
+    
+    - tests/unit/test_comparability_decision_persisted.py: comparing two runs
+      always leaves a ComparabilityDecisionRecord and a comparability_decided
+      event with the reason code, whether the answer is COMPARABLE,
+      TEST_SET_VERSION_MISMATCH or RUN_NOT_FOUND. The first two of those paths
+      had no test at all.
+    - tests/integration/test_persistence_across_restart.py: what one WorldSDK
+      writes to a file (entity versions, attributes, evidence, events, an
+      evaluation run and a decision) a fresh WorldSDK on the same file reads
+      back unchanged, and the transition rules still bind over it.
+    
+    Coverage measured 87.73% with the new tests, so the CI ratchet rises from 86
+    to 87 as CLAUDE.md asks. The note in TestingStrategy.md records why 87 and
+    not 88: pytest-cov compares the rounded figure, so a ratchet of N passes from
+    N-0.5%, and the honest setting is at or below the measured whole number.
+    
+    README and TestingStrategy now name the two tests where they said "no test
+    yet", and the test count moves from eight to ten (the docs check enforces it).
+    
+    Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0b5ef0b..82d6c04 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -9,7 +9,7 @@ pip install -e ".[dev]"        # install (Python >= 3.12; dev extra adds pytest,
+ pytest                          # run the whole suite (config in pyproject.toml: pythonpath=["src"], testpaths=["tests"])
+ pytest tests/unit/test_invariant_enforcement.py            # one file
+ pytest tests/unit/test_invariant_enforcement.py::test_name # one test
+-pytest --cov=src --cov-fail-under=86                       # what CI runs (Python 3.12 and 3.13)
++pytest --cov=src --cov-fail-under=87                       # what CI runs (Python 3.12 and 3.13)
+ python examples/document_extraction/run_example.py         # the end-to-end worked example
+ uvicorn worldsdk.api:create_app --factory --reload         # optional FastAPI app
+ ```
+
+commit a96a37cc3b8a1887a4a51dd35c2a72ed8aca7706
+Author: Claude
+Date:   2026-10-11 12:01:17 +0000
+
+    Haiku may feed Sonnet; approval stays with Opus
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_017JiwuHEc9y5R9u9zzNiM8v
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0bc9073..0b5ef0b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -53,7 +53,7 @@ Dermot's direction, 2026-10-11: the account-wide split recorded in `star-rangers
+ - **Haiku: reading and trivial fixes.** Read-only searches and summarising a failing CI log. There is no linter here yet, so Haiku makes no code edits.
+ - **Sonnet: code and tests.** Logic changes and new tests, including tests that raise the coverage ratchet. A test that merely passes is not necessarily one that checks the right thing, which is why this is not Haiku's.
+ - **Opus: the protected parts.** ADRs 001 to 004 and `tests/regression/`. No model below Opus edits these, even where a gate would catch the mistake.
+-- **Opus reviews and approves** a Haiku or Sonnet subagent's diff, and it merges when CI is green. Opus escalates where a change needs a judgement it should not make alone: to Fable where one is available, otherwise to Dermot directly as choices (Dermot, 2026-10-11).
++- **Opus reviews and approves** a Haiku or Sonnet subagent's diff, and it merges when CI is green. Opus escalates where a change needs a judgement it should not make alone: to Fable where one is available, otherwise to Dermot directly as choices (Dermot, 2026-10-11). Haiku may also work under a Sonnet subagent, its searches and summaries feeding Sonnet's job as input; approval still comes from Opus, never from Sonnet.
+ - **Chrome extension:** Opus for anything that signs in, submits or posts; Sonnet for read-only browsing; never Haiku. The extension acts in Dermot's own Chrome with his sign-ins, and a web page can carry text written to steer the model.
+ 
+ A subagent runs on its parent session's model unless the call names another, so name the model on every delegation.
+
+commit 1f7012930c40b1a59dce7a9d1ddefdca98c6b42d
+Author: Claude
+Date:   2026-10-11 11:59:06 +0000
+
+    Opus approves Sonnet and Haiku subagents and escalates as needed
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_017JiwuHEc9y5R9u9zzNiM8v
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1df3582..0bc9073 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -53,7 +53,7 @@ Dermot's direction, 2026-10-11: the account-wide split recorded in `star-rangers
+ - **Haiku: reading and trivial fixes.** Read-only searches and summarising a failing CI log. There is no linter here yet, so Haiku makes no code edits.
+ - **Sonnet: code and tests.** Logic changes and new tests, including tests that raise the coverage ratchet. A test that merely passes is not necessarily one that checks the right thing, which is why this is not Haiku's.
+ - **Opus: the protected parts.** ADRs 001 to 004 and `tests/regression/`. No model below Opus edits these, even where a gate would catch the mistake.
+-- **Opus reviews and approves** a Haiku or Sonnet subagent's diff, and it merges when CI is green.
++- **Opus reviews and approves** a Haiku or Sonnet subagent's diff, and it merges when CI is green. Opus escalates where a change needs a judgement it should not make alone: to Fable where one is available, otherwise to Dermot directly as choices (Dermot, 2026-10-11).
+ - **Chrome extension:** Opus for anything that signs in, submits or posts; Sonnet for read-only browsing; never Haiku. The extension acts in Dermot's own Chrome with his sign-ins, and a web page can carry text written to steer the model.
+ 
+ A subagent runs on its parent session's model unless the call names another, so name the model on every delegation.
+
+commit d0e43600824d2b421809c4765f26adb10b6fc604
+Author: Claude
+Date:   2026-10-11 11:51:28 +0000
+
+    Record which model does which work
+    
+    Haiku for reading and trivial fixes, Sonnet for code and tests, Opus
+    for the protected parts and review, and the Chrome extension rule.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_017JiwuHEc9y5R9u9zzNiM8v
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 09d6327..1df3582 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -46,6 +46,18 @@ Related: evidence is required, not decorative — claims can be evidence-require
+ 
+ `TestingStrategy.md` is the authority on mechanics and gaps. The layout **is** the strategy — tiers are organised by what they protect, not by module: `tests/unit/` (one governance rule in isolation), `tests/integration/` (the document-extraction flow composing), `tests/regression/` (pinned incidents — **a bug fix lands with its regression test in that directory, in the same change**).
+ 
++## Which model does which work
++
++Dermot's direction, 2026-10-11: the account-wide split recorded in `star-rangers`' `CLAUDE.md`, applied here. Opus is the default. Fable is kept for narrative prose and image prompts and has no work in this repository.
++
++- **Haiku: reading and trivial fixes.** Read-only searches and summarising a failing CI log. There is no linter here yet, so Haiku makes no code edits.
++- **Sonnet: code and tests.** Logic changes and new tests, including tests that raise the coverage ratchet. A test that merely passes is not necessarily one that checks the right thing, which is why this is not Haiku's.
++- **Opus: the protected parts.** ADRs 001 to 004 and `tests/regression/`. No model below Opus edits these, even where a gate would catch the mistake.
++- **Opus reviews and approves** a Haiku or Sonnet subagent's diff, and it merges when CI is green.
++- **Chrome extension:** Opus for anything that signs in, submits or posts; Sonnet for read-only browsing; never Haiku. The extension acts in Dermot's own Chrome with his sign-ins, and a web page can carry text written to steer the model.
++
++A subagent runs on its parent session's model unless the call names another, so name the model on every delegation.
++
+ ## Related repositories
+ 
+ The map of Dermot's public repositories and what crosses between them is
+
+commit 8879247fe498a975fae22e088e85e8973854e702
+Author: Author 1 [38a699]
+Date:   2026-10-06 17:12:31 +0100
+
+    Correct the ADR guard-test sentence and the test count
+    
+    The sibling note now says which repositories guard ADRs with named tests
+    (swarm three of four, shadow-architect one) and keeps this repository's own
+    line on ADRs 001-004. TestingStrategy.md now records the real suite: 8 tests,
+    verified passing on 2026-10-06.
+    
+    Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 693c25a..09d6327 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -72,11 +72,13 @@ shared is stated exactly.
+   `architecture-definition-model` all carry a `TestingStrategy.md` that keeps
+   testing mechanics apart from the repository's rules; six run CI coverage as a
+   ratchet at the measured baseline (`swarm`, `careful-memory`, `world-model`,
+-  `foundation-model`, `shadow-architect`, `visual-llm`); four keep
+-  architecture decision records with a guard test each (`swarm`,
+-  `careful-memory`, `shadow-architect`, the ADM), and `world-model` keeps
+-  ADRs 001–004 whose rules its unit and regression tests exercise, though
+-  no test is named as an ADR's guard. When a
++  `foundation-model`, `shadow-architect`, `visual-llm`); five keep
++  architecture decision records (`swarm`, `careful-memory`, `world-model`,
++  `shadow-architect`, the ADM); `swarm` guards three of its four with a named
++  test, `shadow-architect` guards one, and the others say in their own
++  `CLAUDE.md` how far tests reach their decisions; here the unit and
++  regression tests exercise ADRs 001–004, though no test is named as an
++  ADR's guard. When a
+   convention here needs changing, those are the reference for how it is done
+   in the account, and a change to the convention itself is worth landing in
+   all of them or in none.
+
+commit 22bb041ebdafb373ced7db195bb4cd4e2d890953
+Author: Author 1 [38a699]
+Date:   2026-10-06 16:54:33 +0100
+
+    Refuse re-creating an existing entity id; ignore the example's database
+    
+    create_entity now raises IdentityError when the stable_id already has a
+    version, so an existing identity changes only through transition_entity.
+    Before this, re-creating an id wrote a new version in any allowed state,
+    which let a caller perform a transition the rules refuse. The regression
+    test pins that incident.
+    
+    Also gitignores document_example.db (written by the worked example) and
+    corrects the CLAUDE.md sentence that said world-model keeps a guard test
+    per ADR: its tests exercise the ADRs' rules but none is named as a guard.
+    
+    Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d29a956..693c25a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -72,9 +72,11 @@ shared is stated exactly.
+   `architecture-definition-model` all carry a `TestingStrategy.md` that keeps
+   testing mechanics apart from the repository's rules; six run CI coverage as a
+   ratchet at the measured baseline (`swarm`, `careful-memory`, `world-model`,
+-  `foundation-model`, `shadow-architect`, `visual-llm`); five keep
++  `foundation-model`, `shadow-architect`, `visual-llm`); four keep
+   architecture decision records with a guard test each (`swarm`,
+-  `careful-memory`, `world-model`, `shadow-architect`, the ADM). When a
++  `careful-memory`, `shadow-architect`, the ADM), and `world-model` keeps
++  ADRs 001–004 whose rules its unit and regression tests exercise, though
++  no test is named as an ADR's guard. When a
+   convention here needs changing, those are the reference for how it is done
+   in the account, and a change to the convention itself is worth landing in
+   all of them or in none.
+
+commit 369ae94c1203a1a39e99a2889a2c85e2ab42dad9
+Author: Claude
+Date:   2026-10-01 18:29:02 +0000
+
+    Name virtual-anthropology as a neighbour in CLAUDE.md
+    
+    Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01VVAUBtKUxia2JnJSCX6hrX
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index df5b667..d29a956 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -62,6 +62,11 @@ shared is stated exactly.
+ - **`dermot-r-cochran/swarm`** (EPISTEME) keeps evidence-linked, revisable
+   beliefs as the primitive; this repository keeps evidence-linked claims
+   inside a typed world model. Neighbouring ideas, independent code.
++- **`dermot-r-cochran/virtual-anthropology`** (The Archipelago) keeps the
++  same discipline for a simulated civilisation: canonical state changed only
++  by recorded, hash-chained events, replayed and invariant-checked after
++  every command, with a research layer that publishes only what traces to
++  the log. Independent code; neither imports the other (added 2026-10-01).
+ - **Siblings by convention:** `careful-memory`, `world-model`, `foundation-model`,
+   `shadow-architect`, `visual-llm`, `swarm`, `Voting` and
+   `architecture-definition-model` all carry a `TestingStrategy.md` that keeps
+
+commit ff052eaad8325327568d892ee78d953e83bbd308
+Author: Claude
+Date:   2026-09-29 04:14:45 +0000
+
+    CLAUDE.md: name the sibling repositories and the boundary ADR-001 draws
+    
+    careful-memory is the memory system ADR-001 distinguishes this framework
+    from, swarm the neighbour in evidence-linked belief, and eight
+    repositories share the house testing conventions. The new section states
+    each exactly and points at the account map in
+    star-rangers/RELATED-REPOSITORIES.md.
+    
+    Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01R33RJ6GQm2VaTv51jF8fRL
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0e60601..df5b667 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -45,3 +45,31 @@ Related: evidence is required, not decorative — claims can be evidence-require
+ ## Testing
+ 
+ `TestingStrategy.md` is the authority on mechanics and gaps. The layout **is** the strategy — tiers are organised by what they protect, not by module: `tests/unit/` (one governance rule in isolation), `tests/integration/` (the document-extraction flow composing), `tests/regression/` (pinned incidents — **a bug fix lands with its regression test in that directory, in the same change**).
++
++## Related repositories
++
++The map of Dermot's public repositories and what crosses between them is
++`RELATED-REPOSITORIES.md` in `dermot-r-cochran/star-rangers`; this section
++names only this repository's own neighbours (added 2026-09-29 at his
++direction). Nothing below shares code or data with this repository; what is
++shared is stated exactly.
++
++- **`dermot-r-cochran/careful-memory`** is the account's long-term memory
++  system for agents, which is exactly what ADR-001 says this repository is
++  not: retrieval tells you what was said, this is governed state with causal
++  history. The two draw one boundary from opposite sides and share nothing
++  else.
++- **`dermot-r-cochran/swarm`** (EPISTEME) keeps evidence-linked, revisable
++  beliefs as the primitive; this repository keeps evidence-linked claims
++  inside a typed world model. Neighbouring ideas, independent code.
++- **Siblings by convention:** `careful-memory`, `world-model`, `foundation-model`,
++  `shadow-architect`, `visual-llm`, `swarm`, `Voting` and
++  `architecture-definition-model` all carry a `TestingStrategy.md` that keeps
++  testing mechanics apart from the repository's rules; six run CI coverage as a
++  ratchet at the measured baseline (`swarm`, `careful-memory`, `world-model`,
++  `foundation-model`, `shadow-architect`, `visual-llm`); five keep
++  architecture decision records with a guard test each (`swarm`,
++  `careful-memory`, `world-model`, `shadow-architect`, the ADM). When a
++  convention here needs changing, those are the reference for how it is done
++  in the account, and a change to the convention itself is worth landing in
++  all of them or in none.
+
+commit 1091a9c3e44c008ae3823b866bb44e1740be72e7
+Author: Claude
+Date:   2026-08-25 06:47:18 +0000
+
+    Add CLAUDE.md with commands and architecture guidance
+    
+    Document the install/test/coverage commands derived from pyproject.toml
+    and CI, the ASM/ADM package split across worldspec, worldruntime,
+    worldeval and worldsdk, the four ADRs that shape the design, and the
+    three-tier test layout, deferring mechanics to TestingStrategy.md.
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_011s6FEFV4FJoSEvMj6HJkGS
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..0e60601
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,47 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Commands
++
++```bash
++pip install -e ".[dev]"        # install (Python >= 3.12; dev extra adds pytest, pytest-cov, httpx)
++pytest                          # run the whole suite (config in pyproject.toml: pythonpath=["src"], testpaths=["tests"])
++pytest tests/unit/test_invariant_enforcement.py            # one file
++pytest tests/unit/test_invariant_enforcement.py::test_name # one test
++pytest --cov=src --cov-fail-under=86                       # what CI runs (Python 3.12 and 3.13)
++python examples/document_extraction/run_example.py         # the end-to-end worked example
++uvicorn worldsdk.api:create_app --factory --reload         # optional FastAPI app
++```
++
++There is no lint or typecheck configuration yet (`TestingStrategy.md` lists `ruff` as a known gap). The CI coverage number is a ratchet at the measured baseline: raise it with the tests that earn it, never lower it.
++
++## What this is
++
++A small, deliberately opinionated framework for business AI systems that need **durable, governed structure** instead of stateless prompt inference: explicit **world models** (*what is the case* — typed entities, stable identities, versioned state, transitions, evidence-linked claims, invariants) and **world views** (*how should we read it* — a typed `WorldViewProfile` carrying trust hierarchy, ambiguity, comparability, escalation and accountability policy). This is **not memory** — retrieval tells you what was said; this is governed state with causal history and correction loops (ADR-001).
++
++## Architecture
++
++Four packages under `src/`, split on the ASM/ADM axis (`docs/concepts/asm-adm.md`):
++
++- **`worldspec`** — the ASM: the semantic/normative *specification*. Pydantic contracts for ontology, identity rules, state/transition rules, evidence policy, invariants, and `WorldViewProfile`. Pure declaration — reasoned about without the runtime.
++- **`worldruntime`** — the ADM: the specification's operational *realisation*. `WorldRuntime` takes a `WorldSpec` + `WorldViewProfile` and enforces them over SQLite/SQLModel persistence: versioned entity state, transition and identity enforcement, evidence attachment, event log, invariant-violation records.
++- **`worldeval`** — evaluation on top of the runtime. `EvaluationService` persists evaluation runs (run ID, test-set version, worldview profile, alignment strategy) and implements explicit comparability: `compare_runs` always yields a persisted, typed decision with a reason code (e.g. `TEST_SET_VERSION_MISMATCH`), never a silent comparison.
++- **`worldsdk`** — developer-facing composition: `WorldSDK` bootstraps spec + runtime + evaluation with defaults, plus the optional FastAPI app (`worldsdk.api`).
++
++`examples/document_extraction/` exercises identity, transitions, evidence, invariants and a comparability decision in one flow — the fastest way into the codebase.
++
++## The decisions that shape the code
++
++`docs/decisions/` holds ADRs 001–004; they explain most non-obvious design choices, so read them before changing what they settled:
++
++- **ADR-001** — a world model is more than retrieval memory: typed artifacts, deterministic transitions, auditable evidence.
++- **ADR-002** — identity is first-class: every governed entity type declares identity rules and stable IDs; the runtime enforces prefixes and versions state per ID.
++- **ADR-003** — worldview policy is typed and operational (`WorldViewProfile`), enforced at runtime/evaluation, never docs-only prose.
++- **ADR-004** — comparability decisions are explicit and persisted with reason codes; the failure mode they prevent is a silent, misleading cross-run comparison.
++
++Related: evidence is required, not decorative — claims can be evidence-required and invariants check for required evidence classes (`docs/concepts/invariants-evidence.md`).
++
++## Testing
++
++`TestingStrategy.md` is the authority on mechanics and gaps. The layout **is** the strategy — tiers are organised by what they protect, not by module: `tests/unit/` (one governance rule in isolation), `tests/integration/` (the document-extraction flow composing), `tests/regression/` (pinned incidents — **a bug fix lands with its regression test in that directory, in the same change**).

@@ -1,0 +1,292 @@
+commit 1b480eccbfea51729a23a7577cd71dd65734a4c8
+Author: Author 1 [2879c4]
+Date:   2026-10-20 20:12:14 -0400
+
+    Embedded pdbs and ContinuousIntegrationBuild in Directory.Build.props
+    
+    DebugType embedded and EmbedUntrackedSources for every project, and ContinuousIntegrationBuild for Release builds, so
+    stack traces (Exceptionless) have file and line numbers, no .pdb file ships, and the pdbs' source paths are /_/...
+    rather than this machine's folders also when the package is built locally (DotNet.ReproducibleBuilds only sets
+    ContinuousIntegrationBuild on CI). The nupkg's dll carries the pdb, so there is no .snupkg. No project file set
+    DebugType or IncludeSymbols, so nothing else changed. CLAUDE.md says so.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 033f6b5..8eb3bee 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -22,6 +22,8 @@ Tests use NUnit 5 + FluentAssertions 7 (pinned to `[7.2.2,8.0.0)`, since 8.x nee
+ 
+ Versioning: bare CalVer tags like `2026.10.6` drive the package version (MinVer); there is no `<Version>` in `Lnk/Lnk.csproj`. To release: push to `master`, then `git tag <ver> && git push origin <ver> && gh release create <ver> --verify-tag --generate-notes`. CI (`.github/workflows/publish.yml`, identical to GuidMapping's) packs, validates, tests, and pushes to NuGet on GitHub release using trusted publishing (`NuGet/login` with the `NUGET_USER` repo variable).
+ 
++`Directory.Build.props`: pdbs are embedded in the assemblies (`DebugType` embedded, `EmbedUntrackedSources`) and Release builds set `ContinuousIntegrationBuild` (source paths `/_/...`, not this machine's), so stack traces (Exceptionless) have file and line numbers and no .pdb file ships; the nupkg's dll carries the pdb, so there is no .snupkg. Don't add `DebugType`, `IncludeSymbols` or `SymbolPackageFormat` to project files.
++
+ ## Architecture
+ 
+ Entry points: `Lnk.LoadFile(path, codepage)` (validates size/header signature, reads bytes) and the `LnkFile(byte[] ...)` constructors (used directly for carved data / jump list entries; `SourceFile` and `Source*` timestamps are null then).
+
+commit cdc4f38a51671ebe988544d4fd23f55f5b0ed360
+Author: Author 1 [2879c4]
+Date:   2026-10-17 16:52:10 -0400
+
+    2026.10.6: shell items from ExtensionBlocks (breaking: TargetIDs types)
+    
+    Lnk's own shell item classes are gone: their fixes were brought into
+    ExtensionBlocks (2026.10.3-5), which SBECmd, ShellBags Explorer and the RECmd
+    plugins use too, and Lnk now creates each item with its ShellItemFactory, in
+    the file's code page. LnkFile.TargetIDs and VistaAndAboveIDListDataBlock.
+    TargetIDs are List<ExtensionBlocks.IShellBag>; ShellBagDamaged stays (it
+    derives from ExtensionBlocks.ShellBag). Item types differ where the shared
+    factory has its own class (0x35, 0x36, 0x39, 0x3A, 0xB1, 0x41-0x47, CFSF and
+    MTP items).
+    
+    Checked: Value and FriendlyName the same as with Lnk's classes for all 9,410
+    shell items of the corpus' LNK files; for the 90,098 of the jump lists' LNKs,
+    81 differ, all read better (MTP devices, storage and folders, CD burning
+    items: Lnk took them for control panel items with garbage values). LECmd's
+    CSV over 2,494 LNK files and JLECmd's over the jump lists are the same.
+    
+    Also: Lnk.slnx instead of Lnk.sln, the version from the tag only (no
+    <Version>), NUnit3TestAdapter 6.3.1.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f39e6f0..033f6b5 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,4 +1,4 @@
+-﻿# CLAUDE.md
++# CLAUDE.md
+ 
+ This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+ 
+@@ -11,16 +11,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ The SDK is pinned in `global.json` (.NET 10). The library targets `netstandard2.0`; tests target `net10.0`. Both use `LangVersion 10` — avoid newer C# syntax.
+ 
+ ```bash
+-dotnet build                                   # build solution (Lnk.sln)
++dotnet build                                   # build solution (Lnk.slnx)
+ dotnet test                                    # run all tests (CI runs: dotnet test --configuration Release)
+ dotnet test --filter "FullyQualifiedName~SpecComplianceTests"          # one fixture
+ dotnet test --filter "Name=ShimDataBlockIsParsedAsShimDataBlock"       # one test
+ dotnet pack --configuration Release            # build NuGet package
+ ```
+ 
+-Tests use NUnit 4 + FluentAssertions 7 (pinned to `[7.0.0,8.0.0)`).
++Tests use NUnit 5 + FluentAssertions 7 (pinned to `[7.2.2,8.0.0)`, since 8.x needs a commercial license; Dependabot ignores it).
+ 
+-Versioning: tags like `2026.5.3` drive the package version (MinVer); `<Version>` in `Lnk/Lnk.csproj` is also bumped manually per release. CI (`.github/workflows/publish.yml`, identical to GuidMapping's) packs, validates, tests, and pushes to NuGet on GitHub release using trusted publishing (`NuGet/login` with the `NUGET_USER` repo variable).
++Versioning: bare CalVer tags like `2026.10.6` drive the package version (MinVer); there is no `<Version>` in `Lnk/Lnk.csproj`. To release: push to `master`, then `git tag <ver> && git push origin <ver> && gh release create <ver> --verify-tag --generate-notes`. CI (`.github/workflows/publish.yml`, identical to GuidMapping's) packs, validates, tests, and pushes to NuGet on GitHub release using trusted publishing (`NuGet/login` with the `NUGET_USER` repo variable).
+ 
+ ## Architecture
+ 
+@@ -28,14 +28,13 @@ Entry points: `Lnk.LoadFile(path, codepage)` (validates size/header signature, r
+ 
+ `LnkFile` constructor parses the MS-SHLLINK sections sequentially, each gated by a `Header.DataFlag`:
+ 1. `Header` (76 bytes)
+-2. LinkTargetIDList → `ShellItems/ShellItemFactory.ParseIdList` → list of `ShellBag` subclasses
++2. LinkTargetIDList → `ShellItems/IdList.Parse` → `List<ExtensionBlocks.IShellBag>`
+ 3. LinkInfo → `VolumeInfo` / `NetworkShareInfo`
+ 4. StringData (Name, RelativePath, WorkingDirectory, Arguments, IconLocation)
+ 5. ExtraData blocks → `LnkFile.ParseExtraBlock` switches on signature → `ExtraData/*` classes (all derive from `ExtraDataBase`)
+ 
+ ### Shell items
+-`ShellItemFactory.Create` dispatches on the item type byte (offset 2) to `ShellBag0x??` classes (several type bytes map to one class; zip-contents items are detected heuristically before the switch). Shell item extension blocks (`BEEF0004` etc.) are parsed by the external `ExtensionBlocks` NuGet package, not this repo; GUID → name mapping comes from the `GuidMapping` package. `VistaAndAboveIDListDataBlock` reuses the same factory. Since ExtensionBlocks 2026.10.1, that package also has the shell item classes (moved from ShellBags); Lnk still uses its own `ShellItems/`, whose fixes (bounds-checked reads, `ShellBagDamaged`) the shared ones don't all have yet. The blocks' and property sheets' `ToString()` (shown by LECmd and JLECmd) come from ExtensionBlocks: 2026.10.1 fills in `Beef0004.LongName` when a localized name follows it (so shell items show `Users`, not `@shell32.dll,-21813`), parses Beef000b (drive letter kept), and shows the shell items in VT_VECTOR/VT_STREAM/VT_BLOB property values.
+-
++Since 2026.10.6 the shell item classes are ExtensionBlocks' (shared with SBECmd, ShellBags Explorer and the RECmd plugins; Lnk's own copies were removed, after their fixes were brought there). `IdList.Parse` splits an ID list (MS-SHLLINK 2.2.1) and creates each item with `ExtensionBlocks.ShellItemFactory.Create(bytes, -1, -1, "", codepage)`; an item it doesn't know (`ShellBagUnknown`) or that throws becomes `ShellBagDamaged` (still in `Lnk.ShellItems`, now derived from `ExtensionBlocks.ShellBag`) with a readable reason in `ParseErrors`. `LnkFile.TargetIDs` and `VistaAndAboveIDListDataBlock.TargetIDs` are `List<ExtensionBlocks.IShellBag>`: a breaking change for code that used Lnk's classes (LECmd, JLECmd and JumpListExplorer switch on the shared types; ezTriage too). Before the move, the shared classes were checked to give the same `Value` and `FriendlyName` as Lnk's for every item of the corpus' LNK files (9,410) and, but for MTP and CD burning items that Lnk read as garbage, of the jump lists' LNKs (90,098); LECmd's and JLECmd's CSVs over them were the same. Item types now differ from Lnk's old ones where the shared factory has its own class (0x35, 0x36, 0x39, 0x3A, 0xB1, 0x41-0x47, CFSF items, MTP items), so consumers switch on those types, not on the old ones. Extension blocks (`BEEF0004` etc.) and GUID names come from ExtensionBlocks and GuidMapping.
+ ### Error-handling model (important)
+ - Fatal structural problems throw `LnkParseException` (carries `Offset` and `Field`). The `LnkFile` constructor wraps any exception into one.
+ - Non-fatal problems do **not** throw: an unparseable shell item becomes `ShellBagDamaged`, an unparseable/unknown extra block becomes `DamagedDataBlock`, and a human-readable message is appended to `LnkFile.ParseErrors`. The rest of the file keeps parsing.
+
+commit 0bc15108d924ab3bd69ca2390bbef54ff89eaede
+Author: Author 1 [2879c4]
+Date:   2026-10-17 13:44:59 -0400
+
+    2026.10.5: ExtensionBlocks 2026.10.1
+    
+    Shell items whose Beef0004 block has a localized name show the long name as
+    their value (Users, Program Files, Downloads; it was @shell32.dll,-21813 or
+    garbled text), Beef000b blocks are parsed, the shell items in VT_VECTOR,
+    VT_STREAM and VT_BLOB property values are shown, and FAT hints read
+    FAT/CDFS. Checked against 2026.10.4 over 1,670 LNK and jump list files:
+    these are the only differences, and parsing is as fast.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ae96b06..f39e6f0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -34,7 +34,7 @@ Entry points: `Lnk.LoadFile(path, codepage)` (validates size/header signature, r
+ 5. ExtraData blocks → `LnkFile.ParseExtraBlock` switches on signature → `ExtraData/*` classes (all derive from `ExtraDataBase`)
+ 
+ ### Shell items
+-`ShellItemFactory.Create` dispatches on the item type byte (offset 2) to `ShellBag0x??` classes (several type bytes map to one class; zip-contents items are detected heuristically before the switch). Shell item extension blocks (`BEEF0004` etc.) are parsed by the external `ExtensionBlocks` NuGet package, not this repo; GUID → name mapping comes from the `GuidMapping` package. `VistaAndAboveIDListDataBlock` reuses the same factory.
++`ShellItemFactory.Create` dispatches on the item type byte (offset 2) to `ShellBag0x??` classes (several type bytes map to one class; zip-contents items are detected heuristically before the switch). Shell item extension blocks (`BEEF0004` etc.) are parsed by the external `ExtensionBlocks` NuGet package, not this repo; GUID → name mapping comes from the `GuidMapping` package. `VistaAndAboveIDListDataBlock` reuses the same factory. Since ExtensionBlocks 2026.10.1, that package also has the shell item classes (moved from ShellBags); Lnk still uses its own `ShellItems/`, whose fixes (bounds-checked reads, `ShellBagDamaged`) the shared ones don't all have yet. The blocks' and property sheets' `ToString()` (shown by LECmd and JLECmd) come from ExtensionBlocks: 2026.10.1 fills in `Beef0004.LongName` when a localized name follows it (so shell items show `Users`, not `@shell32.dll,-21813`), parses Beef000b (drive letter kept), and shows the shell items in VT_VECTOR/VT_STREAM/VT_BLOB property values.
+ 
+ ### Error-handling model (important)
+ - Fatal structural problems throw `LnkParseException` (carries `Offset` and `Field`). The `LnkFile` constructor wraps any exception into one.
+
+commit 4236e5d972ae3eba819e377b0eb1af8bead19159
+Author: Author 1 [2879c4]
+Date:   2026-10-17 10:37:18 -0400
+
+    2026.10.4: report LNK files damaged by a text mode copy (Issues #43)
+    
+    A file copied in text mode has a CR (0x0D) put before every LF (0x0A)
+    byte, which moves everything after the first one and shows up as bad
+    LinkInfo or string sizes or unknown shell items. When a file throws or has
+    ParseErrors, has CR LF pairs and no lone LF, and parses without errors once
+    those CRs are removed, the exception message or ParseErrors says the file
+    was converted to text mode, so the damage isn't taken for a parser bug.
+    The data is still parsed as it is.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1a3932f..ae96b06 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -42,6 +42,7 @@ Entry points: `Lnk.LoadFile(path, codepage)` (validates size/header signature, r
+ - Trailing data after the ExtraData terminal block is recorded (`TrailingDataSize`, `ExtraDataTerminated`) and reported in `ParseErrors` — attackers use it to smuggle payloads.
+ - StringData is never truncated (long padded `Arguments` is a known evasion technique); counts are unsigned 16-bit character counts.
+ - Use the bounds-checked readers in `Helpers` (`ReadUInt16/32`, `ReadGuid`, `Slice`, `EnsureRange`, `ReadAnsiZ/ReadUnicodeZ`, optional `limit` to keep reads inside a sub-structure) instead of raw `BitConverter` on untrusted offsets, so failures produce `LnkParseException` with a field name and oversized length fields can't trigger huge allocations.
++- Text mode copies (a CR put before every LF byte, Issues #43): when the file throws or has `ParseErrors`, has CR LF pairs and no lone LF, and parses without errors once those CRs are removed, a note saying the file was converted to text mode is added to the exception message or `ParseErrors`. The data is still parsed as it is, never repaired.
+ - Header timestamps that are out of range become `DateTimeOffset.MinValue` and are reported, without affecting the other timestamps.
+ 
+ ## Tests
+
+commit 3199e0be79f80c199888a37e3671e0c90f9c4278
+Author: Author 1 [2879c4]
+Date:   2026-10-16 08:05:34 -0400
+
+    Corpus tests: look in ../Corpus first
+    
+    Local corpora now live in a Corpus folder next to the repositories. The old
+    location next to the repository and the environment variable still work.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f4a9f12..1a3932f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -49,4 +49,4 @@ Entry points: `Lnk.LoadFile(path, codepage)` (validates size/header signature, r
+ - `Lnk.Test/TestMain.cs`: corpus tests over `Lnk.Test/TestFiles/<OS version>/*.test` (real LNK files, renamed `.test`), plus targeted assertions on specific samples. `TestFiles` is located by walking up from the test output dir, so tests work on Linux and Windows.
+ - `Lnk.Test/SpecComplianceTests.cs`: builds LNK bytes in memory with the `LnkBytes` helper to exercise individual spec rules and malformed-input handling. Prefer adding new spec/robustness tests here.
+ - `ITA_LNKs/` at the repo root is an optional extra corpus; tests using it are skipped when it is absent.
+-- `JumpListCorpusLnksParseWithoutErrors` runs every `.lnk`/`_lnk` in the local `Jump lists and lnks` collection (next to the repo, or `JUMPLIST_CORPUS`; about 1,500 files, some private, never copy them into the repo) and expects no `ParseErrors`; skipped when absent. Those files were cross-checked field by field against LnkParse3.
++- `JumpListCorpusLnksParseWithoutErrors` runs every `.lnk`/`_lnk` in the local `Jump lists and lnks` collection (in `Corpus/` next to the repo, or directly next to it, or `JUMPLIST_CORPUS`; about 1,500 files, some private, never copy them into the repo) and expects no `ParseErrors`; skipped when absent. Those files were cross-checked field by field against LnkParse3.
+
+commit ba0fbdc6360a4ecefe0c22d930a5135913506fab
+Author: Author 1 [2879c4]
+Date:   2026-10-15 17:08:33 -0400
+
+    2026.10.3: parse 20 byte 0x2E shell items; corpus test; trusted publishing via vars
+    
+    - A 0x2E item of 20 bytes (size, type, a byte and a GUID, with no extension
+      blocks) is a root folder GUID item. It was read as a control panel
+      category and reported as truncated or corrupt, e.g. "This PC > Web
+      Folders" and "This PC > All Control Panel Items" (target 2._lnk and
+      TestFiles/Bad/ImDisk Virtual Disk Driver.test, whose test asserted the
+      false error)
+    - JumpListCorpusLnksParseWithoutErrors runs the local "Jump lists and lnks"
+      collection (~1,500 LNKs, cross-checked field by field against
+      LnkParse3); skipped when absent
+    - publish.yml identical to GuidMapping's: NuGet/login uses the NUGET_USER
+      repo variable instead of a secret
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index bab32d6..f4a9f12 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,4 +1,4 @@
+-# CLAUDE.md
++﻿# CLAUDE.md
+ 
+ This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+ 
+@@ -20,7 +20,7 @@ dotnet pack --configuration Release            # build NuGet package
+ 
+ Tests use NUnit 4 + FluentAssertions 7 (pinned to `[7.0.0,8.0.0)`).
+ 
+-Versioning: tags like `2026.5.3` drive the package version (MinVer); `<Version>` in `Lnk/Lnk.csproj` is also bumped manually per release. CI (`.github/workflows/publish.yml`) packs, validates, tests, and pushes to NuGet on GitHub release.
++Versioning: tags like `2026.5.3` drive the package version (MinVer); `<Version>` in `Lnk/Lnk.csproj` is also bumped manually per release. CI (`.github/workflows/publish.yml`, identical to GuidMapping's) packs, validates, tests, and pushes to NuGet on GitHub release using trusted publishing (`NuGet/login` with the `NUGET_USER` repo variable).
+ 
+ ## Architecture
+ 
+@@ -49,3 +49,4 @@ Entry points: `Lnk.LoadFile(path, codepage)` (validates size/header signature, r
+ - `Lnk.Test/TestMain.cs`: corpus tests over `Lnk.Test/TestFiles/<OS version>/*.test` (real LNK files, renamed `.test`), plus targeted assertions on specific samples. `TestFiles` is located by walking up from the test output dir, so tests work on Linux and Windows.
+ - `Lnk.Test/SpecComplianceTests.cs`: builds LNK bytes in memory with the `LnkBytes` helper to exercise individual spec rules and malformed-input handling. Prefer adding new spec/robustness tests here.
+ - `ITA_LNKs/` at the repo root is an optional extra corpus; tests using it are skipped when it is absent.
++- `JumpListCorpusLnksParseWithoutErrors` runs every `.lnk`/`_lnk` in the local `Jump lists and lnks` collection (next to the repo, or `JUMPLIST_CORPUS`; about 1,500 files, some private, never copy them into the repo) and expects no `ParseErrors`; skipped when absent. Those files were cross-checked field by field against LnkParse3.
+
+commit d97718914708dcb82762335edf1fa30e85b7ec59
+Author: Author 1 [2879c4]
+Date:   2026-10-14 18:44:05 -0400
+
+    Add CLAUDE.md with build, test, and architecture notes
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..bab32d6
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,51 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## What this is
++
++`Lnk` is a C# library (published to NuGet) that parses Windows shortcut (`.lnk`) files per MS-SHLLINK. It must tolerate malformed/hostile input and surface everything present in the file rather than silently normalizing it.
++
++## Commands
++
++The SDK is pinned in `global.json` (.NET 10). The library targets `netstandard2.0`; tests target `net10.0`. Both use `LangVersion 10` — avoid newer C# syntax.
++
++```bash
++dotnet build                                   # build solution (Lnk.sln)
++dotnet test                                    # run all tests (CI runs: dotnet test --configuration Release)
++dotnet test --filter "FullyQualifiedName~SpecComplianceTests"          # one fixture
++dotnet test --filter "Name=ShimDataBlockIsParsedAsShimDataBlock"       # one test
++dotnet pack --configuration Release            # build NuGet package
++```
++
++Tests use NUnit 4 + FluentAssertions 7 (pinned to `[7.0.0,8.0.0)`).
++
++Versioning: tags like `2026.5.3` drive the package version (MinVer); `<Version>` in `Lnk/Lnk.csproj` is also bumped manually per release. CI (`.github/workflows/publish.yml`) packs, validates, tests, and pushes to NuGet on GitHub release.
++
++## Architecture
++
++Entry points: `Lnk.LoadFile(path, codepage)` (validates size/header signature, reads bytes) and the `LnkFile(byte[] ...)` constructors (used directly for carved data / jump list entries; `SourceFile` and `Source*` timestamps are null then).
++
++`LnkFile` constructor parses the MS-SHLLINK sections sequentially, each gated by a `Header.DataFlag`:
++1. `Header` (76 bytes)
++2. LinkTargetIDList → `ShellItems/ShellItemFactory.ParseIdList` → list of `ShellBag` subclasses
++3. LinkInfo → `VolumeInfo` / `NetworkShareInfo`
++4. StringData (Name, RelativePath, WorkingDirectory, Arguments, IconLocation)
++5. ExtraData blocks → `LnkFile.ParseExtraBlock` switches on signature → `ExtraData/*` classes (all derive from `ExtraDataBase`)
++
++### Shell items
++`ShellItemFactory.Create` dispatches on the item type byte (offset 2) to `ShellBag0x??` classes (several type bytes map to one class; zip-contents items are detected heuristically before the switch). Shell item extension blocks (`BEEF0004` etc.) are parsed by the external `ExtensionBlocks` NuGet package, not this repo; GUID → name mapping comes from the `GuidMapping` package. `VistaAndAboveIDListDataBlock` reuses the same factory.
++
++### Error-handling model (important)
++- Fatal structural problems throw `LnkParseException` (carries `Offset` and `Field`). The `LnkFile` constructor wraps any exception into one.
++- Non-fatal problems do **not** throw: an unparseable shell item becomes `ShellBagDamaged`, an unparseable/unknown extra block becomes `DamagedDataBlock`, and a human-readable message is appended to `LnkFile.ParseErrors`. The rest of the file keeps parsing.
++- Trailing data after the ExtraData terminal block is recorded (`TrailingDataSize`, `ExtraDataTerminated`) and reported in `ParseErrors` — attackers use it to smuggle payloads.
++- StringData is never truncated (long padded `Arguments` is a known evasion technique); counts are unsigned 16-bit character counts.
++- Use the bounds-checked readers in `Helpers` (`ReadUInt16/32`, `ReadGuid`, `Slice`, `EnsureRange`, `ReadAnsiZ/ReadUnicodeZ`, optional `limit` to keep reads inside a sub-structure) instead of raw `BitConverter` on untrusted offsets, so failures produce `LnkParseException` with a field name and oversized length fields can't trigger huge allocations.
++- Header timestamps that are out of range become `DateTimeOffset.MinValue` and are reported, without affecting the other timestamps.
++
++## Tests
++
++- `Lnk.Test/TestMain.cs`: corpus tests over `Lnk.Test/TestFiles/<OS version>/*.test` (real LNK files, renamed `.test`), plus targeted assertions on specific samples. `TestFiles` is located by walking up from the test output dir, so tests work on Linux and Windows.
++- `Lnk.Test/SpecComplianceTests.cs`: builds LNK bytes in memory with the `LnkBytes` helper to exercise individual spec rules and malformed-input handling. Prefer adding new spec/robustness tests here.
++- `ITA_LNKs/` at the repo root is an optional extra corpus; tests using it are skipped when it is absent.

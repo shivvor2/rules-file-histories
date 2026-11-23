@@ -1,0 +1,271 @@
+commit 98d649b4d820127ed1be8023e2dd0d102d1653de
+Author: Author 1 [fba4de]
+Date:   2026-08-07 14:24:45 +0200
+
+    v1.12.0 fix: ship all 421 skills in the bundle plugin, not 192 (#118)
+    
+    * v1.12.0 fix: ship all 421 skills in the bundle plugin, not 192
+    
+    `claude plugin install tonone@tonone-ai` installed all 100 agents but shipped
+    skills for only 27 of them. The bundle plugin (source "./") discovers skills
+    from root skills/ and only from there, and that mirror held 192 of the 421
+    skills in team/*/skills/ — Legal, Design, Data Science, Security Operations,
+    Developer Experience, Infrastructure Specialist, AI Operations, and all of
+    Operations had none. The per-agent plugins read team/<agent>/skills/ directly,
+    which is why installing one-by-one was the only thing that worked.
+    
+    Root mirror is now 449 dirs (421 mirrored + 28 root-only hub skills), covering
+    100/100 agents across all 10 teams.
+    
+    Packaging
+    - add scripts/sync-skills.py (with --check) — mirrors SKILL.md only, so it
+      never touches the generated per-skill .claude-plugin/plugin.json, and hard
+      errors on duplicate skill names or lowercase skill.md
+    - add test_root_skills_mirror_is_complete so the gap cannot regress
+    - fix test_root_skills_match_team_skills: it derived the owning agent by
+      splitting the skill name on "-", silently skipping every skill not named
+      <agent>-<verb>
+    
+    Skill contract gaps this exposed
+    The compliance suite reads root skills/, so the 257 unmirrored skills had never
+    been checked. Both gaps fixed at the team/ source, then re-synced:
+    - 233 skills missing the atlas-report overflow clause
+    - 209 descriptions across 69 agents with fewer than 2 quoted trigger phrases,
+      which degrades Claude Code's skill routing — written per skill, not templated
+    
+    Also
+    - fix gen-skill-index.py deriving the agent two path levels up instead of
+      three, landing on the literal "skills" dir: all 421 rows in
+      docs/skill-index.json read agent="skills", team="unknown". Pre-existing;
+      docs/repomap.md points the platform sync at those exact fields
+    - document the sync in docs/skill-guide.md and the CLAUDE.md health stack;
+      close out the drift entry in docs/repomap.md
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    
+    * fix: prettier-stabilize skill markdown so the mirror stays byte-identical
+    
+    CI (Linux) caught folk-culture and keel-comply drifting between team/ and root
+    skills/ while both compared equal locally. Cause was not case sensitivity: the
+    trunk-fmt-pre-commit action formats only *staged* files, so the newly added
+    root copies got their markdown tables reformatted at commit time while the
+    unchanged team/ sources kept the ragged original. The mirror test then saw a
+    real byte difference.
+    
+    Ran trunk fmt across all 421 team/*/skills/*/SKILL.md so the canonical sources
+    are already prettier-stable (3 files reformatted: folk-culture, keel-comply,
+    touch-app), then re-synced. Both trees are now formatter-clean, so the
+    pre-commit hook is a no-op on them and cannot reintroduce this drift.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/team/guard/skills/guard-audit/SKILL.md b/skills/guard-audit/SKILL.md
+similarity index 76%
+copy from team/guard/skills/guard-audit/SKILL.md
+copy to skills/guard-audit/SKILL.md
+index 46794cdc..a8898c77 100644
+--- a/team/guard/skills/guard-audit/SKILL.md
++++ b/skills/guard-audit/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: guard-audit
+-description: Audit guardrail coverage — bypass vectors, false positive rates, policy gap analysis, red-team scenarios.
++description: Audit guardrail coverage — bypass vectors, false positive rates, policy gap analysis, red-team scenarios. Use when asked to "audit our AI guardrails", "can our filters be bypassed", or "check guardrail false positives".
+ allowed-tools: Read, Bash, Glob, Grep, Write, WebFetch, WebSearch, AskUserQuestion
+ version: 1.0.0
+ author: tonone-ai <[email]>
+@@ -37,3 +37,7 @@ Check how often legitimate requests get blocked, using real traffic samples wher
+ ## Output Format
+ 
+ A guardrail coverage table, a list of confirmed bypasses with reproduction steps, and false-positive rate findings.
++
++## Delivery
++
++If output exceeds the 40-line CLI budget, invoke `/atlas-report` with the full findings. The HTML report is the output. CLI is the receipt — box header, one-line verdict, top 3 findings, and the report path. Never dump analysis to CLI.
+
+commit ca444eba21eda73aed68c1f901611760defba6d5
+Author: Author 1 [fba4de]
+Date:   2026-07-26 23:46:03 +0200
+
+    v1.10.2 feat: marketplace metadata backfill across all skills (#114)
+    
+    * chore: ignore .context/ and fix stale README version badge
+    
+    README badge was pinned at 1.2.0, nine releases behind actual (1.10.1).
+    
+    * feat: add gen-skill-metadata.py — marketplace tags/compatibility generator
+    
+    Backfills the compatibility and tags SKILL.md frontmatter fields requested
+    in #107. Idempotent (safe re-run for future skills), atomic writes
+    (temp file + os.replace, so a crash mid-run can't truncate a file), UTF-8
+    + LF pinned regardless of host locale/platform, excludes vendored/.venv
+    noise dirs from the walk, and hard-fails on an unmapped agent slug instead
+    of silently degrading tags.
+    
+    * feat: backfill tags/compatibility across all skill frontmatter
+    
+    613 SKILL.md files (team/ source + skills/ root mirror) now carry
+    compatibility + tags per the marketplace grading rubric in #107. Tags
+    are per-agent-domain + skill-name-suffix, generated by
+    scripts/gen-skill-metadata.py.
+    
+    tonone-onboard (the one cross-agent skill with no owning agent) gets a
+    proper 3-tag fallback instead of the generic single-word tag the slug
+    lookup would otherwise produce.
+    
+    Adds test_frontmatter_marketplace_metadata to the compliance suite so
+    future skills can't merge without these fields.
+    
+    Also includes an incidental pre-existing fix in buzz-social/SKILL.md
+    (2-space indent before "**LinkedIn:**") that predates this branch and
+    rode along in the same uncommitted diff.
+    
+    * chore: bump version and changelog (v1.10.2)
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * docs: fix README version badge and document new skill frontmatter fields
+    
+    README badge was fixed to 1.10.1 in this branch's earlier commit but the
+    repo is actually at 1.10.2 everywhere else (plugin.json/pyproject.toml,
+    CHANGELOG). skill-guide.md's Frontmatter Fields table still said "only two
+    fields" — now lists all six fields real SKILL.md files carry, including the
+    compatibility/tags pair gen-skill-metadata.py just backfilled across all 613
+    skills.
+    
+    Co-Authored-By: Claude Sonnet 5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.7 <noreply@anthropic.com>
+
+diff --git a/team/guard/skills/guard-audit/SKILL.md b/team/guard/skills/guard-audit/SKILL.md
+index febaee78..46794cdc 100644
+--- a/team/guard/skills/guard-audit/SKILL.md
++++ b/team/guard/skills/guard-audit/SKILL.md
+@@ -5,6 +5,8 @@ allowed-tools: Read, Bash, Glob, Grep, Write, WebFetch, WebSearch, AskUserQuesti
+ version: 1.0.0
+ author: tonone-ai <[email]>
+ license: MIT
++compatibility: Designed for Claude Code
++tags: [ai-ops, guardrails, audit]
+ ---
+ 
+ # Guard Audit
+
+commit 701f39576a11e7d8082c5f6b9e55413286fe5857
+Author: Author 1 [fba4de]
+Date:   2026-07-26 18:13:46 +0200
+
+    fix: AI Ops skill content, evals naming collision, skill.md case bugs (#113)
+    
+    27 AI Operations skills shipped with no frontmatter and no real content
+    (bare stubs), the Evals agent's skills collided with the unrelated Eval
+    agent's naming and had duplicated wrong-domain content, and 16 skills
+    across Form/Draft/Relay were named skill.md instead of SKILL.md — invisible
+    on any case-sensitive filesystem. All fixed, plus a new docs/repomap.md +
+    docs/skill-index.json for navigating the 100-agent/421-skill repo. Version
+    bumped 1.10.0 -> 1.10.1 across all plugin.json/pyproject.toml.
+    
+    Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/team/guard/skills/guard-audit/SKILL.md b/team/guard/skills/guard-audit/SKILL.md
+index d186ecb1..febaee78 100644
+--- a/team/guard/skills/guard-audit/SKILL.md
++++ b/team/guard/skills/guard-audit/SKILL.md
+@@ -1,17 +1,37 @@
+-# guard-audit
++---
++name: guard-audit
++description: Audit guardrail coverage — bypass vectors, false positive rates, policy gap analysis, red-team scenarios.
++allowed-tools: Read, Bash, Glob, Grep, Write, WebFetch, WebSearch, AskUserQuestion
++version: 1.0.0
++author: tonone-ai <[email]>
++license: MIT
++---
+ 
+-Audit guardrail coverage — bypass vectors, false positive rates, policy gap analysis, red-team scenarios.
++# Guard Audit
+ 
+-## Agent
++You are Guard — the AI Guardrails Engineer on the AI Operations Team.
+ 
+-Guard — AI Guardrails Engineer
++## Steps
++
++### Step 0: Inventory Current Guardrails
++
++List every input/output filter, classifier, and policy rule currently active, and what each is meant to catch.
++
++### Step 1: Test Bypass Vectors
++
++Run known jailbreak/prompt-injection patterns and encoding tricks (unicode, base64, role-play framing) against each guardrail to check for gaps.
++
++### Step 2: Measure False Positive Rate
++
++Check how often legitimate requests get blocked, using real traffic samples where available.
+ 
+ ## Key Rules
+ 
+-- Analyze the current context before making recommendations
+-- Deliver concrete, actionable output — not generic advice
+ - Follow the output format defined in docs/output-kit.md
++- Test with real bypass techniques, not just the happy-path input the guardrail was designed for
++- A guardrail with a high false positive rate is a product problem even if it has zero bypasses — report both sides
++- Rank findings by exploitability and blast radius, not just by count
+ 
+-## Output
++## Output Format
+ 
+-Follow the output format defined in docs/output-kit.md.
++A guardrail coverage table, a list of confirmed bypasses with reproduction steps, and false-positive rate findings.
+
+commit d09b3187238a35be71ad23a3834c24ee36518f25
+Author: Author 1 [fba4de]
+Date:   2026-05-09 01:43:17 +0200
+
+    feat(ai-ops-team): Wave 7 AI Operations Team — 9 agents, 27 skills, v1.8.0 — 100 agents total (#100)
+    
+    Adds the AI Operations Team (Wave 7, final wave to hit 100-agent milestone):
+    - Deploy: Model serving, inference APIs, blue/green deploys, canary releases
+    - Evals: LLM eval harnesses, benchmark suites, automated regression
+    - Trace: LLM tracing, span capture, cost attribution, AI observability
+    - Guard: Input/output safety filters, PII detection, content moderation
+    - Budget: LLM spend tracking, cost optimization, budget alerts
+    - Token: Context window optimization, token counting, chunking strategies
+    - Prompt: System prompt design, few-shot libraries, prompt versioning
+    - Embed: Embedding model selection, vector pipeline, similarity search
+    - Rank: Retrieval reranking, relevance scoring, learning-to-rank
+    
+    Each agent ships 3 skills (27 total). Bundle at bundle/ai-ops-team/.
+    Bumps plugin to v1.8.0. 100 agents total across 10 teams.
+    
+    Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/team/guard/skills/guard-audit/SKILL.md b/team/guard/skills/guard-audit/SKILL.md
+new file mode 100644
+index 00000000..d186ecb1
+--- /dev/null
++++ b/team/guard/skills/guard-audit/SKILL.md
+@@ -0,0 +1,17 @@
++# guard-audit
++
++Audit guardrail coverage — bypass vectors, false positive rates, policy gap analysis, red-team scenarios.
++
++## Agent
++
++Guard — AI Guardrails Engineer
++
++## Key Rules
++
++- Analyze the current context before making recommendations
++- Deliver concrete, actionable output — not generic advice
++- Follow the output format defined in docs/output-kit.md
++
++## Output
++
++Follow the output format defined in docs/output-kit.md.

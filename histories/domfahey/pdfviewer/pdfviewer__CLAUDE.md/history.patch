@@ -1,0 +1,978 @@
+commit 49c4da7d459b18f27b960e31d72c28b341e3ca48
+Author: copilot-swe-agent[bot]
+Date:   2025-10-30 19:57:15 +0000
+
+    Update documentation to reflect current state and recent changes
+    
+    - Remove Docker setup from Quick Start (no docker-compose.yml exists)
+    - Update TECHNICAL.md to clarify Docker as future work
+    - Fix manual setup instructions for consistency
+    - Update Python version references (3.11+ running 3.12.3)
+    - Remove UV requirement (optional, falls back to pip)
+    - Update CLAUDE.md to remove dated July reference
+    - Update Tech Stack in CLAUDE.md with current versions
+    - Add performance optimizations to README features
+    - Update PRD last updated date (July -> October)
+    - Update copilot-instructions.md date
+    - Expand TECHNICAL_DEBT.md with completed improvements and priorities
+    
+    Co-authored-by: Author 2 [5a0929]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 331dbf3..1cd4ca0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -19,8 +19,8 @@ PDF viewer POC with React 19.1/FastAPI. Features include full-text search, URL l
+ 
+ ## Tech Stack
+ 
+-**Frontend:** React 19.1, TypeScript, Material UI v7, PDF.js  
+-**Backend:** FastAPI, Python 3.11+, UV, Pydantic v2  
++**Frontend:** React 19.1, TypeScript, Material UI v7, PDF.js 5.3+  
++**Backend:** FastAPI, Python 3.11+ (running 3.12.3), Pydantic v2  
+ **Code Quality:** Modern Python syntax (X | Y unions, datetime.UTC), optimized React patterns
+ 
+ ## Key Requirements
+@@ -68,7 +68,7 @@ See [Technical Guide](docs/TECHNICAL.md) for:
+ 
+ **Branch Management:**
+ - **Primary Branch**: `main` (NOT `master`) - GitHub default branch
+-- Use only `main` as primary branch (consolidated from master/main in July 2025)
++- Use only `main` as primary branch
+ - All feature branches should branch from and merge back to `main`
+ - Delete merged feature branches immediately
+ - Keep branch lists clean and minimal
+
+commit c2d28a9e489a3059b749d1561513712a318d9c02
+Author: Claude
+Date:   2025-10-30 19:52:29 +0000
+
+    Revise CLAUDE.md with best practices
+    
+    - Add explicit DO/DON'T sections for Python and TypeScript
+    - Include testing requirements and quality checks
+    - Consolidate redundant Git workflow information
+    - Add code examples and patterns for common tasks
+    - Improve structure with language-specific conventions
+    - Remove table of contents (file is concise enough)
+    - Add references to FastAPI auto-docs and TECHNICAL.md
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 331dbf3..20f2b3a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,85 +1,116 @@
+ # CLAUDE.md
+ 
+-Guidance for Claude Code when working with this PDF Viewer POC.
+-
+-## Table of Contents
+-
+-- [Project Overview](#project-overview)
+-- [Tech Stack](#tech-stack)
+-- [Key Requirements](#key-requirements)
+-- [Quick Reference](#quick-reference)
+-- [API Decorators](#api-decorators)
+-- [Development Notes](#development-notes)
+-- [Git Workflow](#git-workflow)
+-- [Important Files](#important-files)
++Instructions for Claude Code when working with this PDF Viewer POC.
+ 
+ ## Project Overview
+ 
+-PDF viewer POC with React 19.1/FastAPI. Features include full-text search, URL loading, and form extraction with ground truth comparison UI.
++PDF viewer POC built with React 19.1 and FastAPI. Core features:
++- Full-text PDF search with highlighting
++- Remote PDF loading via URL
++- Form field extraction with ground truth comparison
++- 50MB file size limit
+ 
+ ## Tech Stack
+ 
+-**Frontend:** React 19.1, TypeScript, Material UI v7, PDF.js  
+-**Backend:** FastAPI, Python 3.11+, UV, Pydantic v2  
+-**Code Quality:** Modern Python syntax (X | Y unions, datetime.UTC), optimized React patterns
+-
+-## Key Requirements
++**Frontend**
++- React 19.1 + TypeScript
++- Material UI v7
++- PDF.js
++- Vite
+ 
+-- **Git**: Use `main` branch (NOT `master`) for all development
+-- Full-text PDF search with highlighting
+-- URL loading support for remote PDFs
+-- Ground truth comparison UI with accuracy metrics
+-- 50MB file size limit
+-- Correlation ID propagation
+-- Zero linting/type errors
+-- Security: Pre-commit hooks, no secrets in code
+-- System dependency: libmagic (see README)
++**Backend**
++- FastAPI (Python 3.11+)
++- UV package manager
++- Pydantic v2
++- System dependency: `libmagic`
+ 
+-## Quick Reference
++## Code Standards
+ 
+-See [Technical Guide](docs/TECHNICAL.md) for:
+-- Setup commands
+-- Testing & quality checks
+-- Project structure
+-- Environment variables
++### Python (Backend)
+ 
+-## API Decorators
++**DO:**
++- Use modern syntax: `X | Y` unions, `datetime.UTC`
++- Apply decorators for logging: `@log_api_call()`, `@log_file_operation()`
++- Use Pydantic v2 computed fields and validators
++- Maintain correlation ID propagation across requests
++- Keep all code lint-free (ruff, mypy)
+ 
++**Example API endpoint pattern:**
+ ```python
+-@log_api_call("operation", log_params=True, log_response=True)
++@log_api_call("operation_name", log_params=True, log_response=True)
+ @log_file_operation("upload", file_param="file")
++async def endpoint_name(...):
++    # Implementation
+ ```
+ 
+-## Development Notes
++**DON'T:**
++- Use deprecated syntax (`Union[X, Y]`, `datetime.utcnow()`)
++- Skip type hints
++- Commit secrets or credentials
+ 
+-- React 19 Strict Mode compatibility
+-- Pydantic v2 computed fields and validators
+-- Debug logging enabled by default
+-- CORS configured for ports 5173-5176
++### TypeScript/React (Frontend)
++
++**DO:**
++- Ensure React 19 Strict Mode compatibility (handle double-renders)
++- Use TypeScript strict mode
++- Follow Material UI v7 patterns
++- Keep all code lint-free (ESLint, TypeScript compiler)
++
++**DON'T:**
++- Use deprecated React patterns
++- Skip type definitions
++- Hardcode environment-specific values
++
++### Testing & Quality
++
++**Before ANY commit:**
++1. Run backend tests: `cd backend && uv run pytest`
++2. Run frontend tests: `cd frontend && npm test`
++3. Check linting: Both backend and frontend must pass
++4. Verify zero type errors: `mypy` (backend), `tsc --noEmit` (frontend)
++
++**Pre-commit hooks are enforced** - ensure all checks pass locally.
+ 
+ ## Git Workflow
+ 
+-🔄 **Recommended Ongoing Process:**
+-1. Create feature branch from `main`
+-2. Develop and test the feature
+-3. Create PR to merge into `main`
+-4. Delete branch immediately after merge
+-5. Repeat for next feature
++**Branch:** Always use `main` as the primary branch (GitHub default).
+ 
+-**Branch Management:**
+-- **Primary Branch**: `main` (NOT `master`) - GitHub default branch
+-- Use only `main` as primary branch (consolidated from master/main in July 2025)
+-- All feature branches should branch from and merge back to `main`
+-- Delete merged feature branches immediately
+-- Keep branch lists clean and minimal
+-- Use short-lived feature branches (days/weeks, not months)
++**Standard workflow:**
++1. Create feature branch from `main`: `git checkout -b feature/description`
++2. Develop and test locally
++3. Commit with clear messages
++4. Push and create PR to `main`
++5. Delete branch after merge
+ 
+-## Important Files
++**Branch hygiene:**
++- Keep branches short-lived (days/weeks, not months)
++- Delete merged branches immediately
++- Minimize active branch count
+ 
++## Key Files & Locations
++
++**Backend:**
+ - `backend/app/api/load_url.py` - URL loading endpoint
++- `backend/app/decorators.py` - Logging decorators
++- `backend/app/models/` - Pydantic models
++
++**Frontend:**
+ - `frontend/src/hooks/usePDFSearch.ts` - Search functionality
+-- `frontend/src/components/TestPDFLoader.tsx` - Test PDF loader
++- `frontend/src/components/TestPDFLoader.tsx` - PDF loader component
+ - `frontend/src/components/PDFViewer/PDFExtractedFields.tsx` - Form extraction UI
+ 
+-Author: Author 1 [ac038a] ([email])  
+-License: MIT
+\ No newline at end of file
++**Configuration:**
++- Debug logging enabled by default
++- CORS: ports 5173-5176
++- Environment variables: See [TECHNICAL.md](docs/TECHNICAL.md)
++
++## Additional Documentation
++
++- **Setup & Commands**: [TECHNICAL.md](docs/TECHNICAL.md)
++- **Architecture**: [TECHNICAL.md](docs/TECHNICAL.md#project-structure)
++- **API Reference**: FastAPI auto-docs at `/docs` endpoint
++
++---
++
++**Author:** Author 1 [ac038a] ([email])
++**License:** MIT
+\ No newline at end of file
+
+commit 86108a74c472bddb8355302809448cb989b706dc
+Author: copilot-swe-agent[bot]
+Date:   2025-10-29 00:32:47 +0000
+
+    Add badges and table of contents to all documentation files
+    
+    Co-authored-by: Author 2 [5a0929]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 24fd507..331dbf3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -2,6 +2,17 @@
+ 
+ Guidance for Claude Code when working with this PDF Viewer POC.
+ 
++## Table of Contents
++
++- [Project Overview](#project-overview)
++- [Tech Stack](#tech-stack)
++- [Key Requirements](#key-requirements)
++- [Quick Reference](#quick-reference)
++- [API Decorators](#api-decorators)
++- [Development Notes](#development-notes)
++- [Git Workflow](#git-workflow)
++- [Important Files](#important-files)
++
+ ## Project Overview
+ 
+ PDF viewer POC with React 19.1/FastAPI. Features include full-text search, URL loading, and form extraction with ground truth comparison UI.
+
+commit 5208fe800937f979b7f9a6997e0cc4b199a55c01
+Author: Author 1 [ac038a]
+Date:   2025-07-23 08:39:29 -0400
+
+    Clarify main branch usage in project memory
+    
+    - Explicitly document use of 'main' branch (NOT 'master')
+    - Add to Key Requirements for high visibility
+    - Document branch consolidation history (July 2025)
+    - Ensure all future development uses correct branch name
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7b4ac31..24fd507 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -14,6 +14,7 @@ PDF viewer POC with React 19.1/FastAPI. Features include full-text search, URL l
+ 
+ ## Key Requirements
+ 
++- **Git**: Use `main` branch (NOT `master`) for all development
+ - Full-text PDF search with highlighting
+ - URL loading support for remote PDFs
+ - Ground truth comparison UI with accuracy metrics
+@@ -55,7 +56,9 @@ See [Technical Guide](docs/TECHNICAL.md) for:
+ 5. Repeat for next feature
+ 
+ **Branch Management:**
+-- Use only `main` as primary branch (consolidated from master/main)
++- **Primary Branch**: `main` (NOT `master`) - GitHub default branch
++- Use only `main` as primary branch (consolidated from master/main in July 2025)
++- All feature branches should branch from and merge back to `main`
+ - Delete merged feature branches immediately
+ - Keep branch lists clean and minimal
+ - Use short-lived feature branches (days/weeks, not months)
+
+commit c2f633a88724cba40611b3f2f0d367f6f571d0c6
+Author: Author 1 [ac038a]
+Date:   2025-07-23 08:38:58 -0400
+
+    Add Git workflow best practices to project memory
+    
+    - Document recommended feature branch workflow
+    - Include branch management guidelines
+    - Reflect consolidation to single main branch
+    - Provide clear process for ongoing development
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 36f878e..7b4ac31 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -45,6 +45,21 @@ See [Technical Guide](docs/TECHNICAL.md) for:
+ - Debug logging enabled by default
+ - CORS configured for ports 5173-5176
+ 
++## Git Workflow
++
++🔄 **Recommended Ongoing Process:**
++1. Create feature branch from `main`
++2. Develop and test the feature
++3. Create PR to merge into `main`
++4. Delete branch immediately after merge
++5. Repeat for next feature
++
++**Branch Management:**
++- Use only `main` as primary branch (consolidated from master/main)
++- Delete merged feature branches immediately
++- Keep branch lists clean and minimal
++- Use short-lived feature branches (days/weeks, not months)
++
+ ## Important Files
+ 
+ - `backend/app/api/load_url.py` - URL loading endpoint
+
+commit 88fb669b06d32ca2270624d2e9f84ab177baad86
+Author: Author 1 [ac038a]
+Date:   2025-07-21 20:26:59 -0400
+
+    Complete documentation updates for Python 3.11+ and React 19.1
+    
+    Updates all documentation files to reflect current codebase state:
+    
+    - Update tech stack references from Python 3.9+ to 3.11+ throughout
+    - Change React references from 18+ to 19.1 across all docs
+    - Add ground truth comparison UI feature descriptions
+    - Document modern Python syntax (X | Y unions, datetime.UTC)
+    - Update Material-UI references to v7 components
+    - Enhance API metadata examples with complexity scoring
+    - Add type safety improvements with Python 3.11+ features
+    
+    Files updated:
+    - CLAUDE.md: Tech stack and key requirements
+    - PRD.md: Framework versions and backend requirements
+    - docs/TECHNICAL.md: Prerequisites, type safety, and features
+    - docs/API.md: Metadata examples and type annotations
+    - agents.md: Development stack and project context
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 82a241c..b7ae1e9 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -9,12 +9,14 @@ PDF viewer POC with React/FastAPI. Features include full-text search, URL loadin
+ ## Tech Stack
+ 
+ **Frontend:** React 19.1, TypeScript, Material UI v7, PDF.js  
+-**Backend:** FastAPI, Python 3.9+, UV, Pydantic v2
++**Backend:** FastAPI, Python 3.11+, UV, Pydantic v2  
++**Code Quality:** Modern Python syntax (X | Y unions, datetime.UTC), optimized React patterns
+ 
+ ## Key Requirements
+ 
+ - Full-text PDF search with highlighting
+ - URL loading support for remote PDFs
++- Ground truth comparison UI with accuracy metrics
+ - 50MB file size limit
+ - Correlation ID propagation
+ - Zero linting/type errors
+
+commit a79014037f897f5ae09e77715a17af9f6334c5f5
+Author: Author 1 [ac038a]
+Date:   2025-07-21 20:14:40 -0400
+
+    Update documentation to reflect Python 3.11+ and React 19.1 modernization
+    
+    - Enhanced CHANGELOG.md with comprehensive Python 3.11+ modernization details
+    - Updated tech stack references to React 19.1 throughout all documentation
+    - Added ground truth comparison UI feature descriptions and accuracy metrics
+    - Modernized type safety sections with X | Y union syntax and datetime.UTC
+    - Consolidated technical requirements across README, CLAUDE.md, PRD.md
+    - Updated API examples and technical specifications for current stack
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ec37446..36f878e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,17 +4,19 @@ Guidance for Claude Code when working with this PDF Viewer POC.
+ 
+ ## Project Overview
+ 
+-PDF viewer POC with React/FastAPI. Features include full-text search, URL loading, and form extraction with ground truth comparison.
++PDF viewer POC with React 19.1/FastAPI. Features include full-text search, URL loading, and form extraction with ground truth comparison UI.
+ 
+ ## Tech Stack
+ 
+ **Frontend:** React 19.1, TypeScript, Material UI v7, PDF.js  
+-**Backend:** FastAPI, Python 3.11+, UV, Pydantic v2
++**Backend:** FastAPI, Python 3.11+, UV, Pydantic v2  
++**Code Quality:** Modern Python syntax (X | Y unions, datetime.UTC), optimized React patterns
+ 
+ ## Key Requirements
+ 
+ - Full-text PDF search with highlighting
+ - URL loading support for remote PDFs
++- Ground truth comparison UI with accuracy metrics
+ - 50MB file size limit
+ - Correlation ID propagation
+ - Zero linting/type errors
+
+commit 3f2a6f7a25b41a33280902de153d512db38b2f6b
+Author: Author 1 [ac038a]
+Date:   2025-07-21 17:52:44 -0400
+
+    Upgrade to Python 3.11+ and use modern type annotations
+    
+    - Update minimum Python version from 3.9 to 3.11 in pyproject.toml
+    - Configure ruff and mypy for Python 3.11 target
+    - Replace Union[X, Y] with modern X | Y union syntax throughout
+    - Fix datetime.UTC import for Python 3.11 compatibility
+    - Update all documentation to reflect Python 3.11+ requirement
+    - Remove outdated Python 3.9 compatibility notes
+    
+    This change modernizes the codebase to use current Python features
+    and aligns with the Python 3.13.5 version in the development environment.
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b83b1a1..ec37446 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -9,7 +9,7 @@ PDF viewer POC with React/FastAPI. Features include full-text search, URL loadin
+ ## Tech Stack
+ 
+ **Frontend:** React 19.1, TypeScript, Material UI v7, PDF.js  
+-**Backend:** FastAPI, Python 3.9+, UV, Pydantic v2
++**Backend:** FastAPI, Python 3.11+, UV, Pydantic v2
+ 
+ ## Key Requirements
+ 
+
+commit 645638dcd4d1d1b97d5c29f2bc234bf19836ba19
+Author: Author 1 [ac038a]
+Date:   2025-07-21 17:19:14 -0400
+
+    Update documentation for latest POC features and best practices
+    
+    - Added ground truth comparison feature to all docs
+    - Updated README with latest security features
+    - Enhanced TECHNICAL.md with security practices section
+    - Updated CLAUDE.md with new requirements and important files
+    - Added libmagic system dependency documentation
+    - Documented pre-commit hooks and security scanning
+    - Added documentation update entry to CHANGELOG
+    - Clarified MUI v7 usage across docs
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 82a241c..b83b1a1 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@ Guidance for Claude Code when working with this PDF Viewer POC.
+ 
+ ## Project Overview
+ 
+-PDF viewer POC with React/FastAPI. Features include full-text search, URL loading, and form extraction.
++PDF viewer POC with React/FastAPI. Features include full-text search, URL loading, and form extraction with ground truth comparison.
+ 
+ ## Tech Stack
+ 
+@@ -18,6 +18,8 @@ PDF viewer POC with React/FastAPI. Features include full-text search, URL loadin
+ - 50MB file size limit
+ - Correlation ID propagation
+ - Zero linting/type errors
++- Security: Pre-commit hooks, no secrets in code
++- System dependency: libmagic (see README)
+ 
+ ## Quick Reference
+ 
+@@ -46,6 +48,7 @@ See [Technical Guide](docs/TECHNICAL.md) for:
+ - `backend/app/api/load_url.py` - URL loading endpoint
+ - `frontend/src/hooks/usePDFSearch.ts` - Search functionality
+ - `frontend/src/components/TestPDFLoader.tsx` - Test PDF loader
++- `frontend/src/components/PDFViewer/PDFExtractedFields.tsx` - Form extraction UI
+ 
+ Author: Author 1 [ac038a] ([email])  
+ License: MIT
+\ No newline at end of file
+
+commit 8ec38c077dee7337da7f10408b9751d7d6c6dd13
+Author: Author 1 [ac038a]
+Date:   2025-07-21 09:44:26 -0400
+
+    Simplify documentation for POC (~40% reduction)
+    
+    - README.md: 107 → 58 lines (46% reduction)
+    - API.md: 154 → 83 lines (46% reduction)
+    - TECHNICAL.md: 174 → 100 lines (43% reduction)
+    - CLAUDE.md: 99 → 50 lines (49% reduction)
+    - CHANGELOG.md: Updated with new features
+    
+    Key changes:
+    - Removed redundant content and verbose examples
+    - Streamlined setup instructions
+    - Consolidated feature descriptions
+    - Added cross-references between docs
+    - Maintained all essential information for POC
+    
+    Total documentation: 621 → 378 lines (39% reduction)
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 921d1e8..82a241c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -2,79 +2,50 @@
+ 
+ Guidance for Claude Code when working with this PDF Viewer POC.
+ 
+-Author: Author 1 [ac038a] ([email])  
+-License: MIT
+-
+ ## Project Overview
+ 
+-PDF viewer POC with React/PDF.js frontend and FastAPI backend. Focus on performance with virtual page rendering and structured logging.
++PDF viewer POC with React/FastAPI. Features include full-text search, URL loading, and form extraction.
+ 
+ ## Tech Stack
+ 
+-**Frontend:**
+-- React 18, TypeScript, Vite
+-- PDF.js with web workers
+-- Tailwind CSS
+-
+-**Backend:**
+-- FastAPI, Python 3.9+, UV
+-- Structured logging (structlog)
+-- Correlation ID tracking
+-
+-## Commands
+-
+-```bash
+-# Backend
+-uv pip install -e ".[dev]"
+-cd backend && uvicorn app.main:app --reload
+-
+-# Frontend
+-cd frontend && npm install && npm run dev
+-
+-# Docker
+-docker-compose up -d
+-
+-# Tests
+-pytest && npm test
+-
+-# Logging
+-LOG_LEVEL=DEBUG LOG_FORMAT=console  # Development
+-LOG_FORMAT=json                     # Production
+-```
++**Frontend:** React 19.1, TypeScript, Material UI v7, PDF.js  
++**Backend:** FastAPI, Python 3.9+, UV, Pydantic v2
+ 
+ ## Key Requirements
+ 
+-- Virtual scrolling (render only visible pages)
+-- Web workers mandatory for PDF.js
++- Full-text PDF search with highlighting
++- URL loading support for remote PDFs
+ - 50MB file size limit
+-- UUID-based file IDs
+ - Correlation ID propagation
++- Zero linting/type errors
+ 
+-## Project Structure
++## Quick Reference
+ 
+-```
+-backend/app/
+-├── api/              # Endpoints
+-├── models/           # Pydantic models  
+-├── services/         # Business logic
+-├── utils/            # Logging decorators
+-└── middleware/       # Request correlation
+-
+-frontend/src/
+-├── components/       # React components
+-└── services/        # API client
+-```
++See [Technical Guide](docs/TECHNICAL.md) for:
++- Setup commands
++- Testing & quality checks
++- Project structure
++- Environment variables
+ 
+ ## API Decorators
+ 
+ ```python
+-@log_api_call("operation")      # General API logging
+-@log_file_operation("upload")   # File-specific logging
++@log_api_call("operation", log_params=True, log_response=True)
++@log_file_operation("upload", file_param="file")
+ ```
+ 
+ ## Development Notes
+ 
+-- Follow TDD practices
+-- Use error boundaries for PDF rendering
+-- Clear cache when updating PDF.js
+-- Test with real PDF samples in tests/
+\ No newline at end of file
++- React 19 Strict Mode compatibility
++- Pydantic v2 computed fields and validators
++- Debug logging enabled by default
++- CORS configured for ports 5173-5176
++
++## Important Files
++
++- `backend/app/api/load_url.py` - URL loading endpoint
++- `frontend/src/hooks/usePDFSearch.ts` - Search functionality
++- `frontend/src/components/TestPDFLoader.tsx` - Test PDF loader
++
++Author: Author 1 [ac038a] ([email])  
++License: MIT
+\ No newline at end of file
+
+commit 4e3d9088912de1399c43870654bd8f5d8f2f70e2
+Author: Author 1 [ac038a]
+Date:   2025-07-20 18:08:16 -0400
+
+    Update project documentation and configuration
+    
+    Comprehensive documentation updates following Pydantic v2 implementation:
+    - Streamlined README with concise setup and usage instructions
+    - Updated CLAUDE.md with POC-focused development guidance
+    - Enhanced API documentation with new model features
+    - Added comprehensive technical documentation
+    - Added project CHANGELOG and MIT license
+    - Removed outdated documentation files
+    - Added OpenAPI specification for API reference
+    
+    Documentation now reflects enhanced Pydantic models with computed fields,
+    advanced validation, and custom serialization features for POC development.
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3a7a7a9..921d1e8 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,89 +1,80 @@
+ # CLAUDE.md
+ 
+-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++Guidance for Claude Code when working with this PDF Viewer POC.
+ 
+-## Project Overview
++Author: Author 1 [ac038a] ([email])  
++License: MIT
+ 
+-This is a modern PDF viewer proof of concept featuring a React 18+ frontend with FastAPI backend. The application uses PDF.js for document rendering and focuses on performance optimization for large documents.
++## Project Overview
+ 
+-## Architecture
++PDF viewer POC with React/PDF.js frontend and FastAPI backend. Focus on performance with virtual page rendering and structured logging.
+ 
+-**Frontend Stack:**
+-- React 18+ with TypeScript and Vite build system
+-- PDF.js integration with web workers for performance
+-- Virtual page rendering (only visible pages loaded)
+-- Tailwind CSS for styling
++## Tech Stack
+ 
+-**Backend Stack:**
+-- FastAPI with Python 3.9+ and UV dependency management
+-- Async file upload and processing
+-- PDF metadata extraction
+-- Auto-generated OpenAPI documentation
++**Frontend:**
++- React 18, TypeScript, Vite
++- PDF.js with web workers
++- Tailwind CSS
+ 
+-## Development Commands
++**Backend:**
++- FastAPI, Python 3.9+, UV
++- Structured logging (structlog)
++- Correlation ID tracking
+ 
+-Since this is a new project, standard commands will be:
++## Commands
+ 
+-**Frontend (when implemented):**
+ ```bash
+-npm install                 # Install dependencies
+-npm run dev                # Start development server
+-npm run build              # Build for production
+-npm run lint               # Run ESLint
+-npm run typecheck          # TypeScript checking
+-```
++# Backend
++uv pip install -e ".[dev]"
++cd backend && uvicorn app.main:app --reload
+ 
+-**Backend (when implemented):**
+-```bash
+-uv venv                    # Create virtual environment
+-uv pip install -r requirements.txt  # Install dependencies
+-uvicorn main:app --reload  # Start development server
+-pytest                    # Run tests
+-ruff check . && ruff format .  # Linting and formatting
+-black .                    # Code formatting
+-```
++# Frontend
++cd frontend && npm install && npm run dev
+ 
+-## Key Implementation Requirements
++# Docker
++docker-compose up -d
+ 
+-**PDF.js Integration:**
+-- Use exact version matching between pdf.js and pdf.worker.js
+-- Implement virtual scrolling to render only visible pages
+-- Configure web workers for performance (mandatory)
+-- Use HTTP Range Requests for partial PDF loading
+-- Implement proper page cleanup when scrolling
++# Tests
++pytest && npm test
+ 
+-**Performance Considerations:**
+-- Limit concurrent page renders to 3-5 pages maximum
+-- Use `page.cleanup()` method for non-visible pages
+-- Clear browser cache when updating PDF.js versions
+-- Support web-optimized PDFs (150 DPI, JPEG encoding)
++# Logging
++LOG_LEVEL=DEBUG LOG_FORMAT=console  # Development
++LOG_FORMAT=json                     # Production
++```
++
++## Key Requirements
+ 
+-**Cross-Domain and Security:**
+-- Configure CORS headers for external PDF URLs
+-- Implement PDF URL validation and sanitization
+-- Use Content Security Policy (CSP) headers
+-- Validate PDF file signatures before processing
++- Virtual scrolling (render only visible pages)
++- Web workers mandatory for PDF.js
++- 50MB file size limit
++- UUID-based file IDs
++- Correlation ID propagation
+ 
+-## Project Structure (Planned)
++## Project Structure
+ 
+ ```
+-frontend/
+-├── src/
+-│   ├── components/PDFViewer/    # Main PDF rendering components
+-│   ├── hooks/                  # PDF document and upload hooks
+-│   └── services/api.ts         # Backend API communication
+-
+-backend/
+-├── app/
+-│   ├── api/                    # FastAPI route handlers
+-│   ├── models/                 # Pydantic models
+-│   └── services/               # PDF processing services
++backend/app/
++├── api/              # Endpoints
++├── models/           # Pydantic models  
++├── services/         # Business logic
++├── utils/            # Logging decorators
++└── middleware/       # Request correlation
++
++frontend/src/
++├── components/       # React components
++└── services/        # API client
++```
++
++## API Decorators
++
++```python
++@log_api_call("operation")      # General API logging
++@log_file_operation("upload")   # File-specific logging
+ ```
+ 
+ ## Development Notes
+ 
+-- Follow test-driven development (TDD) practices
+-- Implement error boundaries for PDF rendering failures
+-- Monitor memory usage during development
+-- Test across all target browsers with cache clearing
+-- Store prompts in YAML files in `/prompts` directory (as per global config)
+\ No newline at end of file
++- Follow TDD practices
++- Use error boundaries for PDF rendering
++- Clear cache when updating PDF.js
++- Test with real PDF samples in tests/
+\ No newline at end of file
+
+commit 27a1e9591cbce4e3d9ae87086a4729dd63e08f5a
+Author: Author 1 [ac038a]
+Date:   2025-07-20 08:33:24 -0400
+
+    Implement comprehensive PDF viewer backend with extensive test suite
+    
+    Features:
+    - FastAPI backend with PDF upload, retrieval, metadata extraction
+    - Support for up to 50MB PDF files with validation and error handling
+    - Multi-format PDF processing (text-based, scanned, image-rich, forms)
+    - Comprehensive test suite with real-world PDF samples
+    - Performance benchmarking and robustness testing
+    
+    Backend Implementation:
+    - PDF upload/download endpoints with file validation
+    - Metadata extraction (page count, file size, encryption status)
+    - Type checking, linting, and code formatting
+    - Shared service instances for request persistence
+    
+    Test Coverage (28+ tests):
+    - EPA government document sample
+    - Weblite OCR scanned document sample
+    - PrinceXML structured essay sample
+    - Anyline image-rich PDF with barcodes
+    - NHTSA form sample (with fallback handling)
+    - Edge cases, error handling, and performance testing
+    - Multi-sample concurrent processing validation
+    
+    Frontend Structure:
+    - React 18+ with TypeScript and Vite setup
+    - PDF.js integration for client-side rendering
+    - Component structure for PDF viewer and file upload
+    - Test framework setup (components pending implementation)
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..3a7a7a9
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,89 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project Overview
++
++This is a modern PDF viewer proof of concept featuring a React 18+ frontend with FastAPI backend. The application uses PDF.js for document rendering and focuses on performance optimization for large documents.
++
++## Architecture
++
++**Frontend Stack:**
++- React 18+ with TypeScript and Vite build system
++- PDF.js integration with web workers for performance
++- Virtual page rendering (only visible pages loaded)
++- Tailwind CSS for styling
++
++**Backend Stack:**
++- FastAPI with Python 3.9+ and UV dependency management
++- Async file upload and processing
++- PDF metadata extraction
++- Auto-generated OpenAPI documentation
++
++## Development Commands
++
++Since this is a new project, standard commands will be:
++
++**Frontend (when implemented):**
++```bash
++npm install                 # Install dependencies
++npm run dev                # Start development server
++npm run build              # Build for production
++npm run lint               # Run ESLint
++npm run typecheck          # TypeScript checking
++```
++
++**Backend (when implemented):**
++```bash
++uv venv                    # Create virtual environment
++uv pip install -r requirements.txt  # Install dependencies
++uvicorn main:app --reload  # Start development server
++pytest                    # Run tests
++ruff check . && ruff format .  # Linting and formatting
++black .                    # Code formatting
++```
++
++## Key Implementation Requirements
++
++**PDF.js Integration:**
++- Use exact version matching between pdf.js and pdf.worker.js
++- Implement virtual scrolling to render only visible pages
++- Configure web workers for performance (mandatory)
++- Use HTTP Range Requests for partial PDF loading
++- Implement proper page cleanup when scrolling
++
++**Performance Considerations:**
++- Limit concurrent page renders to 3-5 pages maximum
++- Use `page.cleanup()` method for non-visible pages
++- Clear browser cache when updating PDF.js versions
++- Support web-optimized PDFs (150 DPI, JPEG encoding)
++
++**Cross-Domain and Security:**
++- Configure CORS headers for external PDF URLs
++- Implement PDF URL validation and sanitization
++- Use Content Security Policy (CSP) headers
++- Validate PDF file signatures before processing
++
++## Project Structure (Planned)
++
++```
++frontend/
++├── src/
++│   ├── components/PDFViewer/    # Main PDF rendering components
++│   ├── hooks/                  # PDF document and upload hooks
++│   └── services/api.ts         # Backend API communication
++
++backend/
++├── app/
++│   ├── api/                    # FastAPI route handlers
++│   ├── models/                 # Pydantic models
++│   └── services/               # PDF processing services
++```
++
++## Development Notes
++
++- Follow test-driven development (TDD) practices
++- Implement error boundaries for PDF rendering failures
++- Monitor memory usage during development
++- Test across all target browsers with cache clearing
++- Store prompts in YAML files in `/prompts` directory (as per global config)
+\ No newline at end of file

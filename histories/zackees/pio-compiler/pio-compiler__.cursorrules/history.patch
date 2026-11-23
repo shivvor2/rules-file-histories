@@ -1,0 +1,180 @@
+commit bbe39f1facbe94d128aab52273a4b79c343f74b1
+Author: Author 1 [8aef92]
+Date:   2025-07-07 10:18:46 -0700
+
+    Update project name, command names, and URLs to 'tpo'.
+
+diff --git a/.cursorrules b/.cursorrules
+index 1eb8ac0..44c24a9 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -38,7 +38,7 @@ This script invokes **uv run pytest** (parallel with xdist). All tests must pass
+ When writing *integration* or *end-to-end* tests for the command-line interface **always** invoke the *console-script* entry point, e.g.:
+ 
+ ```bash
+-pio-compile tests/test_data/examples/Blink --native
++tpo tests/test_data/examples/Blink --native
+ ```
+ 
+ Using the real shell command ensures that the packaging metadata (entry-points) remains correct and avoids brittle invocations such as `python -m pio_compiler.cli`.
+
+commit 14dcba76e5a7f0f3358201d5aeb7b3a9ea27daf5
+Author: Author 1 [8aef92]
+Date:   2025-07-02 19:58:17 -0700
+
+    Assign tests longer than 5s to 'tests/unit' or 'integration'.
+
+diff --git a/.cursorrules b/.cursorrules
+index 2e49a87..1eb8ac0 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -32,6 +32,8 @@ bash test
+ ```
+ This script invokes **uv run pytest** (parallel with xdist). All tests must pass before declaring completion.
+ 
++• Tests that run longer than 5 seconds belong in `tests/unit`; shorter tests go in `tests/integration`.
++
+ ### CLI Testing Convention
+ When writing *integration* or *end-to-end* tests for the command-line interface **always** invoke the *console-script* entry point, e.g.:
+ 
+
+commit aa6f5eb19a52a397bef613a2dc46408568ee0790
+Author: Author 1 [8aef92]
+Date:   2025-07-02 18:27:31 -0700
+
+    Refactor executing shell command for better testing
+
+diff --git a/.cursorrules b/.cursorrules
+index 7b32b22..2e49a87 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -41,6 +41,8 @@ pio-compile tests/test_data/examples/Blink --native
+ 
+ Using the real shell command ensures that the packaging metadata (entry-points) remains correct and avoids brittle invocations such as `python -m pio_compiler.cli`.
+ 
++• Do **not** build argument lists like `cmd_args: list[str]` for `subprocess.run`. Instead, supply the *entire* command line as a single **string** and execute it with `shell=True` if needed. This keeps the tests closer to how end-users will interact with the tool.
++
+ ## Pre-finish checklist
+ Before marking a task as finished you **MUST** run:
+ ```bash
+
+commit a81199dc506e77182db7805940d31c66f84fbde1
+Author: Author 1 [8aef92]
+Date:   2025-07-02 18:21:32 -0700
+
+    Update CLI test to use *console-script* entry point
+
+diff --git a/.cursorrules b/.cursorrules
+index e12d7e9..7b32b22 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -32,6 +32,15 @@ bash test
+ ```
+ This script invokes **uv run pytest** (parallel with xdist). All tests must pass before declaring completion.
+ 
++### CLI Testing Convention
++When writing *integration* or *end-to-end* tests for the command-line interface **always** invoke the *console-script* entry point, e.g.:
++
++```bash
++pio-compile tests/test_data/examples/Blink --native
++```
++
++Using the real shell command ensures that the packaging metadata (entry-points) remains correct and avoids brittle invocations such as `python -m pio_compiler.cli`.
++
+ ## Pre-finish checklist
+ Before marking a task as finished you **MUST** run:
+ ```bash
+
+commit db2ebe5723ed0289c2ca1b583949a01d35e330a6
+Author: Author 1 [8aef92]
+Date:   2025-07-02 15:18:45 -0700
+
+    Add TDD guidelines in cursor rules
+
+diff --git a/.cursorrules b/.cursorrules
+index 245b359..e12d7e9 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -39,3 +39,8 @@ bash lint
+ bash test
+ ```
+ and ensure both commands exit successfully.
++
++## Test-Driven Development (TDD)
++- For every new piece of functionality, **write failing tests first** that capture the desired (idealised) public API or behaviour.
++- Only after the tests are in place should you implement or modify code to make those tests pass.
++- Iterate until the test-suite is green before moving on to new work.
+
+commit 2a217c0e88c8298fe198e3ad336236ee45e25579
+Author: Author 1 [8aef92]
+Date:   2025-07-02 14:10:43 -0700
+
+    Add project installation, CLI launch, linting, and testing
+
+diff --git a/.cursorrules b/.cursorrules
+index e69de29..245b359 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -0,0 +1,41 @@
++# Project Rules for pio_compiler
++
++## Installation
++1. Ensure the `uv` tool is available on your system. If not, run:
++   - macOS: `brew install uv`
++   - Linux (with pip): `pipx install uv` or `pip install uv`
++2. From the project root execute:
++   ```bash
++   bash install
++   ```
++   The script will create a local virtual environment using **uv** and install the package in editable mode with development extras.
++
++## Running the CLI
++After activating the environment (`source .venv/bin/activate`) or by relying on `uv run`, you can launch the CLI:
++```bash
++uv run poi-compiler [args]
++```
++(Currently the CLI only prints a placeholder message.)
++
++## Linting (MANDATORY)
++Linting must be executed frequently and is **required** before the project is considered finished.
++Run:
++```bash
++bash lint
++```
++The script delegates to **uv run** to execute `ruff`, `black`, `isort`, and `pyright`.
++
++## Testing
++Execute the test-suite with:
++```bash
++bash test
++```
++This script invokes **uv run pytest** (parallel with xdist). All tests must pass before declaring completion.
++
++## Pre-finish checklist
++Before marking a task as finished you **MUST** run:
++```bash
++bash lint
++bash test
++```
++and ensure both commands exit successfully.
+
+commit 1b3cf3d93be8b700012dbb7062fdc5a7227b299d
+Author: Author 1 [8aef92]
+Date:   2025-07-02 13:54:02 -0700
+
+    Add new cursor rules file
+
+diff --git a/src/pio_compiler/__init__.py b/.cursorrules
+similarity index 100%
+copy from src/pio_compiler/__init__.py
+copy to .cursorrules
+
+commit 6fc5422236d60292db8181c8ad3dc9c9c05e1b92
+Author: Author 1 [8aef92]
+Date:   2025-07-02 13:39:24 -0700
+
+    Add initial project structure and setup files
+
+diff --git a/src/pio_compiler/__init__.py b/src/pio_compiler/__init__.py
+new file mode 100644
+index 0000000..e69de29

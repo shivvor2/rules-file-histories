@@ -1,0 +1,1125 @@
+commit a2a150e2370e959c4094757034c426c475ec8042
+Author: Author 1 [102270]
+Date:   2026-10-20 12:45:05 -0700
+
+    fix: prevent lost writes and stale dotes views (#124)
+    
+    Fix data-loss risks and incorrect results in Slate and the dotes
+    example.
+    
+    - Prevent lost writes and damaged files when multiple processes open or
+      reopen the same table, including when the previous owner exits.
+    - Return `DetsError` values for corrupt-table read failures. Let
+      `fold_results` process all records with an `Error` or nested `Result`
+      accumulator.
+    - Reject noninteger counters without changing the stored value. Keep
+      absolute paths with repeated `..` segments at the correct location.
+    - Preserve dotes note history during concurrent edits. Report "store in
+    use" if a second CLI, TUI, or web process opens the same data directory;
+      allow multiple browser clients within one web process.
+    - Allow a retry if deleting tags or history fails, and report storage
+    and
+      cleanup errors during startup or shutdown.
+    - Keep newer screens and drafts when older requests finish. Show tag or
+    history read errors without hiding the note or other readable sections.
+    
+    The public Slate API, error constructors, and file formats stay
+    unchanged.
+    Use exclusive sessions when separate VMs can access the same file.
+    Raw DETS calls do not participate in Slate's coordination. Dotes
+    operations
+    do not provide rollback, and leaving a screen does not cancel a write.
+    
+    Restart the VM when upgrading with active tables. If Slate's
+    table-lifetime
+    service fails, new opens return `UnexpectedError` until the VM restarts.
+    A stuck native operation can block same-path work without a timeout.
+    
+    Validation: `just ci` (388 root tests), `just docs`, native Hex,
+    shipment,
+    and relocated escript checks, and dotes format/check/strict build (50
+    tests).
+    The final BEAM integration review found no blockers, including an
+    isolated
+    service-loss cleanup and fresh-VM persistence probe.
+    
+    Hosted CI passed on Linux and macOS (x86_64/aarch64) and Windows x86_64,
+    including the full root suite, clean dotes build, complete native Hex
+    archive, Windows consumer/relocation checks, docs, and site preview.
+    
+    Interactive Shore requires OTP 28+; reducer and actual ANSI-renderer
+    tests
+    passed, but no interactive terminal run was performed.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 9998370..6ab8f8f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -43,6 +43,7 @@ Configure Trellis in `[tools.trellis]` in the root `gleam.toml`. The root
+ src/
+ ├── slate.gleam                # Shared types (DetsError, AccessMode, RepairPolicy, TableInfo)
+ ├── slate_dets_ffi.erl        # Erlang FFI for DETS operations
++├── slate_dets_lifetime.erl   # Path reservations through DETS process shutdown
+ ├── slate_with_table_ffi.erl  # Close-on-exit helper used by with_table
+ └── slate/
+     ├── set.gleam             # Set tables (unique keys)
+@@ -75,6 +76,7 @@ test/
+ - **`slate/bag`**: Bag tables — multiple distinct values per key
+ - **`slate/duplicate_bag`**: Duplicate bag tables — allows duplicate key-value pairs
+ - **`slate_dets_ffi.erl`**: Erlang FFI wrapping `dets:*` calls with try-catch error translation
++- **`slate_dets_lifetime.erl`**: Private VM-wide path/name reservation service. Keep reservations through actual DETS shutdown, including caller death. Service failure blocks new opens until VM restart; do not restart it with empty state.
+ - **`slate_with_table_ffi.erl`**: Erlang helper that closes tables when `with_table` callbacks return or raise
+ 
+ ### FFI Pattern
+@@ -143,6 +145,7 @@ Managed via mise with `.mise.toml` as the source of truth for local setup and CI
+ - Gleam 1.19.1
+ - just 1.38.0
+ - Node.js 22
++- Rebar3 3.27.0 (for the dotes example's Erlang dependencies)
+ - Trellis: `github:tylerbutler/trellis` in `.mise.toml`
+ 
+ The shared `.github/actions/setup-mise` action installs and caches tools.
+
+commit ef63e3104a238a6f1daeddbaee38ec2fc182a9ba
+Author: Author 1 [102270]
+Date:   2026-10-17 21:43:36 -0700
+
+    test: replace startest with unitest (#119)
+    
+    Use Unitest for slate and the dotes example. Keep execution
+    sequential because PATH and debugger state are VM-wide.
+    
+    Require Gleam 1.14.0 or later to match the locked stdlib requirement.
+    Use `assert` for boolean checks; retain `let assert` for pattern
+    matches.
+    Update contributor guidance and add an `Added` changelog entry.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 81945c0..9998370 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -49,7 +49,7 @@ src/
+     ├── bag.gleam             # Bag tables (multiple distinct values per key)
+     └── duplicate_bag.gleam   # Duplicate bag tables (duplicates allowed)
+ test/
+-├── slate_test.gleam            # Test entry point (startest.run)
++├── slate_test.gleam            # Test entry point (unitest.main)
+ ├── test_helper.gleam           # Shared test utilities (cleanup, unique paths)
+ ├── set_test.gleam              # Set table tests
+ ├── bag_test.gleam              # Bag table tests
+@@ -118,7 +118,7 @@ a breaking change; see `docs/file-error-context-migration.md`.
+ - `gleam_erlang` - Erlang interop
+ 
+ ### Development
+-- `startest` - Testing framework
++- `unitest` - Testing framework
+ 
+ ## Testing
+ 
+@@ -129,6 +129,12 @@ gleam test
+ ```
+ 
+ Tests create temporary `.dets` files and clean them up after each test.
++Use `assert` for boolean checks and `let assert` for pattern matches.
++Run one file with `gleam test -- test/set_test.gleam`
++or one test with `gleam test -- --test set_test.set_insert_lookup_test`.
++Use `gleam test -- --seed 123` to repeat the same random order.
++Keep the default sequential execution; tests change VM-wide state, so do not
++use `--workers`.
+ 
+ ## Tool Versions
+ 
+
+commit a22d9e55ed1da92fb04e6f510d7e416500db254f
+Author: Author 1 [102270]
+Date:   2026-10-11 16:47:37 -0700
+
+    feat: add exclusive table sessions (#112)
+    
+    Serialize short DETS sessions across independent BEAM VMs to prevent
+    lost writes without holding a lock during network work.
+    
+    - Add `with_exclusive_table` for set, bag, and duplicate bag tables,
+      with immediate or bounded acquisition waits.
+    - Acquire native ownership before open or repair; close DETS before
+      release. Preserve primary and cleanup errors, and retain ownership
+      when safe cleanup cannot be confirmed.
+    - Include native packaging, license notices, independent-VM tests,
+      path-alias checks, and Hex, shipment, and relocated-escript proofs.
+    - Use Gleam 1.19.1 in CI and enable native Hex export checks on Windows.
+      Keep the Windows complete-release archive check.
+    - Generate one full-text crate notice file with pinned cargo-about
+    0.9.2.
+      Keep all 19 covered crates and the separate Rust runtime notices.
+      Reject licensing warnings and generic-text fallbacks. Check notice
+      delivery in Hex archives, shipments, and escript companions.
+    
+    All readers and writers must participate. Existing unlocked APIs remain
+    unchanged. Callback errors do not roll back writes. Keep data paths and
+    persistent sidecars stable; use only supported local filesystems.
+    Hex releases include native files for Linux and macOS x64/ARM64 and
+    Windows x64. Source builds need Rust/Cargo 1.91; escripts need a native
+    companion directory. The README and docs explain setup and recovery.
+    
+    Closes #111
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6aaed9b..81945c0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -134,7 +134,7 @@ Tests create temporary `.dets` files and clean them up after each test.
+ 
+ Managed via mise with `.mise.toml` as the source of truth for local setup and CI:
+ - Erlang 27.2.1
+-- Gleam 1.18.1
++- Gleam 1.19.1
+ - just 1.38.0
+ - Node.js 22
+ - Trellis: `github:tylerbutler/trellis` in `.mise.toml`
+
+commit 358994d327192e594abf178040984a51828a1121
+Author: Author 1 [102270]
+Date:   2026-10-11 13:20:20 -0700
+
+    ci: use mise and enable cloudflare previews (#115)
+    
+    Avoid Cloudflare's `.tool-versions` detection before site builds. Use
+    `.mise.toml` as the single source for local and CI tool versions.
+    
+    Replace separate installers with a shared, cached mise setup. PR and
+    release jobs install only Node.js or Trellis as needed. Preserve the
+    existing CI pins and Node.js 22.
+    
+    Add the required `previews` block so Cloudflare can deploy branch
+    previews
+    with the production assets and compatibility settings. Use
+    `pnpm exec wrangler preview` to run the locked Wrangler version.
+    
+    Validation: `actionlint`, `just ci` through mise (299 tests passed),
+    `pnpm exec wrangler deploy --dry-run`, and preview configuration checks.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6179665..6aaed9b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -132,11 +132,16 @@ Tests create temporary `.dets` files and clean them up after each test.
+ 
+ ## Tool Versions
+ 
+-Managed via `.tool-versions` (source of truth for CI):
++Managed via mise with `.mise.toml` as the source of truth for local setup and CI:
+ - Erlang 27.2.1
+ - Gleam 1.18.1
+ - just 1.38.0
+-- Trellis: `github:tylerbutler/trellis` in `.tool-versions`, also pinned in `.mise.toml`
++- Node.js 22
++- Trellis: `github:tylerbutler/trellis` in `.mise.toml`
++
++The shared `.github/actions/setup-mise` action installs and caches tools.
++Do not add a root `.tool-versions` file; Cloudflare Workers Builds detects it
++and can fail before the website build starts.
+ 
+ ## CI/CD
+ 
+
+commit 458ac66b78b0151837e977001719486d57a57232
+Author: Author 1 [102270]
+Date:   2026-09-09 16:34:24 -0700
+
+    feat!: configure repair and access in with_table (#92)
+    
+    Closes #63.
+    
+    Changes with_table directly in set, bag, and duplicate_bag to accept
+    explicit labelled repair and access options. Removes the draft-only
+    with_table_with function so each module exposes one scoped lifecycle
+    helper.
+    
+    BREAKING CHANGE: with_table(path, repair, access, key_decoder,
+    value_decoder, fun) replaces the previous signature. Existing callers
+    add repair: slate.AutoRepair and access: slate.ReadWrite to keep 1.x
+    behavior. Callback cleanup, exception handling, error precedence, and
+    ordinary DETS records are unchanged.
+    
+    Migrates repository callers and examples. Includes a Breaking changelog
+    entry with before/after migration guidance. Coverage includes all three
+    table types, read-only access, NoRepair and ForceRepair, open failures,
+    callback errors and exceptions, and close-error precedence.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index fd1f1f0..6179665 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -109,7 +109,7 @@ a breaking change; see `docs/file-error-context-migration.md`.
+ - **Module name**: `slate` (not `dets`) to avoid Erlang module name collision
+ - **Opaque table handles**: `Set(k, v)`, `Bag(k, v)`, `DuplicateBag(k, v)` enforce type safety
+ - **Bounded table-name pool**: `slate_dets_ffi.erl` reuses a fixed internal pool of DETS table names instead of creating one atom per path
+-- **`with_table` helper**: Closes when the callback returns and also attempts cleanup if the callback raises; it always uses the default `AutoRepair` + `ReadWrite` open path and is still not crash-proof if the owning process is killed outright
++- **`with_table` helper**: Requires explicit repair and access options. Closes when the callback returns and attempts cleanup if the callback raises, but cannot close the table if the owning process is killed outright
+ 
+ ## Dependencies
+ 
+
+commit 87fa0fe6edfecfe0db10870688374d7c27cb093d
+Author: Author 1 [102270]
+Date:   2026-09-08 16:40:44 -0700
+
+    feat(errors)!: preserve file error context (#91)
+    
+    Closes #81.
+    
+    Seven DetsError variants carry FileErrorContext(path: Option(String),
+    reason: String): FileNotFound, AlreadyOpen, AccessDenied, TypeMismatch,
+    NeedsRepair, NotADetsFile, and FileSizeLimitExceeded. The shared FFI
+    retains filenames and OTP reasons. Conflicting open options retain the
+    known normalized path even when OTP returns a pathless
+    incompatible_arguments error. Unknown paths remain None; internal table
+    names are not treated as filenames.
+    
+    BREAKING CHANGE: callers must update constructor patterns and values,
+    including nested set.TableError values. Includes before/after migration
+    guidance and a Breaking changelog entry. Stable error codes and safe
+    user-facing messages are unchanged. Ordinary DETS records and table
+    handles need no migration.
+    
+    Coverage includes live conflicting opens across all table types and path
+    aliases, missing paths, read-only operations, type mismatch, corrupt
+    files, closed handles, callback cleanup, nested OTP errors, and safe
+    messages.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0deea69..fd1f1f0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -87,17 +87,23 @@ Gleam `RepairPolicy` constructors map directly to Erlang atoms:
+ DETS error atoms map back to Gleam `DetsError` constructors:
+ - `not_found` → `NotFound`
+ - `key_already_present` → `KeyAlreadyPresent`
+-- `{file_error, _, enoent}` → `FileNotFound`
+-- `{file_error, _, eacces}` / `{file_error, _, {error, eacces}}` / `{file_error, _, {error, einval}}` / `{access_mode, _}` → `AccessDenied`
+-- `{type_mismatch, _}` / `{keypos_mismatch, _}` → `TypeMismatch`
+-- `{incompatible_arguments, _}` / `incompatible_arguments` → `AlreadyOpen`
+-- `{file_error, _, efbig}` → `FileSizeLimitExceeded`
++- `{file_error, path, enoent}` → `FileNotFound(context)`
++- `{file_error, path, eacces}` / `{file_error, path, {error, eacces}}` / `{file_error, path, {error, einval}}` / `{access_mode, path}` → `AccessDenied(context)`
++- `{type_mismatch, path}` / `{keypos_mismatch, path}` → `TypeMismatch(context)`
++- `{incompatible_arguments, path}` / `incompatible_arguments` → `AlreadyOpen(context)` (open supplies its known path when OTP omits it)
++- `{file_error, path, efbig}` / `{no_more_space_on_file, path}` → `FileSizeLimitExceeded(context)`
+ - `badarg` / `{no_such_table, _}` → `TableDoesNotExist`
+-- `{not_a_dets_file, _}` → `NotADetsFile`
+-- `{needs_repair, _}` → `NeedsRepair`
++- `{not_a_dets_file, path}` → `NotADetsFile(context)`
++- `{needs_repair, path}` → `NeedsRepair(context)`
+ - `DecodeErrors(List(decode.DecodeError))` — returned by read operations when data on disk doesn't match the provided decoders
+ - Any other error → `UnexpectedError(formatted_string)`
+ 
++`FileErrorContext(path: Option(String), reason: String)` keeps OTP filenames and
++diagnostic reasons, including nested file-error reasons. Pathless errors use
++`None`; rename failures retain both filenames in `reason` rather than choosing
++one. `error_code` and `error_message` omit this context. Constructor payloads are
++a breaking change; see `docs/file-error-context-migration.md`.
++
+ ### Key Design Decisions
+ 
+ - **Module name**: `slate` (not `dets`) to avoid Erlang module name collision
+
+commit 30d85d71abe7fbdbb918e0aa1b52ecdaeea019fb
+Author: Author 1 [102270]
+Date:   2026-09-08 14:20:12 -0700
+
+    chore: adopt trellis and upgrade gleam (#98)
+    
+    ## Summary
+    - Replace Changie with pinned Trellis for changelogs, versioning,
+    release PRs, tags, and Hex publishing.
+    - Pin Gleam 1.18.1 for local development and CI, keeping the full
+    formatter scope.
+    - Keep just for top-level coordination and preserve the release/next
+    branch and v-prefixed tags.
+    - Move published changelog sections without changing their contents and
+    convert the existing pending fragment to TOML.
+    - Update contributor guidance and keep missing-entry reminders advisory;
+    invalid fragments still fail CI.
+    
+    ## Release notes
+    No new changelog entry: the Trellis migration and development toolchain
+    upgrade affect contributors, not the library API or its declared minimum
+    Gleam version. The existing user-facing entry remains unchanged.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8e798e4..0deea69 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -24,12 +24,19 @@ just format       # Format code
+ just format-check # Check formatting
+ just check        # Type check
+ just docs         # Build documentation
+-just ci           # Run all CI checks (format, check, test, build)
++just ci           # Run all CI checks (doctor, format, check, test, build)
+ just pr           # Alias for ci (use before PR)
+ just main         # Extended checks for main branch
+ just clean        # Remove build artifacts
++just doctor       # Check Trellis workspace and changelog invariants
++just changelog-preview # Preview the next version
++just release-pr   # Create or update the release PR (clean checkout required)
+ ```
+ 
++Keep `just` for top-level coordination; its package recipes call Trellis.
++Configure Trellis in `[tools.trellis]` in the root `gleam.toml`. The root
++`slate` package is the only member; examples keep their separate build scope.
++
+ ## Project Structure
+ 
+ ```
+@@ -121,18 +128,29 @@ Tests create temporary `.dets` files and clean them up after each test.
+ 
+ Managed via `.tool-versions` (source of truth for CI):
+ - Erlang 27.2.1
+-- Gleam 1.14.0
++- Gleam 1.18.1
+ - just 1.38.0
++- Trellis: `github:tylerbutler/trellis` in `.tool-versions`, also pinned in `.mise.toml`
+ 
+ ## CI/CD
+ 
+ ### Workflows
+-- **ci.yml**: Format check, type check, build, test
+-- **pr.yml**: PR title validation (commitlint), changelog entry check (changie)
+-- **release.yml**: Automated versioning via changie-release
+-  - Release PR titles must pass commitlint (pr.yml) — configured via `pr-title-template` in release.yml
+-- **auto-tag.yml**: Auto-tag on release PR merge
+-- **publish.yml**: Publish to Hex.pm on tag push
++- **ci.yml**: Trellis doctor, format check, type check, build, test, docs
++- **pr.yml**: PR title validation (commitlint), Trellis changelog check and preview
++- **release.yml**: Trellis versioning and release PR on `release/next`
++  - Trellis titles use `release: slate v<version>`; commitlint accepts `release`.
++- **auto-tag.yml**: Trellis tags the release PR's merge commit as `v<version>`
++- **publish.yml**: Run CI, then use Trellis for the GitHub Release and Hex publish
++
++### Changelog
++
++Run `just change <kind> "<body>"` to create a Trellis TOML fragment in
++`.changes/unreleased/` for user-facing changes. Omit entries for contributor-only
++tooling, CI, and internal documentation changes. Missing-entry reminders are
++advisory; invalid fragments fail CI. Keep the existing kind-to-version rules in
++`gleam.toml`: Breaking is major, Added is minor, and the other kinds are patch.
++Trellis generates `CHANGELOG.md` from `.changes/slate/v<version>.md`; do not
++edit the generated file to add entries.
+ 
+ ## Conventions
+ 
+
+commit 78f41a720d63304f7aba6d8028a3ad22c44e5de0
+Author: Author 1 [102270]
+Date:   2026-09-08 13:28:43 -0700
+
+    test: tighten decoder assertions and naming (#89)
+    
+    Require DecodeErrors in wrong-decoder tests, make Result handling
+    explicit, and use singular helper names and descriptive test bindings.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 574db7f..8e798e4 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -43,7 +43,7 @@ src/
+     └── duplicate_bag.gleam   # Duplicate bag tables (duplicates allowed)
+ test/
+ ├── slate_test.gleam            # Test entry point (startest.run)
+-├── test_helpers.gleam          # Shared test utilities (cleanup, unique paths)
++├── test_helper.gleam           # Shared test utilities (cleanup, unique paths)
+ ├── set_test.gleam              # Set table tests
+ ├── bag_test.gleam              # Bag table tests
+ ├── duplicate_bag_test.gleam    # Duplicate bag table tests
+@@ -56,7 +56,7 @@ test/
+ ├── update_counter_test.gleam   # Atomic counter tests
+ ├── corruption_test.gleam       # Corruption detection and repair tests
+ ├── is_dets_file_test.gleam     # File validation tests
+-└── test_helpers_test.gleam     # Tests for test helpers
++└── test_helper_test.gleam      # Tests for test helpers
+ ```
+ 
+ ## Architecture
+
+commit 1c1c51e009d5cee81c67923e16376b0787861fa2
+Author: Author 1 [102270]
+Date:   2026-09-08 12:37:34 -0700
+
+    refactor: align library code with Gleam conventions (#87)
+    
+    Namespace internal Erlang modules, expand private names, and make
+    table-info error handling explicit. Preserve the public API and add
+    coverage for open and closed tables.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index af2f107..574db7f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -35,8 +35,8 @@ just clean        # Remove build artifacts
+ ```
+ src/
+ ├── slate.gleam                # Shared types (DetsError, AccessMode, RepairPolicy, TableInfo)
+-├── dets_ffi.erl              # Erlang FFI for DETS operations
+-├── with_table_ffi.erl        # Close-on-exit helper used by with_table
++├── slate_dets_ffi.erl        # Erlang FFI for DETS operations
++├── slate_with_table_ffi.erl  # Close-on-exit helper used by with_table
+ └── slate/
+     ├── set.gleam             # Set tables (unique keys)
+     ├── bag.gleam             # Bag tables (multiple distinct values per key)
+@@ -67,8 +67,8 @@ test/
+ - **`slate/set`**: Set tables — one value per key, `insert` overwrites
+ - **`slate/bag`**: Bag tables — multiple distinct values per key
+ - **`slate/duplicate_bag`**: Duplicate bag tables — allows duplicate key-value pairs
+-- **`dets_ffi.erl`**: Erlang FFI wrapping `dets:*` calls with try-catch error translation
+-- **`with_table_ffi.erl`**: Erlang helper that closes tables when `with_table` callbacks return or raise
++- **`slate_dets_ffi.erl`**: Erlang FFI wrapping `dets:*` calls with try-catch error translation
++- **`slate_with_table_ffi.erl`**: Erlang helper that closes tables when `with_table` callbacks return or raise
+ 
+ ### FFI Pattern
+ 
+@@ -95,7 +95,7 @@ DETS error atoms map back to Gleam `DetsError` constructors:
+ 
+ - **Module name**: `slate` (not `dets`) to avoid Erlang module name collision
+ - **Opaque table handles**: `Set(k, v)`, `Bag(k, v)`, `DuplicateBag(k, v)` enforce type safety
+-- **Bounded table-name pool**: `dets_ffi.erl` reuses a fixed internal pool of DETS table names instead of creating one atom per path
++- **Bounded table-name pool**: `slate_dets_ffi.erl` reuses a fixed internal pool of DETS table names instead of creating one atom per path
+ - **`with_table` helper**: Closes when the callback returns and also attempts cleanup if the callback raises; it always uses the default `AutoRepair` + `ReadWrite` open path and is still not crash-proof if the owning process is killed outright
+ 
+ ## Dependencies
+
+commit a828a143a4b10e2d2a0f71cb24debb965588aa6d
+Author: Author 1 [102270]
+Date:   2026-07-27 16:41:25 -0700
+
+    feat(website): redesign splash page and typography (#78)
+    
+    ## What
+    
+    A design pass over the docs site (slate.tylerbutler.com), plus captured
+    design context for future work.
+    
+    ### Typography
+    - Replaces Metropolis with **Schibsted Grotesk** for all UI and prose,
+    and adds **Spline Sans Mono** for code blocks (self-hosted via
+    Fontsource, weights 400/600/700 + 400/600).
+    
+    ### Splash page restructure (`index.mdx`)
+    - Leads with a typed `set.open → insert → lookup` code sample — the page
+    now shows the API instead of asserting "type-safe".
+    - Adds the JSON-file / DETS / SQLite / Mnesia comparison table from the
+    README as the positioning section, with an honest-limits line linking to
+    Limitations.
+    - Replaces the four identical icon cards with three `LinkCard`s covering
+    the real taxonomy (set / bag / duplicate bag), each defining its
+    semantics in plain language.
+    - Closes with a copyable `gleam add slate` and Quick Start pointer.
+    - Rewrites the hero tagline to carry the positioning line instead of
+    duplicating the meta description; adds real alt text to the hero art;
+    disables `editUrl`/`lastUpdated` docs chrome on the landing surface.
+    - Deletes a dead gradient-text `<style>` block (invalid `//` CSS comment
+    meant it never rendered).
+    
+    ### Fixes
+    - **Favicon 404**: the space-named `./src/assets/favicon small.png` path
+    emitted an unprocessed URL that 404'd on every page; now served as
+    `/favicon.png` from `public/`.
+    - **Touch targets**: `.sl-link-button` minimum height raised to 44px
+    (was ~40px on mobile).
+    - **`pnpm-workspace.yaml`**: literal `set this to true or false`
+    placeholders in `allowBuilds` blocked esbuild/sharp build scripts and
+    broke `pnpm install`; set to `true`, matching the existing
+    `onlyBuiltDependencies` intent.
+    
+    ### Design context (repo root)
+    - **PRODUCT.md**: strategic context — product register, docs-first,
+    broader-BEAM-developer audience, gap-filler positioning, WCAG AA
+    baseline.
+    - **DESIGN.md** + `.impeccable/`: the visual system as tokens and named
+    rules (blue-gray tonal ramp, two-typeface system, flat/tonal elevation),
+    plus tooling state including a baseline UX critique snapshot (29/40).
+    - CLAUDE.md points agents at both before website work.
+    
+    Verified in-browser at desktop/mobile widths in both themes: no
+    horizontal overflow, solid heading (no gradient), favicon resolves,
+    Expressive Code frames and Gleam highlighting intact.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3c88dcb..af2f107 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -161,3 +161,12 @@ Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`
+ - **Disk I/O** on every operation — not suitable for high-frequency reads
+ - **Tables must be closed properly** — `with_table` closes on callback return and attempts cleanup on callback failure, but abrupt process exits can still leave DETS needing repair
+ - **Bounded table-name pool** — slate avoids unbounded atom growth, but only a bounded number of distinct tables can be open at once
++
++## Design Context
++
++The `website/` docs site (Astro Starlight, deployed to slate.tylerbutler.com) has captured design context:
++
++- **PRODUCT.md** (repo root) — strategic context: product register, docs-first, broader-BEAM-developer audience, "gap-filler" positioning, anti-references, WCAG AA baseline.
++- **DESIGN.md** (repo root) — visual system: the "Slate Ledger" blue-gray tonal palette, Schibsted Grotesk + Spline Sans Mono typography, flat/tonal elevation, named rules.
++
++Read both before doing any design or content work on `website/`.
+
+commit 661f303ea8569a23228a25218d72c4bb07919524
+Author: Author 1 [102270]
+Date:   2026-04-07 13:32:06 -0700
+
+    fix: improve FFI error handling, path normalization, and API docs (#65)
+    
+    ## Summary
+    
+    Pre-1.0 review of the FFI layer, OTP integration, and public API
+    surface. Addresses error handling gaps, a path aliasing bug, and
+    documentation gaps across all three table modules.
+    
+    ### FFI and error handling
+    
+    - **New `DetsError` variants**: `NotADetsFile` (file exists but isn't
+    valid DETS) and `NeedsRepair` (unclean shutdown with `NoRepair`
+    requested). Previously both fell through to `UnexpectedError` with an
+    opaque string.
+    - **New error translations**: `{no_such_table, _}` now maps to
+    `TableDoesNotExist` instead of `UnexpectedError`. `{not_a_dets_file, _}`
+    and `{needs_repair, _}` map to the new variants.
+    - **Path normalization**: `canonicalize_path` now collapses `.` and `..`
+    segments, so `./test.dets` and `../cwd/test.dets` resolve to one table
+    instead of consuming two pool slots.
+    - **TOCTOU documentation**: `insert_new_object` (bag's `insert_new`)
+    documents the non-atomic match_object+insert sequence and explains why
+    `dets:insert_new/2` can't be used (it checks by key only, not key+value
+    pair).
+    
+    ### API documentation
+    
+    - **`lookup` semantics**: Documented that set returns `Error(NotFound)`
+    for missing keys while bag/duplicate_bag return `Ok([])`.
+    - **`delete_key` idempotency**: Documented on all three modules that
+    deleting a missing key succeeds with `Ok(Nil)`.
+    - **`duplicate_bag.insert`**: Documents that `insert_new` is
+    intentionally absent because duplicates are the point.
+    - **`with_table`**: Documents `AutoRepair`/`ReadWrite` defaults, error
+    priority when both callback and close fail, and exception cleanup
+    behavior.
+    - **`sync`**: Notes that DETS auto-syncs periodically.
+    
+    ### ADRs
+    
+    - **ADR-0003**: Documents why `fold_results` was kept over `try_fold`
+    (Rust's `try_fold` implies short-circuit-on-error, which is the opposite
+    of this function's behavior).
+    - **ADR-0004**: Documents why `UpdateCounterError` stays on `slate/set`
+    instead of being merged into `DetsError` (avoids polluting a shared type
+    with operation-specific variants).
+    
+    ### Deferred to post-1.0 (issues filed)
+    
+    - #63 — `with_table` variant accepting repair/access options (additive,
+    no breaking change)
+    - #64 — `path()` accessor to retrieve file path from open handle
+    (additive, no breaking change)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 97f2b1d..3c88dcb 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -85,9 +85,11 @@ DETS error atoms map back to Gleam `DetsError` constructors:
+ - `{type_mismatch, _}` / `{keypos_mismatch, _}` → `TypeMismatch`
+ - `{incompatible_arguments, _}` / `incompatible_arguments` → `AlreadyOpen`
+ - `{file_error, _, efbig}` → `FileSizeLimitExceeded`
+-- `badarg` → `TableDoesNotExist`
++- `badarg` / `{no_such_table, _}` → `TableDoesNotExist`
++- `{not_a_dets_file, _}` → `NotADetsFile`
++- `{needs_repair, _}` → `NeedsRepair`
+ - `DecodeErrors(List(decode.DecodeError))` — returned by read operations when data on disk doesn't match the provided decoders
+-- Any other error → `ErlangError(formatted_string)`
++- Any other error → `UnexpectedError(formatted_string)`
+ 
+ ### Key Design Decisions
+ 
+
+commit 5489c6e1ad57e1dfa9d83e0fb82b0f29f3414c6d
+Author: Author 1 [102270]
+Date:   2026-04-07 12:58:43 -0700
+
+    docs: use h3 for changelog categories and h4 for change titles (#62)
+    
+    ## Summary
+    
+    - Promotes `kindFormat` from `####` (h4) to `###` (h3)
+    - Promotes `changeFormat` title from `#####` (h5) to `####` (h4)
+    - Improves visual hierarchy in the rendered changelog
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c84a97c..97f2b1d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -128,6 +128,7 @@ Managed via `.tool-versions` (source of truth for CI):
+ - **ci.yml**: Format check, type check, build, test
+ - **pr.yml**: PR title validation (commitlint), changelog entry check (changie)
+ - **release.yml**: Automated versioning via changie-release
++  - Release PR titles must pass commitlint (pr.yml) — configured via `pr-title-template` in release.yml
+ - **auto-tag.yml**: Auto-tag on release PR merge
+ - **publish.yml**: Publish to Hex.pm on tag push
+ 
+
+commit fba16966824dc29722d174ce694fcaa96e87adb0
+Author: Author 1 [102270]
+Date:   2026-04-07 11:19:48 -0700
+
+    refactor(api)!: pre-1.0 public surface cleanup (#56)
+    
+    ## Summary
+    
+    Final public API surface review before 1.0, addressing #48.
+    
+    - **Remove `Kind` type** from public API — redundant since users already
+    know the table type from the module they import. `TableInfo` drops its
+    `kind` field.
+    - **Add parameter labels** (`path:`, `repair:`, `access:`) to
+    `open_with` and `open_with_access` across all three table modules for
+    call-site readability.
+    - **Improve `open_with` docs** — all three modules now document the
+    `RepairPolicy` options with code examples.
+    - **Restructure `bag.insert`** — rename the duplicate-rejecting variant
+    to `bag.insert_new` (aligning with `set.insert_new`), and add an
+    idempotent `bag.insert` that follows native DETS dedup behavior. This
+    gives bags a single-item idempotent insert path that previously only
+    existed via `insert_list`.
+    - **Fix stability doc** — minor releases cannot add error variants in
+    Gleam (breaks exhaustive matches); moved that to the major release
+    column.
+    - **Fix changelog typo** — `ErlangError` → `UnexpectedError`.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ae1b087..c84a97c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -34,7 +34,7 @@ just clean        # Remove build artifacts
+ 
+ ```
+ src/
+-├── slate.gleam                # Shared types (DetsError, Kind, RepairPolicy, TableInfo)
++├── slate.gleam                # Shared types (DetsError, AccessMode, RepairPolicy, TableInfo)
+ ├── dets_ffi.erl              # Erlang FFI for DETS operations
+ ├── with_table_ffi.erl        # Close-on-exit helper used by with_table
+ └── slate/
+@@ -63,7 +63,7 @@ test/
+ 
+ ### Module Organization
+ 
+-- **`slate`**: Shared types — `DetsError`, `Kind`, `RepairPolicy`, `TableInfo`
++- **`slate`**: Shared types — `DetsError`, `AccessMode`, `RepairPolicy`, `TableInfo`
+ - **`slate/set`**: Set tables — one value per key, `insert` overwrites
+ - **`slate/bag`**: Bag tables — multiple distinct values per key
+ - **`slate/duplicate_bag`**: Duplicate bag tables — allows duplicate key-value pairs
+
+commit cf751c8412a43309f1acfcc93750974bce0ed795
+Author: Author 1 [102270]
+Date:   2026-03-29 09:23:47 -0700
+
+    feat!: require decoders for runtime type safety on read (#15)
+    
+    ## Summary
+    
+    Adds mandatory key and value decoder parameters to all table-opening
+    functions. Decoders validate data read from disk against expected Gleam
+    types, preventing silent type mismatches at the DETS-Gleam boundary.
+    
+    ## Breaking Changes
+    
+    ### Decoders required on all table-opening functions
+    
+    `open`, `open_with`, `open_with_access`, and `with_table` on all table
+    types (`set`, `bag`, `duplicate_bag`) now require `key_decoder` and
+    `value_decoder` parameters. Read operations (`lookup`, `to_list`,
+    `fold`) automatically validate returned data using the provided
+    decoders.
+    
+    A new `DecodeErrors(List(decode.DecodeError))` variant is added to
+    `DetsError` for type mismatches.
+    
+    **Before:**
+    
+    ```gleam
+    let assert Ok(table) = set.open("cache.dets")
+    let assert Ok(value) = set.lookup(table, "key")
+    // value is Dynamic — no type safety, silent mismatches possible
+    ```
+    
+    **After:**
+    
+    ```gleam
+    import gleam/dynamic/decode
+    
+    let assert Ok(table) = set.open("cache.dets",
+      key_decoder: decode.string, value_decoder: decode.int)
+    let assert Ok(value) = set.lookup(table, "key")
+    // value is Int — validated on read, DecodeErrors on mismatch
+    ```
+    
+    ### `bag.insert/3` now rejects duplicate key-value pairs
+    
+    Previously, inserting an identical key-value pair into a bag table was
+    silently ignored. It now returns `Error(KeyAlreadyPresent)` so callers
+    can distinguish between a new insert and a no-op duplicate.
+    
+    **Before:**
+    
+    ```gleam
+    let assert Ok(Nil) = bag.insert(table, "color", "red")
+    let assert Ok(Nil) = bag.insert(table, "color", "red")  // silently ignored
+    ```
+    
+    **After:**
+    
+    ```gleam
+    let assert Ok(Nil) = bag.insert(table, "color", "red")
+    let assert Error(slate.KeyAlreadyPresent) = bag.insert(table, "color", "red")
+    ```
+    
+    Inserting a different value for the same key still works as expected:
+    
+    ```gleam
+    let assert Ok(Nil) = bag.insert(table, "color", "red")
+    let assert Ok(Nil) = bag.insert(table, "color", "blue")  // different value, OK
+    ```
+    
+    ## Other Changes
+    
+    - `with_table` now always closes the table handle, even when the
+    callback throws an exception
+    - Normalized stale-handle, info, and update_counter error behavior
+    - Improved lifecycle safety documentation for bounded table-name pool
+    and `with_table`
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1beb527..ae1b087 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -34,12 +34,13 @@ just clean        # Remove build artifacts
+ 
+ ```
+ src/
+-├── slate.gleam            # Shared types (DetsError, Kind, RepairPolicy, TableInfo)
+-├── dets_ffi.erl                # Erlang FFI for DETS operations
++├── slate.gleam                # Shared types (DetsError, Kind, RepairPolicy, TableInfo)
++├── dets_ffi.erl              # Erlang FFI for DETS operations
++├── with_table_ffi.erl        # Close-on-exit helper used by with_table
+ └── slate/
+-    ├── set.gleam               # Set tables (unique keys)
+-    ├── bag.gleam               # Bag tables (multiple distinct values per key)
+-    └── duplicate_bag.gleam     # Duplicate bag tables (duplicates allowed)
++    ├── set.gleam             # Set tables (unique keys)
++    ├── bag.gleam             # Bag tables (multiple distinct values per key)
++    └── duplicate_bag.gleam   # Duplicate bag tables (duplicates allowed)
+ test/
+ ├── slate_test.gleam            # Test entry point (startest.run)
+ ├── test_helpers.gleam          # Shared test utilities (cleanup, unique paths)
+@@ -67,6 +68,7 @@ test/
+ - **`slate/bag`**: Bag tables — multiple distinct values per key
+ - **`slate/duplicate_bag`**: Duplicate bag tables — allows duplicate key-value pairs
+ - **`dets_ffi.erl`**: Erlang FFI wrapping `dets:*` calls with try-catch error translation
++- **`with_table_ffi.erl`**: Erlang helper that closes tables when `with_table` callbacks return or raise
+ 
+ ### FFI Pattern
+ 
+@@ -78,18 +80,21 @@ Gleam `RepairPolicy` constructors map directly to Erlang atoms:
+ DETS error atoms map back to Gleam `DetsError` constructors:
+ - `not_found` → `NotFound`
+ - `key_already_present` → `KeyAlreadyPresent`
+-- `{file_error, _, enoent}` / `{file_error, _, eacces}` → `FileNotFound`
+-- `{access_mode, _}` → `AccessDenied`
+-- `{type_mismatch, _}` / `{keypos_mismatch, _}` / `{incompatible_arguments, _}` → `TypeMismatch`
++- `{file_error, _, enoent}` → `FileNotFound`
++- `{file_error, _, eacces}` / `{file_error, _, {error, eacces}}` / `{file_error, _, {error, einval}}` / `{access_mode, _}` → `AccessDenied`
++- `{type_mismatch, _}` / `{keypos_mismatch, _}` → `TypeMismatch`
++- `{incompatible_arguments, _}` / `incompatible_arguments` → `AlreadyOpen`
++- `{file_error, _, efbig}` → `FileSizeLimitExceeded`
+ - `badarg` → `TableDoesNotExist`
++- `DecodeErrors(List(decode.DecodeError))` — returned by read operations when data on disk doesn't match the provided decoders
+ - Any other error → `ErlangError(formatted_string)`
+ 
+ ### Key Design Decisions
+ 
+ - **Module name**: `slate` (not `dets`) to avoid Erlang module name collision
+ - **Opaque table handles**: `Set(k, v)`, `Bag(k, v)`, `DuplicateBag(k, v)` enforce type safety
+-- **Table name = path atom**: DETS table names are derived from the file path converted to an atom
+-- **`with_table` helper**: Ensures tables are closed even if the callback fails
++- **Bounded table-name pool**: `dets_ffi.erl` reuses a fixed internal pool of DETS table names instead of creating one atom per path
++- **`with_table` helper**: Closes when the callback returns and also attempts cleanup if the callback raises; it always uses the default `AutoRepair` + `ReadWrite` open path and is still not crash-proof if the owning process is killed outright
+ 
+ ## Dependencies
+ 
+@@ -151,5 +156,5 @@ Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`
+ - **2 GB maximum file size** per table
+ - **No `ordered_set`** table type (unlike ETS)
+ - **Disk I/O** on every operation — not suitable for high-frequency reads
+-- **Tables must be closed properly** — use `with_table` for safety
+-- **Atom exhaustion risk** — each unique path creates an atom for the table name
++- **Tables must be closed properly** — `with_table` closes on callback return and attempts cleanup on callback failure, but abrupt process exits can still leave DETS needing repair
++- **Bounded table-name pool** — slate avoids unbounded atom growth, but only a bounded number of distinct tables can be open at once
+
+commit 781b29893079898fcce7688bfed7d1304b996d2a
+Author: Author 1 [102270]
+Date:   2026-03-09 17:53:31 -0700
+
+    docs: improve documentation completeness and accuracy (#10)
+    
+    ## Summary
+    
+    Comprehensive documentation improvements based on a full audit of the
+    project docs.
+    
+    ### Changes
+    
+    #### 🔴 Accuracy fix
+    - **CLAUDE.md**: Fixed incorrect dev dependency `gleeunit` → `startest`
+    
+    #### 🟡 Completeness improvements
+    - **CLAUDE.md**: Updated test directory structure (was listing 4 files,
+    actual has 16)
+    - **CLAUDE.md**: Expanded FFI error mapping section to cover all error
+    translations
+    - **Website guides**: Added `sync()` documentation to set, bag, and
+    duplicate bag guides
+    - **Website limitations**: Added `is_dets_file()` documentation with
+    usage example
+    - **Website with-table**: Documented that `with_table` always uses
+    `AutoRepair`/`ReadWrite`
+    
+    #### 🟢 New content
+    - **Error Handling guide**: New comprehensive page documenting all 9
+    `DetsError` variants with:
+      - When each error occurs
+      - Code examples for common errors
+      - Pattern matching and `let assert` usage patterns
+      - Summary table mapping errors to affected functions
+    - **Sidebar**: Added Error Handling page to Advanced section
+    
+    ### Verification
+    - All 227 tests pass
+    - `just ci` passes (format-check, check, test, build
+    --warnings-as-errors)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4efc712..1beb527 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -41,10 +41,21 @@ src/
+     ├── bag.gleam               # Bag tables (multiple distinct values per key)
+     └── duplicate_bag.gleam     # Duplicate bag tables (duplicates allowed)
+ test/
+-├── slate_test.gleam       # Test entry point
++├── slate_test.gleam            # Test entry point (startest.run)
++├── test_helpers.gleam          # Shared test utilities (cleanup, unique paths)
+ ├── set_test.gleam              # Set table tests
+ ├── bag_test.gleam              # Bag table tests
+-└── duplicate_bag_test.gleam    # Duplicate bag table tests
++├── duplicate_bag_test.gleam    # Duplicate bag table tests
++├── set_otp_test.gleam          # Set OTP integration tests
++├── bag_otp_test.gleam          # Bag OTP integration tests
++├── duplicate_bag_otp_test.gleam # Duplicate bag OTP integration tests
++├── access_mode_test.gleam      # Read-only access mode tests
++├── delete_object_test.gleam    # delete_object tests across table types
++├── error_handling_test.gleam   # Error handling and type mismatch tests
++├── update_counter_test.gleam   # Atomic counter tests
++├── corruption_test.gleam       # Corruption detection and repair tests
++├── is_dets_file_test.gleam     # File validation tests
++└── test_helpers_test.gleam     # Tests for test helpers
+ ```
+ 
+ ## Architecture
+@@ -67,7 +78,11 @@ Gleam `RepairPolicy` constructors map directly to Erlang atoms:
+ DETS error atoms map back to Gleam `DetsError` constructors:
+ - `not_found` → `NotFound`
+ - `key_already_present` → `KeyAlreadyPresent`
+-- `{erlang_error, Msg}` → `ErlangError(msg)`
++- `{file_error, _, enoent}` / `{file_error, _, eacces}` → `FileNotFound`
++- `{access_mode, _}` → `AccessDenied`
++- `{type_mismatch, _}` / `{keypos_mismatch, _}` / `{incompatible_arguments, _}` → `TypeMismatch`
++- `badarg` → `TableDoesNotExist`
++- Any other error → `ErlangError(formatted_string)`
+ 
+ ### Key Design Decisions
+ 
+@@ -83,7 +98,7 @@ DETS error atoms map back to Gleam `DetsError` constructors:
+ - `gleam_erlang` - Erlang interop
+ 
+ ### Development
+-- `gleeunit` - Testing framework
++- `startest` - Testing framework
+ 
+ ## Testing
+ 
+
+commit 18e029cfbed95254ac0a37ccad8709acd1171be5
+Author: Author 1 [102270]
+Date:   2026-02-26 18:22:56 -0800
+
+    feat: initial implementation of slate
+    
+    Type-safe Gleam wrapper for Erlang DETS (Disk Erlang Term Storage).
+    
+    Implements:
+    - slate: shared types (DetsError, Kind, RepairPolicy, TableInfo)
+    - slate/set: set tables (unique keys)
+    - slate/bag: bag tables (multiple distinct values per key)
+    - slate/duplicate_bag: duplicate bag tables
+    - dets_ffi.erl: Erlang FFI with try-catch error translation
+    - 37 tests covering all table types
+    
+    Includes project infrastructure from gleam-template:
+    - CI/CD workflows (ci, pr, release, auto-tag, publish)
+    - changie changelog management
+    - commitlint conventional commits
+    - just task runner
+    
+    Co-authored-by: Copilot
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..4efc712
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,140 @@
++# slate
++
++## Project Overview
++
++Type-safe Gleam wrapper for Erlang DETS (Disk Erlang Term Storage). Provides persistent key-value storage backed by files on disk, targeting the Erlang (BEAM) runtime.
++
++## Build Commands
++
++```bash
++gleam build              # Compile project
++gleam test               # Run tests
++gleam check              # Type check without building
++gleam format src test    # Format code
++gleam docs build         # Generate documentation
++```
++
++## Just Commands
++
++```bash
++just deps         # Download dependencies
++just build        # Build project
++just test         # Run tests
++just format       # Format code
++just format-check # Check formatting
++just check        # Type check
++just docs         # Build documentation
++just ci           # Run all CI checks (format, check, test, build)
++just pr           # Alias for ci (use before PR)
++just main         # Extended checks for main branch
++just clean        # Remove build artifacts
++```
++
++## Project Structure
++
++```
++src/
++├── slate.gleam            # Shared types (DetsError, Kind, RepairPolicy, TableInfo)
++├── dets_ffi.erl                # Erlang FFI for DETS operations
++└── slate/
++    ├── set.gleam               # Set tables (unique keys)
++    ├── bag.gleam               # Bag tables (multiple distinct values per key)
++    └── duplicate_bag.gleam     # Duplicate bag tables (duplicates allowed)
++test/
++├── slate_test.gleam       # Test entry point
++├── set_test.gleam              # Set table tests
++├── bag_test.gleam              # Bag table tests
++└── duplicate_bag_test.gleam    # Duplicate bag table tests
++```
++
++## Architecture
++
++### Module Organization
++
++- **`slate`**: Shared types — `DetsError`, `Kind`, `RepairPolicy`, `TableInfo`
++- **`slate/set`**: Set tables — one value per key, `insert` overwrites
++- **`slate/bag`**: Bag tables — multiple distinct values per key
++- **`slate/duplicate_bag`**: Duplicate bag tables — allows duplicate key-value pairs
++- **`dets_ffi.erl`**: Erlang FFI wrapping `dets:*` calls with try-catch error translation
++
++### FFI Pattern
++
++Gleam `RepairPolicy` constructors map directly to Erlang atoms:
++- `AutoRepair` → `auto_repair` → `{repair, true}`
++- `ForceRepair` → `force_repair` → `{repair, force}`
++- `NoRepair` → `no_repair` → `{repair, false}`
++
++DETS error atoms map back to Gleam `DetsError` constructors:
++- `not_found` → `NotFound`
++- `key_already_present` → `KeyAlreadyPresent`
++- `{erlang_error, Msg}` → `ErlangError(msg)`
++
++### Key Design Decisions
++
++- **Module name**: `slate` (not `dets`) to avoid Erlang module name collision
++- **Opaque table handles**: `Set(k, v)`, `Bag(k, v)`, `DuplicateBag(k, v)` enforce type safety
++- **Table name = path atom**: DETS table names are derived from the file path converted to an atom
++- **`with_table` helper**: Ensures tables are closed even if the callback fails
++
++## Dependencies
++
++### Runtime
++- `gleam_stdlib` - Standard library
++- `gleam_erlang` - Erlang interop
++
++### Development
++- `gleeunit` - Testing framework
++
++## Testing
++
++```bash
++just test
++# or
++gleam test
++```
++
++Tests create temporary `.dets` files and clean them up after each test.
++
++## Tool Versions
++
++Managed via `.tool-versions` (source of truth for CI):
++- Erlang 27.2.1
++- Gleam 1.14.0
++- just 1.38.0
++
++## CI/CD
++
++### Workflows
++- **ci.yml**: Format check, type check, build, test
++- **pr.yml**: PR title validation (commitlint), changelog entry check (changie)
++- **release.yml**: Automated versioning via changie-release
++- **auto-tag.yml**: Auto-tag on release PR merge
++- **publish.yml**: Publish to Hex.pm on tag push
++
++## Conventions
++
++- Use Result types over exceptions
++- Exhaustive pattern matching
++- Follow `gleam format` output
++- Keep public API minimal
++- Document public functions with `///` comments
++
++## Commit Messages
++
++Use [Conventional Commits](https://www.conventionalcommits.org/):
++
++```
++feat(set): add batch insert support
++fix(bag): handle concurrent access correctly
++docs: update installation instructions
++```
++
++Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`
++
++## DETS Limitations
++
++- **2 GB maximum file size** per table
++- **No `ordered_set`** table type (unlike ETS)
++- **Disk I/O** on every operation — not suitable for high-frequency reads
++- **Tables must be closed properly** — use `with_table` for safety
++- **Atom exhaustion risk** — each unique path creates an atom for the table name

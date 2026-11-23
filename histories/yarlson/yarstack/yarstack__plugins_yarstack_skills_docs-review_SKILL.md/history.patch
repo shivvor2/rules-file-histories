@@ -1,0 +1,153 @@
+commit 2f2e03bd5a5b75786e7578dd17492aec67f3852f
+Author: Author 1 [2174e2]
+Date:   2026-10-17 14:19:01 +0300
+
+    Clarify skill workflows and delivery safeguards
+    
+    Make skill scope, evidence requirements, and authorization boundaries
+    explicit so workflows can progress without exceeding the user's request.
+    Tighten review and delivery checks, reconcile uncertain Jira creates
+    before retrying, and bound video audio padding to each clip's duration.
+
+diff --git a/plugins/yarstack/skills/docs-review/SKILL.md b/plugins/yarstack/skills/docs-review/SKILL.md
+index bb8b4ff..e50deb2 100644
+--- a/plugins/yarstack/skills/docs-review/SKILL.md
++++ b/plugins/yarstack/skills/docs-review/SKILL.md
+@@ -11,7 +11,7 @@ Own general repository-document quality in an explicit audit-only or authorized
+ 
+ 1. Confirm audience, document set, desired outcome, and whether the task authorizes edits.
+ 2. Route current-change drift to `docs-drift-review`, `docs/context/` structure to `repo-context-document`, semantic contracts to `spec-update`, journeys to `critical-journey-document`, and persuasive claims to `marketing-claims-review`.
+-3. Verify content against implementation, commands, configuration, examples, tests, metadata, and canonical documents.
++3. Verify content against implementation, commands, configuration, examples, tests, metadata, and canonical documents. Run documented commands and examples when they are read-only or can run in a scratch directory, because an example that does not run is the defect readers hit first. Read the code for the rest, and say which claims you ran and which you only read.
+ 4. Classify evidence-backed findings as `keep`, `update`, `merge`, `split`, `move`, `archive`, or `remove`.
+ 5. In audit-only mode, return prioritized findings without edits.
+ 6. In edit mode, change only the confirmed document set and preserve repository structure and voice unless that structure is the requested defect.
+@@ -20,4 +20,4 @@ Own general repository-document quality in an explicit audit-only or authorized
+ 
+ Do not invent features, commands, architecture, benchmarks, screenshots, promises, or roadmap items; impose a generic template; or broaden a focused request.
+ 
+-Finish with an evidence-backed audit or verified scoped edits, plus unresolved facts needing an owner.
++Finish with an evidence-backed audit or verified scoped edits, plus unresolved facts that need an owner.
+
+commit 116b669f6cac31ba0c546de819fdb9ee053504b9
+Author: Author 1 [2174e2]
+Date:   2026-08-28 09:04:10 +0300
+
+    Release yarstack 0.7.0
+
+diff --git a/plugins/yarstack/skills/docs-review/SKILL.md b/plugins/yarstack/skills/docs-review/SKILL.md
+index 9a53ff4..bb8b4ff 100644
+--- a/plugins/yarstack/skills/docs-review/SKILL.md
++++ b/plugins/yarstack/skills/docs-review/SKILL.md
+@@ -15,7 +15,7 @@ Own general repository-document quality in an explicit audit-only or authorized
+ 4. Classify evidence-backed findings as `keep`, `update`, `merge`, `split`, `move`, `archive`, or `remove`.
+ 5. In audit-only mode, return prioritized findings without edits.
+ 6. In edit mode, change only the confirmed document set and preserve repository structure and voice unless that structure is the requested defect.
+-7. Use `english-text-review` on changed prose and apply its material findings without changing verified facts, required terminology, or intentional voice.
++7. Use `text-improve` on changed prose without changing verified facts, required terminology, or intentional voice.
+ 8. Require explicit authority before archiving, removing, or materially expanding the document set.
+ 
+ Do not invent features, commands, architecture, benchmarks, screenshots, promises, or roadmap items; impose a generic template; or broaden a focused request.
+
+commit d92e66eb9d2542f74def230f34f5f52c35abe8e1
+Author: Author 1 [2174e2]
+Date:   2026-07-18 07:11:04 +0300
+
+    Add English text review workflow
+
+diff --git a/plugins/yarstack/skills/docs-review/SKILL.md b/plugins/yarstack/skills/docs-review/SKILL.md
+index fc643b8..9a53ff4 100644
+--- a/plugins/yarstack/skills/docs-review/SKILL.md
++++ b/plugins/yarstack/skills/docs-review/SKILL.md
+@@ -15,7 +15,8 @@ Own general repository-document quality in an explicit audit-only or authorized
+ 4. Classify evidence-backed findings as `keep`, `update`, `merge`, `split`, `move`, `archive`, or `remove`.
+ 5. In audit-only mode, return prioritized findings without edits.
+ 6. In edit mode, change only the confirmed document set and preserve repository structure and voice unless that structure is the requested defect.
+-7. Require explicit authority before archiving, removing, or materially expanding the document set.
++7. Use `english-text-review` on changed prose and apply its material findings without changing verified facts, required terminology, or intentional voice.
++8. Require explicit authority before archiving, removing, or materially expanding the document set.
+ 
+ Do not invent features, commands, architecture, benchmarks, screenshots, promises, or roadmap items; impose a generic template; or broaden a focused request.
+ 
+
+commit 206351f0b59e019b8689650ec3a90afcbbcfcaa9
+Author: Author 1 [2174e2]
+Date:   2026-07-18 05:25:11 +0300
+
+    refactor(skills): bound evidence docs and delivery workflows
+
+diff --git a/plugins/yarstack/skills/docs-review/SKILL.md b/plugins/yarstack/skills/docs-review/SKILL.md
+index 5602c7f..fc643b8 100644
+--- a/plugins/yarstack/skills/docs-review/SKILL.md
++++ b/plugins/yarstack/skills/docs-review/SKILL.md
+@@ -1,21 +1,22 @@
+ ---
+ name: docs-review
+-description: Audit, restructure, or improve repository documentation using implemented behavior as the source of truth. Use for deliberate README or documentation-quality work beyond drift caused by a current code change.
++description: Audit or improve general repository documentation against implemented behavior. Use for deliberate README or documentation-quality work not owned by a more specific documentation skill.
+ ---
+ 
+ # Documentation Review
+ 
+-Make the requested documentation accurate, useful, discoverable, and proportionate to the project.
++Own general repository-document quality in an explicit audit-only or authorized edit mode.
+ 
+ ## Workflow
+ 
+-1. Confirm the audience, requested document set, and whether the task is an audit, rewrite, consolidation, or removal pass.
+-2. Inspect the implementation, commands, configuration, examples, tests, package metadata, and existing canonical documents that support the affected claims.
+-3. Identify duplicated, stale, unsupported, misplaced, missing, or needlessly detailed content. Classify changes as `keep`, `update`, `merge`, `split`, `move`, `archive`, or `remove`.
+-4. Edit only the requested or clearly affected canonical documents. Preserve the repository's structure and voice unless that structure is the problem being fixed.
+-5. For a README, make the opening quickly establish what the project is, who it serves, why it exists, and the shortest verified path to a useful result. Add sections only when the project has real content for them.
+-6. Verify every changed command, flag, configuration key, file path, package name, example, compatibility statement, and capability claim against repository evidence.
++1. Confirm audience, document set, desired outcome, and whether the task authorizes edits.
++2. Route current-change drift to `docs-drift-review`, `docs/context/` structure to `repo-context-document`, semantic contracts to `spec-update`, journeys to `critical-journey-document`, and persuasive claims to `marketing-claims-review`.
++3. Verify content against implementation, commands, configuration, examples, tests, metadata, and canonical documents.
++4. Classify evidence-backed findings as `keep`, `update`, `merge`, `split`, `move`, `archive`, or `remove`.
++5. In audit-only mode, return prioritized findings without edits.
++6. In edit mode, change only the confirmed document set and preserve repository structure and voice unless that structure is the requested defect.
++7. Require explicit authority before archiving, removing, or materially expanding the document set.
+ 
+-Do not invent features, installation paths, architecture, benchmarks, screenshots, support promises, or roadmap items. Do not impose a standard README template or expand a focused request into a repository-wide documentation program.
++Do not invent features, commands, architecture, benchmarks, screenshots, promises, or roadmap items; impose a generic template; or broaden a focused request.
+ 
+-Finish with the changed documents, corrected or removed claims, verification performed, and any fact that still needs an owner.
++Finish with an evidence-backed audit or verified scoped edits, plus unresolved facts needing an owner.
+
+commit e1d5341f304e426b5d15b2cda68602bf5c4ab303
+Author: Author 1 [2174e2]
+Date:   2026-07-17 09:36:26 +0300
+
+    Expand specialized review and ideation skills
+    
+    Add focused skills for CI, documentation, change explanation, Go, macOS
+    Swift, marketing claims, and alternative ideation. Strengthen planning,
+    implementation, and security guidance, and catalogue the available skills.
+
+diff --git a/plugins/yarstack/skills/docs-review/SKILL.md b/plugins/yarstack/skills/docs-review/SKILL.md
+new file mode 100644
+index 0000000..5602c7f
+--- /dev/null
++++ b/plugins/yarstack/skills/docs-review/SKILL.md
+@@ -0,0 +1,21 @@
++---
++name: docs-review
++description: Audit, restructure, or improve repository documentation using implemented behavior as the source of truth. Use for deliberate README or documentation-quality work beyond drift caused by a current code change.
++---
++
++# Documentation Review
++
++Make the requested documentation accurate, useful, discoverable, and proportionate to the project.
++
++## Workflow
++
++1. Confirm the audience, requested document set, and whether the task is an audit, rewrite, consolidation, or removal pass.
++2. Inspect the implementation, commands, configuration, examples, tests, package metadata, and existing canonical documents that support the affected claims.
++3. Identify duplicated, stale, unsupported, misplaced, missing, or needlessly detailed content. Classify changes as `keep`, `update`, `merge`, `split`, `move`, `archive`, or `remove`.
++4. Edit only the requested or clearly affected canonical documents. Preserve the repository's structure and voice unless that structure is the problem being fixed.
++5. For a README, make the opening quickly establish what the project is, who it serves, why it exists, and the shortest verified path to a useful result. Add sections only when the project has real content for them.
++6. Verify every changed command, flag, configuration key, file path, package name, example, compatibility statement, and capability claim against repository evidence.
++
++Do not invent features, installation paths, architecture, benchmarks, screenshots, support promises, or roadmap items. Do not impose a standard README template or expand a focused request into a repository-wide documentation program.
++
++Finish with the changed documents, corrected or removed claims, verification performed, and any fact that still needs an owner.

@@ -1,0 +1,533 @@
+commit c4393a59d9051b4010bed636b8819ee083b3da3f
+Author: Author 1 [8a2d3d]
+Date:   2026-09-23 17:38:06 -0400
+
+    feat(desk): ship bin/desk like every other app (#428)
+    
+    * feat(desk): ship bin/desk like every other app
+    
+    desk was the one app with no bin/ wrapper. It was documented as
+    `python3 -m desk`, a bare interpreter that inherits PYTHONPATH, so from a
+    worktree it can run another checkout's desk and that checkout's
+    sitecustomize. Every other app goes through bin/_router.py, which drops a
+    foreign checkout from PYTHONPATH before importing anything.
+    
+    - bin/_wrappers.yaml gains `desk`. `make bin-wrappers` generates the
+      bin/desk symlink, the router's module-map entry, and the qlty exclusion
+      for generated wrappers. `python3 -m desk` keeps working.
+    - desk's meta drops its bin_name override (the default is ./bin/desk).
+      Its example_cmd used `scan --json`, a flag scan does not have, and now
+      uses flags that exist. The capsule's command hints and the llm
+      inventory table now say ./bin/desk.
+    - The "./bin/<app> is wrong for four apps" guidance now says three
+      (apple-music, qlty, resume) in CLAUDE.md, AGENTS/COPILOT/GEMINI.md,
+      README, docs/, .llm/, the Copilot instructions, and domain-recommender.
+      AGENTS/COPILOT/GEMINI said "all 18 apps"; the inventory lists 19.
+      .llm/INVENTORY.md is regenerated with `./bin/llm inventory`.
+    - domain-recommender keeps its `python3 -m desk` transcript regex,
+      relabelled for transcripts from before bin/desk existed.
+    - test_desk_agentic asserts the capsule advertises ./bin/desk and neither
+      the module form nor desk-assistant. The capsule-drift test fetches
+      desk's schema through ./bin/desk. Reverting the capsule fails both.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    
+    * fix: address review threads on #428 (llm --app desk route, stale app counts)
+    
+    - PRRT_kwDOQr1kjM6lVVIb: desk.llm_cli's familiar steps (the ./bin/llm --app
+      desk route) still emitted ./bin/desk-assistant; they now say ./bin/desk,
+      with two tests asserting it for the compact and extended steps.
+    - PRRT_kwDOQr1kjM6lVVJe: docs/architecture.md says 19 apps, not 18, and
+      17 of the 19 print full help.
+    - PRRT_kwDOQr1kjM6lVVKI: docs/features.md says 19 apps.
+    - PRRT_kwDOQr1kjM6lVVKv: docs/getting-started.md says 19 apps.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    
+    * docs(copilot): correct package and app counts in the Copilot instructions
+    
+    Addresses PRRT_kwDOQr1kjM6lVVI- on #428. The paragraph said 19 packages and 18 agentic apps; ./bin/llm inventory lists 20 packages (github_assistant was missing from the list) and 19 agentic apps. Both counts and the package list are corrected, as is the later "All 18 apps" line.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    
+    * docs: say 19 agentic apps everywhere the count is current
+    
+    Addresses PRRT_kwDOQr1kjM6lWBZC on #428: familiarize, dancing-bear-rules, docs/README and docs/why-clis-not-mcp (two lines) still said 18, and so did cli-standard-conformance's present-tense audit note. ./bin/llm inventory lists 19. Dated measurements and CLI_STANDARD.md's 'all 18 apps that existed then' are historical records and stay.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    
+    * docs(bin): rebuild the wrapper lists from _wrappers.yaml
+    
+    Review 5297021519 on #428 noted bin/README.md omits desk. The table was stale beyond that: it claimed 12 primary entries while listing 11, was missing slides, sheets, telemetry, worker, workflow, qlty-assistant and github, and listed diagrams (now generated) under manual scripts. The primary table, legacy aliases and manual list are now rebuilt from bin/_wrappers.yaml: 20 primary, 5 legacy, 18 manual.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index e8e2af1..d7c0355 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -24,7 +24,7 @@ Prefer agentic schemas over `--help`:
+ ./bin/llm agentic --stdout
+ ```
+ 
+-All 18 apps support `--agentic`. `./bin/llm inventory --stdout` prints the exact invocation for each — `./bin/<app>` is wrong for four of them.
++All 19 apps support `--agentic`. `./bin/llm inventory --stdout` prints the exact invocation for each — `./bin/<app>` is wrong for three of them.
+ 
+ ## Token Budgets
+ Respect token budgets defined in `.llm/AGENTIC_BUDGETS.yaml`.
+
+commit 2e14bec69a977b20842240e01419090d96f805ab
+Author: Author 1 [8a2d3d]
+Date:   2026-08-27 18:42:38 -0400
+
+    docs: align docs with recent PRs; feat(cli): --agentic on all 18 apps (#291)
+    
+    * docs: align README, CLAUDE.md and .llm with the last two weeks of PRs
+    
+    Two weeks and 90 merged PRs had drifted away from the docs that new users
+    and LLM agents read first. This corrects what was wrong and deletes what
+    had stopped being true.
+    
+    Broken command examples (copy-paste-and-fail):
+    - Outlook and config subcommands are dot-separated (`rules.plan`,
+      `derive.filters`, `auth.ensure`), not space-separated. Fixed 17
+      occurrences across README, COPILOT, COMMANDS, PATTERNS, CONTEXT and
+      the per-module mail docs.
+    - `./bin/wifi scan` does not exist; the only subcommand is `diagnose`.
+    
+    Phantom paths:
+    - `.llm/DOMAIN_MAP.md` was cited as a file to read in 8 places. It is
+      generator-owned and not checked in — it exists only after
+      `llm derive-all --include-generated`. All references now point at
+      `./bin/llm domain-map --stdout`.
+    - `out/` no longer exists (#201 moved generated output outside the
+      checkout via core.paths). Removed from the directory layouts and
+      example paths.
+    - `configs/llm/{copilot,gemini}-yolo.md` never existed; dropped both
+      YOLO-mode sections.
+    
+    Counts and lists:
+    - 17 packages -> 19; add sheets/ and qlty/ to README and AGENTS layouts.
+    - Add sheets, telemetry and worker to the README CLI table; add slides
+      to the assistant app list.
+    - INVENTORY.md regenerated (18->19 packages, 44->46 wrappers).
+    
+    Inventory generator: `agentic_apps` reported the `llm --app` routing
+    table rather than actual `--agentic` support, undercounting 13 as 9 and
+    omitting slides/sheets/apple-music/qlty. Split the two concepts and
+    replace the hardcoded `viz_orchestration` list. Agent-facing docs now
+    defer to `llm inventory --stdout` instead of restating a list that drifts.
+    
+    CONTRIBUTING recommended a bare `qlty check .`, which scans zero files
+    while printing "No issues" inside .claude/worktrees/. Points at
+    `make lint` and `qlty-assistant scan`, and names the trap.
+    
+    Deleted (stale or orphaned, no consumers):
+    - .llm/IDEAL_ASSISTANT_CHECKLIST.md  8 months stale, all-done chore list
+    - .llm/PIPELINE_MIGRATION.md         completed migration log
+    - .llm/ROADMAP_CAPSULE.yaml          phases wrong, nothing reads it
+    - .llm/MIGRATION_CAPSULE.yaml        duplicated MIGRATION_STATE, unread
+    - .llm/AGENTIC_SCHEMAS.json          stub covering 2 of 18 CLIs
+    
+    MIGRATION_STATE.md trimmed 67 -> 24 lines: it described Dec 2024 work as
+    "current status". Now reads as architecture state, not a project plan.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01R6SBwm2iBVeu5NXfdjpvAk
+    
+    * feat(cli): support --agentic on all 18 apps
+    
+    Five CLIs lacked --agentic: charts, diagrams, worker, workflow and
+    telemetry. That was an inconsistency rather than a design choice —
+    --agentic comes from CLIApp.run_with_assistant(), and these five wired
+    their entry points by hand for unrelated reasons and never picked it up.
+    LLM consumers had to fall back to --help for a fifth of the surface.
+    
+    Each keeps its legacy no-subcommand exit code, which is why the wiring
+    differs per CLI:
+    
+    - charts (exit 1) and diagrams (exit 0) dispatch _cmd_func directly to
+      preserve those codes, so they call add_agentic_flags(parser) and check
+      maybe_emit_agentic() before the `cmd_func is None` branch.
+    - worker (exit 1) and workflow (exit 2) already used run(on_no_command=).
+      run_with_assistant() now accepts and forwards the same hook, so they
+      gain --agentic without duplicating the no-command logic.
+    - telemetry is Click, not argparse. BaseAssistant.add_agentic_flags calls
+      parser.add_argument, so it cannot apply; the group declares eager
+      --agentic* options with invoke_without_command=True instead. Neither
+      core/assistant.py nor the argparse path was contorted to fit Click.
+    
+    Inventory generator: _AGENTIC_APPS becomes app -> invocation, because
+    "./bin/<app>" is wrong for four apps and the old rendering told readers
+    to run binaries that do not exist. Verified by running all 18:
+      apple-music -> ./bin/apple-music-assistant
+      qlty        -> ./bin/qlty-assistant   (bin/qlty would shadow qlty)
+      resume      -> ./bin/assistant resume (no bin/resume ships)
+      desk        -> python3 -m desk        (no wrapper at all)
+    
+    `llm familiar --verbose` pointed at `./bin/charts --help` and friends;
+    now points at --agentic. Updated the test asserting the old form — its
+    intent (verbose surfaces these wrappers) is unchanged.
+    
+    61 new tests cover, per CLI: --agentic exits 0, --agentic-format json
+    parses, and the legacy no-subcommand exit code is unchanged.
+    
+    make test: 11588 passed. make lint: clean.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01R6SBwm2iBVeu5NXfdjpvAk
+    
+    * fix: capsules and per-package docs that contradicted the CLI
+    
+    Adversarial review and Copilot both found defects the first two commits
+    missed, in the files closest to what those commits changed.
+    
+    Capsules documenting flags that do not exist. `./bin/worker --agentic`
+    told agents to run `worker show --id <job-id>` and `worker retry --id`,
+    but `id` is positional on both — the flag form errors. `./bin/telemetry
+    --agentic` advertised `rules --list`, which exits with "No such option".
+    Both now match `--help`. This is the failure the PR's own premise is
+    supposed to rule out, so the remaining capsule claims were audited the
+    same way: charts render/grid/reshape, diagrams from-yaml/render/validate/
+    embed/telemetry, all nine workflow subcommands, and worker enqueue all
+    check out against their parsers.
+    
+    The five package READMEs still read "Does not support `--agentic`;
+    discover subcommands with --help" for the exact five CLIs the previous
+    commit gave `--agentic` to. `workflows/domains/domain-recommender.yaml`
+    went further and instructed agents that a missing schema for charts,
+    diagrams, workflow and worker was "expected, not a defect" — now
+    inverted, with the four non-obvious invocations named.
+    
+    `src/desk/AGENTS.md` pointed at `./bin/desk-assistant`, which does not
+    exist and is contradicted eight lines above by "No `bin/` wrapper;
+    invoke as `python3 -m desk`".
+    
+    Unfalsifiable tests. `test_agentic_format_json_produces_valid_json` in
+    the worker and workflow suites wrapped `json.loads` in `try/except
+    json.JSONDecodeError: pass`, so it passed whether or not the output was
+    JSON — the exact regression it is named for. Removed the fallback in
+    both; verified by mutating the JSON emitter in core/assistant.py and
+    confirming both tests now fail (2 errors), then restoring. The charts,
+    diagrams and telemetry suites already asserted strictly.
+    
+    Stale command forms in generators and user-facing hints.
+    `src/mail/agentic.py` emitted `config derive filters`, `outlook rules
+    plan`, `categories list` and `folders sync`; `src/calendars/llm_cli.py`
+    emitted `outlook auth ensure`. All are space-separated and all error —
+    the real subcommands are dot-separated. Two runtime hints told users to
+    run `outlook auth poll` and `outlook auth device-code` after a failure,
+    neither of which works. Two tests pinned the broken strings as expected
+    values and were updated to the form the CLI accepts.
+    
+    Also cleared the last repo-relative `out/` paths from the mail docs and
+    capsule, which the earlier sweep fixed at the top level only.
+    
+    make test: 11588 passed. make lint: clean.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01R6SBwm2iBVeu5NXfdjpvAk
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 60f69e0..e8e2af1 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -12,7 +12,7 @@ This yields a YAML snapshot covering policies, roadmap, migration status, and ag
+ ## On-Demand Context
+ Load only as needed:
+ - `.llm/CONTEXT.md` — architecture, rules, commands.
+-- `.llm/DOMAIN_MAP.md` — directory/auth map.
++- `./bin/llm domain-map --stdout` — directory/auth map (generated on demand, not a file).
+ - `.llm/PATTERNS.md` — code templates for filters, CLI wiring, tests.
+ 
+ ## Tool Discovery: Use --agentic
+@@ -24,13 +24,15 @@ Prefer agentic schemas over `--help`:
+ ./bin/llm agentic --stdout
+ ```
+ 
+-Note: `charts`, `diagrams`, `worker`, and `workflow` do not support `--agentic`. Use `--help` for those.
++All 18 apps support `--agentic`. `./bin/llm inventory --stdout` prints the exact invocation for each — `./bin/<app>` is wrong for four of them.
+ 
+-## YOLO Mode (Optional)
+-If safe auto-approvals are needed, mirror the approach from `configs/llm/gemini-yolo.md` (shared standards). Respect token budgets defined in `.llm/AGENTIC_BUDGETS.yaml`.
++## Token Budgets
++Respect token budgets defined in `.llm/AGENTIC_BUDGETS.yaml`.
+ 
+ ## Quick Reference
+ - Primary CLIs: `./bin/mail`, `./bin/calendar`, `./bin/schedule`, `./bin/phone`.
+ - Auth: `--profile gmail_personal|outlook_personal` (paths in `~/.config/credentials.ini`).
+ - Tests: `make test` (preferred); never use bare `python3 -m unittest` in a worktree.
+-- Config SoT: filter YAML lives in `config/`; derived outputs in `out/`.
++- Config SoT: filter YAML lives in `config/`; generated output goes outside the checkout
++  (`src/core/paths.py` — `--out-dir`, `$DANCING_BEAR_DATA_HOME`, `$XDG_DATA_HOME/dancing-bear`,
++  `~/.local/share/dancing-bear`).
+
+commit 6e35d439a6277fae0618bd5857e36ec02f367844
+Author: Author 1 [8a2d3d]
+Date:   2026-08-11 17:07:04 -0400
+
+    docs: sweep documentation for accuracy and add architecture diagrams (#191)
+    
+    * docs: sweep project documentation for accuracy and writing-guide compliance
+    
+    Audit of all markdown against the current codebase, run as a six-way
+    parallel sweep and verified against source rather than trusted.
+    
+    Fixed factual drift the docs had accumulated:
+    - four documented binaries that do not exist (bin/resume-assistant,
+      bin/desk-assistant, bin/resume, bin/normalize-sources — the last is
+      real but lives at src/resume/bin/)
+    - 24 examples using bare `python`, which resolves only inside an
+      activated venv
+    - _out/ paths across 5 files; src/resume/cli/main.py hardcodes out/
+    - three unsafe `python3 -m unittest` invocations, including one in
+      dancing-bear-rules/SKILL.md that recommended the false-green pattern
+      to every agent loading that skill
+    - ci-debug/SKILL.md described a Semaphore pipeline and a bin/github-actions
+      binary that never existed; replaced with the gh calls the workflow makes
+    - CLAUDE.md listed ci-fixer-opus (no backing file, would fail on
+      delegation) and omitted critic, haiku-reviewer, workflow-author
+    - concerns/README.md and code-review/README.md were missing concern files
+      that the sweep stages actually load
+    
+    README.md now covers all 17 src/ packages — telemetry, worker, charts and
+    diagrams were absent from both the architecture diagram and the directory
+    layout — and adds dispatch-model and plan/dry-run/apply diagrams.
+    
+    All 21 mermaid diagrams validated via ./bin/diagrams validate; every
+    bin/ and src/ path referenced in a diagram resolves. Suite green at
+    11,072 tests.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    
+    * chore: remove three stale documentation files
+    
+    - src/resume/TODO.md — sole item was "force-push the rewritten history
+      after the purge"; no purge commit exists on any branch. A stale
+      instruction an agent could act on.
+    - src/mail/.llm/INVENTORY.md — three lines pointing at the root
+      inventory, no content of its own.
+    - src/maker/NEXT_STEPS.md — notes for a hardware print run; src/maker/
+      is on the repo scan skip-list.
+    
+    No inbound references to any of the three.
+    
+    .llm/PIPELINE_MIGRATION.md was also proposed for removal but is kept:
+    workflows/code/design-criteria-normalize.yaml writes to it as an output
+    target, and .llm/DESIGN_CRITERIA.md cites it as evidence for a currently
+    open gap. It is a live file, not closed history.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    
+    * fix(core): generate real LLM inventory instead of a self-referential stub
+    
+    `./bin/llm inventory` emitted a three-line file whose body was
+    "(see .llm/INVENTORY.md)" — a pointer to the file being written. The
+    placeholder survived every regeneration because two code paths kept it
+    alive: `_default_inventory()` hardcoded the string, and
+    `_build_inventory_builder()` read `.llm/INVENTORY.md` and wrote it back,
+    so any stale content re-seeded itself.
+    
+    Both now derive from the canonical registries — `_APP_MODULES` for
+    agentic apps, the filesystem for packages and wrappers — so the output
+    tracks the repo instead of drifting from it. The JSON path had the same
+    problem in a different shape: it returned a hardcoded stub listing one
+    wrapper and two areas. It now reports all 17 packages, 9 agentic apps,
+    and 52 wrappers.
+    
+    Also in this pass:
+    - .llm/FLOWS.yaml and FLOWS.generated.yaml: 71 legacy `-assistant`
+      invocations updated to the short names, and 6 `outlook rules <verb>`
+      commands corrected to the dotted `rules.<verb>` form the parser
+      actually exposes. Neither file is generated by any code despite the
+      name, so the edits stick.
+    - workflows/tests/fill-sad-path-gaps.yaml and
+      workflows/test/coverage-report.yaml: added the PYTHONPATH guard to
+      three test invocations. These run inside worktrees, which is exactly
+      where a bare `python3 -m unittest` resolves to the main checkout and
+      reports a false green.
+    
+    Two regression tests cover the inventory: one asserts the output is not
+    self-referential, one asserts it reflects real packages rather than the
+    old stub. Both fail against the previous implementation.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    
+    * fix(docs): address Copilot review feedback on PR #191
+    
+    All six inline comments were valid; each was verified by running the
+    command or reading the source before changing anything.
+    
+    - README.md: `./bin/assistant apple-music-assistant` is not a valid app
+      name — `APP_MODULES` in src/core/assistant_cli.py registers
+      `apple-music` and `music`. The documented form exits with "Unknown
+      app". Listed the real names.
+    - src/telemetry/README.md: `python3 -m telemetry.otel.collector` does not
+      exist; collector.py lives at the telemetry package root, and the
+      collector lifecycle is driven by ./bin/bootstrap-otel against
+      docker-compose.otel.yaml. Corrected both the command block and the
+      module index entry.
+    - .llm/PATTERNS.md, .llm/CONTEXT.md: the earlier `_out/` -> `out/` pass
+      was too broad and rewrote the lines that documented the legacy `_out/`
+      name, producing "out/** (legacy out/**)" and a duplicated skip-path
+      entry. Restored the legacy name in those three places.
+    - .llm/PATTERNS.md: `./bin/phone export` is marked DEPRECATED by the CLI
+      itself; switched the flow to `export-device`.
+    - .claude/skills/ci-debug/SKILL.md: the sample `test_cmd` used `-x`,
+      which is pytest syntax and makes unittest exit non-zero, and passed a
+      directory path where discover expects `-s`. Rewrote as
+      `PYTHONPATH="$PWD/src" python3 -m unittest discover -s tests/<domain> -f -q`
+      and documented why each part is needed.
+    
+    Also removed a duplicate testing-guidance line and two stale
+    `mail-assistant` examples in .llm/CONTEXT.md found while fixing the above.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index a186b1c..60f69e0 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -16,19 +16,21 @@ Load only as needed:
+ - `.llm/PATTERNS.md` — code templates for filters, CLI wiring, tests.
+ 
+ ## Tool Discovery: Use --agentic
+-Avoid `--help`; prefer agentic schemas:
++Prefer agentic schemas over `--help`:
+ ```bash
+-./bin/mail-assistant --agentic --agentic-format yaml --agentic-compact
++./bin/mail --agentic --agentic-format yaml --agentic-compact
+ ./bin/calendar --agentic --agentic-format yaml --agentic-compact
+-./bin/schedule-assistant --agentic --agentic-format yaml --agentic-compact
+-./bin/llm --agentic --agentic-format yaml --agentic-compact
++./bin/schedule --agentic --agentic-format yaml --agentic-compact
++./bin/llm agentic --stdout
+ ```
+ 
++Note: `charts`, `diagrams`, `worker`, and `workflow` do not support `--agentic`. Use `--help` for those.
++
+ ## YOLO Mode (Optional)
+ If safe auto-approvals are needed, mirror the approach from `configs/llm/gemini-yolo.md` (shared standards). Respect token budgets defined in `.llm/AGENTIC_BUDGETS.yaml`.
+ 
+ ## Quick Reference
+-- CLIs: `./bin/mail-assistant`, `./bin/calendar`, `./bin/schedule-assistant`, `./bin/phone`.
+-- Auth: leverage `--profile gmail_personal|outlook_personal` (paths in `~/.config/credentials.ini`).
+-- Tests: `python3 -m unittest tests/test_cli.py -v`, `make test`.
+-- Config SoT: filter YAML lives in `config/` (not yet created); derived outputs in `out/`.
++- Primary CLIs: `./bin/mail`, `./bin/calendar`, `./bin/schedule`, `./bin/phone`.
++- Auth: `--profile gmail_personal|outlook_personal` (paths in `~/.config/credentials.ini`).
++- Tests: `make test` (preferred); never use bare `python3 -m unittest` in a worktree.
++- Config SoT: filter YAML lives in `config/`; derived outputs in `out/`.
+
+commit a644913dc734be421cf59ea46438809a943e19f7
+Author: Author 1 [8a2d3d]
+Date:   2026-07-24 17:00:48 -0400
+
+    chore: remove wifi_assistant/ cruft and fix stale config/ references (#100)
+    
+    - Remove incomplete wifi_assistant/ copy (superseded by wifi/ module)
+    - Fix stale config/ directory references in CLAUDE.md, GEMINI.md, COPILOT.md
+    - Drop legacy credential path fallbacks from core/constants.py
+    - Update credential path references in docs and .llm/ context files
+    - Update workflow author fields
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 1e6994f..a186b1c 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -31,4 +31,4 @@ If safe auto-approvals are needed, mirror the approach from `configs/llm/gemini-
+ - CLIs: `./bin/mail-assistant`, `./bin/calendar`, `./bin/schedule-assistant`, `./bin/phone`.
+ - Auth: leverage `--profile gmail_personal|outlook_personal` (paths in `~/.config/credentials.ini`).
+ - Tests: `python3 -m unittest tests/test_cli.py -v`, `make test`.
+-- Config SoT: `config/filters_unified.yaml` for filters/rules; derived outputs in `out/`.
++- Config SoT: filter YAML lives in `config/` (not yet created); derived outputs in `out/`.
+
+commit feb78b197f22e8321f3bd04429cbbbed591278f7
+Author: Author 1 [8a2d3d]
+Date:   2025-12-20 16:26:42 -0300
+
+    calendar: promote bin/calendar alias
+
+diff --git a/GEMINI.md b/GEMINI.md
+index dcb0fe6..1e6994f 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -19,7 +19,7 @@ Load only as needed:
+ Avoid `--help`; prefer agentic schemas:
+ ```bash
+ ./bin/mail-assistant --agentic --agentic-format yaml --agentic-compact
+-./bin/calendar-assistant --agentic --agentic-format yaml --agentic-compact
++./bin/calendar --agentic --agentic-format yaml --agentic-compact
+ ./bin/schedule-assistant --agentic --agentic-format yaml --agentic-compact
+ ./bin/llm --agentic --agentic-format yaml --agentic-compact
+ ```
+@@ -28,7 +28,7 @@ Avoid `--help`; prefer agentic schemas:
+ If safe auto-approvals are needed, mirror the approach from `configs/llm/gemini-yolo.md` (shared standards). Respect token budgets defined in `.llm/AGENTIC_BUDGETS.yaml`.
+ 
+ ## Quick Reference
+-- CLIs: `./bin/mail-assistant`, `./bin/calendar-assistant`, `./bin/schedule-assistant`, `./bin/phone`.
++- CLIs: `./bin/mail-assistant`, `./bin/calendar`, `./bin/schedule-assistant`, `./bin/phone`.
+ - Auth: leverage `--profile gmail_personal|outlook_personal` (paths in `~/.config/credentials.ini`).
+ - Tests: `python3 -m unittest tests/test_cli.py -v`, `make test`.
+ - Config SoT: `config/filters_unified.yaml` for filters/rules; derived outputs in `out/`.
+
+commit 7839a1b3d11b80204c481cffcc99ecfd06d9ddae
+Author: Author 1 [8a2d3d]
+Date:   2025-12-19 17:26:12 -0300
+
+    initial push
+
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..dcb0fe6
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1,34 @@
++# Gemini Familiarize
++
++Minimal-token guidance for Google Gemini to understand this repository.
++
++## Startup: Automated Capsule
++Generate and ingest the summary capsule:
++```bash
++./bin/llm familiar --stdout
++```
++This yields a YAML snapshot covering policies, roadmap, migration status, and agent workflows.
++
++## On-Demand Context
++Load only as needed:
++- `.llm/CONTEXT.md` — architecture, rules, commands.
++- `.llm/DOMAIN_MAP.md` — directory/auth map.
++- `.llm/PATTERNS.md` — code templates for filters, CLI wiring, tests.
++
++## Tool Discovery: Use --agentic
++Avoid `--help`; prefer agentic schemas:
++```bash
++./bin/mail-assistant --agentic --agentic-format yaml --agentic-compact
++./bin/calendar-assistant --agentic --agentic-format yaml --agentic-compact
++./bin/schedule-assistant --agentic --agentic-format yaml --agentic-compact
++./bin/llm --agentic --agentic-format yaml --agentic-compact
++```
++
++## YOLO Mode (Optional)
++If safe auto-approvals are needed, mirror the approach from `configs/llm/gemini-yolo.md` (shared standards). Respect token budgets defined in `.llm/AGENTIC_BUDGETS.yaml`.
++
++## Quick Reference
++- CLIs: `./bin/mail-assistant`, `./bin/calendar-assistant`, `./bin/schedule-assistant`, `./bin/phone`.
++- Auth: leverage `--profile gmail_personal|outlook_personal` (paths in `~/.config/credentials.ini`).
++- Tests: `python3 -m unittest tests/test_cli.py -v`, `make test`.
++- Config SoT: `config/filters_unified.yaml` for filters/rules; derived outputs in `out/`.

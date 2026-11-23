@@ -1,0 +1,758 @@
+commit eedfa9ddad10ad5bed32b63e3345b239ed88ee63
+Author: Author 1 [de894f]
+Date:   2026-09-25 03:53:47 +0800
+
+    docs: complete R6 final documentation and residual audit (Refs #134)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 617c57c..71c8d10 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -31,7 +31,7 @@ cargo fmt --all -- --check        # must be clean
+ ```
+ 
+ - Rust package manager: `cargo add <crate>` inside a crate dir.
+-- Run a single test: `cargo test -p berry-storage db::tests::migrations_are_idempotent`.
++- Run a single test: `cargo test -p omera-storage db::tests::migrations_are_idempotent`.
+ - **`dist/` must exist before any cargo command that compiles `src-tauri`**
+   (`tauri::generate_context!` embeds `frontendDist` at compile time). CI runs
+   `pnpm build` before the cargo steps; locally, `pnpm tauri dev`/`build` handles
+
+commit bac5180d11168ec766dd61ddcdc296ca43134ab4
+Author: Author 1 [de894f]
+Date:   2026-09-24 03:02:22 +0800
+
+    refactor(crates): rename internal crates and packages to omera (Refs #134)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 124a065..617c57c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -43,26 +43,26 @@ cargo fmt --all -- --check        # must be clean
+ Frontend (src/, Vue 3 + TS) ── invoke() ──► src-tauri/ (app shell, #[tauri::command])
+                                               │
+                                               ▼
+-                              crates/berry-domain   (pure domain types)
+-                              crates/berry-metadata (format detection & parsing)
+-                              crates/berry-storage  (SQLite + migrations)
++                              crates/omera-domain   (pure domain types)
++                              crates/omera-metadata (format detection & parsing)
++                              crates/omera-storage  (SQLite + migrations)
+ ```
+ 
+ A single Cargo workspace (`Cargo.toml`) — run cargo commands from the root.
+ 
+ | Crate | Responsibility | Notes |
+ |---|---|---|
+-| `berry-ai-studio` (`src-tauri/`) | Tauri shell: window setup, IPC commands, `AppState` | Thin adapters only — **no business logic** |
+-| `berry-domain` | `ImageFile`, `Container`, `MetadataFormat` | Depends on nothing in-repo |
+-| `berry-metadata` | `detect_container` (magic bytes), `extract_metadata` dispatch: PNGInfo (`parameters` chunk), EXIF (`Software` tag + dimensions), `.txt` sidecar fallback | Depends on domain + kamadak-exif |
+-| `berry-scan` | `Scanner`: walk → detect container → extract → batch upsert → orphan cleanup; incremental (size, mtime) skip + forced rebuild | Depends on domain + metadata + storage |
+-| `berry-storage` | `Database`, ordered `MIGRATIONS` | Depends on domain + rusqlite(bundled) |
++| `omera` (`src-tauri/`) | Tauri shell: window setup, IPC commands, `AppState` | Thin adapters only — **no business logic** |
++| `omera-domain` | `ImageFile`, `Container`, `MetadataFormat` | Depends on nothing in-repo |
++| `omera-metadata` | `detect_container` (magic bytes), `extract_metadata` dispatch: PNGInfo (`parameters` chunk), EXIF (`Software` tag + dimensions), `.txt` sidecar fallback | Depends on domain + kamadak-exif |
++| `omera-scan` | `Scanner`: walk → detect container → extract → batch upsert → orphan cleanup; incremental (size, mtime) skip + forced rebuild | Depends on domain + metadata + storage |
++| `omera-storage` | `Database`, ordered `MIGRATIONS` | Depends on domain + rusqlite(bundled) |
+ 
+ **Data flow:** the frontend calls `invoke("get_app_info", …)`; the command locks
+ `AppState` (a `Mutex<Database>` opened in `.setup()` from the OS app-data dir),
+ calls into a core crate, returns a serde value or `Result<_, String>`.
+ 
+-**Schema versioning:** `crates/berry-storage/src/migrations.rs` holds an ordered
++**Schema versioning:** `crates/omera-storage/src/migrations.rs` holds an ordered
+ `MIGRATIONS: &[&str]`; `Database::migrate()` applies each pending migration in a
+ transaction and bumps `PRAGMA user_version`. **Never edit/reorder/delete an
+ applied migration — append a new one.** No ad-hoc DDL.
+
+commit 081628f6e886824a7b89ded394985b41480fc0f5
+Author: Author 1 [de894f]
+Date:   2026-09-22 19:21:24 +0800
+
+    docs: define Omera migration safety and engineering delivery plan (#136)
+    
+    * ci: add auto-translate workflow for non-English issues
+    
+    * docs: define Omera identity migration and storage evolution
+    
+    * docs: assign Omera safety ownership and engineering task roadmap
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index bf17b6e..124a065 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ 
+ ## Project Overview
+ 
+-**Berry AI Studio** is an open-source **local asset manager and prompt studio for
++**Omera** is an open-source **local asset manager and prompt studio for
+ AI-generated images**: it scans folders of images/videos, extracts prompt/model/
+ parameter metadata (PNGInfo, EXIF, `.txt` sidecars), and indexes it into SQLite
+ for search, organization (albums, tags, favorites, ratings, NSFW), and model
+
+commit 45308cac607b010fa5f937931be04ff070f45f6e
+Author: Author 1 [de894f]
+Date:   2026-09-16 18:48:21 +0800
+
+    docs: update changelog, roadmap, branch policy and readmes for v0.2.0
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3f3ae7c..bf17b6e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -73,7 +73,7 @@ Full details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+ 
+ Read [BRANCH_POLICY.md](BRANCH_POLICY.md) before branching:
+ 
+-- **`rewrite`** is the default, **protected** branch — official releases only,
++- **`main`** is the default, **protected** branch — official releases only,
+   direct pushes forbidden, PR-only. It accepts release PRs **from `dev` only**.
+ - **`dev`** is the development integration branch — **all** feature/fix/chore/
+   docs PRs target `dev`.
+@@ -81,14 +81,14 @@ Read [BRANCH_POLICY.md](BRANCH_POLICY.md) before branching:
+   `chore/<name>`, or `docs/<name>`.
+ - Conventional commits (`feat:`, `fix:`, `chore:`, `docs:`).
+ 
+-**Practical implication for Claude:** never create branches off `rewrite`, never
+-commit directly to `rewrite`, and point PRs at `dev` — not the default branch.
++**Practical implication for Claude:** never create branches off `main`, never
++commit directly to `main`, and point PRs at `dev` — not the default branch.
+ 
+ ## Development Workflow
+ 
+ 1. `git checkout dev && git pull origin dev && git checkout -b feature/your-feature`
+ 2. Implement with tests (unit tests live next to the code, `#[cfg(test)]`)
+ 3. Push and open a PR targeting `dev`
+-4. `dev` → `rewrite` release PRs happen only when `dev` is release-ready
++4. `dev` → `main` release PRs happen only when `dev` is release-ready
+ 
+ Prerequisites: stable Rust, Node.js LTS, pnpm, Tauri 2 platform prerequisites.
+
+commit 07949530ef704aa69c98e86cbd4a1083b6cd225b
+Author: Author 1 [de894f]
+Date:   2026-09-16 00:02:27 -0700
+
+    feat: multi-mode ingestion pipelines, burst stacking, modal lifecycle refactoring & Berry AI Studio rebrand (#67)
+    
+    * feat(updater): implement in-app auto-update, persistent config storage, and rebrand to Berry AI Studio
+    
+    - Implement in-app streaming updater with live progress, speed tracking, and in-place upgrade via NSIS currentUser installation
+    - Add persistent application configuration (config.json) and database directory hierarchy in OS standard app data directories
+    - Expose persistent file and directory paths in Settings with one-click folder reveal
+    - Add startup automatic update check preference
+    - Rebrand software across all crates, packages, workflows, site, and documentation to Berry AI Studio
+    - Update GitHub repository references to BerryUIKI/Berry-AI-Studio
+    
+    * feat: implement multi-mode folder ingestion, AIGC pipelines, burst stacking, and compare mode
+    
+    * fix(onboarding): guarantee modal dismissal on finish/skip and add close button with Esc support
+    
+    * fix: onboarding modal flash/reopen bug — add session guard, v-if mount control, idempotent dismiss handler
+    
+    * fix: resolve AddFolderModal dismissal issues and add v-if lifecycle guards
+    
+    * refactor: streamline modal lifecycle — remove redundant open prop and duplicate emits, unify on @close
+    
+    * ci: fix cargo fmt and clippy warnings for workspace
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8db2485..3f3ae7c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ 
+ ## Project Overview
+ 
+-**Berry-AIGC-Toolbox** is an open-source **metadata indexer and viewer for
++**Berry AI Studio** is an open-source **local asset manager and prompt studio for
+ AI-generated images**: it scans folders of images/videos, extracts prompt/model/
+ parameter metadata (PNGInfo, EXIF, `.txt` sidecars), and indexes it into SQLite
+ for search, organization (albums, tags, favorites, ratings, NSFW), and model
+@@ -52,7 +52,7 @@ A single Cargo workspace (`Cargo.toml`) — run cargo commands from the root.
+ 
+ | Crate | Responsibility | Notes |
+ |---|---|---|
+-| `berry-aigc-toolbox` (`src-tauri/`) | Tauri shell: window setup, IPC commands, `AppState` | Thin adapters only — **no business logic** |
++| `berry-ai-studio` (`src-tauri/`) | Tauri shell: window setup, IPC commands, `AppState` | Thin adapters only — **no business logic** |
+ | `berry-domain` | `ImageFile`, `Container`, `MetadataFormat` | Depends on nothing in-repo |
+ | `berry-metadata` | `detect_container` (magic bytes), `extract_metadata` dispatch: PNGInfo (`parameters` chunk), EXIF (`Software` tag + dimensions), `.txt` sidecar fallback | Depends on domain + kamadak-exif |
+ | `berry-scan` | `Scanner`: walk → detect container → extract → batch upsert → orphan cleanup; incremental (size, mtime) skip + forced rebuild | Depends on domain + metadata + storage |
+
+commit f4ddaecca6dec6b5807c53b097f5dddcd0d255e0
+Author: Author 1 [de894f]
+Date:   2026-08-31 05:22:58 +0800
+
+    release: v0.1.0 — Complete Clean-Slate Rewrite (Milestones 1–7) (#44)
+    
+    * docs: add full English README and development roadmap (M1-M7)
+    
+    * feat: M1 Scaffolding & Foundation (Tauri 2 shell, core crates, SQLite migrations, CI) (#11)
+    
+    * feat: scaffold M1 foundation (Tauri 2 shell, core crates, SQLite migrations)
+    
+    - Tauri 2 + Vue 3/TS shell app with get_app_info IPC command proving the
+      full chain (frontend -> IPC -> Rust -> SQLite)
+    - Single Cargo workspace: src-tauri app crate plus berry-domain,
+      berry-metadata, and berry-storage core crates
+    - berry-storage: SQLite connection with ordered PRAGMA user_version
+      migrations (v1: meta table), all applied atomically
+    - berry-metadata: magic-byte container detection; per-format parsers
+      deferred to M2
+    - berry-domain: ImageFile, Container, MetadataFormat types
+    
+    * ci: add cross-platform build, lint, and test pipeline
+    
+    - GitHub Actions matrix on ubuntu/windows/macos runners
+    - Runs rustfmt, clippy (-D warnings), and the full workspace test suite
+    - Builds the frontend (dist/) before cargo steps since tauri::generate_context!
+      embeds frontendDist at compile time
+    
+    * docs: add architecture guide, real build commands, and M1 status
+    
+    - docs/ARCHITECTURE.md: crate responsibilities, data flow, and schema
+      versioning rules
+    - README: replace planned placeholders with verified build/test commands
+    - ROADMAP: mark M1 (Scaffolding & Foundation) complete
+    - CLAUDE.md: guidance for AI agents working in the repo
+    
+    * ci: fix install failures on all three platforms
+    
+    - pnpm-workspace.yaml: set allowBuilds.esbuild to true so pnpm 11 runs
+      esbuild's build script (invalid placeholder value caused
+      ERR_PNPM_IGNORED_BUILDS and a non-zero exit on clean installs)
+    - ci.yml: drop libappindicator3-dev which conflicts with
+      libayatana-appindicator3-dev on Ubuntu; use the canonical Tauri 2
+      Linux dependency set
+    
+    * feat: M2 storage schema v2 + domain models (sub-PR 1/5) (#12)
+    
+    * feat(domain): add Folder and ExtractedMetadata models
+    
+    * feat(domain): extend ImageFile for indexing and add container ids
+    
+    * feat(storage): add v2 schema for folders and files
+    
+    * feat(storage): add folder and file repository methods
+    
+    * feat: M2 scan engine (berry-scan crate) (sub-PR 2/5) (#13)
+    
+    * feat(domain): add Folder and ExtractedMetadata models
+    
+    * feat(domain): extend ImageFile for indexing and add container ids
+    
+    * feat(storage): add v2 schema for folders and files
+    
+    * feat(storage): add folder and file repository methods
+    
+    * feat(scan): add berry-scan crate with recursive scanner engine
+    
+    * feat(storage): add batched upsert_files for scans
+    
+    * docs: document berry-scan crate and scanning flow
+    
+    * chore(scan): restore berry-scan entry in Cargo.lock after merge
+    
+    * M2-3: App wiring + folder management UI (#14)
+    
+    * feat(domain): add Folder and ExtractedMetadata models
+    
+    * feat(domain): extend ImageFile for indexing and add container ids
+    
+    * feat(storage): add v2 schema for folders and files
+    
+    * feat(storage): add folder and file repository methods
+    
+    * feat(scan): add berry-scan crate with recursive scanner engine
+    
+    * feat(storage): add batched upsert_files for scans
+    
+    * docs: document berry-scan crate and scanning flow
+    
+    * feat(app): add folder and scan IPC commands
+    
+    Expose add_folder, list_folders, remove_folder, list_files and an async
+    scan_folder command. scan_folder snapshots the folder path and database
+    path under the AppState lock, then runs the scanner on a blocking thread
+    so reads are never blocked by a long scan. Progress is streamed to the
+    frontend via 'scan-progress' events; the final ScanStats are returned as
+    the command result.
+    
+    The tauri-plugin-dialog plugin is registered so the UI can use the
+    native folder picker.
+    
+    * chore(app): add @tauri-apps/plugin-dialog frontend dependency
+    
+    * feat(ui): add folder management dashboard
+    
+    Rebuild the M1 shell into a folder-management dashboard:
+    - FolderPicker: native directory dialog -> add_folder
+    - FolderList: registered folders with Scan/Remove actions, a live
+      progress bar fed by 'scan-progress' events, and per-scan stats
+    - FileList: name/type/size/date table for the selected folder,
+      refreshed after a scan finishes on it
+    - App shell: owns app info, folder/file state, and the single
+      scan-progress listener
+    
+    Path display strips the Windows \?\ verbatim prefix.
+    
+    * M2-4: PNGInfo extraction (A1111 / SD.Next) (#15)
+    
+    * feat(metadata): add PNG text-chunk walker (pnginfo)
+    
+    Walk a PNG's chunk stream with no external dependencies and return every
+    decodable text chunk: tEXt (latin-1) and uncompressed iTXt (UTF-8).
+    A1111/SD.Next store generation parameters in a tEXt chunk keyed
+    'parameters'; ComfyUI uses uncompressed iTXt. Compressed chunks (zTXt /
+    flag-set iTXt) are skipped. extract_parameters returns the text of the
+    'parameters' chunk, if present.
+    
+    * feat(metadata): parse A1111 parameter strings
+    
+    Parse the A1111/SD.Next PNGInfo 'parameters' text into structured
+    fields: positive prompt, negative prompt, steps, sampler, CFG scale,
+    seed, size (width x height), model name and hash. Handles both the
+    multi-line form (prompt / Negative prompt / settings line) and the
+    single-line form where the prompt shares the settings line. Unknown or
+    malformed keys are skipped rather than failing the whole parse.
+    
+    * feat(metadata): extract PNGInfo metadata from files
+    
+    Add extract_metadata, the container-dispatch entry point the scan engine
+    calls. For PNG files it reads the 'parameters' text chunk and maps the
+    parsed A1111 fields onto an ExtractedMetadata row. JPEG/WebP EXIF and
+    .txt sidecars arrive in a later M2 step.
+    
+    * feat(scan): wire PNGInfo extraction into scans
+    
+    Add Scanner::with_default_extractor, which composes
+    berry_metadata::extract_metadata (PNGInfo for now). The scan command now
+    uses it, so PNGs get their generation parameters indexed.
+    
+    Because extraction is enabled, an unchanged file without stored metadata
+    is re-processed so the first scan after this change backfills rows that
+    were indexed before extraction existed; files that already carry
+    metadata are still skipped on (size, mtime).
+    
+    * feat(ui): show extracted metadata in the file list
+    
+    Add Format (badge), Prompt (truncated with ellipsis), dimension and
+    Model columns to the file table. Rows without extracted metadata show an
+    em dash. The columns arrive empty until a scan runs with the metadata
+    extractor enabled (PNGInfo now, EXIF/sidecar later).
+    
+    * M2-5: EXIF + sidecar metadata, rebuild command, docs (#16)
+    
+    * feat(metadata): extract EXIF info from JPEG/WebP (kamadak-exif)
+    
+    Read the Software tag (generator name) and PixelXDimension/PixelYDimension
+    from a file's EXIF block. infer_format maps a recognized Software value to a
+    MetadataFormat, so plain camera photos (Make/Model) are left alone.
+    
+    * feat(metadata): fall back to .txt sidecar metadata for images
+    
+    When a file carries no embedded metadata, read its sibling <name>.txt and
+    parse it as A1111-style parameters. EXIF is now wired into extract_metadata
+    for JPEG/WebP alongside PNGInfo for PNG, with the sidecar as a shared
+    fallback.
+    
+    * feat(scan): add forced metadata rebuild command
+    
+    Scanner gains a force_extract mode that bypasses the incremental (size, mtime)
+    cache so every file is re-extracted. scan_folder and the new rebuild_metadata
+    command share a run_scan helper; the frontend gets a Rebuild button next to
+    Scan.
+    
+    * docs: mark M2 complete; document EXIF, sidecar, and rebuild
+    
+    ROADMAP moves M2 to Complete; README updates status and the milestone table;
+    ARCHITECTURE describes the extract_metadata dispatch and the forced rebuild;
+    CLAUDE.md crate table grows berry-scan and the kamadak-exif dependency.
+    
+    * feat(storage): M3-1 storage schema v3, multi-criteria query, and rating API (#17)
+    
+    * feat(app): M3-2 enable Tauri asset protocol and image URL resolution (#18)
+    
+    * feat(ui): M3-3 virtualized thumbnail grid and view mode toggle (#19)
+    
+    * feat(ui): M3-4 folder view navigation, live counts, and sorting controls (#20)
+    
+    * feat(ui): M3-5 preview pane with metadata inspector (I), rating, and docs (#21)
+    
+    * feat(storage): M4-1 search domain models and SQL multi-criteria query engine (#22)
+    
+    * feat: Milestone 4 - Search Engine, Query Parser, Visual Filters, and Batch Actions (#27)
+    
+    * feat(search): M4-2 query string parser and search IPC commands (#23)
+    
+    * ci: trigger workflow on epic branches
+    
+    * feat(ui): M4-3 global search bar, active filter chips, and instant search (#24)
+    
+    * feat(ui): M4-4 visual search builder (Filter Drawer) and multi-criteria filters (#25)
+    
+    * feat: M4-5 batch selection actions and milestone documentation (#26)
+    
+    * feat: Milestone 5 - Organization (Albums, Tags, NSFW Blur, and Prompt Insights) (#33)
+    
+    * feat(storage): M5-1 organization database migrations, domain models, and CRUD operations (#28)
+    
+    * feat(albums): M5-2 album and organization IPC commands and AlbumModal component (#29)
+    
+    * feat(tags-nsfw): M5-3 tag manager, NSFW blur system, and visual favorites/nsfw filters (#30)
+    
+    * feat(sidebar): M5-4 sidebar organization navigation with Library, Folders, Albums, and Tags (#31)
+    
+    * feat(stats): M5-5 prompt statistics dashboard and metadata insights modal (#32)
+    
+    * feat(m6): Milestone 6 — Multi-format parsers, checkpoint catalog, file operations, db maintenance, and shortcuts (#39)
+    
+    * feat(metadata): M6-1 multi-format metadata parsers for ComfyUI, NovelAI, InvokeAI, Fooocus, EasyDiffusion
+    
+    * feat(models): M6-2 checkpoint model catalog, hash resolver, A1111 cache.json integration, and ModelManagerModal
+    
+    * feat(files): M6-3 file operations (move, copy, trash, reveal in file manager, drag-and-drop)
+    
+    * feat(db): M6-4 database maintenance (vacuum, backup, restore, metrics) and DatabaseManagerModal
+    
+    * feat(ui): M6-5 keyboard shortcuts, ShortcutsHelpModal, UI polish, and ROADMAP updates
+    
+    * docs: synchronize all documentation in English for Milestone 5 and 6 deliverables
+    
+    * feat: Milestone 7 — Localization & Release (v3.0.0) (#43)
+    
+    * feat(i18n): M7-1 localization framework with 7 languages and LanguageSelector
+    
+    * feat(bundle): M7-2 enhanced window sizing and multi-platform packaging configurations
+    
+    * chore(release): M7-3 version bump to 3.0.0, CHANGELOG.md and roadmap updates
+    
+    * docs: update branch references from rewrite to main
+    
+    * ci: add automated multi-platform release workflow and set version to 0.1.0
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..8db2485
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,94 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project Overview
++
++**Berry-AIGC-Toolbox** is an open-source **metadata indexer and viewer for
++AI-generated images**: it scans folders of images/videos, extracts prompt/model/
++parameter metadata (PNGInfo, EXIF, `.txt` sidecars), and indexes it into SQLite
++for search, organization (albums, tags, favorites, ratings, NSFW), and model
++lookup.
++
++This is a **clean-slate rewrite** (v3.0) on the `rewrite`/`dev` branches. The
++legacy C#/.NET codebase is archived read-only on `old/main`. Milestones 1 through 6
++(Scaffolding, Scanning, Browsing, Search, Organization, Performance/Polish) are complete;
++see [docs/ROADMAP.md](docs/ROADMAP.md) for milestone status.
++
++## Build, Test & Lint
++
++Frontend tooling is **pnpm**; Rust uses a single workspace at the repository root.
++
++```bash
++pnpm install                      # install frontend dependencies
++pnpm tauri dev                    # run the desktop app (hot reload)
++pnpm build                        # vue-tsc type-check + vite build → dist/
++pnpm tauri build                  # release bundle (installer)
++
++cargo test --workspace            # all Rust tests (all 4 crates)
++cargo clippy --workspace --all-targets -- -D warnings   # must be clean
++cargo fmt --all -- --check        # must be clean
++```
++
++- Rust package manager: `cargo add <crate>` inside a crate dir.
++- Run a single test: `cargo test -p berry-storage db::tests::migrations_are_idempotent`.
++- **`dist/` must exist before any cargo command that compiles `src-tauri`**
++  (`tauri::generate_context!` embeds `frontendDist` at compile time). CI runs
++  `pnpm build` before the cargo steps; locally, `pnpm tauri dev`/`build` handles
++  this automatically.
++
++## Architecture
++
++```
++Frontend (src/, Vue 3 + TS) ── invoke() ──► src-tauri/ (app shell, #[tauri::command])
++                                              │
++                                              ▼
++                              crates/berry-domain   (pure domain types)
++                              crates/berry-metadata (format detection & parsing)
++                              crates/berry-storage  (SQLite + migrations)
++```
++
++A single Cargo workspace (`Cargo.toml`) — run cargo commands from the root.
++
++| Crate | Responsibility | Notes |
++|---|---|---|
++| `berry-aigc-toolbox` (`src-tauri/`) | Tauri shell: window setup, IPC commands, `AppState` | Thin adapters only — **no business logic** |
++| `berry-domain` | `ImageFile`, `Container`, `MetadataFormat` | Depends on nothing in-repo |
++| `berry-metadata` | `detect_container` (magic bytes), `extract_metadata` dispatch: PNGInfo (`parameters` chunk), EXIF (`Software` tag + dimensions), `.txt` sidecar fallback | Depends on domain + kamadak-exif |
++| `berry-scan` | `Scanner`: walk → detect container → extract → batch upsert → orphan cleanup; incremental (size, mtime) skip + forced rebuild | Depends on domain + metadata + storage |
++| `berry-storage` | `Database`, ordered `MIGRATIONS` | Depends on domain + rusqlite(bundled) |
++
++**Data flow:** the frontend calls `invoke("get_app_info", …)`; the command locks
++`AppState` (a `Mutex<Database>` opened in `.setup()` from the OS app-data dir),
++calls into a core crate, returns a serde value or `Result<_, String>`.
++
++**Schema versioning:** `crates/berry-storage/src/migrations.rs` holds an ordered
++`MIGRATIONS: &[&str]`; `Database::migrate()` applies each pending migration in a
++transaction and bumps `PRAGMA user_version`. **Never edit/reorder/delete an
++applied migration — append a new one.** No ad-hoc DDL.
++
++Full details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
++
++## Branch Policy (critical)
++
++Read [BRANCH_POLICY.md](BRANCH_POLICY.md) before branching:
++
++- **`rewrite`** is the default, **protected** branch — official releases only,
++  direct pushes forbidden, PR-only. It accepts release PRs **from `dev` only**.
++- **`dev`** is the development integration branch — **all** feature/fix/chore/
++  docs PRs target `dev`.
++- Feature branches branch off `dev`, named `feature/<name>`, `fix/<name>`,
++  `chore/<name>`, or `docs/<name>`.
++- Conventional commits (`feat:`, `fix:`, `chore:`, `docs:`).
++
++**Practical implication for Claude:** never create branches off `rewrite`, never
++commit directly to `rewrite`, and point PRs at `dev` — not the default branch.
++
++## Development Workflow
++
++1. `git checkout dev && git pull origin dev && git checkout -b feature/your-feature`
++2. Implement with tests (unit tests live next to the code, `#[cfg(test)]`)
++3. Push and open a PR targeting `dev`
++4. `dev` → `rewrite` release PRs happen only when `dev` is release-ready
++
++Prerequisites: stable Rust, Node.js LTS, pnpm, Tauri 2 platform prerequisites.
+
+commit fd5ffc31dcece8a4861ed1cd757899a35acc734c
+Author: Author 1 [de894f]
+Date:   2026-08-31 04:53:34 +0800
+
+    feat(m6): Milestone 6 — Multi-format parsers, checkpoint catalog, file operations, db maintenance, and shortcuts (#39)
+    
+    * feat(metadata): M6-1 multi-format metadata parsers for ComfyUI, NovelAI, InvokeAI, Fooocus, EasyDiffusion
+    
+    * feat(models): M6-2 checkpoint model catalog, hash resolver, A1111 cache.json integration, and ModelManagerModal
+    
+    * feat(files): M6-3 file operations (move, copy, trash, reveal in file manager, drag-and-drop)
+    
+    * feat(db): M6-4 database maintenance (vacuum, backup, restore, metrics) and DatabaseManagerModal
+    
+    * feat(ui): M6-5 keyboard shortcuts, ShortcutsHelpModal, UI polish, and ROADMAP updates
+    
+    * docs: synchronize all documentation in English for Milestone 5 and 6 deliverables
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1ca01ef..8db2485 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -11,9 +11,9 @@ for search, organization (albums, tags, favorites, ratings, NSFW), and model
+ lookup.
+ 
+ This is a **clean-slate rewrite** (v3.0) on the `rewrite`/`dev` branches. The
+-legacy C#/.NET codebase is archived read-only on `old/main`. M1 (Scaffolding &
+-Foundation) is complete; see [docs/ROADMAP.md](docs/ROADMAP.md) for milestone
+-status.
++legacy C#/.NET codebase is archived read-only on `old/main`. Milestones 1 through 6
++(Scaffolding, Scanning, Browsing, Search, Organization, Performance/Polish) are complete;
++see [docs/ROADMAP.md](docs/ROADMAP.md) for milestone status.
+ 
+ ## Build, Test & Lint
+ 
+
+commit 75c860d5310eee714d0747c75d1a77dff0a33d98
+Author: Author 1 [de894f]
+Date:   2026-08-29 17:42:32 +0800
+
+    M2-5: EXIF + sidecar metadata, rebuild command, docs (#16)
+    
+    * feat(metadata): extract EXIF info from JPEG/WebP (kamadak-exif)
+    
+    Read the Software tag (generator name) and PixelXDimension/PixelYDimension
+    from a file's EXIF block. infer_format maps a recognized Software value to a
+    MetadataFormat, so plain camera photos (Make/Model) are left alone.
+    
+    * feat(metadata): fall back to .txt sidecar metadata for images
+    
+    When a file carries no embedded metadata, read its sibling <name>.txt and
+    parse it as A1111-style parameters. EXIF is now wired into extract_metadata
+    for JPEG/WebP alongside PNGInfo for PNG, with the sidecar as a shared
+    fallback.
+    
+    * feat(scan): add forced metadata rebuild command
+    
+    Scanner gains a force_extract mode that bypasses the incremental (size, mtime)
+    cache so every file is re-extracted. scan_folder and the new rebuild_metadata
+    command share a run_scan helper; the frontend gets a Rebuild button next to
+    Scan.
+    
+    * docs: mark M2 complete; document EXIF, sidecar, and rebuild
+    
+    ROADMAP moves M2 to Complete; README updates status and the milestone table;
+    ARCHITECTURE describes the extract_metadata dispatch and the forced rebuild;
+    CLAUDE.md crate table grows berry-scan and the kamadak-exif dependency.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 49a8390..1ca01ef 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -54,7 +54,8 @@ A single Cargo workspace (`Cargo.toml`) — run cargo commands from the root.
+ |---|---|---|
+ | `berry-aigc-toolbox` (`src-tauri/`) | Tauri shell: window setup, IPC commands, `AppState` | Thin adapters only — **no business logic** |
+ | `berry-domain` | `ImageFile`, `Container`, `MetadataFormat` | Depends on nothing in-repo |
+-| `berry-metadata` | `detect_container` (magic bytes) now; per-format parsers in M2 | Depends on domain |
++| `berry-metadata` | `detect_container` (magic bytes), `extract_metadata` dispatch: PNGInfo (`parameters` chunk), EXIF (`Software` tag + dimensions), `.txt` sidecar fallback | Depends on domain + kamadak-exif |
++| `berry-scan` | `Scanner`: walk → detect container → extract → batch upsert → orphan cleanup; incremental (size, mtime) skip + forced rebuild | Depends on domain + metadata + storage |
+ | `berry-storage` | `Database`, ordered `MIGRATIONS` | Depends on domain + rusqlite(bundled) |
+ 
+ **Data flow:** the frontend calls `invoke("get_app_info", …)`; the command locks
+
+commit e003760647d9d40df34171344f3acd371393e748
+Author: Author 1 [de894f]
+Date:   2026-08-28 12:02:40 +0800
+
+    feat: M1 Scaffolding & Foundation (Tauri 2 shell, core crates, SQLite migrations, CI) (#11)
+    
+    * feat: scaffold M1 foundation (Tauri 2 shell, core crates, SQLite migrations)
+    
+    - Tauri 2 + Vue 3/TS shell app with get_app_info IPC command proving the
+      full chain (frontend -> IPC -> Rust -> SQLite)
+    - Single Cargo workspace: src-tauri app crate plus berry-domain,
+      berry-metadata, and berry-storage core crates
+    - berry-storage: SQLite connection with ordered PRAGMA user_version
+      migrations (v1: meta table), all applied atomically
+    - berry-metadata: magic-byte container detection; per-format parsers
+      deferred to M2
+    - berry-domain: ImageFile, Container, MetadataFormat types
+    
+    * ci: add cross-platform build, lint, and test pipeline
+    
+    - GitHub Actions matrix on ubuntu/windows/macos runners
+    - Runs rustfmt, clippy (-D warnings), and the full workspace test suite
+    - Builds the frontend (dist/) before cargo steps since tauri::generate_context!
+      embeds frontendDist at compile time
+    
+    * docs: add architecture guide, real build commands, and M1 status
+    
+    - docs/ARCHITECTURE.md: crate responsibilities, data flow, and schema
+      versioning rules
+    - README: replace planned placeholders with verified build/test commands
+    - ROADMAP: mark M1 (Scaffolding & Foundation) complete
+    - CLAUDE.md: guidance for AI agents working in the repo
+    
+    * ci: fix install failures on all three platforms
+    
+    - pnpm-workspace.yaml: set allowBuilds.esbuild to true so pnpm 11 runs
+      esbuild's build script (invalid placeholder value caused
+      ERR_PNPM_IGNORED_BUILDS and a non-zero exit on clean installs)
+    - ci.yml: drop libappindicator3-dev which conflicts with
+      libayatana-appindicator3-dev on Ubuntu; use the canonical Tauri 2
+      Linux dependency set
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..49a8390
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,93 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project Overview
++
++**Berry-AIGC-Toolbox** is an open-source **metadata indexer and viewer for
++AI-generated images**: it scans folders of images/videos, extracts prompt/model/
++parameter metadata (PNGInfo, EXIF, `.txt` sidecars), and indexes it into SQLite
++for search, organization (albums, tags, favorites, ratings, NSFW), and model
++lookup.
++
++This is a **clean-slate rewrite** (v3.0) on the `rewrite`/`dev` branches. The
++legacy C#/.NET codebase is archived read-only on `old/main`. M1 (Scaffolding &
++Foundation) is complete; see [docs/ROADMAP.md](docs/ROADMAP.md) for milestone
++status.
++
++## Build, Test & Lint
++
++Frontend tooling is **pnpm**; Rust uses a single workspace at the repository root.
++
++```bash
++pnpm install                      # install frontend dependencies
++pnpm tauri dev                    # run the desktop app (hot reload)
++pnpm build                        # vue-tsc type-check + vite build → dist/
++pnpm tauri build                  # release bundle (installer)
++
++cargo test --workspace            # all Rust tests (all 4 crates)
++cargo clippy --workspace --all-targets -- -D warnings   # must be clean
++cargo fmt --all -- --check        # must be clean
++```
++
++- Rust package manager: `cargo add <crate>` inside a crate dir.
++- Run a single test: `cargo test -p berry-storage db::tests::migrations_are_idempotent`.
++- **`dist/` must exist before any cargo command that compiles `src-tauri`**
++  (`tauri::generate_context!` embeds `frontendDist` at compile time). CI runs
++  `pnpm build` before the cargo steps; locally, `pnpm tauri dev`/`build` handles
++  this automatically.
++
++## Architecture
++
++```
++Frontend (src/, Vue 3 + TS) ── invoke() ──► src-tauri/ (app shell, #[tauri::command])
++                                              │
++                                              ▼
++                              crates/berry-domain   (pure domain types)
++                              crates/berry-metadata (format detection & parsing)
++                              crates/berry-storage  (SQLite + migrations)
++```
++
++A single Cargo workspace (`Cargo.toml`) — run cargo commands from the root.
++
++| Crate | Responsibility | Notes |
++|---|---|---|
++| `berry-aigc-toolbox` (`src-tauri/`) | Tauri shell: window setup, IPC commands, `AppState` | Thin adapters only — **no business logic** |
++| `berry-domain` | `ImageFile`, `Container`, `MetadataFormat` | Depends on nothing in-repo |
++| `berry-metadata` | `detect_container` (magic bytes) now; per-format parsers in M2 | Depends on domain |
++| `berry-storage` | `Database`, ordered `MIGRATIONS` | Depends on domain + rusqlite(bundled) |
++
++**Data flow:** the frontend calls `invoke("get_app_info", …)`; the command locks
++`AppState` (a `Mutex<Database>` opened in `.setup()` from the OS app-data dir),
++calls into a core crate, returns a serde value or `Result<_, String>`.
++
++**Schema versioning:** `crates/berry-storage/src/migrations.rs` holds an ordered
++`MIGRATIONS: &[&str]`; `Database::migrate()` applies each pending migration in a
++transaction and bumps `PRAGMA user_version`. **Never edit/reorder/delete an
++applied migration — append a new one.** No ad-hoc DDL.
++
++Full details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
++
++## Branch Policy (critical)
++
++Read [BRANCH_POLICY.md](BRANCH_POLICY.md) before branching:
++
++- **`rewrite`** is the default, **protected** branch — official releases only,
++  direct pushes forbidden, PR-only. It accepts release PRs **from `dev` only**.
++- **`dev`** is the development integration branch — **all** feature/fix/chore/
++  docs PRs target `dev`.
++- Feature branches branch off `dev`, named `feature/<name>`, `fix/<name>`,
++  `chore/<name>`, or `docs/<name>`.
++- Conventional commits (`feat:`, `fix:`, `chore:`, `docs:`).
++
++**Practical implication for Claude:** never create branches off `rewrite`, never
++commit directly to `rewrite`, and point PRs at `dev` — not the default branch.
++
++## Development Workflow
++
++1. `git checkout dev && git pull origin dev && git checkout -b feature/your-feature`
++2. Implement with tests (unit tests live next to the code, `#[cfg(test)]`)
++3. Push and open a PR targeting `dev`
++4. `dev` → `rewrite` release PRs happen only when `dev` is release-ready
++
++Prerequisites: stable Rust, Node.js LTS, pnpm, Tauri 2 platform prerequisites.

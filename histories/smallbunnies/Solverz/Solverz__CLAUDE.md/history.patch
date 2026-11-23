@@ -1,0 +1,2134 @@
+commit d4ef1256e8a39c3439e451f5567470e138c641bf
+Author: Author 1 [233b28]
+Date:   2026-09-10 07:33:39 -0700
+
+    docs: correct the release procedure's tag destination and cap ordering
+    
+    Two errors that a release following this file literally would hit.
+    
+    Phase 1 said to check out `main` and `git push origin 0.X.Y`. In this
+    working copy `origin` is the fork `rzyu45/Solverz-dev`, whose `main` is
+    stale and which carries no release tags at all; every published tag
+    lives on `smallbunnies/Solverz`. Pushing the tag to `origin` runs the
+    workflow with github.repository set to the fork, so it publishes from
+    the wrong repository. State the destination and drop the fork `main`
+    checkout, and add the step that merges upstream back into `dev`, which
+    the topology section already asks for but the procedure never listed.
+    
+    SolMuseum's Solverz cap is not mentioned anywhere, and it inverts the
+    cascade whenever the new Solverz version crosses it: tests_in_cookbook
+    installs the tagged Solverz by git URL and then runs "uv pip install
+    SolMuseum" WITH dependencies, so an excluded Solverz is uninstalled and
+    the newest admitted release is put back over it, leaving the gate
+    reporting on a Solverz that is not the one being released. Record the
+    check that detects it before a tag is pushed, and that only the cap may
+    be widened, since raising SolMuseum's floor to an unpublished version
+    deadlocks its own CI.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01G3EK7oJ8LrP2F4Ykr4zTS9
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ada9cef..b5099f4 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -86,8 +86,25 @@ the tagged commit via git URL).
+   against the new Solverz — this passes if there is no breaking
+   Solverz API change, fails if there is.
+ 
++- SolMuseum declares an upper cap on Solverz, currently
++  `Solverz>=0.10.0,<0.12`. **If the new Solverz version crosses that
++  cap, SolMuseum must be released FIRST**, with the cap widened,
++  which reverses the order below. The reason is that
++  `tests_in_cookbook` installs the tagged Solverz by git URL and then
++  runs `uv pip install SolMuseum` with dependencies, so a Solverz the
++  cap excludes is uninstalled and the newest admitted release is put
++  back over it. The gate then reports on a Solverz that is not the one
++  being released. Check before tagging with a 0.X.Y wheel built by
++  `SETUPTOOLS_SCM_PRETEND_VERSION=0.X.Y uv build --wheel`, installed
++  into a scratch venv, then `uv pip install --dry-run SolMuseum`: if
++  the plan contains a `- solverz==0.X.Y` line, widen the cap and
++  release SolMuseum first. Widen the **cap only** — raising SolMuseum's
++  floor to the unpublished version deadlocks its own CI, which installs
++  Solverz from PyPI.
++
+ **Release the upstream first, then cascade.** Do not try to merge
+-or tag all three at once — cross-repo CI will deadlock.
++or tag all three at once — cross-repo CI will deadlock. The one
++exception is the SolMuseum cap above.
+ 
+ #### Phase 0 — Preparation
+ 
+@@ -108,24 +125,34 @@ or tag all three at once — cross-repo CI will deadlock.
+ 
+ #### Phase 1 — Solverz release
+ 
+-1. `cd Solverz-dev && git checkout main && git pull --ff-only`.
+-2. Merge the Solverz PR to `main` (squash or merge-commit). Admin
+-   merge is acceptable if cross-repo CI is red solely because
+-   downstream PRs haven't landed yet. Confirm the merge is
+-   backward-compatible for SolMuseum's current `main` before
++**Tags go to `upstream`, never to `origin`.** In this working copy
++`origin` is the fork `rzyu45/Solverz-dev`, which carries no release
++tags at all; every published tag lives on `smallbunnies/Solverz`.
++Pushing the tag to `origin` runs the workflow with
++`github.repository == rzyu45/Solverz-dev`, so it publishes from the
++wrong repository. The same applies to the fork's `main`, which is
++stale — do not check it out for a release.
++
++1. Merge the Solverz PR to `smallbunnies/Solverz:main` (squash or
++   merge-commit). Admin merge is acceptable if cross-repo CI is red
++   solely because downstream PRs haven't landed yet. Confirm the merge
++   is backward-compatible for SolMuseum's current `main` before
+    overriding.
+-3. `git pull --ff-only` to fetch the merge commit.
+-4. Annotate-tag: `git tag -a 0.X.Y -m "Release 0.X.Y"`.
+-5. `git push origin 0.X.Y`. This triggers the tag-push CI:
++2. `git fetch upstream` and check the merge commit out detached:
++   `git checkout upstream/main`.
++3. Annotate-tag: `git tag -a 0.X.Y -m "Release 0.X.Y"`.
++4. `git push upstream 0.X.Y`. This triggers the tag-push CI:
+    `built_in_tests` → `tests_in_museum` / `tests_in_cookbook` →
+    `build` → `publish-to-pypi` → `github-release`.
+-6. If `tests_in_museum` / `tests_in_cookbook` fail due to flaky /
++5. If `tests_in_museum` / `tests_in_cookbook` fail due to flaky /
+    tolerance / environmental issues (not real API break), use
+    `gh run rerun <id> --failed` to retry. If they fail for a real
+-   reason, delete the tag (`git push --delete origin 0.X.Y`) and
++   reason, delete the tag (`git push --delete upstream 0.X.Y`) and
+    investigate — do not bypass the gate.
+-7. Verify PyPI: `pip index versions Solverz` reports `0.X.Y`. Wait
++6. Verify PyPI: `pip index versions Solverz` reports `0.X.Y`. Wait
+    1–3 min for CDN propagation before starting Phase 2.
++7. Merge `upstream/main` back into the fork's `dev` so `dev` never
++   falls behind.
+ 
+ #### Phase 2 — SolMuseum release
+ 
+
+commit 3d9438ec0cc7f3d60be1768c0f2089b75b8f3782
+Author: Author 1 [233b28]
+Date:   2026-06-07 13:53:31 +0800
+
+    docs(CLAUDE): always merge changes into upstream smallbunnies/Solverz main
+    
+    Document that origin is the fork rzyu45/Solverz-dev (stale main) and the
+    real upstream is smallbunnies/Solverz; all PRs/merges target upstream
+    main, dev is kept in sync by merging upstream main back.
+    
+    Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8e443b7..ada9cef 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -18,6 +18,21 @@ Use these URLs whenever linking to Solverz docs from code, tests, comments, comm
+ - Prefer composition over inheritance
+ - Code style follows existing patterns in the codebase
+ 
++## Repository topology and merge target
++
++This working copy's `origin` is the fork **`rzyu45/Solverz-dev`**, whose `main` is stale and is **not** used for releases. The real upstream is **`smallbunnies/Solverz`** — the published PyPI package, and the repo whose CI gates and releases actually run.
++
++**Always merge changes into the upstream `smallbunnies/Solverz` `main` branch, never the fork's `main`.** Day-to-day development happens on the fork's `dev` branch; open every PR against `smallbunnies/Solverz:main`. After an upstream merge, keep the fork's `dev` current by merging `smallbunnies/Solverz:main` back into it so `dev` never falls behind.
++
++Add the upstream remote once:
++
++```shell
++git remote add upstream https://github.com/smallbunnies/Solverz.git
++git fetch upstream
++```
++
++Throughout the release process below, every reference to `main` means **`smallbunnies/Solverz:main`** (upstream), not the fork's `main`.
++
+ ## Architecture Notes
+ 
+ - **Symbolic layer** (`Solverz/sym_algebra/`): SymPy-based symbolic expressions, functions, and matrix calculus
+
+commit 9d96d6832604f142ef5deb61d8f023fbd2093723
+Author: Author 1 [233b28]
+Date:   2026-04-25 11:08:18 +0800
+
+    LoopEqn prototype close-out: Patterns 1-4 + guards + docs (#135)
+    
+    * feat(matrix): start Mat_Mul fallback diagnostic warnings (WIP)
+    
+    First step of the Layer 1 fallback warning rollout. Only the
+    ``Mat_Mul(-A, x)`` negation case is specialised so far; the rest
+    (sum / scalar / transpose, R3 multi-arg fold, demotion root cause,
+    Layer 2 mutable Jacobian fallback) are still TODO and tracked in
+    the follow-up issue on smallbunnies/Solverz.
+    
+    Changes:
+    
+    - ``_classify_matmul_placeholders`` accepts ``emit_warnings=False``.
+      ``print_F`` is the only caller that sets it to True, so each
+      fallback placeholder produces exactly one ``UserWarning`` per
+      render (not one per print_F / print_inner_F / print_J).
+    - New ``_classify_l1_fallback_reason`` returns
+      ``(reason, expression_str, suggestion)`` for each fallback shape.
+      Currently identifies negation specifically; everything else gets
+      a generic message.
+    - New ``_emit_l1_fallback_warnings`` formats one 4-line warning per
+      fallback placeholder. Skips dense ``dim=2`` Params to avoid
+      double-warning with the existing ``_warn_dense_matmul_params``.
+    - New test ``test_matmul_negation_warns_with_rewrite_suggestion``
+      drives ``print_F`` end-to-end and pins the warning text.
+    
+    All 21 tests in ``tests/test_matrix_equation.py`` still pass.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * docs(skill): add Claude Code skill for Solverz modeling
+    
+    Bundle a Claude Code reference skill that teaches Claude how to use
+    Solverz for symbolic modeling and numerical simulation. The skill
+    ships in-tree under .claude/skills/solverz-modeling/ so its content
+    stays in lockstep with the public API across releases.
+    
+    Contents:
+    
+    - SKILL.md (315 lines) — 4-step workflow (equation type → build →
+      compile → solve), Var/Param/Eqn/Ode idioms, inline vs module_printer
+      decision, every built-in solver with when-to-use, Mat_Mul fast vs
+      fallback path with the rewrite table, common pitfalls, quick reference.
+    - references/ecosystem.md — chapter map of the Solverz Cookbook +
+      every reusable block in SolMuseum + every helper in SolUtil.
+    - references/examples/{bouncing-ball,power-flow,heat-flow,m3b9-dynamics,
+      gas-characteristics}.md — 5 canonical end-to-end runnable examples
+      covering AE / DAE / FDAE / mutable Jacobian / events / AliasVar.
+    - README.md — install command (symlink) + sync rule for contributors.
+    
+    Install on a contributor's machine:
+    
+      ln -sfn \"\$(pwd)/.claude/skills/solverz-modeling\" \\
+              ~/.claude/skills/solverz-modeling
+    
+    After that, git pull updates the skill on disk automatically. No
+    re-install step. Inside the Solverz checkout itself the skill
+    auto-loads because Claude Code reads <cwd>/.claude/skills/.
+    
+    Sync rule documented in the new README: any PR that changes Solverz
+    public API should update the relevant skill files in the same PR.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * docs(skill): add IES composition example (SolUtil + SolMuseum)
+    
+    Add references/examples/integrated-energy-system.md showing the
+    canonical end-to-end pattern for composing a multi-domain dynamic
+    simulation from prebuilt blocks:
+    
+    - All three SolUtil steady-state solvers (PowerFlow / DhsFlow /
+      GasFlow) feeding their converged operating points into the dynamic
+      model
+    - All major SolMuseum DAE / AE blocks (gt, pv, st, eb, heat_network,
+      gas_network, eps_network) wired together with model.add(block.mdl())
+    - Polar -> rectangular voltage/current conversion for SolMuseum
+      rectangular-coordinate device interfaces
+    - Rodas with Opt(hinit=1e-5) for the stiff combined system
+    
+    This was the missing example from the first pass: the other 5 examples
+    (bouncing ball, power flow, heat flow, M3B9, gas characteristics) all
+    hand-write the equations from raw Var/Param/Eqn/Ode primitives. The IES
+    example shows what to do once you stop writing equations and start
+    plugging prebuilt blocks together — which is the realistic workflow
+    for any non-trivial integrated energy system.
+    
+    Also adds the new example to SKILL.md's "Where to find examples"
+    section with a one-line description that distinguishes it from the
+    five hand-written examples ("the composition example").
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * feat(eqn): LoopEqn prototype — scalar template printing to for-loops
+    
+    Introduces `LoopEqn`, a new Eqn subclass that expresses a parameterised
+    scalar template instead of emitting one scalar Eqn per loop iteration.
+    One LoopEqn becomes a single `inner_F<N>` with an explicit Python
+    `for i in range(n):` loop in the generated code, dramatically reducing
+    numba LLVM compile time on the IES benchmark where per-bus / per-node
+    models previously produced O(n_bus) sub-functions.
+    
+    Highlights
+    ----------
+    - Native substrate: sympy `IndexedBase` / `Idx` / `Sum` (not Solverz
+      IdxVar/IdxPara, which don't interop with sympy `Sum.doit()` /
+      `subs` / `diff`).
+    - Sparse-walker support: sparse 2-D Params referenced as
+      `M[outer, dummy]` inside a `Sum` are auto-detected at construction
+      time, pre-decomposed to CSR (one-time `.tocsr()`), and the
+      translator emits CSR row-walk code instead of dense range loops —
+      O(nnz_per_row) per row versus O(n_cols).
+      - Inline path (`made_numerical`): CSR arrays captured via the
+        generated function's `exec` namespace as module globals.
+      - JIT module path (`module_printer(jit=True)`): CSR arrays ride as
+        module-level constants via `mut_mat_mappings` →
+        `param_and_setting.pkl` → `num_func.py` load, so @njit sub-
+        functions see plain numpy arrays. Sparse 2-D Params are excluded
+        from the inner_F<N> signature (numba can't consume `csc_array`).
+    - Ergonomic API layers:
+      1. Pass `model=m` and use `m.G[i, j]` / `m.ux[j]` directly in the
+         body — LoopEqn rewrites Solverz `IdxVar` / `IdxPara` →
+         `sp.IndexedBase`, auto-builds `var_map`.
+      2. `Solverz.Idx('i', n)` and `Solverz.Sum(expr, j, n)` /
+         `Sum(expr, bounded_j)` hide `sp.Idx` / `sp.Sum` entirely.
+      3. `n_outer` auto-inferred from a bounded outer `Idx`.
+    - Jacobian path: one helper `is_constant_matrix_deri` classifies
+      `±Para`, `Para1 - Para2` arithmetic, and `_LoopJacEye(n)`
+      (pure-constant identity block) as constant so `inner_J` collapses
+      to `return _data_` for the common cases.
+    - Bug fix: `SymbolExtractor` previously infinite-looped on atomic
+      `Expr` subclasses whose `free_symbols == {self}` (notably
+      `sympy.Idx`). Two-line guard in `symbols.py`.
+    
+    Status
+    ------
+    Prototype only — will be polished later. Working:
+    - 12 LoopEqn tests covering: dense / sparse Params, inline /
+      JIT module paths, native / legacy / ultra-concise API, error cases.
+    - 116 total Solverz tests passing (no regressions).
+    
+    Out of scope for this prototype (will revisit):
+    - J-side translator for 1-D Param inside Sum body.
+    - Module printer still loads unused CSC decomposition of the sparse
+      walker Params (minor wasted bytes in setting.pkl).
+    - UserWarnings about `<M>_data` / `_indices` / `_indptr` not being
+      "defined in equations" — Solverz auto-decomposes sparse 2-D Params
+      and the equation-discovery path doesn't know about LoopEqn's CSR
+      view. Harmless but noisy.
+    - SolMuseum `eps_network` / `heat_network` refactors (Phase 1.1,
+      Phase 1.2) and the IES benchmark compile-time comparison.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * feat(eqn): LoopEqn F-printer Class C / indirect index support
+    
+    Extracts the remaining for-loop Eqn patterns in SolMuseum's network
+    modules (eps, dhs, ngs) and adds the missing translator primitives
+    so a LoopEqn body can cover every F-side pattern that is not blocked
+    by per-pipe 2-D Vars or graph-topology iteration.
+    
+    Additions
+    ---------
+    - **Class C — sympy Function pass-through.** `_translate_loop_body_njit`
+      now dispatches sympy/Solverz ``Function`` nodes through a name map
+      to the corresponding numpy (or ``SolCF``) call:
+    
+          sin / cos / tan / asin / acos / atan / atan2  → np.*
+          exp / log / ln / sqrt                         → np.*
+          Abs                                           → np.abs
+          Sign                                          → np.sign
+          heaviside / Heaviside                         → SolCF.Heaviside
+    
+      Unblocks EPS dyn=False polar power-flow bodies (cos/sin of angle
+      differences) and the heat-network loop-pressure expression
+      (`K[j] * m[j]**2 * Sign(m[j]) * pinloop[j]`). Inline path adds
+      `SolCF` to the generated function's exec namespace; JIT path
+      already imports `SolCF` via `dependency.py`.
+    
+    - **Recursive index rewriting in `_rewrite_solverz_body`.** Solverz
+      `IdxVar`/`IdxPara` nodes whose `.index` itself contains another
+      Solverz indexed symbol (e.g. ``m.Ts[m.source_idx[i]]`` — a subset-
+      of-nodes LoopEqn via an integer index map) now walk recursively so
+      the inner symbol also becomes an `sp.IndexedBase` reference. This
+      is the enabling primitive for node-type-split LoopEqns (source /
+      load / intermediate / slack node subsets) in the heat temperature
+      mixing pattern.
+    
+    Tests (+4)
+    ----------
+    - `test_loop_eqn_function_dispatch_f_side` — blanket Class C check
+      (Abs, Sign, heaviside, exp, sin, cos composed in one body; source
+      must contain every mapped np.* / SolCF.* call; NUM_EQN matches
+      numpy reference to 1e-12).
+    - `test_loop_eqn_polar_pf_trig_f_side` — F-side port of
+      eps_network.py:57-75 polar PF P-balance / Q-balance bodies;
+      confirms cos/sin flow through the translator and NUM_EQN matches
+      the hand-unrolled reference to 1e-12. Newton solve is out of
+      scope (J-side bilinear-trig differentiation is not yet handled
+      and tracked in issue #128).
+    - `test_loop_eqn_sum_with_sign_and_pow_f_side` — mirror of
+      heat_network.py:88-90 loop-pressure shape (Sum over pipes of
+      `K * m**2 * Sign(m) * pinloop`); exercises Sign + Pow composition
+      inside a Sum body at `n_outer=1` (single-residual LoopEqn).
+    - `test_loop_eqn_indirect_index_subset_loop` — subset LoopEqn via a
+      Param-valued int index map. Builds one equation per source node
+      out of ``m.Ts[m.source_idx[i]] - m.Tsource[m.source_idx[i]]`` and
+      verifies the generated source contains the nested
+      ``Ts[source_idx[i]]`` walk and NUM_EQN returns the element-wise
+      residual.
+    
+    Suite 120 passing (116 baseline + 4 new F-printer tests). No
+    regressions.
+    
+    Out of scope (tracked in issue #128, not addressed here)
+    --------------------------------------------------------
+    - J-side translator for bilinear / trig bodies (polar PF Newton
+      solve). ∂(Vm[i]*Vm[j]*cos(Va[i]-Va[j]))/∂Vm[k] splits into
+      multiple KroneckerDelta terms that `_translate_loop_jac` does not
+      yet classify into Solverz mutable-matrix block terms.
+    - Per-pipe 2-D Vars in heat mass continuity inlet-temp BCs and in
+      supply/return temperature mixing (`Tsp_0`, `Trp_0`, ... — one
+      1-D Var per pipe, different lengths). Blocked by the absence of
+      a 2-D Var primitive in Solverz; workaround is user-level Var
+      fusion into a single flat `Tsp_all` with offset indexing, which
+      is an upstream SolMuseum refactor decision, not a Solverz
+      translator change.
+    - Gas-network mass continuity with per-pipe `q0`, `q1`, ... Vars
+      (same blocker).
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * feat(eqn): LoopEqn bare Param support + heat refactor plan
+    
+    Completes the F-printer additions for all SolMuseum patterns that
+    don't require per-pipe Var fusion. Every remaining untouched pattern
+    in eps_network / heat_network / gas_network is now either (a) covered
+    by the current translator primitives or (b) documented in the flatten
+    refactor plan as SolMuseum-side upstream work.
+    
+    Changes
+    -------
+    - `_rewrite_solverz_body` now registers bare (non-indexed)
+      ``iVar`` / ``Para`` references in ``var_map``. Previously a body
+      like ``m.Cp / 1e6 * Abs(m.min[i])`` — scalar Param multiplied by
+      an indexed Var — produced a generated function that referenced
+      ``Cp`` as an undefined local. The walker now adds the symbol to
+      ``var_map`` when it encounters a bare ``iVar`` / ``Para`` atom,
+      so the name flows into ``SYMBOLS`` and the function signature.
+    
+    - New test ``test_loop_eqn_heat_power_balance_source_split_f_side``
+      ports the heat power balance source-node branch
+      (``heat_network.py:180-196``) via node-type split + indirect
+      indexing. Exercises three primitives in a single body: bare scalar
+      ``m.Cp``, ``Abs(m.min[m.source_idx[i]])`` (recursive indirect
+      index inside a function call), and the node-type subset iteration.
+      F-side only — bilinear ``|min| * (Tsource - Tr)`` Newton is still
+      blocked on the J-side translator extension (issue #128).
+    
+    - New doc ``tests/SOLMUSEUM_FLATTEN_REFACTOR.md`` records the
+      complete plan to flatten the per-pipe 1-D Vars
+      (``Tsp_0, Tsp_1, ...``, ``Trp_0, Trp_1, ...``, gas ``p_0, q_0,
+      ...``) into single flat ``Tsp_all`` / ``Trp_all`` / ``q_all`` /
+      ``p_all`` Vars with precomputed ``pipe_inlet_idx`` /
+      ``pipe_outlet_idx`` / ``pipe_seg_base`` int Param offsets. This is
+      the only way to reach the remaining heat supply/return temperature
+      mixing, pipe inlet temp BCs, and gas mass continuity patterns
+      without adding a 2-D Var primitive to Solverz core. **Deferred** —
+      wait until IES benchmark runs through the Phase 1 EPS dyn=True
+      LoopEqn port and record the compile-time delta before committing
+      to the heat / gas model refactor.
+    
+    Suite: 17 LoopEqn tests (+1 new), 121 total Solverz tests passing,
+    no regressions.
+    
+    F-modeling scope: done
+    ----------------------
+    With this commit LoopEqn's F-printer covers every pattern in the
+    three network modules that is **reachable with the current
+    language**. The untouched items — per-pipe 2-D state Vars in heat
+    and gas — are model-refactor work, not translator work. Issue #128
+    is updated with the catalog and the gating decision.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * feat(jac): LoopEqn Jacobian pipeline Phase J1 — canonicalize + constant classifier
+    
+    Refactors LoopEqn's derive_derivative() onto a two-step canonicalize →
+    classify pipeline that replaces the old .doit() + Piecewise-unwrap path.
+    Zero behavioural change for already-supported patterns (17 LoopEqn tests
+    + 4 new canonicalize unit tests + 104 existing Solverz tests = 125 total,
+    no regressions), but with a clean factoring that makes Phase J2
+    (mutable DiagTerm / RowScale / ColScale / BilinearEntry support)
+    straightforward to layer on.
+    
+    Why refactor
+    ------------
+    The old _translate_loop_jac called sp.diff(...).doit() on the body.
+    That works for simple linear Sum bodies, but on bilinear / trig
+    patterns — `Sum(Vm[i]*Vm[j]*G[i,j], j)` differentiated w.r.t. `Vm[k]`
+    — sympy's .doit() UNROLLS the Sum: it tries to collapse via
+    KroneckerDelta(k, j) and succeeds for the dummy-matched delta, but
+    the co-existing KroneckerDelta(k, i) can't collapse (i is the outer
+    index, not the dummy), and .doit() falls back to expanding the whole
+    `(j, 0, nb-1)` range into nb explicit Add terms. For a 1000-bus
+    network this produces a 1000-term sum-of-products, destroying the
+    template form LoopEqn exists to preserve.
+    
+    The fix is to never call .doit() on the Sum. Instead, split the Sum
+    summand-by-summand (Sum linearity), handle each KroneckerDelta
+    factor manually — collapse if its argument matches the sum dummy,
+    pull it out in front otherwise.
+    
+    New module `Solverz/equation/loop_jac.py`
+    -----------------------------------------
+    - `canonicalize_kronecker(expr, outer_idx, diff_idx)` — walks the
+      raw diff result bottom-up. For each Sum:
+      - Recurse into body (nested Sums get canonicalized first)
+      - Distribute `Sum(a + b, dummy)` → `Sum(a, dummy) + Sum(b, dummy)`
+      - For each Mul summand, split factors into KroneckerDeltas and
+        "other". If any delta matches the sum dummy, substitute
+        `dummy := other_arg` in the rest and drop the Sum + delta. If
+        all deltas are non-dummy, factor them in front of the Sum.
+      - Top-level: recurse over Add / Mul, unwrap Piecewise defensively.
+    
+    - `loop_jac_to_solverz_expr(canonical, outer_idx, diff_idx, n_outer,
+      var_map)` — translate the canonical form back to a Solverz
+      expression. Phase J1 recognises only the constant shapes the
+      legacy `_translate_loop_jac` handled:
+        * `KroneckerDelta(outer, diff)` → `_LoopJacEye(n_outer)`
+        * `Indexed(Param, outer, diff)` with 2-D Param → `Para(name, dim=2)`
+        * Arithmetic (Add / Mul / numeric coeffs) over the above
+      Everything else raises NotImplementedError and is reserved for
+      Phase J2.
+    
+    New unit tests (+4)
+    -------------------
+    - `test_canonicalize_kronecker_linear_sum` — basic
+      `Sum(δ(k,j)*G[i,j], j)` → `G[i,k]` collapse
+    - `test_canonicalize_kronecker_bare_delta` — bare `KroneckerDelta`
+      passes through untouched
+    - `test_canonicalize_kronecker_negated_sum` — mass-continuity-shaped
+      `-Sum((V_in - V_out) * δ(k,j), j)` linearity + collapse + sign
+    - `test_canonicalize_kronecker_bilinear_factor_out_and_collapse` —
+      the polar-PF key test. Body
+      `Sum(δ(k,i)*G[i,j]*Vm[j] + δ(k,j)*G[i,j]*Vm[i], j)` must
+      canonicalize to
+      `δ(k,i) * Sum(G[i,j]*Vm[j], j) + G[i,k]*Vm[i]`, with the inner
+      Sum preserved as a template (asserted via
+      `canonical.has(sp.Sum)`).
+    
+    Cleanups
+    --------
+    - Legacy `_translate_loop_jac` (~115 lines) removed from eqn.py —
+      no callers remain after the rewire.
+    - `_LoopJacEye` docstring now points at `loop_jac_to_solverz_expr`
+      instead of the removed function.
+    - `LoopEqn.derive_derivative()` rewritten to call the new pipeline.
+    
+    Deferred to Phase J2 / J3
+    -------------------------
+    - DiagTerm pattern (`δ(k,outer) * inner_expr_of_outer`, e.g. the
+      first canonicalized term of the polar-PF Vm diff)
+    - RowScaleTerm / ColScaleTerm (`Param[i,k] * Var[i]` / `Param[i,k]
+      * Var[k]`) — row/col-scale kernels, reusing existing
+      mut_mat_mappings pipeline
+    - BilinearEntry (`Param[i,k] * h(Var[i], Var[k])`) — per-nnz scatter
+      with runtime-computed value via `_translate_loop_body_njit`
+    - DenseEntry fallback for unclassified shapes
+    
+    Suite: 125 passing (17 LoopEqn + 104 Solverz + 4 new canonicalize),
+    no regressions.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * feat(jac): LoopEqn Jacobian Phase J2 — DiagTerm / RowScale / ColScale
+    
+    Extends loop_jac_to_solverz_expr to recognise three mutable-matrix
+    shapes that arise from differentiating bilinear LoopEqn bodies like
+    `Sum(A[i,j] * x[i] * x[j], j)`, and translates each to a Solverz
+    expression that the existing `mutable_mat_analyzer` pipeline already
+    handles. **Zero new code-generation infrastructure** — Strategy I
+    from the investigation report: convert LoopEqn J terms to
+    `Diag` / `Mat_Mul` / `Para` / `iVar` expressions, then reuse the
+    mutable-matrix analyzer's diag / row-scale / col-scale kernels.
+    
+    Scope of Phase J2
+    -----------------
+    For each term in a canonicalized LoopEqn Jacobian expression, the
+    classifier now recognises (in priority order):
+    
+    Phase J1 carry-over (constant-matrix blocks):
+      - `KroneckerDelta(outer, diff)` → `_LoopJacEye(n_outer)`
+      - `Indexed(Param, outer, diff)` → `Para(name, dim=2)`
+    
+    Phase J2 additions (mutable-matrix blocks):
+      - `Indexed(Param, outer, diff) * Indexed(Var, outer)` (RowScale)
+        → `Mat_Mul(Diag(iVar(name)), Para(name, dim=2))`
+      - `Indexed(Param, outer, diff) * Indexed(Var, diff)` (ColScale)
+        → `Mat_Mul(Para(name, dim=2), Diag(iVar(name)))`
+      - `KroneckerDelta(outer, diff) * Sum(Param[outer, dummy] *
+        Var[dummy], dummy)` (DiagTermWithSum) →
+        `Diag(Mat_Mul(Para(name, dim=2), iVar(name)))`
+    
+    For the DiagTermWithSum case, the downstream `mutable_mat_analyzer`
+    decomposes the expression into a single `diag_term` with
+    `inner_expr = Mat_Mul(Para, iVar)`; the `J_` wrapper pre-computes
+    `A @ x` once per Newton step via `SolCF.csc_matvec` (the existing
+    sparse matvec fast path) and passes the resulting dense vector to
+    `inner_J`, which scatter-adds it to the block's diagonal
+    positions. For the RowScale/ColScale cases, the analyzer creates a
+    `row_scale_term` / `col_scale_term` whose kernel walks the Param's
+    nnz with `data[out[k]] += var[src[k]] * mat_data[k]`.
+    
+    New helpers in `loop_jac.py`
+    ----------------------------
+    - `_classify_and_translate_term` — buckets term factors into
+      KroneckerDeltas / Indexed / Sums / numeric coefficients, then
+      dispatches to a per-shape translator in priority order.
+    - `_translate_indexed_param` — Phase J1 constant Param entry path
+      (factored out so both the single-term and Mul dispatchers can
+      reuse it).
+    - `_split_param_var_indexed` — given two Indexed factors, returns
+      `(param_node, var_node)` iff one is a 2-D Param accessed as
+      [outer, diff] and the other is a 1-D Var at a single index.
+    - `_sum_to_matmul` — recognises `Sum(Param[outer, dummy] *
+      Var[dummy], (dummy, 0, n-1))` and emits `Mat_Mul(Para, iVar)`.
+      Numeric coefficients are allowed and absorbed into the Mat_Mul.
+    
+    New tests (+2)
+    --------------
+    - `test_loop_eqn_bilinear_newton_j2` — dense 3×3 rank-1 `A`, body
+      `Sum(A[i,j]*x[i]*x[j], j) - b[i]`. The diff w.r.t. x produces
+      both DiagTermWithSum and RowScale terms in one expression.
+      Newton converges to the analytic target.
+    - `test_loop_eqn_bilinear_newton_j2_sparse` — same pattern with a
+      sparse 2-D `A` (csc_array). Exercises the full `csc_matvec`
+      fast-path for the pre-computed `A @ x` vector inside the
+      DiagTermWithSum kernel.
+    
+    Suite: 127 passing (23 LoopEqn tests + 104 existing Solverz).
+    
+    Deferred to Phase J3
+    --------------------
+    - `BilinearEntry`: `Param[outer, diff] * h(Var[outer], Var[diff])`
+      for nonlinear `h` (e.g. `cos(Va[i] - Va[k])`). Doesn't map to
+      any Solverz primitive — needs a LoopEqn-native per-nnz scatter
+      kernel that reuses `_translate_loop_body_njit` on the entry
+      expression. Required for the full polar PF P/Q balance Newton
+      solve (partially blocked on the trig J-side today).
+    - Sum-inside-body whose body is not the simple
+      `Param[i,j] * Var[j]` shape (`_sum_to_matmul` rejects anything
+      more structured) — also Phase J3.
+    - Fully dense bilinear blocks with no Param carrier at all.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * feat(jac): LoopEqn Jacobian Phase J3 baseline — dense LoopEqnDiff kernel
+    
+    Phase J3 Strategy II delivered end-to-end for the inline ``made_numerical``
+    path: when a LoopEqn body's canonicalized derivative doesn't fit any
+    Phase J1/J2 shape (constant param entry, identity, DiagTermWithSum,
+    RowScale, ColScale), ``LoopEqn.derive_derivative`` falls back to a
+    ``LoopEqnDiff`` that carries a **pre-generated dense double-loop
+    kernel**. The kernel reuses ``_translate_loop_body_njit`` so every
+    F-side primitive (``cos``, ``sin``, ``Abs``, inner ``Sum``, sparse
+    walker, bare ``Param``, indirect index…) works in the J-side too.
+    
+    Why Strategy II (and not the Mat_Mul decomposition)
+    ---------------------------------------------------
+    Decomposing ``cos(Va[i] - Va[k])`` via ``cos(a-b) = cos(a)cos(b) +
+    sin(a)sin(b)`` and routing through ``mutable_mat_analyzer`` as
+    ``Mat_Mul(Diag, Para, Diag)`` would reintroduce the O(n_bus)
+    sub-function explosion LoopEqn was created to eliminate: every
+    polar PF J block would need ~10-15 distinct ``@njit`` Mat_Mul
+    kernels per diff, for a 100-bus system that's 1000-1500 @njit
+    units to compile. Strategy II keeps **one ``inner_J<N>`` per
+    (LoopEqn, diff_var)** — symmetric to the F-side's "one ``inner_F<N>``
+    per LoopEqn" philosophy.
+    
+    Pipeline
+    --------
+    1. ``canonicalize_kronecker(raw_diff, outer_idx, diff_idx)`` now
+       applies ``sp.expand_mul`` at entry so ``(δ(k,i) - δ(k,j)) *
+       rest`` distributes into ``δ(k,i)*rest - δ(k,j)*rest`` before the
+       per-Sum delta-collapse pass. Without this, chain-rule-produced
+       deltas hidden inside an ``Add`` factor never got isolated.
+    
+    2. ``loop_jac_to_solverz_expr`` tries the J1/J2 classifier first.
+       On ``NotImplementedError``, ``LoopEqn.derive_derivative``
+       catches and falls back to building a ``LoopEqnDiff``.
+    
+    3. ``_translate_loop_body_njit`` gained a ``KroneckerDelta`` branch
+       that emits ``(1.0 if a == b else 0.0)``. Numba-compatible and
+       valid pure Python. Enables the J-side canonical form (which
+       retains ``δ(outer, diff)`` factors for pulled-out deltas) to
+       lower into the nested for-loop kernel.
+    
+    4. ``build_loop_jac_kernel_source(func_name, canonical, outer_idx,
+       diff_idx, n_outer, n_diff, symbols_list, var_map)`` in
+       ``loop_jac.py`` generates a Python function source with a
+       nested ``for i: for k:`` loop that writes to ``np.empty(
+       (n_outer, n_diff))``. Reuses ``_translate_loop_body_njit`` on
+       the canonical expression for the per-entry body code.
+       Sparsity pruning is deferred to a future phase; the block is
+       dense.
+    
+    5. ``LoopEqnDiff(EqnDiff)`` (in ``eqn.py``) bypasses the parent
+       chain's ``lambdify`` (which can't handle sympy
+       ``KroneckerDelta`` / ``Sum`` / ``IndexedBase`` content) and
+       installs the ``exec``'d kernel as its ``NUM_EQN``. The
+       ``RHS`` is a ``_LoopJacBlockCall(kernel_name_symbol,
+       *arg_symbols)`` sympy ``Function`` application whose
+       ``_numpycode`` emits ``<kernel_name>(<args>)``. The lambdify
+       namespace is extended in ``made_numerical`` with
+       ``{kernel_name: kernel_func}`` so the printed call resolves at
+       runtime.
+    
+    6. ``FormJac`` (in ``equations.py``) detects ``isinstance(fy[2],
+       LoopEqnDiff)`` and short-circuits the mutable-matrix
+       re-lambdify path — instead it re-evaluates the LoopEqnDiff's
+       own ``NUM_EQN`` with perturbed variable samples to capture
+       full-union Value0 sparsity, then constructs a standard
+       ``JacBlock`` with a ``csc_array`` Value0. Downstream the
+       inline ``print_J_block`` routes through ``MutableMatJacData``
+       which wraps the kernel call in
+       ``SolCF.mutable_mat_fallback_extract(<kernel(...)>, rows,
+       cols)`` — at runtime the kernel returns the dense block and
+       fancy-indexing pulls the (row, col) entries into the flat
+       ``_data_`` slice.
+    
+    Sanitization: ``EqnDiff.name`` is the human-readable
+    ``"Diff <eqn> w.r.t. <var>"`` string with spaces and dots. The
+    kernel function name must be a valid Python identifier, so we
+    sanitize to ``"Diff_<eqn>_wrt_<var>"`` before building the kernel
+    source and the marker ``Symbol``. Without this the generated
+    source wouldn't parse.
+    
+    New test (+1)
+    -------------
+    - ``test_loop_eqn_pow_body_newton_j3`` — body ``Vm[i]**2 -
+      rhs[i]``. Differentiating gives ``2 * Vm[i] *
+      KroneckerDelta(k, i)``, a delta-plus-1D-Var shape the Phase J2
+      classifier rejects. Test asserts: (a) exactly one
+      ``LoopEqnDiff`` fallback instance is created, (b) the kernel
+      source contains the ``if i == _sz_loop_dk`` conditional (proof
+      the KroneckerDelta branch ran), (c) inline
+      ``made_numerical`` + Newton converges to ``Vm = sqrt(rhs)``
+      to ``atol=1e-8``.
+    
+    Suite: 128 passing (24 LoopEqn + 104 Solverz), no regressions.
+    
+    Deferred to Phase J3.3 / J3.4
+    -----------------------------
+    - **JIT module path** (``module_printer(jit=True)``) — needs the
+      module printer to detect ``LoopEqnDiff``, emit its kernel
+      source into the generated ``num_func.py`` as a top-level
+      ``@njit`` ``def``, and route the J_ wrapper's block evaluation
+      through it. Currently raises at render time because
+      ``_LoopJacBlockCall`` isn't in the numpy-code modules dict of
+      the module printer's lambdify.
+    - **Polar PF Newton solve** (``Sum(Vm[i]*Vm[j]*cos(Va[i]-Va[j]),
+      j)``) — the kernel pipeline works for this body in isolation
+      (``test_loop_eqn_polar_pf_trig_f_side`` already confirms F-side
+      numerics), but a square 3-bus system has a 2-D gauge
+      degeneracy (angle rotation + magnitude scaling) that needs a
+      slack/PV-bus split to make the Jacobian regular. A dedicated
+      anchored test is the Phase J3.4 gate.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * feat(jac): LoopEqn J Phase J3.3 — structural sparsity + JIT module path
+    
+    Two big wins in one commit:
+    
+    1. **Structural sparsity parsing** for LoopEqnDiff blocks, replacing
+       the ``csc_array(dense_ndarray)`` fallback that was marking every
+       grid position as non-zero regardless of the true block structure.
+    2. **JIT module path** for LoopEqnDiff — the dense kernel source
+       lands in the generated ``num_func.py`` as a ``@njit(cache=True)``
+       def, the J_ wrapper calls it and fancy-indexes into the block's
+       structural ``(row, col)`` positions (pulled from module-level
+       ``setting[...]`` arrays).
+    
+    Structural sparsity
+    -------------------
+    New ``compute_loop_jac_sparsity(canonical, outer_idx, diff_idx,
+    var_map, n_outer, n_diff)`` in ``loop_jac.py`` walks the
+    canonicalized diff expression's top-level terms and classifies each:
+    
+    - A term containing ``KroneckerDelta(outer, diff)`` → **diagonal**
+      positions ``(i, i)`` for all valid ``i``.
+    - A term containing ``Indexed(Param, outer, diff)`` (or the
+      transposed form) with ``Param`` a 2-D ``ParamBase`` → the Param's
+      stored nnz pattern from ``param.v.tocoo()`` (or the full block
+      for dense 2-D Params). Swaps row/col when the Param is indexed
+      as ``[diff, outer]``.
+    - Any other shape → dense fallback (safe, correct).
+    
+    The union of all term patterns becomes the block's ``(row_arr,
+    col_arr)`` — stored on the LoopEqnDiff as ``_sparsity_row`` /
+    ``_sparsity_col``.
+    
+    ``FormJac`` now builds the LoopEqnDiff JacBlock's ``Value0`` as a
+    ``csc_array((data[row, col], (row, col)), shape=(n_outer, n_diff))``
+    — restricted to structural positions — instead of feeding the raw
+    dense ndarray to ``csc_array``. Downstream ``JacBlock.ParseSp``
+    inherits the correct ``CooRow`` / ``CooCol``, so the global
+    Jacobian sparsity pattern reflects the true structure. For the pow
+    body test, the J block drops from 9 dense entries to 3 diagonal.
+    
+    JIT module path
+    ---------------
+    ``print_inner_J`` in ``module_printer.py`` now detects
+    ``hasattr(jb, '_loop_eqn_diff')`` BEFORE the ``is_mutable_matrix``
+    branch and routes to a new ``'loop_eqn'`` block mode:
+    
+    1. Rewrites the LoopEqnDiff's kernel source to use a module-local
+       function name (``_sz_loop_jac_kernel_<block_idx>``) and appends
+       to ``mut_mat_block_funcs`` — module_generator writes each entry
+       as a top-level ``@njit(cache=True)`` def in ``num_func.py``.
+    2. Stores the block's ``CooRow`` / ``CooCol`` in ``mut_mat_mappings``
+       under ``_sz_loop_jac_row_<idx>`` / ``_sz_loop_jac_col_<idx>``
+       keys — these ride through ``param_and_setting.pkl`` and are
+       loaded as module-level constants at import time.
+    3. Appends a block descriptor dict with ``mode='loop_eqn'`` to
+       ``mutable_matrix_blocks`` for ``print_J`` to consume.
+    
+    ``print_J`` (the non-njit J_ wrapper) now handles ``mode == 'loop_eqn'``:
+    
+        _sz_loop_jac_block_N = _sz_loop_jac_kernel_N(Vm, Va, G, B, ...)
+        data[addr_slice] = _sz_loop_jac_block_N[_sz_loop_jac_row_N,
+                                                 _sz_loop_jac_col_N]
+    
+    The fancy-indexing uses a new ``_LoopJacBlockScatter`` sympy
+    ``Function`` subclass defined in ``eqn.py``. Sympy's
+    ``Assignment._check_args`` tries to read ``.shape`` on the RHS of
+    an Assignment to detect matrix-valued RHS — but
+    ``sympy.Indexed[symbol, symbol]`` with plain ``Symbol`` indices
+    raises ``IndexException`` during shape inference (no upper
+    bound). ``_LoopJacBlockScatter`` has a direct ``_numpycode``
+    that emits ``<block>[<row>, <col>]`` verbatim without going
+    through ``Indexed``'s shape logic.
+    
+    New tests (+2 assertions + 1 test)
+    ----------------------------------
+    - ``test_loop_eqn_pow_body_newton_j3`` — extended to assert
+      ``ed._sparsity_row == [0, 1, 2]`` and that the resulting
+      ``JacBlock.SpEleSize == 3`` / ``CooRow / CooCol`` are the
+      diagonal (not the 9 dense entries).
+    - ``test_loop_eqn_pow_body_newton_j3_jit_module`` — NEW.
+      Renders the same pow body through ``module_printer(jit=True)``,
+      asserts the generated ``num_func.py`` contains the kernel def
+      line, the setting loads for ``_sz_loop_jac_row_0`` /
+      ``_sz_loop_jac_col_0``, and the J_ wrapper's kernel call +
+      fancy-index. Imports the compiled module and confirms Newton
+      converges to ``Vm = sqrt(rhs)``.
+    
+    Suite: 129 passing (25 LoopEqn + 104 Solverz), no regressions.
+    
+    Deferred to Phase J3.4 / J4
+    ---------------------------
+    - **Polar PF Newton end-to-end** — the pipeline works on the pow
+      body; a proper slack/PV-anchored polar PF test is the gate.
+    - **Sparse kernel emission** — the kernel still computes n² entries
+      per Newton step. The structural sparsity is correctly parsed and
+      used for Value0 / CooRow / CooCol, so downstream LU benefits.
+      Runtime win from emitting a kernel that only computes at nnz
+      positions is the Phase J4 pruning milestone.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * feat(jac): LoopEqn J Phase J4 — sparse kernel emission
+    
+    The Phase J3 baseline kernel computed a dense ``(n_outer, n_diff)``
+    ndarray per Newton step and the J_ wrapper fancy-indexed the
+    structural positions out of it. That was correct but wasteful —
+    for a body whose Jacobian has n diagonal entries on a 1000-row
+    block, the kernel did 1,000,000 work and the wrapper threw away
+    999,000 results.
+    
+    Phase J4 emits a SPARSE kernel that loops exactly ``nnz`` times,
+    reading the current ``(i, k)`` position from pre-computed
+    column-major row / col index arrays and writing the result to a
+    flat ``data[_sz_idx]``. The return value is already in the same
+    order as the downstream ``Value0.tocoo()`` extraction, so the J_
+    wrapper writes ``data[addr_slice] = kernel(...)`` directly with no
+    fancy-indexing reorder.
+    
+    For the pow-body 3x3 test block (diagonal), kernel runtime drops
+    from ``n_outer * n_diff = 9`` evaluations to ``nnz = 3``. For a
+    polar-PF-style 1000-bus block with diag + Ybus pattern (~5n
+    entries), ``nnz ≈ 5000`` versus ``n² = 1,000,000`` — a 200× cut.
+    
+    Changes
+    -------
+    - ``compute_loop_jac_sparsity`` now sorts the union positions by
+      ``(col, row)`` (column-major) to match ``csc_array.tocoo()``'s
+      internal ordering. The kernel can then emit values in the same
+      order and the J_ wrapper writes them directly into
+      ``data[addr_slice]`` with no permutation.
+    
+    - ``build_loop_jac_kernel_source`` rewritten. Signature becomes
+      ``(<symbols>, <row_arr_param>, <col_arr_param>)`` — the last
+      two params are the sparsity index arrays. Body is a single
+      ``for _sz_idx in range(nnz):`` loop; inside, ``i =
+      row_arr[_sz_idx]`` and ``_sz_loop_dk = col_arr[_sz_idx]`` bind
+      the indices the downstream ``_translate_loop_body_njit`` output
+      references. Inner Sums (prelude) run once per nnz position,
+      which is a slight redundancy when two nnz positions share the
+      same ``i`` — left for a future optimization (hoist per-row
+      intermediates).
+    
+    - ``LoopEqnDiff.__init__`` now:
+      - Calls ``compute_loop_jac_sparsity`` up front (moved earlier
+        in init so ``nnz`` is available for kernel construction).
+      - Passes ``self._nnz`` to the builder as a literal.
+      - Wraps the raw kernel in a closure that injects the row / col
+        arrays, so ``eval_diffs(*args)`` at FormJac time doesn't have
+        to plumb the extra sparsity params through ``obtain_eqn_args``.
+    
+    - ``Equations.FormJac`` LoopEqnDiff hook: ``NUM_EQN`` now returns
+      a 1-D ``(nnz,)`` ndarray (via the closure wrapper). Value0 is
+      built directly as
+      ``csc_array((sparse_data, (row_arr, col_arr)), shape=(...))``
+      — no more ``dense_val[row_arr, col_arr]`` extraction step.
+    
+    - ``inline_printer.print_J_block``: new branch before
+      ``is_mutable_matrix`` that detects ``hasattr(jb,
+      '_loop_eqn_diff')`` and emits
+      ``data.extend(SpDeriExpr)`` directly — no
+      ``MutableMatJacData`` wrapping, no fancy-indexing. The
+      ``SpDeriExpr`` is a ``_LoopJacBlockCall`` that lambdifies to a
+      call into the pre-registered wrapper (inline custom_func dict).
+    
+    - ``module_printer.print_J``: ``mode == 'loop_eqn'`` case now
+      emits a single Assignment that calls the sparse kernel with
+      ``(<symbols>, row_arr_sym, col_arr_sym)`` args and writes the
+      1-D result directly into ``data[addr_slice]``. No more
+      intermediate ``_sz_loop_jac_block_N`` local variable, no more
+      ``_LoopJacBlockScatter`` fancy-index helper.
+    
+    Tests
+    -----
+    - ``test_loop_eqn_pow_body_newton_j3`` — the 3x3 pow body, inline
+      path. Already asserts SpEleSize==3 (from J3.3's sparsity
+      parsing); now the KERNEL also only computes 3 entries.
+    - ``test_loop_eqn_pow_body_newton_j3_jit_module`` — JIT path.
+      Updated assertions: checks the generated source contains
+      ``np.empty(3)`` (not ``np.empty((3, 3))``), ``for _sz_idx in
+      range(3):`` (the sparse loop), and the direct kernel call
+      ``_sz_loop_jac_kernel_0(Vm, _sz_loop_jac_row_0,
+      _sz_loop_jac_col_0)`` in the J_ wrapper.
+    
+    Suite: 129 passing (25 LoopEqn + 104 Solverz), no regressions.
+    
+    Remaining Phase J work
+    ----------------------
+    - J3.4: polar PF Newton end-to-end (needs a slack/PV-anchored
+      variant to break the gauge degeneracy; the J-side pipeline
+      itself is ready via the pow-body validation).
+    - Future optimisation: hoist per-row prelude computations out of
+      the nnz loop so inner Sums run once per unique ``i`` instead of
+      once per nnz position.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * test(jac): LoopEqn J Phase J3.4 — trig diag Newton + symbolic sparsity robustness
+    
+    Two new tests closing out the Phase J3 / J4 milestone:
+    
+    1. **test_loop_eqn_trig_diag_newton_j3_j4** — a 3-bus system
+       with two coupled LoopEqns carrying nonlinear trig scalar
+       derivatives:
+    
+           F1[i] = Va[i] * cos(Va[i]) + Vm[i] - r1[i]
+           F2[i] = Vm[i] * sin(Vm[i])            - r2[i]
+    
+       Differentiating produces ``(cos(Va[i]) - Va[i]*sin(Va[i])) *
+       δ(k, i)`` and ``(sin(Vm[i]) + Vm[i]*cos(Vm[i])) * δ(k, i)``
+       — both fall through the Phase J2 classifier (the
+       ``other_factors`` bucket in ``_classify_and_translate_term``
+       has entries, and none of the J1/J2 shapes match) → hit the
+       Phase J3 ``LoopEqnDiff`` fallback → generate a sparse
+       3-entry kernel via ``build_loop_jac_kernel_source``. No
+       gauge degeneracy (no angle-differences), so the 6-residual
+       square system is well-conditioned and Newton converges to
+       the analytic target.
+    
+       Asserts:
+       - At least two ``LoopEqnDiff`` fallbacks exist post
+         ``create_instance``.
+       - Each fallback block has exactly 3 nnz (diagonal, not
+         dense 9).
+       - The kernel source contains ``np.empty(3)`` and
+         ``for _sz_idx in range(3):`` — Phase J4 sparse walker,
+         not the dense nested (i, k) loop.
+       - Newton converges within ``atol=1e-5`` (default NR
+         tolerance is 1e-6).
+    
+    2. **test_loop_eqn_sparsity_is_symbolic_not_numerical** — kills
+       an obvious failure mode: if ``compute_loop_jac_sparsity``
+       inferred sparsity from numerical Value0 evaluation instead
+       of from the canonical expression's symbolic tree, a Var
+       starting at zero could trick it into pruning diagonal
+       positions whose derivative ``4·x[i]·δ`` happens to evaluate
+       to zero at that specific point.
+    
+       Body: ``2 * x[i]² - rhs[i]`` with ``x = [0, 2, 0]``.
+       At ``x[0] = 0`` and ``x[2] = 0`` the diagonal derivative
+       ``4·x`` is numerically zero. Asserts:
+    
+       - ``ed._sparsity_row / _col`` are the full ``[0, 1, 2]``
+         diagonal — independent of the initial Var values.
+       - After ``FormJac``, the JacBlock's ``CooRow`` /
+         ``CooCol`` / ``SpEleSize`` still describe 3 entries.
+       - Value0 is filled via FormJac's perturbation
+         (``rng.random + 1.0``), so no accidental zero-value
+         collapse in scipy's csc construction.
+    
+       This formalises why we do pure symbolic structural analysis
+       (walking the sympy canonical form for ``KroneckerDelta`` and
+       ``Indexed(Param, ...)`` patterns) instead of looking at any
+       numerical evaluation. User flagged the failure mode during
+       review; the test nails the invariant.
+    
+    Suite: 131 passing (27 LoopEqn + 104 Solverz), no regressions.
+    
+    Phase J status
+    --------------
+    - J1 ✅ canonicalize_kronecker + constant classifier
+    - J2 ✅ DiagTerm / RowScale / ColScale via mutable_mat_analyzer
+    - J3 baseline ✅ LoopEqnDiff dense kernel fallback, inline path
+    - J3.3 ✅ structural sparsity parsing + JIT module path
+    - J3.4 ✅ end-to-end Newton on multi-Var nonlinear body
+    - J4 ✅ sparse kernel emission (kernel iterates exactly nnz positions)
+    
+    The Phase J pipeline is now feature-complete for the patterns
+    needed by non-polar-PF bodies. Polar PF proper (with gauge
+    degeneracy from angle-difference invariance) remains a Phase 1
+    SolMuseum refactor item — needs slack/PV bus split to break the
+    gauge.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * fix(eqn): CI hard-error on scalar Param broadcast + Integer index emission
+    
+    Three tightly related fixes for the ``test_loop_eqn_heat_power_
+    balance_source_split_f_side`` failure on CI macos-latest / Py 3.11,
+    and one pre-existing Solverz hygiene fix surfaced along the way.
+    
+    1. Scalar Param broadcast under numpy 2.x
+    -----------------------------------------
+    Solverz's ``Param('Cp', 4182.0)`` stores ``.v`` as a **shape-(1,)**
+    ``numpy.ndarray`` (via ``Array(scalar_value, dim=1)``). When a
+    LoopEqn body references the Param bare, the ``_rewrite_solverz_body``
+    walker previously left it as-is, and
+    ``_translate_loop_body_njit`` emitted the raw name. The generated
+    code ``Cp / 1e6 * np.abs(min[i])`` then broadcasts to a shape-(1,)
+    result, and the assignment ``out[i] = <shape (1,) array>`` raises
+    ``ValueError: setting an array element with a sequence`` under
+    numpy ≥ some 2.x version (local numpy 2.3.3 still flagged it as
+    ``DeprecationWarning``; CI's newer numpy promoted to a hard
+    error).
+    
+    Fix in ``_rewrite_solverz_body``: when the bare ``iVar`` /
+    ``Para`` resolves to a ``ParamBase`` with ``np.asarray(v).size == 1``,
+    substitute ``sp.IndexedBase(name)[0]`` instead of the raw symbol.
+    The generator then emits ``Cp[0]`` — a numpy scalar. Downstream
+    arithmetic stays scalar and ``out[i] = scalar`` works.
+    
+    2. Integer index emission
+    -------------------------
+    ``_translate_loop_body_njit`` was emitting all numeric atoms via
+    ``str(float(expr))`` so a ``sp.Integer(0)`` became ``'0.0'``. This
+    broke the scalar-Param fix above — ``Cp[0.0]`` is not a valid
+    numpy index under 2.x (only integers / bool arrays allowed).
+    Also bit the heat loop-pressure test's ``m[j] ** 2`` assertion,
+    which expected ``** 2`` but got ``** 2.0``.
+    
+    Split the numeric handler: ``sp.Integer`` → ``str(int(expr))``,
+    ``sp.Float`` / ``sp.Rational`` → ``str(float(expr))``, Python
+    ``int`` / ``float`` → ``str(expr)``.
+    
+    3. source_idx Param dtype
+    -------------------------
+    The heat-power-balance test constructed
+    ``m.source_idx = Param('source_idx', [0, 2, 4], dim=1)`` without
+    ``dtype=int``. Param defaulted ``dtype=float`` and the runtime
+    ``phi[source_idx[i]]`` access hit numpy 2.x's "only integers
+    valid indices" error. Added ``dtype=int`` to the Param call and
+    updated the test to pass ``m.source_idx.v`` (which is now int64)
+    directly instead of the original numpy int array.
+    
+    4. ``is_param_defined`` auto-decomposition whitelist
+    ---------------------------------------------------
+    ``Equations.is_param_defined(name)`` was returning ``False`` for
+    the auto-generated sparse-2D-Param fields
+    (``<base>_data`` / ``_indices`` / ``_indptr`` / ``_shape0``)
+    whenever the base Param was only used via a LoopEqn CSR walker
+    (so the auto-decomposed flat fields never appeared in any
+    equation's ``SYMBOLS``). ``Model.create_instance`` creates those
+    flat fields unconditionally for sparse 2-D Params (to feed
+    ``Mat_Mul``'s ``csc_matvec`` fast path), and ``param_initializer``
+    then warns that they're "not defined in equations" — harmless
+    under default pytest warning mode, but a hard error when the CI
+    filterwarnings config gets stricter and under ``-W error`` runs.
+    
+    Extend ``is_param_defined``: if ``param`` ends in one of the
+    auto-decomposition suffixes and the stripped base name IS in
+    ``SYMBOLS``, return True. Single-sourced list of suffixes so
+    ``Model.create_instance``'s decomposition set and the whitelist
+    stay in lockstep.
+    
+    Suite: 131 passing locally (default warnings), 27/27 LoopEqn tests
+    passing under ``-W error`` (matches CI's stricter numpy 2.x
+    behavior on the specific broadcast failure mode).
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * feat(jac): LoopEqn indirect-outer sparse walker + point-lookup helpers
+    
+    Extends the Phase J sparse walker and Jacobian sparsity analyzer to
+    handle ``Gbus[pv_pq_idx[i], j]`` style bodies where the sparse 2-D
+    Param's row index is ``<int_param>[outer]`` instead of the bare outer
+    index. Unblocks subset-iteration LoopEqns (e.g. Cookbook polar PF
+    iterating only PV+PQ buses with a flat ``Vm_full``/``Va_full`` and
+    ``pv_pq_idx`` row map) while keeping the sparse CSR skeleton fully in
+    play on both F and J sides.
+    
+    F-side (eqn.py):
+    - ``_classify_walker_row`` validates either direct (``outer``) or
+      indirect (``<map_param>[outer]``) row expressions with clear error
+      messages for malformed shapes.
+    - ``_collect_sparse_walkers`` and ``_find_sum_sparse_walker`` now
+      carry a ``row_expr`` alongside the walker name.
+    - ``_translate_loop_body_njit``'s Sum branch emits
+      ``_sz_row_<N> = <map>[outer]`` once per outer iteration when the
+      walker is indirect, then walks ``indptr[_sz_row_<N>]`` bounds. The
+      CSR ``data[kk]`` rewrite inside the walker context is unchanged —
+      both walker variants converge on the same ``_sz_csr_<name>_data``
+      access.
+    
+    J-side (loop_jac.py):
+    - ``compute_loop_jac_sparsity`` gains ``_classify_axis`` (outer /
+      diff / indirect_outer) and new term handlers for
+      ``δ(<map>[outer], diff)`` (indirect diagonal) and
+      ``Indexed(Param, <map>[outer], diff)`` (indirect Param row subset).
+      The latter materialises the row map once, looks up each referenced
+      row in the Param's CSR skeleton, and emits ``(i, col)`` entries for
+      every stored nonzero — strictly smaller than the dense fallback.
+    - ``build_loop_jac_kernel_source`` now returns
+      ``(kernel_source, helper_sources)`` so sparse point-lookup helpers
+      (needed when the canonical J has a bare ``Gbus[row, col]`` outside
+      any Sum, as produced by ``δ(j, _sz_loop_dk)`` collapses) can be
+      emitted as independent top-level ``@njit`` functions rather than
+      fused into the kernel source. Each helper does a linear CSR scan
+      for its sparse Param and returns a scalar.
+    - ``LoopEqnDiff.__init__`` exec-namespace gains the CSR arrays and
+      all helper defs; the walker context also drops the numba import
+      since the inline helper is plain Python (numba can't cache a
+      function from ``exec`` with no source file).
+    - Sparse 2-D Params are excluded from the kernel argument list
+      (``sorted_symbols``) so numba never sees a ``csc_array`` at the
+      function boundary. Walker and point helpers both pull directly
+      from module-level ``_sz_csr_<name>_*`` arrays.
+    
+    Module printer (module_printer.py):
+    - ``print_inner_J`` moves ``loop_eqn`` block kernel calls INSIDE
+      ``inner_J`` itself (an ``@njit`` compilation unit) so each kernel
+      call is inlined by numba at JIT time instead of crossing the
+      Python→numba FFI boundary once per call.
+    - ``print_J`` drops its own emission of those kernel calls — the
+      data buffer returned from ``inner_J`` already holds the block
+      values.
+    - Helper sources are appended to ``mut_mat_block_funcs`` as
+      separate entries (with dedup on source text) so module_generator
+      prepends ``@njit(cache=True)`` to each function independently.
+    
+    Measured on Cookbook case30 polar PF
+    (``bench_pf_loopeqn_vs_legacy.py``):
+    
+    | path   | cold compile | warm F | warm J | inner_F | inner_J |
+    |--------|--------------|--------|--------|---------|---------|
+    | legacy | 45.10s       | 1.06us | 53.93us| 54      | 362     |
+    | LoopEqn| 1.12s (40x↓) | 2.19us | 36.86us| 10      | 1       |
+    
+    Strict J equivalence verified at a perturbed (non-trivial) point:
+    ``|J_legacy − J_loopeqn|_inf = 1.24e-13`` on the shared 53×53
+    submatrix; pin rows carry a single unit entry each at the expected
+    column.
+    
+    All 27 ``tests/test_loop_eqn.py`` tests still pass.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * fix(eqn): _rewrite_solverz_body walker guards against raw int indices
+    
+    ``IdxVar.index`` can hand the rewriter a plain Python ``int`` when
+    the user writes ``m.V[0]`` (e.g. ``m.Ts_slack[0]`` for a length-1
+    Var). The generic ``walk()`` recursion then hit
+    ``expr.is_Atom`` on a ``int`` and crashed with ``AttributeError:
+    'int' object has no attribute 'is_Atom'``.
+    
+    Fix by sympifying raw Python ``int`` / ``float`` inputs at the top
+    of ``walk()`` so downstream code can uniformly assume a sympy
+    ``Basic``. No behaviour change for existing callers that pass
+    sympy objects all the way through.
+    
+    Unblocks the SolMuseum ``heat_network`` flat-Var refactor
+    (``_mdl_loopeqn``) which emits ``m.Ts_slack[0] * Abs(...)`` inside
+    scalar fallback Eqns.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * feat(eqn): LoopOde primitive + walker fallbacks for SolPde / Indexed
+    
+    Adds the ``LoopOde`` class — a LoopEqn that's simultaneously an Ode —
+    and extends ``_translate_loop_body_njit`` / ``_rewrite_solverz_body``
+    with three fallbacks needed to build LoopOde bodies that call into
+    SolMuseum PDE helpers from a for-loop kernel.
+    
+    ``LoopOde`` (``Solverz.equation.eqn``):
+    
+    - Multi-inherits from ``LoopEqn`` and ``Ode``. ``LoopEqn.__init__``
+      runs first to set up ``SYMBOLS`` / ``NUM_EQN`` / the sparse
+      walker machinery, then the ``LHS`` is overwritten with
+      ``Derivative(diff_var, t)`` and ``diff_var`` is stashed so
+      Solverz's DAE assembly (``Equations.add_eqn`` f/g partitioning,
+      ``eval_lhs``, mass-matrix construction) routes the instance to
+      the differential-equation side of the state vector.
+    - Exposed from ``Solverz.__init__``.
+    - Verified with a minimal synthetic test:
+      ``dy[i]/dt = -y[i], i in [0, 5)`` integrated via ``Rodas`` from
+      ``y0 = [1..5]`` to ``t=1``, matching the analytical
+      ``y0 * exp(-1)`` to ``atol=1e-4``.
+    
+    Walker fallbacks (``_translate_loop_body_njit`` /
+    ``_rewrite_solverz_body``):
+    
+    1. **sp.Indexed before is_Atom**. ``sympy.Indexed`` sets
+       ``is_Atom == True``, so the body rewriter's ``if expr.is_Atom:
+       return expr`` short-circuited out of the Indexed handling
+       branch before it ever got a chance to register the base name
+       in ``var_map``. The result: LoopEqn bodies that use native
+       ``sp.IndexedBase('Tsp_all')[off + k]`` style references
+       silently dropped the base Var from the generated function's
+       argument list, producing ``NameError: 'Tsp_all' is not
+       defined`` at runtime. Reorder the checks so ``sp.Indexed`` is
+       handled before the ``is_Atom`` short-circuit.
+    
+    2. **SolPde ``_numpycode`` fallback in the body translator**.
+       When the translator meets a ``sp.Function`` node that isn't in
+       ``_FUNCTION_NUMPY_MAP`` (e.g. SolMuseum's ``kt1_ode`` /
+       ``kt2_ode`` / ``minmod`` / ``switch_minmod`` / the kt1/kt2
+       partial-derivative classes like ``dkt1_odedTm1``), delegate to
+       the node's ``_numpycode`` method via a minimal printer that
+       recurses back into ``_translate_loop_body_njit`` for each arg.
+       This lets LoopOde bodies that call ``kt1_ode(T[off+k], ...)``
+       emit ``SolMF.pde.kt1_ode(Tsp_all[(off + _k)], ...)`` in the
+       generated kernel without hardcoding the SolMuseum-specific
+       class list.
+    
+    3. **``KroneckerDelta`` translates to integer ``1`` / ``0``**.
+       Previously emitted ``(1.0 if ... else 0.0)`` — a float that
+       numpy refuses as an index. Callers building
+       ``Tsp_all[off + k - 1 + 2 * KroneckerDelta(k, 0)]`` style
+       boundary-clamp expressions now get a valid int index.
+    
+    4. **num_api plugin discovery in the LoopEqn / LoopEqnDiff
+       ``exec`` namespace**. Previously only ``np`` + ``SolCF`` went
+       in; now the exec ns also loads every ``solverz.num_api``
+       entry-point (same discovery as
+       ``Solverz.num_api.module_parser``) so LoopEqn / LoopOde bodies
+       that call ``SolMF.pde.<...>`` from the inline-exec path
+       resolve cleanly. Module-printer output already had this via
+       ``from .dependency import *``.
+    
+    5. **``walk()`` guard against raw Python ``int`` / ``float``
+       indices**. ``IdxVar.index`` may hand the rewriter a plain
+       Python int when the user writes ``m.V[0]`` (e.g.
+       ``m.Ts_slack[0]``). Sympify those up-front so the rest of the
+       walker uniformly sees ``sympy.Basic``. Already landed in an
+       earlier commit but noted here for completeness — the fix is
+       a precondition for the LoopOde path to work.
+    
+    All of the above are *additive*: existing LoopEqn tests continue
+    to pass, and downstream SolMuseum code not using LoopOde sees
+    zero behavioural change.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * feat(jac): stencil sparsity analyzer + SolPde _numpycode passthrough
+    
+    Extend compute_loop_jac_sparsity to recognise shifted-diagonal and
+    numerically-probed KroneckerDelta patterns in LoopOde Jacobian
+    blocks. The kt2 heat-pipe stencil with KroneckerDelta boundary
+    clamping now resolves to ~4 nnz/row instead of falling back to
+    the full n_outer × n_diff dense block (600× nnz reduction for the
+    IES benchmark).
+    
+    Changes:
+    - _classify_axis: new 'outer_shifted' kind for outer_idx + const
+    - _probe_kron_entries: numerical probing fallback for complex δ args
+      containing nested KroneckerDelta (e.g. off + k - 1 + 2δ(k,0))
+    - compute_loop_jac_sparsity: handle shifted-diag and probed patterns
+    - _translate_loop_body_njit: SolPde _numpycode passthrough restored
+      to plain call (np.asarray workaround removed — minmod scalar fix
+      is in SolMuseum)
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * fix(eqn): preserve integer Param dtype through Para→Param chain + dense-fallback warning
+    
+    Root cause: LoopEqn builds Para symbols from ParamBase objects
+    without carrying the dtype attribute. When equations.py:69 creates
+    a Param from the Para, it defaults to dtype=float, and Array.py
+    applies astype(float) — converting integer index Params to float64.
+    numpy 2.x then rejects float indices in array subscripts.
+    
+    Fix: store _solverz_dtype on the Para symbol (eqn.py), read it
+    back in equations.py when constructing the Param. Integer Params
+    now flow as int64 through the entire pipeline.
+    
+    Also: compute_loop_jac_sparsity emits a UserWarning on dense
+    fallback so users can diagnose unexpected J density.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * perf(eqn): short-circuit KroneckerDelta in J kernel body translator
+    
+    When a Mul term contains KroneckerDelta factors alongside expensive
+    SolPde derivative calls, emit `(expr if cond else 0.0)` instead of
+    `(1 if cond else 0) * expr`. This skips the SolPde call entirely
+    when the delta is zero — for a 5-point WENO stencil, 4 out of 5
+    terms are skipped per (row, col) position.
+    
+    IES benchmark J warm eval: 63.7ms → 33.6ms (−47%).
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * perf(jac): if/elif chain for δ-gated J kernel terms
+    
+    When the canonical Jacobian expression is an Add of KroneckerDelta-
+    gated terms (stencil patterns like WENO/kt2), decompose into an
+    if/elif chain. Terms sharing the same δ condition (same stencil
+    position) are SUMMED within one branch, so boundary-mask variants
+    (e.g. cell_is_head * dkt1 - cell_is_head * dkt2) accumulate
+    correctly instead of shadowing each other.
+    
+    Only activates when all Add terms are δ-gated Muls with no Sum
+    accumulators (canonical.has(sp.Sum) == False).
+    
+    IES benchmark: compile −50%, J +16%, qfuel validated (4e-5).
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * feat(jac): LoopEqn indirect-diagonal J2 path + sparsity analyzer for Sum-KD
+    
+    Three improvements to the LoopEqn Jacobian pipeline:
+    
+    1. _LoopJacSelectMat: new constant sympy Function for KD(diff,
+       map_param[outer]) — materializes a sparse selection matrix at
+       module-build time via the J2 constant-block path (zero per-
+       iteration cost). Handles Add/Mul compositions like
+       KD(diff,pfn[i]) - KD(diff,ptn[i]) for pressure-drop incidence.
+    
+    2. canonicalize_kronecker: fix Sum-dummy leak — KroneckerDelta
+       factors whose free_symbols include the Sum dummy are no longer
+       pulled outside the Sum, preventing stale loop-variable
+       references in generated kernel code.
+    
+    3. compute_loop_jac_sparsity: new Sum-KD pattern — searches
+       term.atoms(sp.Sum) for KD(diff, map[dummy]) and derives the
+       sparsity from 2-D Params inside the Sum body, eliminating
+       dense fallback for mixing/continuity equation blocks.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * fix(jac): pass n_diff through J2 translator to _LoopJacSelectMat
+    
+    The selection matrix column count must match the actual target Var
+    size, not max(col_map)+1.  When a pipe-to-node map only references
+    a subset of nodes (e.g. 8 of 11), the old code produced an (n,8)
+    matrix that was incompatible with the (11,) variable vector, raising
+    ``ValueError: Incompatible matrix derivative size`` in JacBlock.
+    
+    Propagate n_diff from LoopEqn.derive_derivative through
+    loop_jac_to_solverz_expr → _classify_and_translate_term →
+    _translate_kronecker_delta so the selection matrix always has the
+    correct column dimension.
+    
+    Includes a regression test
+    ``test_loop_eqn_select_mat_n_diff_from_var_size`` that fails loudly
+    when the n_diff mismatch pattern recurs (would have caught the
+    cookbook IES breakage this session).
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * fix(model): detect Param/Var/Eqn name collisions in Model.add (#130)
+    
+    Model.add previously used self.__dict__.update blindly, silently
+    overwriting any existing attribute. Concrete IES bug: gas_network and
+    heat_network both declared a 'pipe_from_node' Param with different
+    values; the heat-side write silently overwrote the gas side, producing
+    ~1.5e6 F residuals at integration time.
+    
+    Collision is now flagged at Model.add time with a ValueError listing
+    the clashing names. Equality exemption preserves the shared-'Cp'
+    Param pattern: identity (same object) and value equality for numpy-
+    backed ParamBase values still merge silently.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * feat(inline): raise on LoopEqn in made_numerical / FormPartialJac (#132)
+    
+    LoopEqn kernels emit explicit Python for-loops that depend on Numba
+    JIT for speed; without JIT they run at interpreter rate — 3-7x slower
+    than the lambdify-vectorised legacy scalar-Eqn path. Additionally
+    LoopEqnDiff.NUM_EQN's flat-1D nnz contract isn't compatible with
+    FormPartialJac's block-matrix expectations (deferred-C2 guard from
+    a prior cross-model review). Both entry points now raise
+    NotImplementedError directing users to module_printer(jit=True),
+    LoopEqn's design target.
+    
+    Also prunes the now-unreachable LoopEqn/LoopEqnDiff custom-func
+    registration inside made_numerical, and adds regression tests for
+    both guards.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * test(loopeqn): migrate inline-path tests to module_printer (#132)
+    
+    The 11 LoopEqn tests that exercised made_numerical now route through
+    a module_printer(jit=False) tempdir helper (_mdl_from_module). The
+    inline path itself is disallowed for LoopEqn systems (see the #132
+    guard); these tests preserve correctness coverage of LoopEqn F/J
+    evaluation on the plain-Python (no-@njit) module path. JIT-compiled
+    coverage continues to live in the *_jit_module sibling tests.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * perf(jac): Phase J2 translator for Sum-KD sliced Param (#133 pattern 4)
+    
+    LoopEqn J blocks of shape
+        Sum(f(outer, dummy) * KroneckerDelta(diff, map[dummy]),
+            (dummy, lo, hi))
+    now collapse to bare Indexed(Param, outer, diff) when map is the
+    identity permutation, skipping the Phase J3 Python double-for-loop
+    kernel. Non-identity maps return None and keep the J3 fallback
+    (correct, just slower).
+    
+    Guards the collapse with a Param-shape check so we only substitute
+    dummy := diff when the resulting matrix shape is exactly
+    (n_outer, n_diff) — otherwise JacBlock.ParseSp would see out-of-
+    bounds row indices on a block whose evaluated matrix exceeds the
+    equation-block range.
+    
+    +3 tests in test_loop_eqn.py covering identity map, end-to-end
+    LoopEqn integration, and the non-identity fallback contract.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * docs: release notes for 0.8.3
+    
+    Document the three landed changes — Model.add collision detection
+    (#130), inline+LoopEqn guard (#132 + C2 from #128), and the
+    Pattern 4 J2 translator for identity-map Sum-KD (#133). Calls out
+    that Patterns 1-3 and non-identity Pattern 4 are explicit follow-
+    up work.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * perf(jac): extend Pattern 4 with row gather and non-identity map
+    
+    Extends #133 Pattern 4 beyond the identity-map bare-outer case to
+    cover three real fault_heat_network shapes:
+    
+    1. Bare outer with n_outer < V.shape[0] (row slice). Emits
+       Mat_Mul(_LoopJacSelectMat([0..n_outer-1], n_outer, V.shape[0]),
+               Para(V)).
+    2. Indirect outer via a 1-D int Param ``row_map[outer]``. Emits
+       Mat_Mul(_LoopJacSelectMat(row_map, n_outer, V.shape[0]),
+               Para(V)).
+    3. Non-identity column map — emits
+       Mat_Mul(Para(V), _LoopJacSelectMat(col_map, M, n_diff))
+       when V is the single factor.
+    
+    All three cases stay on the constant-matrix (is_constant_matrix_deri
+    = True) fast path: the Mat_Mul of sparse constants evaluates once at
+    FormJac and its Value0 is baked into ``_data_`` at module-build
+    time, so J-eval runtime cost is zero per Newton step vs the J3
+    Python double-for-loop kernel's O(nnz) per step.
+    
+    On the Barry fault_heat_network benchmark this drops the J3 kernel
+    count from 24 to 22 (Mass_flow_continuity_sup / _ret w.r.t. ms / mr
+    now hit J2). Other J3 blocks have mixed Var-dependent scalar
+    factors (Sign(ms) · Tsp_all[…]) and need a mutable Diag @ SelectMat
+    primitive that's tracked for a follow-up.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * perf(jac): Pattern 3 identity-map indirect KD folds into DiagTerm
+    
+    Extends the existing Phase J2 DiagTerm branch so that a top-level
+    ``KD(diff, map[outer]) * Sum(...)`` with ``map`` the identity
+    permutation (and ``n_outer == n_diff``) reduces to the direct-KD
+    ``Diag(Sum(…))`` form that the downstream matrix-calculus engine
+    already emits as a mutable-matrix Diag term.
+    
+    Non-identity maps still fall to J3 — they need a SelectMat-aware
+    mutable-matrix analyzer path that is tracked for a follow-up.
+    
+    +1 test covering an end-to-end LoopEqn whose ∂/∂y lands on J2.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * perf(jac): mutable-matrix analyzer accepts _LoopJacSelectMat
+    
+    Extends the Phase-J2 mutable-matrix analyzer
+    (``_classify_matmul`` / ``_sparse_matrix_nnz``) so that a
+    constant-matrix operand can be any of:
+    
+    * ``Para`` — original behaviour, unchanged.
+    * ``_LoopJacSelectMat`` — inline selection matrix built from its
+      ``col_map`` Tuple at analyzer time.
+    * ``Mat_Mul`` chain of any supported leaves (e.g.
+      ``Mat_Mul(_LoopJacSelectMat, Para)`` — a row-gathered constant
+      sparse matrix).
+    
+    These are the shapes the LoopEqn Jacobian translator emits when the
+    scalar-factor side of a Pattern 1 / 2 / 4 block is Var-dependent
+    (``Diag(var) @ row-gathered-V``). The extension leaves the existing
+    row_scale / col_scale term code unchanged — it just materialises
+    the composite matrix's COO at analysis time and filters the nnz
+    entries through the Value0 position lookup.
+    
+    Unblocks translator emissions for mutable Pattern 4 and Patterns 1
+    & 2 (to land in a follow-up).
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * docs(loopeqn): dedicated LoopEqn/LoopOde guide + API reference entries
+    
+    New chapter loopeqn.md walks through:
+    
+    * Motivation (compile-time blowup from per-bus scalar Eqn loops).
+    * Native ``model=`` syntax and legacy ``var_map=`` syntax.
+    * Sparse walker (automatic CSR iteration for 2-D ``sparse=True`` Params).
+    * Inline / made_numerical guard (#132) — direct users to
+      module_printer(jit=True).
+    * LoopOde sibling.
+    * Known limitations (per-pipe different-length Vars, nested Sums,
+      remaining Phase J3 fallbacks).
+    
+    Reference section gains autoclass / autofunction entries for Eqn,
+    Ode, LoopEqn, LoopOde, Idx, and Sum. The new chapter is wired into
+    the top-level toctree.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * docs: update 0.8.3 notes with Pattern 4 extensions + analyzer change
+    
+    Reflects the commits since the initial 0.8.3 draft — row-gathered
+    and non-identity Pattern 4, identity-map Pattern 3 indirect KD →
+    DiagTerm, and the mutable-matrix analyzer extension accepting
+    _LoopJacSelectMat.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * fix(sym): register Solverz leaf symbols in SymbolExtractor
+    
+    ``SymbolExtractor(Para('x'))`` previously returned an empty dict
+    because the ``Expr`` branch skipped self-referential free_symbols.
+    That meant a gathered expression like ``iVar('Ts')[Para('fht_nl')]``
+    recorded ``Ts`` in its ``SymInIndex`` but not ``fht_nl`` — lambdify
+    would emit a function that references ``fht_nl`` without declaring
+    it as an argument, producing a ``NameError`` at runtime.
+    
+    Add Para / iVar / iAliasVar to the atomic-symbol branch so they
+    register by name directly. Fixes the path LoopEqn J-translator
+    Patterns 1 / 2 / 4 now use for outer-gathered Var / Param vectors.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * perf(jac): Patterns 1, 2, and mutable Pattern 4 translator emissions
+    
+    Extends the LoopEqn Phase J2 translator with three new patterns that
+    together cover the Var-dependent scalar factor shapes in the
+    SolMuseum ``fault_heat_network`` Jacobian:
+    
+    **Pattern 1** ``KD(diff, [map[outer] | outer]) * Π scalar_factors(outer)``
+    → ``Diag(scalar_vec)`` (direct KD) or
+    ``Mat_Mul(Diag(scalar_vec), _LoopJacSelectMat(...))`` (indirect KD).
+    Covers derivatives like ``fht_Hs_drop/ms``,
+    ``Mass_flow_continuity_sup/min``, ``phi_balance/Ts``, and trig-diag
+    bodies that previously landed in Phase J3 LoopEqnDiff kernels.
+    
+    **Pattern 2** ``Π outer_scalars(outer) * Sum(...)`` where the Sum is a
+    Pattern 4 Sum-KD shape → ``Mat_Mul(Diag(outer_scalar_vec), m_inner)``.
+    Covers ``Ts_mixing/ms`` and ``Tr_mixing/mr`` bilinear-mixing blocks.
+    
+    **Mutable Pattern 4** — the identity-map Sum-KD collapse now admits
+    Var-dependent scalar factors on either the outer or diff axis. Emits
+    ``Mat_Mul(matrix_expr, Diag(diff_vec))`` (col-scale) or
+    ``Mat_Mul(Diag(outer_vec), matrix_expr)`` (row-scale) where
+    ``matrix_expr`` may itself be a ``Mat_Mul(SelectMat_row, Para)``
+    composite.
+    
+    Add-distribution at the top of ``_classify_and_translate_term``
+    expands ``(Sum + Sum) * X`` into per-summand terms so each hits its
+    own pattern.
+    
+    Helpers added:
+    * ``_translate_index_scalar_to_vec`` — map a scalar sympy expression
+      in one axis into a Solverz 1-D vector using direct / indirect
+      gather.
+    * ``_emit_constant_plus_scalars`` — split substituted factors into
+      matrix + diff-axis + outer-axis scalars + constants, assemble the
+      appropriate Solverz expression.
+    * ``_try_kd_outer_scalars`` and ``_try_outer_scalar_times_sum_kd``
+      — Pattern 1 and Pattern 2 entry points.
+    
+    Three earlier tests that pinned the J3 fallback for diag-with-trig /
+    pow-of-x patterns are repurposed: those shapes now hit Pattern 1
+    (J2) correctly, so the tests assert the opposite — no LoopEqnDiff.
+    
+    +3 new tests covering Pattern 4 mutable col-scale with and without
+    row-gather.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * perf(jac): biscale term + variadic row/col-scale in mutable analyzer
+    
+    LoopEqn Patterns 1 / 2 / 4 mutable (#133) emit Jacobian expressions
+    containing 2-, 3-, and 4-arg Mat_Mul chains like:
+    
+      Diag(u) @ Matrix_chain @ Diag(v)   (biscale)
+      Mat_Mul(SelectMat, Para, Diag(v))  (variadic col-scale)
+      Diag(u) @ Mat_Mul(SelectMat, Para) (variadic row-scale)
+    
+    The analyzer's previous ``_classify_matmul`` only handled 2-arg
+    Mat_Mul with a single Diag factor, forcing everything else to the
+    scipy-sparse fallback path (``SolCF.mutable_mat_fallback_extract``).
+    On the Barry fault_heat_network benchmark this dropped ~5 blocks
+    into sparse SpMV evaluated per J call — slower than both the
+    compiled scatter-add and the Phase J3 Python-loop kernels.
+    
+    Changes:
+    
+    * ``_classify_matmul`` now accepts variadic ``Mat_Mul`` chains with
+      a ``Diag`` on exactly one end. The matrix operand is the product
+      of the remaining args (any mix of ``Para`` / ``_LoopJacSelectMat``
+      supported by ``_sparse_matrix_nnz``).
+    * ``_classify_matmul_biscale`` (new) recognises ``Diag(u) @ M @
+      Diag(v)`` in flat N-arg and 2-arg-nested forms, including when
+      the nested chain is wrapped in a ``-1`` sign factor.
+    * ``_extract_sign_and_core`` now strips any numeric scalar
+      coefficient (previously only ±1). The generated scatter-add loop
+      multiplies by the stored coefficient, emitting ``data[o] += 2*x``
+      style lines for non-unit factors.
+    * ``MutableMatBlockMapping`` gains ``biscale_terms``. Each entry
+      carries ``sign``, ``u_expr``, ``v_expr``, ``matrix_name``,
+      ``out_pos``, ``src_row``, ``src_col``, ``mat_data``.
+    * ``generate_block_function_code`` emits the biscale scatter-add
+      loop ``data[out[k]] += u[row[k]] * v[col[k]] * mat_data[k]``.
+    * Module printer wires ``bs_u_arg_names`` / ``bs_v_arg_names`` and
+      the ``_sz_mb_{n}_bs_{out,row,col,dat}_{i}`` mapping arrays into
+      both the block function signature and the J_ wrapper's call site.
+    
+    Barry IES benchmark (Rodas3, rtol=1e-2, M4 Mac, cold Numba cache):
+    20 J3 Python-loop kernels drop to 9, 5 scipy-sparse fallback blocks
+    drop to 0, and 26 biscale mappings join the compiled scatter-add
+    path. Warmup Rodas wall 10 h: 2.18 s (loopeqn=True) vs 2.65 s
+    (legacy) — 0.82× ratio. Trajectory agreement within rtol=1e-3.
+    
+    +2 tests for the biscale classifier covering the nested-right and
+    nested-left forms.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * docs(loopeqn): supported body shapes + Phase J2 translator coverage
+    
+    Extends the LoopEqn guide with two new reference sections:
+    
+    * **Supported body shapes** — tabulates what the F-side printer
+      understands (direct / indirect gather, unary functions, Sum
+      shapes, sparse walkers) so users can structure bodies without
+      hitting a translator raise.
+    * **Jacobian translator coverage (Phase J2)** — tabulates the
+      shapes the Phase J2 classifier recognises today (bare KD / Param,
+      row / col-scale, DiagTerm, Patterns 1, 2, and 4) alongside the
+      emission each produces. Helps authors judge whether a new body
+      will stay on the compiled fast path.
+    * **Not supported (Phase J3 fallback)** — explicit list of shapes
+      that still land on the slow Python-loop kernel, with rewrite
+      suggestions where possible.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * docs(loopeqn): add physics cheat-sheet with 5 worked examples
+    
+    The supported/unsupported pattern tables were accurate but abstract.
+    Readers new to the translator had to mentally map each Pattern-N
+    row to its canonical use case. This adds a physics cheat-sheet with
+    five progressively-complex networks, each showing the LoopEqn body
+    and naming the Phase J2 pattern its Jacobian lands on:
+    
+    1. DC resistor network (bare 2-D Param / constant Jacobian).
+    2. Pipe pressure drop (Pattern 1 DiagSelectTerm).
+    3. Heat network mass continuity (Pattern 4 Sum-KD).
+    4. Temperature mixing (Pattern 2 bilinear).
+    5. Polar power flow (where the bilinear falls to Phase J3, with a
+       rectangular-form rewrite that stays on J2).
+    
+    Each example is copy-paste runnable against a synthetic Model — no
+    SolMuseum dependency needed to follow along.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * feat(loopeqn): Pyomo-style ``Set`` primitive for subset iteration (#129)
+    
+    Adds ``IndexSet`` (re-exported as ``Solverz.Set``) — a named set of
+    integer indices that replaces the current three-object subset-
+    iteration pattern (auxiliary int ``Param`` + bounded ``Idx`` +
+    every ``m.Var[m.subset_param[i]]`` indirection) with one
+    declaration:
+    
+        m.PVPQ = Set('PVPQ', pv_pq_array)
+        i = m.PVPQ.idx('i')
+        m.eqn = LoopEqn('eqn', outer_index=i,
+                        body=m.Vm[i] + ...,
+                        model=m)
+    
+    Two construction forms:
+    
+    * ``Set('Bus', n)`` with an ``int`` → identity range ``[0, n)``;
+      when the set indexes a Var of the same length, no auxiliary
+      Param is materialised and the generated kernel emits a direct
+      ``for i in range(n)`` loop.
+    * ``Set('PVPQ', arr)`` with a 1-D integer sequence (``np.ndarray`` /
+      ``list`` / ``range``) → explicit subset, with non-negative and
+      duplicate-free validation at construction time.
+    
+    Body rewriter changes: ``_desugar_set_idx`` decides per-access
+    whether to insert the set's gather Param. The decision hinges on
+    the target array's first-axis length — an index against a Var of
+    size ``n_outer == iset.size`` passes through bare (the storage is
+    subset-aligned, like ``Vm_pinned`` in the cookbook PF), while an
+    index against a larger Var is wrapped with ``set_param[i]``
+    (indirect-outer form the sparsity analyzer already handles).
+    
+    ``LoopEqn`` / ``LoopOde`` gain an optional ``outer=<IndexSet>``
+    kwarg for ergonomics; passing ``outer_index=<Idx from Set>``
+    remains the canonical form and the ``outer=`` kwarg is pure sugar
+    for the rare case where the user wants to forward-declare the
+    outer set before creating the ``Idx``.
+    
+    ``Model.create_instance`` picks up ``IndexSet`` attributes whose
+    ``_param`` was materialised (i.e. whose Idx was actually used in
+    some body that needed the gather) and registers the Param under
+    the set's name for the generated module to read at runtime.
+    
+    +4 tests covering identity / explicit / validation / end-to-end
+    Newton solve paths.
+    
+    Closes #129.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * docs(loopeqn): rewrite guide from scratch + appendix + math rendering
+    
+    Three intertwined changes addressing user feedback that the previous
+    loopeqn.md was "too abstract, nobody knows what KD is":
+    
+    1. ``docs/src/conf.py``: enable ``myst_enable_extensions =
+       ['dollarmath', 'amsmath', 'colon_fence']`` so ``$$...$$`` and
+       ``:::{math}`` blocks in .md pages render typeset (previously they
+       printed as raw source because MyST was configured without the
+       dollarmath extension).
+    
+    2. ``docs/src/loopeqn.md``: rewrite from scratch. 10 sections
+       following the order a first reader would want:
+    
+       1. Why LoopEqn (concrete pain: N scalar Eqns → N @njit functions
+          → minutes of cold-cache compile)
+       2. Hello LoopEqn — 5-line runnable x²=r example
+       3. Sums inside bodies
+       4. Worked example — cookbook polar PF (Param+Idx form)
+       5. Iterating over a subset with ``Set``
+       6. Worked example — cookbook IES (LoopEqn + LoopOde in a real
+          coupled DAE)
+       7. Sparse matrix body walker
+       8. Must use module_printer(jit=True) (#132 context)
+       9. LoopOde pointer
+       10. Performance expectations with measured numbers from
+           bench_loopeqn_pf.py
+       11. Troubleshooting — three real errors + fixes
+    
+       Removed: synthetic "physics cheat-sheet" (DC resistor, pipe
+       pressure, heat mixing), "Legacy var_map" framing (both APIs
+       shipped together), and the Phase J2 coverage tables (moved to
+       the new appendix).
+    
+    3. ``docs/src/loopeqn_translator.md`` (new): developer-facing
+       appendix with the Phase J1/J2/J3 glossary, supported body-shape
+       table, Phase J2 translator coverage, and the not-supported list.
+       All jargon (KD, Mat_Mul, biscale, CSR walker) is defined at
+       first use. Linked from the main guide as "for translator
+       authors"; added to the docs toctree.
+    
+    API reference (``docs/src/reference/index.rst``) gains an autoclass
+    entry for ``IndexSet``.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * docs: 0.8.5 release notes + multi-repo release procedure
+    
+    Folds the never-released 0.8.4 draft into 0.8.5 and adds the new
+    0.8.5 content:
+    
+    - Set primitive (#129) — Pyomo-style subset iteration sugar
+    - Phase J2 translator Patterns 1 / 2 / 4 full landing (#133)
+    - Big IES Rodas3 3.8x speedup with loopeqn=True vs legacy
+    - LoopEqn guide rewrite + developer-facing translator appendix
+    - ``myst_enable_extensions`` for dollarmath / amsmath / colon_fence
+    - SymbolExtractor leaf-symbol fix for iVar/iAliasVar in indices
+    
+    The CLAUDE.md gains a "Multi-repo coordinated release" section
+    documenting the upstream-first procedure (Solverz → SolMuseum →
+    Cookbook), the chicken-and-egg between PyPI lag and cross-repo
+    CI gating, and the rollback / known-limitation callouts.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * fix(jac): preserve sign when unwrapping Mul(-1, Matrix) operand
+    
+    be43f92 broadened ``_is_supported_matrix_operand`` to accept
+    ``_LoopJacSelectMat`` and ``Mat_Mul`` chains, adding a ``Mul`` branch
+    that recursively strips a leading ``-1`` so negated leaves inside
+    ``Mat_Mul.args`` still match. The same commit rewrote
+    ``_unwrap_sign_and_matrix`` to first consult the broadened predicate
+    and short-circuit with ``(1, expr)`` on success.
+    
+    That short-circuit silently drops the sign of any top-level
+    ``Mul(-1, Para)`` operand: the predicate strips the -1 and reports
+    supported, the wrapper reports sign=+1, and ``_sparse_matrix_nnz``'s
+    Mul branch strips the -1 again at materialisation — so the term
+    lands with magnitude intact but sign flipped from what the symbolic
+    expression meant.
+    
+    Effect on user models: the Mat_Mul rectangular polar power flow in
+    the Cookbook (``docs/source/ae/pf/src/test_pf_jac.py::test_pf_matmul``)
+    emits ``Diag(e) @ (-B_nr)`` and ``Diag(-e_pq) @ B_pq`` Jacobian
+    blocks. Before this fix these added instead of subtracting, the
+    Jacobian was wrong, and Newton-Raphson diverged to ~2.7e21 within
+    100 iterations (actual Vm ~1.3e9 vs expected 1.0).
+    
+    Fix: move the top-level ``Mul`` handling ahead of the
+    ``_is_supported_matrix_operand`` short-circuit in
+    ``_unwrap_sign_and_matrix``. The predicate is still consulted for
+    pure leaves and nested ``Mat_Mul`` operands; the outer-``Mul`` sign
+    extraction is now unambiguous. ``test_pf_matmul`` converges to the
+    polar reference within ``atol=1e-5``; all 159 Solverz tests still
+    pass.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    * fix(param): TimeSeriesParam.get_v_t shape-aligns with numpy 2.4 spec
+    
+    numpy 2.4 hardens the ``a[i] = v`` rule: assigning a size-1 array
+    to a scalar index now raises ``ValueError: setting an array element
+    with a sequence`` instead of silently broadcasting. ``get_v_t``
+    unconditionally reshaped its interpolated value to ``(-1,)`` and
+    then wrote ``temp[self.index] = vt``, which fails as soon as
+    ``self.index`` is a scalar int and ``v_series`` is 1-D — the common
+    case for fault-injection ``TimeSeriesParam`` declarations
+    (``G_shunt`` / ``B_shunt`` in eps_network, fuel ramp profiles in
+    gas_network, etc.). Cookbook ``test_ies_module`` and
+    ``test_ies_legacy_module`` regressed on numpy 2.4 with
+    ``setting an array element with a sequence`` at param.py:202.
+    
+    Stop reshaping mid-function. ``interp1d(scalar t, 1-D v_series)``
+    naturally returns a 0-D ndarray and ``interp1d(scalar t, 2-D
+    v_series)`` returns a 1-D ndarray, which already shape-align with
+    the destination slot under numpy 2.4's stricter spec. The
+    ``index is None`` callers expecting a 1-D return preserve their
+    contract via a single ``np.atleast_1d(vt)`` at the exit.
+    
+    Microbenchmark (Apple M-series, sim env, ``index=0``,
+    ``v_series=[0.0, 0.0]``): 3.05 µs / call vs 3.58 µs for the
+    ``np.put``-based alternative — the natural-shape path is faster
+    *and* spec-clean. Solverz 159 / SolMuseum 30 / Cookbook 16 (incl.
+    the previously-failing IES pair) all pass on numpy 2.4.4 with a
+    fresh numba cache.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index bd40978..8e443b7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -37,3 +37,136 @@ Use `Mat_Mul(A, x)` for matrix-vector products in equations. The matrix paramete
+ 
+ - Add release notes to `docs/src/release_notes.md` every time a new version is to be released
+ - Document new features, breaking changes, deprecations, and bug fixes
++
++### Multi-repo coordinated release (Solverz + SolMuseum + Solverz-Cookbook)
++
++Three repositories form a dependency chain:
++
++```
++Solverz   (PyPI, upstream)
++    ^
++    |  Solverz>=X,<Y          [pyproject.toml, install-time dep]
++    |
++SolMuseum (PyPI)
++    ^
++    |  Solverz>=X, SolMuseum>=Z   [docs/requirements.txt]
++    |
++Cookbook  (ReadTheDocs only — no wheel, no PyPI)
++```
++
++Each of Solverz and SolMuseum publishes to PyPI on tag push via
++`pypa/gh-action-pypi-publish` and gates `publish-to-pypi` on its own
++CI (Solverz additionally gates on `tests_in_museum` /
++`tests_in_cookbook`, which check out those repos' `main` and install
++the tagged commit via git URL).
++
++**Chicken-and-egg to be aware of:**
++
++- SolMuseum's own CI installs Solverz from PyPI. A SolMuseum `main`
++  that uses new Solverz API cannot pass its own CI until the new
++  Solverz is on PyPI.
++- Solverz's `tests_in_museum` job checks out SolMuseum `main` (not
++  the PR branch) and installs the tagged Solverz commit by git URL.
++  Before the downstream PRs merge, the old SolMuseum `main` runs
++  against the new Solverz — this passes if there is no breaking
++  Solverz API change, fails if there is.
++
++**Release the upstream first, then cascade.** Do not try to merge
++or tag all three at once — cross-repo CI will deadlock.
++
++#### Phase 0 — Preparation
++
++1. Pick version numbers. Default scheme:
++   - Solverz next patch: `0.X.Y`
++   - SolMuseum next patch: `0.a.b`
++   - Cookbook tag: `v0.X.Y` (mirrors Solverz major.minor)
++2. In Solverz-dev, add a new section at the top of
++   `docs/src/release_notes.md` describing new features / breaking
++   changes / deprecations / bug fixes.
++3. Verify **own-repo** CI is green on each feature branch. Cross-repo
++   failures on the Solverz PR are expected at this stage and do not
++   block merge.
++4. Local cross-repo smoke test: in one virtualenv,
++   `pip install -e` all three editable, run representative tests
++   (`pytest tests/ Solverz/` in Solverz, the Cookbook `test_ies.py`
++   and `test_pf_jac.py`, and any touched SolMuseum module tests).
++
++#### Phase 1 — Solverz release
++
++1. `cd Solverz-dev && git checkout main && git pull --ff-only`.
++2. Merge the Solverz PR to `main` (squash or merge-commit). Admin
++   merge is acceptable if cross-repo CI is red solely because
++   downstream PRs haven't landed yet. Confirm the merge is
++   backward-compatible for SolMuseum's current `main` before
++   overriding.
++3. `git pull --ff-only` to fetch the merge commit.
++4. Annotate-tag: `git tag -a 0.X.Y -m "Release 0.X.Y"`.
++5. `git push origin 0.X.Y`. This triggers the tag-push CI:
++   `built_in_tests` → `tests_in_museum` / `tests_in_cookbook` →
++   `build` → `publish-to-pypi` → `github-release`.
++6. If `tests_in_museum` / `tests_in_cookbook` fail due to flaky /
++   tolerance / environmental issues (not real API break), use
++   `gh run rerun <id> --failed` to retry. If they fail for a real
++   reason, delete the tag (`git push --delete origin 0.X.Y`) and
++   investigate — do not bypass the gate.
++7. Verify PyPI: `pip index versions Solverz` reports `0.X.Y`. Wait
++   1–3 min for CDN propagation before starting Phase 2.
++
++#### Phase 2 — SolMuseum release
++
++1. `cd SolMuseum`. On the feature branch, bump the Solverz floor in
++   `pyproject.toml` to `Solverz>=0.X.Y,<0.{X+1}` if the new release
++   added API the SolMuseum branch relies on. Commit + push.
++2. Merge the SolMuseum PR to `main`. Its push-CI (`run-tests`) now
++   installs Solverz `0.X.Y` from PyPI and should pass.
++3. `git checkout main && git pull --ff-only`.
++4. `git tag -a 0.a.b -m "Release 0.a.b"` and push the tag.
++5. Tag-push CI publishes to PyPI. Verify with
++   `pip index versions SolMuseum`.
++
++#### Phase 3 — Cookbook release
++
++Cookbook has no wheel; the tag is solely the ReadTheDocs version
++cut. Its feature PRs are opened against `dev`, not `main`.
++
++1. `cd Solverz-Cookbook`. On the Cookbook feature branch, bump
++   `docs/requirements.txt`:
++   - `Solverz>=0.X.Y`
++   - `SolMuseum>=0.a.b`
++   Commit + push.
++2. Merge the feature branch into `dev`.
++3. Open a `dev → main` PR; once CI is green, merge it.
++4. `git checkout main && git pull --ff-only`.
++5. `git tag -a v0.X.Y -m "Release v0.X.Y"` and push the tag.
++6. ReadTheDocs auto-builds the new version and adds it to the
++   version switcher at <https://cookbook.solverz.org/>.
++
++#### Phase 4 — Post-release verification
++
++1. Clean venv smoke test:
++   ```
++   pip install "Solverz==0.X.Y" "SolMuseum==0.a.b"
++   python -c "from Solverz import Set; from SolMuseum.dae import heat_network; print('ok')"
++   ```
++2. Confirm the new Cookbook version appears in the ReadTheDocs
++   version switcher.
++3. Skim the auto-generated GitHub release pages for Solverz and
++   SolMuseum; paste short highlights in the release body if
++   desired.
++
++#### Rollback
++
++- PyPI is append-only. Use `pip yank Solverz==0.X.Y --reason "..."`
++  to hide a bad release; ship a `0.X.Y+1` patch with the fix.
++  Do not delete a published git tag — downstream consumers may
++  have cached the reference.
++
++#### Known limitation
++
++The current Solverz CI gates `publish-to-pypi` on
++`tests_in_museum` / `tests_in_cookbook`, which run against the
++**main** of those downstream repos. When a coordinated release is
++in flight, these jobs may require reruns or, in pathological
++cross-API cases, a short-lived workflow commit that temporarily
++drops them from `needs:` on the publish job. Prefer a rerun over
++editing CI.
+
+commit a96605f0d51912692532d911cc3d79983c73e520
+Author: Author 1 [233b28]
+Date:   2026-04-13 00:15:42 +0800
+
+    docs: typo — docs.solverz.org (plural), not doc.solverz.org
+    
+    The canonical Solverz reference docs are served at
+    ``https://docs.solverz.org/`` (plural ``docs``), not the singular
+    ``doc.solverz.org`` I had in the previous commit and that
+    ``gettingstart.md`` / ``README.md`` had used since well before this
+    session. Fix the four locations:
+    
+    - ``CLAUDE.md`` (the canonical URL block I just added)
+    - ``README.md`` (Useful Resources section)
+    - ``docs/src/gettingstart.md`` (three references to api reference
+      and advanced usage)
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 09c1b28..bd40978 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -8,7 +8,7 @@ Solverz is a Python-based simulation modelling language that provides symbolic m
+ 
+ Use these URLs whenever linking to Solverz docs from code, tests, comments, commit messages, PR descriptions, or release notes. Do **not** link to the underlying ReadTheDocs hostnames.
+ 
+-- **Solverz reference docs**: <https://doc.solverz.org/>
++- **Solverz reference docs**: <https://docs.solverz.org/>
+ - **Solverz Cookbook (worked examples)**: <https://cookbook.solverz.org/latest/>
+ 
+ ## Development Conventions
+
+commit d7092508a80b524655105845e46a752e9a3f94b9
+Author: Author 1 [233b28]
+Date:   2026-04-13 00:13:03 +0800
+
+    docs: switch cookbook links to canonical cookbook.solverz.org
+    
+    The user maintains canonical short domains for the Solverz docs:
+    
+    - Solverz reference: https://doc.solverz.org/
+    - Solverz Cookbook:  https://cookbook.solverz.org/latest/
+    
+    ``gettingstart.md`` already used ``doc.solverz.org`` but the four
+    ``solverz-cookbook.readthedocs.io`` links I added in
+    ``matrix_calculus.md`` and ``release_notes.md`` were the underlying
+    RTD hostnames. Migrate them all to ``cookbook.solverz.org``.
+    
+    Also record the rule in ``CLAUDE.md`` so future code/comment/PR
+    links use the canonical domains by default.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 47dc19a..09c1b28 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,6 +4,13 @@
+ 
+ Solverz is a Python-based simulation modelling language that provides symbolic modelling interfaces and numerical solvers for algebraic equations (AE), ordinary differential equations (ODE), and differential-algebraic equations (DAE).
+ 
++## Canonical documentation URLs
++
++Use these URLs whenever linking to Solverz docs from code, tests, comments, commit messages, PR descriptions, or release notes. Do **not** link to the underlying ReadTheDocs hostnames.
++
++- **Solverz reference docs**: <https://doc.solverz.org/>
++- **Solverz Cookbook (worked examples)**: <https://cookbook.solverz.org/latest/>
++
+ ## Development Conventions
+ 
+ - Run tests with: `pytest tests/ Solverz/`
+
+commit 659dc4a65ef3bc34c92b7d18142b10bc3852ce63
+Author: Author 1 [233b28]
+Date:   2026-04-11 23:06:48 +0800
+
+    docs: update release notes and CLAUDE.md release process
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 24b9c51..47dc19a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -25,3 +25,8 @@ Solverz is a Python-based simulation modelling language that provides symbolic m
+ Use `Mat_Mul(A, x)` for matrix-vector products in equations. The matrix parameter should be declared with `dim=2, sparse=True`. The matrix calculus module automatically computes symbolic Jacobians. See `docs/src/matrix_calculus.md` for details.
+ 
+ `MatVecMul` is a legacy interface — new code should use `Mat_Mul`.
++
++## Release Process
++
++- Add release notes to `docs/src/release_notes.md` every time a new version is to be released
++- Document new features, breaking changes, deprecations, and bug fixes
+
+commit 707610c9466bd3046c951baa6d07b3e2860a25b9
+Author: Author 1 [233b28]
+Date:   2026-04-11 17:31:47 +0800
+
+    docs: add CLAUDE.md and detailed comments to code generation
+    
+    - Add CLAUDE.md with project overview, conventions, and architecture notes
+    - Add comments explaining selective @njit logic in module code generator
+    - Add docstring to print_sub_inner_F explaining return values
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..24b9c51
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,27 @@
++# Solverz Development Guidelines
++
++## Project Overview
++
++Solverz is a Python-based simulation modelling language that provides symbolic modelling interfaces and numerical solvers for algebraic equations (AE), ordinary differential equations (ODE), and differential-algebraic equations (DAE).
++
++## Development Conventions
++
++- Run tests with: `pytest tests/ Solverz/`
++- Use conventional commit format: `feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`
++- Prefer composition over inheritance
++- Code style follows existing patterns in the codebase
++
++## Architecture Notes
++
++- **Symbolic layer** (`Solverz/sym_algebra/`): SymPy-based symbolic expressions, functions, and matrix calculus
++- **Equation layer** (`Solverz/equation/`): equation definitions, Jacobian assembly, parameter management
++- **Code printer** (`Solverz/code_printer/`): generates Python/Numba code for F and J functions
++  - `inline/`: direct lambdify (no Numba)
++  - `module/`: file-based module generation with optional `@njit`
++- **Solvers** (`Solverz/solvers/`): Newton-Raphson, ODE/DAE integrators
++
++### Matrix-Vector Equations
++
++Use `Mat_Mul(A, x)` for matrix-vector products in equations. The matrix parameter should be declared with `dim=2, sparse=True`. The matrix calculus module automatically computes symbolic Jacobians. See `docs/src/matrix_calculus.md` for details.
++
++`MatVecMul` is a legacy interface — new code should use `Mat_Mul`.

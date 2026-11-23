@@ -1,0 +1,2336 @@
+commit d36e2fd9d1e885a0cbce7dc13eddd26ec91006e4
+Author: Author 1 [ff463b]
+Date:   2026-09-23 10:33:16 +0300
+
+    Capture global fetch() (undici) like node:http (#72)
+    
+    ## Summary
+    
+    Global `fetch()` is now captured like `node:http`. **Option A shipped**:
+    a real capture path, not the fallback warning.
+    
+    `fetch()` is Node's bundled undici, which has its own socket path. Until
+    now a fetch-based app got a healthy startup line and an empty collector.
+    That covers the OpenAI and Anthropic SDKs, the Vercel AI SDK, Next.js
+    and Hono server code, and the MCP TypeScript HTTP transport.
+    
+    The record is the one the http path emits. It goes through the same
+    assembler, so the redaction floor, body cap, content-type gate, header
+    allowlist, `FLANJ_IGNORE_URLS`, the exporter self-ignore, the
+    external/internal edge rule and `content-encoding` decoding are shared
+    rather than re-implemented. `contracts/CONTRACTS.md` §2 does not change.
+    
+    ## How it works
+    
+    - **Hook.** `start()` composes an interceptor onto undici's global
+    dispatcher and installs the result. That is the two halves of
+    `setGlobalDispatcher`. The dispatcher is reached through undici's
+    registered `globalThis` symbols after loading Node's bundled undici via
+    the `Headers` lazy global. The SDK never imports a userland `undici`,
+    and `globalThis.fetch` is never replaced.
+    - **Handler APIs.** undici 6 hands the interceptor legacy handlers
+    (`onHeaders/onData/onComplete/onError`). undici 7's `compose()` converts
+    every handler to the new API
+    (`onRequestStart/onResponseStart/onResponseData/onResponseEnd/onResponseError`).
+    The wrapper detects which by feature (`onRequestStart`), as undici
+    itself does, and speaks the same API back. It is a Proxy that binds
+    forwarded methods to the original handler, because undici 7's
+    `WrapHandler` keeps `#private` state.
+    - **Request body.** By dispatch time `fetch()` has turned every
+    `BodyInit` into one async generator. It is replaced by a lazy generator
+    that yields the same chunks in order as undici pulls them and forwards
+    `return()`. Nothing is buffered past the cap. Direct dispatch callers'
+    strings, bytes, `URLSearchParams`, Node Readables and Blobs are teed as
+    well. FormData is multipart and is left alone.
+    - **Response body.** Copied from the handler callbacks as raw wire
+    bytes, then decoded by `decodeBody`, exactly like `IncomingMessage` on
+    the http path.
+    - **Lifecycle.** There is one live layer per process, so a preload plus
+    a `start()` from code capture each call once. `shutdown()` restores the
+    base dispatcher while ours is still outermost. Buried under a later
+    layer it goes inert instead of cutting the chain.
+    - **No record** for a call that errors, aborts or upgrades, matching the
+    http path. A followed redirect is two dispatches, so it produces two
+    records, one per hop.
+    - **Request headers** are read when the response starts, like the http
+    path's `getHeader()` at response time. Instrumentations such as
+    `@opentelemetry/instrumentation-undici` add theirs (`traceparent`) on
+    undici's internal request in the `undici:request:create` diagnostics
+    channel, after this interceptor ran. A subscriber pairs that request
+    with the dispatch in flight.
+    - **Span context** on the record is the app's active span at dispatch,
+    not OTel's undici client span, which does not exist yet at that point.
+    This matches the http path, and a test pins it.
+    - **Both global-dispatcher slots.** undici 8 reads only
+    `Symbol.for('undici.globalDispatcher.2')`, which the undici 6 bundled
+    with Node 20 to 23 never writes. An undici that finds its slot empty
+    installs a fresh Agent in both slots, so a userland `undici` 8 loaded
+    after `start()` would have replaced the capture layer silently. The
+    layer is now installed per slot:
+    - An empty `.2` gets a bridge that converts new-API handlers to legacy
+    ones and dispatches through `.1`. That userland undici then shares
+    Node's global dispatcher, as it already does on Node 24.
+      - A `.2` that holds the same dispatcher as `.1` gets the same layer.
+    - A `.2` that holds a different dispatcher gets a layer of its own, so
+    every call passes the interceptor exactly once.
+    - **Startup line** says `capturing http/https and fetch() bodies` only
+    when the fetch layer is actually installed.
+    
+    ## Edges that remain (documented in the README)
+    
+    - A `fetch()` given its own `dispatcher`, or one made after the app
+    installs its own global dispatcher once the SDK has started. A global
+    dispatcher installed *before* the SDK starts is fine, because the SDK
+    stacks on it.
+    - A library that replaces `globalThis.fetch` with an implementation that
+    is not Node's.
+    - `flanj.peer.addr` is omitted on fetch records. It is optional, and the
+    dispatcher API exposes no socket address.
+    
+    ## undici versions exercised
+    
+    The full `yarn test` suite (53 files, 1508 tests) and
+    `scripts/smoke-pack.sh` were run locally on each line:
+    
+    | Node | bundled undici | handler API |
+    |---|---|---|
+    | 20.16.0 | 6.19.2 | legacy |
+    | 22.3.0 | 6.18.2 | legacy |
+    | 22.22.1 | 6.23.0 | legacy |
+    | 23.3.0 | 6.21.0 | legacy |
+    | 24.21.0 | 7.29.1 | new |
+    
+    ## Tests (red first)
+    
+    Before the implementation, the new fetch spec had 9 failures and 101
+    skipped. The only passes were tests asserting that nothing was recorded.
+    
+    - `test/integration/fetch-capture.spec.ts` covers the full request
+    matrix on fetch:
+    - GET with a response body; POST JSON with correlation keys and trace
+    ids; a streamed `ReadableStream` body; `URLSearchParams`, `Uint8Array`,
+    `Blob` and `FormData`.
+    - A refused connection and a response cut mid-body, both with no record
+    and the next call still captured.
+      - A redirect; gzip, br and an undecodable coding; the cap.
+    - `FLANJ_IGNORE_URLS`, the exporter self-ignore, an internal edge, and
+    the own-dispatcher edge.
+    - All 86 cases of `contracts/redaction-fixtures.json` through both the
+    request and response bodies, including `redaction.fields`.
+    - The negative tests were each proven able to go red by breaking them on
+    purpose: the ignore, the own dispatcher and the self-export ignore.
+    - `test/integration/fetch-capture-lifecycle.spec.ts` covers shutdown
+    restoring the dispatcher, a double start, take-over after shutdown,
+    stacking under a later interceptor, and a throwing sink.
+    - `test/integration/otel-undici-coexistence.spec.ts` runs real children
+    with `@opentelemetry/instrumentation-undici` in both orders. OTel keeps
+    its client spans and its `traceparent` on the wire, and Flanj keeps one
+    record per `fetch()`.
+    - The preload captures a one-shot `fetch()` under both `-r` and
+    `--import` (`register-flush.spec.ts`).
+    - The pack smoke now makes a `node:http` call and a `fetch()` call and
+    expects two records on every CI cell.
+    - `otel-undici-coexistence.spec.ts` also asserts that the record carries
+    the `traceparent` that went on the wire, and the app's parent span
+    context rather than OTel's client span, in both orders. The
+    `traceparent` assertion fails with the response-time header read
+    disabled.
+    - `fetch-capture-lifecycle.spec.ts` also covers a global dispatcher the
+    app installed before `start()`, with and without `compose()`.
+    - `userland-undici.spec.ts` runs real children with userland `undici` 8
+    loaded after and before `start()`. Node's `fetch()` stays captured, the
+    app's own undici calls work, and each call is recorded once. It fails
+    without the `.2` bridge. undici 8 declares `node >= 22.19.0`, so on
+    20.16.0 and 22.3.0 its 8 tests are skipped.
+    - Unit specs cover the request-body tee, both handler APIs, the
+    conversion between them and the header shapes.
+    
+    ## Notes
+    
+    - **Startup cost.** Loading Node's bundled undici at `start()` takes
+    about 13 to 16 ms once. An app that calls `fetch()` already pays it on
+    the first call.
+    - **New devDependencies**, each pinned exactly: `[email]` for the
+    second-copy test, and `@opentelemetry/[email]`.
+    Its `@opentelemetry/core ^2.9.0` range is folded onto the 2.10.0 the
+    tree already resolves, so the coexistence fixtures run against a single
+    OTel core.
+    - **No version bump.** CONTRIBUTING.md's *Releasing* section makes the
+    bump its own PR.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    ---------
+    
+    Signed-off-by: Author 1 [ff463b]
+    Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d683405..4e1cf34 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -51,9 +51,9 @@ Redaction happens here, at the call site, **before** anything is attached or exp
+ 
+ ```
+ src/
+-  index.ts                         # the distro entrypoint (start(): register both instrumentations + OTLP logs exporter)
++  index.ts                         # the distro entrypoint (start(): register the three HTTP instrumentations + OTLP logs exporter)
+   register.ts                      # the `./register` zero-code entry (see package.json exports) — KEEPS the handle,
+-                                   # and switches on BOTH capture paths: HTTP bodies + MCP auto-instrumentation
++                                   # and switches on BOTH capture paths: HTTP bodies (node:http + fetch) + MCP auto-instrumentation
+   otlp-endpoint.ts                 # endpoint resolution: FLANJ_/OTEL_ precedence + base-URL -> /v1/logs normalization
+   export-failure-warning.ts        # wraps the exporter so the FIRST export failure prints one line (no diag hijack)
+   capture-warning.ts               # the FIRST failed capture prints one line (same text + env var as the Python SDK)
+@@ -62,6 +62,11 @@ src/
+   instrumentation/                 # the capture core — see instrumentation/CLAUDE.md
+     http-body-capture.ts           # EGRESS: PassThrough-tee capture of req/resp bodies on the http/https client path
+     http-server-capture.ts         # INGRESS: incoming request + response body capture (direction="server")
++    fetch-body-capture.ts          # EGRESS for global fetch(): an interceptor composed onto undici's global dispatcher
++    tee-request-body.ts, tee-dispatch-handler.ts   # the fetch tees: request body on its way out; response via
++                                   # the handler callbacks (undici 6 AND 7 handler APIs, feature-detected)
++    undici-global-dispatcher.ts, undici-headers.ts, undici-types.ts   # Node's BUNDLED undici, never a userland copy;
++    compose-dispatcher.ts, to-legacy-handler.ts   # the global-dispatcher slots .1/.2 and the .2 bridge (see instrumentation/CLAUDE.md)
+     assemble-call.ts               # direction-agnostic redact-at-source assembler (both paths funnel through here)
+     classify-host.ts               # external | internal edge heuristic (byte-identical in the collector)
+     trusted-proxies.ts             # the peers whose X-Forwarded-For ingress may believe (IPs/CIDRs; default none)
+@@ -99,12 +104,14 @@ test/integration/                  # real in-process http calls end-to-end (clie
+                                    # otlp-endpoint 404-is-not-silent, register-flush + otel-coexistence spawning
+                                    # REAL children — the latter proves OTel's http spans survive both orders)
+ test/fixtures/                     # child scripts the integration specs spawn: plain-CJS (register-flush),
+-                                   # esm-named-import/, otel-coexistence/ (OTel HttpInstrumentation + Flanj)
++                                   # esm-named-import/, otel-coexistence/ (OTel HttpInstrumentation or
++                                   # UndiciInstrumentation + Flanj), one-shot-fetch.js
+ test/packaging.spec.ts             # asserts the REAL `yarn pack` file list (dist entries in; src/test/contracts out;
+                                    # no source maps — sources are not shipped, so a map could not resolve: sdk#33)
+-test/readme.spec.ts                # asserts the README's first-run floor incl. the Not-captured list (fetch/undici)
++test/readme.spec.ts                # asserts the README's first-run floor incl. fetch() scope and its two uncaptured edges
+ test/verify-release.spec.ts        # every release check, seen RED on a tarball built to break exactly that one
+ scripts/smoke-pack.sh              # a stranger's first run: pack -> npm install the tarball -> require ./register
++                                   # -> one node:http call AND one fetch() call, two records
+ scripts/verify-release.cjs         # the pre-publish gate: tag vs both package.jsons, the rewritten floor range,
+                                    # what each tarball must and must not contain — read from the TARBALL, not the tree
+ contracts/                         # vendored from the canonical contract (do not hand-edit; re-vendor) — see contracts/README.md
+@@ -116,17 +123,19 @@ REDACTION.md                       # the floor's design: composed validators, ow
+ 1. **Redact before attach/export.** Assemble the capped raw buffer, redact, keep only the redacted string,
+    **drop the raw buffer**. A raw body must never be set as an attribute — not even transiently.
+ 2. **Capture correctly.** Use the PassThrough-tee custom instrumentation for response bodies (a passive
+-   `on('data')` listener breaks apps that read the body via `for await`). v0 targets the core `http`/`https`
+-   client path (egress) and server path (ingress); `fetch`/undici body capture is deferred.
++   `on('data')` listener breaks apps that read the body via `for await`). The core `http`/`https` client
++   path (egress) and server path (ingress), plus global `fetch()` (egress): an interceptor composed onto
++   undici's global dispatcher that tees the request body's async iterable and copies the response from the
++   handler callbacks — it never answers, delays or rewrites a call, and never replaces `globalThis.fetch`.
+ 3. **Caps & gating.** Content-type gate (JSON/text/form only); 16 KiB body cap (`body_cap_bytes`); header
+    allowlist (never emit `authorization`/`cookie` raw). Bodies are stored DECODED — any `content-encoding`
+    is undone before redaction, and a coding we cannot undo stores no body rather than an unscanned frame.
+ 4. **Emit the exact `flanj.*` convention** in `contracts/CONTRACTS.md` §2. The emitted record must match
+    `contracts/golden-otlp-call.json`.
+ 5. **The zero-code entry covers BOTH capture paths, and says which.** `register.ts` starts HTTP body
+-   capture and auto-instruments MCP; its one startup line names MCP only when a client package was
+-   actually patched. The Python SDK's `import flanj.register` is the same entry minus the HTTP half, and
+-   `contracts/CONTRACTS.md` §2 (*SDK parity*) records that as the ONLY intended difference between the two
++   capture and auto-instruments MCP; its one startup line names `fetch()` only when the fetch layer was
++   actually installed, and MCP only when a client package was actually patched. The Python SDK's
++   `import flanj.register` is the same entry minus the HTTP half, and `contracts/CONTRACTS.md` §2 (*SDK parity*) records that as the ONLY intended difference between the two
+    SDKs. Do not let the two entries diverge again without changing that note first.
+ 6. **Patch an optional peer's BOTH halves, synchronously, in the preload.** Both
+    `@modelcontextprotocol` packages are **dual**: `require` and `import` yield two different `Client`
+@@ -144,7 +153,11 @@ REDACTION.md                       # the floor's design: composed validators, ow
+    installed (`instrumentation/wrap-layer.ts`) — never `isWrapped → _unwrap → wrap`, and never construct an
+    OTel `InstrumentationBase`, whose require-in-the-middle singleton caches core modules and silences
+    `@opentelemetry/instrumentation-http`. Both failure modes were silent; both are locked by
+-   `test/integration/otel-coexistence.spec.ts`.
++   `test/integration/otel-coexistence.spec.ts`. The `fetch()` layer follows the same rule: it COMPOSES onto
++   whatever global dispatcher is installed and, on `disable()`, removes itself only while it is still the
++   outermost layer (buried, it goes inert). `@opentelemetry/instrumentation-undici` hooks undici's
++   diagnostics channels, not the dispatcher, and `test/integration/otel-undici-coexistence.spec.ts` holds
++   both registration orders.
+ 
+ ## Contract
+ 
+
+commit 978a48343c4488e1b638180611f2d960c2f58e26
+Author: Author 1 [ff463b]
+Date:   2026-09-22 09:36:25 +0300
+
+    Patch the ESM MCP client in the preload, synchronously; test every Node line (#67)
+    
+    ## What was broken
+    
+    Under the documented preload (`node -r @flanj/sdk/register`), an **ESM**
+    application on **Node 24** had no MCP capture at all. There was no error
+    and no warning, and the startup line still said `capturing http/https
+    bodies and MCP client calls`. A CommonJS application was fine.
+    `test/integration/register-mcp.spec.ts` was red on 24 on a clean
+    checkout of `main`:
+    
+    ```
+     FAIL  register-mcp.spec.ts > … > auto-instruments the client and names MCP in the one startup line
+    AssertionError: no MCP call record; got []: expected undefined to be defined
+     FAIL  register-mcp.spec.ts > … > FLANJ_QUIET=1 silences the line without silencing capture
+    AssertionError: expected 0 to be greater than or equal to 2
+          Tests  2 failed | 2 passed (4)        # node v24.21.0; the same spec passes on 23.3.0 and 22.22.1
+    ```
+    
+    ## What Node 24 changed
+    
+    Both `@modelcontextprotocol` client packages are dual, so the `require`
+    and `import` conditions give two different `Client` classes. The preload
+    patched the `require` half synchronously. It patched the `import` half
+    with an `import()` that it started and never awaited, and relied on that
+    settling before the application's first line ran.
+    
+    On Node 24 the ESM entry point starts evaluating **before** a
+    `--require` preload's pending `import()` settles. A probe in the preload
+    and the app shows the order on each line:
+    
+    | Node | app body runs before the preload's `import()` settles? |
+    |---|---|
+    | 20.16.0, 22.22.1, 23.3.0 | no |
+    | 24.21.0 | **yes** (every run) |
+    
+    The race was not unique to 24. The same probe with the unfixed build,
+    run 40 at once under CPU load, found the ESM class still unpatched at
+    the app's first line in some runs:
+    
+    | Node | unpatched at first line, unfixed | fixed |
+    |---|---|---|
+    | 24.21.0 | 40 / 40 | 0 / 40 |
+    | 23.3.0 | 6–12 / 40 | 0 / 40 |
+    | 22.12.0 | 4 / 40 | 0 / 40 |
+    | 22.22.1, 22.3.0, 20.16.0 | 0 / 40 | 0 / 40 |
+    
+    That also explains the spec's known flake, where it once got one record
+    of two under parallel load. The app's top-level `listTools()` was missed
+    and the `callTool()` after an `await` was caught. The fix removes the
+    race, so the flake is fixed, not just retried.
+    
+    ## The fix
+    
+    Both halves are now patched **synchronously, inside the preload**:
+    
+    - **The `import` half** is patched by resolving the specifier under the
+    `import` condition with `import.meta.resolve`. That is synchronous, and
+    it lives in a tiny ES module, `src/mcp/resolve-import-url.mts`, that the
+    CommonJS code loads with `require()`. The preload then `require()`s the
+    file it names. `require(esm)` and the application's own `import` share
+    one module map, so this is the same `Client` class object the app will
+    import.
+    - **On lines without `require(esm)`** (20.16–20.18 and 22.3–22.11), the
+    real `import()` still finishes the job. On those lines it is ordered
+    before the entry point, which the new test locks in CI on both floors.
+    - **The notice on 22.12 and 23.0–23.4** is filtered. Those lines print
+    an experimental notice the first time CommonJS `require()`s ESM. That
+    one notice is dropped, and only for the duration of the SDK's own load.
+    - **An application's own graph loading the module**
+    (`ERR_REQUIRE_CYCLE_MODULE`, 22.12 and 23) is deferred to the `import()`
+    pass, as before. This happens with `import '@flanj/sdk/register'` in the
+    same file as the MCP import.
+    
+    **Not silent any more.** An installed half that is still unpatched at
+    the end now reaches the existing one-time capture warning. That covers a
+    load that throws, a module with no patchable `Client`, and a frozen
+    prototype. `FLANJ_SILENCE_CAPTURE_WARNINGS=1` silences it:
+    
+    ```
+    [flanj] MCP auto-instrumentation of the ESM build of @modelcontextprotocol/sdk/client/index.js failed and capture has stopped for it: TypeError: … Your application is unaffected; this is the only warning. Set FLANJ_SILENCE_CAPTURE_WARNINGS=1 to silence it.
+    ```
+    
+    `patchMcpClientConstructor` now throws on a Client-shaped constructor it
+    cannot patch, instead of the caller swallowing the error.
+    
+    ## Documented commands
+    
+    **No documented command changed.** `node -r @flanj/sdk/register`,
+    `NODE_OPTIONS="--require @flanj/sdk/register"` and `node --import
+    @flanj/sdk/register` all patch the ESM client before the app's first
+    line, on every line tested. The README is untouched.
+    
+    One pre-existing limit is unchanged by this PR. The in-code form,
+    `import '@flanj/sdk/register'` in the same ESM file as the MCP import,
+    patches before that file's first line on 22.13+ and 24. On 20.16–20.18,
+    22.3–22.12 and 23 the patch lands only after that file has evaluated, so
+    MCP calls in its own top-level body are missed. The README already
+    recommends the preload for this reason.
+    
+    ## Tests
+    
+    In `test/integration/register-mcp.spec.ts`, new `describe('… an ESM
+    application calling MCP on its first line')`:
+    
+    - **An ESM app whose `listTools()` and `callTool()` both start before it
+    awaits anything** gets both records, with no warning. This is red on the
+    unfixed code on 24 (`expected [] to deeply equal ['call',
+    'contract_snapshot']`).
+    - **The ESM half has a frozen `Client` prototype.** The app still runs,
+    stderr carries the warning exactly once, and
+    `FLANJ_SILENCE_CAPTURE_WARNINGS=1` removes it. This is red on the
+    unfixed code on every line, because the unfixed stderr carries only the
+    startup line claiming MCP capture.
+    
+    A unit test in `src/mcp/auto-instrument.spec.ts` locks the new throw.
+    
+    ## CI: every line the package claims
+    
+    `engines.node` is `^20.16.0 || >=22.3.0`, but CI ran only 23. The `test`
+    and `smoke` jobs now run on a matrix of `20.16.0`, `22.3.0`, `22`, `23`
+    and `24`, with `fail-fast: false`. The required checks are still named
+    `test` and `smoke`, and they are now aggregate jobs that pass only when
+    every leg passed. Lint runs once, on 24.
+    
+    `vitest.config.ts` becomes `vitest.config.mts`. As a CommonJS config it
+    `require()`d an ESM-only dependency, so `yarn test` could not start at
+    all on 20.16 or 22.3.
+    
+    `release.yml` keeps its Node 23 pin. The stale reason in its comment
+    ("register-mcp is red on 24") is replaced. The pin should move once a
+    release run on 24 has been seen green.
+    
+    ## Verified locally, per line
+    
+    `yarn build`, `yarn lint`, `yarn test` and `bash scripts/smoke-pack.sh`
+    each exited 0:
+    
+    | Node | build | lint | test | smoke |
+    |---|---|---|---|---|
+    | v20.16.0 | 0 | 0 | 0 (1338 passed (1338)) | 0 |
+    | v22.3.0 | 0 | 0 | 0 (1338 passed (1338)) | 0 |
+    | v22.22.1 | 0 | 0 | 0 (1338 passed (1338)) | 0 |
+    | v23.3.0 | 0 | 0 | 0 (1338 passed (1338)) | 0 |
+    | v24.21.0 | 0 | 0 | 0 (1338 passed (1338)) | 0 |
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Signed-off-by: Author 1 [ff463b]
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8772d4f..d683405 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -29,7 +29,8 @@ Redaction happens here, at the call site, **before** anything is attached or exp
+   20.16.0 and 22.3.0 (so NOT 18.x, 20.6–20.15, any 21.x, or 22.0–22.2). `start()` refuses to run
+   below it with one sentence. Three places state that range and a test locks each pair: `engines.node`,
+   the README's Quick start line (`test/readme.spec.ts`), and `SUPPORTED_NODE_RANGE`
+-  (`src/instrumentation/builtin-module.spec.ts`). Change all three or none. Develop on 22+; CI runs 23.
++  (`src/instrumentation/builtin-module.spec.ts`). Change all three or none. Develop on 22+; CI runs the
++  whole suite on every line the range claims: 20.16.0 and 22.3.0 (the floors), 22, 23 and 24.
+ - `yarn install` · `yarn build` · `yarn test` (unit + redaction vectors + OTLP contract + pack manifest +
+   the release-artifact checks) ·
+   `yarn test:watch` · `yarn lint` · `bash scripts/smoke-pack.sh` (packs, installs the tarball into a scratch app).
+@@ -75,6 +76,7 @@ src/
+     instrument-mcp-client.ts       # instrumentMcpClient(client): wrap listTools/callTool, pass-through, both package lines
+     auto-instrument.ts             # constructor auto-patch path (optional peers, feature-detected, never required);
+                                    # loads each peer BOTH ways — see non-negotiable 6
++    resolve-import-url.mts         # the one ES module: sync `import.meta.resolve`, so the preload can find the ESM build
+     assemble-mcp-call.ts           # tools/call -> CapturedCall via the shared assembler (same floor, same caps)
+     assemble-contract-snapshot.ts  # complete tools/list -> floor-redacted ToolDef-shaped contract_snapshot
+     mcp-record.ts, resolve-mcp-edge.ts, mcp-types.ts
+@@ -126,14 +128,18 @@ REDACTION.md                       # the floor's design: composed validators, ow
+    actually patched. The Python SDK's `import flanj.register` is the same entry minus the HTTP half, and
+    `contracts/CONTRACTS.md` §2 (*SDK parity*) records that as the ONLY intended difference between the two
+    SDKs. Do not let the two entries diverge again without changing that note first.
+-6. **Load an optional peer BOTH ways, and the `require` half synchronously.** Both
++6. **Patch an optional peer's BOTH halves, synchronously, in the preload.** Both
+    `@modelcontextprotocol` packages are **dual**: `require` and `import` yield two different `Client`
+-   class objects, and patching one leaves the other untouched — silently. `auto-instrument.ts` therefore
+-   patches both, and keeps a real `import()` alive through the CommonJS downlevel (`tsc` rewrites a
+-   literal `import()` into `require()`; the `new Function` indirection is deliberate, not a style
+-   choice). The `require` pass must stay **synchronous and run in the preload**: a CommonJS app can call
+-   a tool in its own module body, before any `import()` started in the preload has settled. All three
+-   failure modes are silent, and all three are locked by `test/integration/register-mcp.spec.ts`.
++   class objects, and patching one leaves the other untouched — silently. `auto-instrument.ts` patches
++   the `require` half with `require`, and the `import` half with `require(esm)` on the file the `import`
++   condition names (`resolve-import-url.mts` resolves it). Both must happen before the preload returns:
++   a CommonJS app can call a tool in its own module body, and on Node 24 an ESM entry point starts
++   before anything the preload left pending has settled — a late `import()` lost that race on every
++   run there, and a few runs in ten on 22.12 and 23. Only where the runtime cannot load ESM
++   synchronously (20.16–20.18, 22.3–22.11) does a real `import()` finish the job; `tsc` rewrites a
++   literal `import()` into `require()`, so the `new Function` indirection is deliberate. An installed
++   half that still is not patched goes to the one-time capture warning, never to silence. All of
++   this is locked by `test/integration/register-mcp.spec.ts`, which CI runs on every supported line.
+ 7. **Coexist with the app's OpenTelemetry.** Patching `node:http` must STACK on whatever is already
+    installed (`instrumentation/wrap-layer.ts`) — never `isWrapped → _unwrap → wrap`, and never construct an
+    OTel `InstrumentationBase`, whose require-in-the-middle singleton caches core modules and silences
+
+commit fc603dd63df84d52aa434164bda186c70c5fafe6
+Author: Author 1 [ff463b]
+Date:   2026-09-22 08:28:10 +0300
+
+    ci: release both packages from a v* tag, not a laptop (#66)
+    
+    0.1.0 of both packages was published by hand. Nothing recorded which
+    commit the bytes came
+    from, nothing inspected the tarballs before they went out, and the two
+    packages had to be
+    published in the right order by whoever remembered that they do. `main`
+    has said `0.2.0` for a
+    while; the registry still serves 0.1.0.
+    
+    This adds `.github/workflows/release.yml` — the only thing in the repo
+    that publishes — plus the
+    pre-publish checks it runs, and a **Releasing** section in
+    `CONTRIBUTING.md`.
+    
+    ## What it does
+    
+    On a `v*` tag push (or `workflow_dispatch` with `dry_run: false`) it:
+    
+    1. refuses a tag that is not `vMAJOR.MINOR.PATCH`, and a commit that is
+    not on `main`'s history;
+    2. installs, lints, **builds from an emptied `dist/`**, runs `yarn test`
+    and `scripts/smoke-pack.sh`;
+    3. packs both packages and runs `scripts/verify-release.cjs` over the
+    **tarballs**;
+    4. uploads both tarballs as a workflow artifact — *before* the publish,
+    because a publish cannot be
+       undone and that is the only copy of exactly what went out;
+    5. publishes `@flanj/redaction-patterns` **first**, then `@flanj/sdk`;
+    6. installs `@flanj/sdk@<version>` from the public registry into an
+    empty directory with an empty
+    npm config, and starts it both documented ways — `node -r
+    @flanj/sdk/register` and
+    `NODE_OPTIONS="--require @flanj/sdk/register"` — asserting the startup
+    line names the version
+    just released. The README's Kubernetes quick start prints the
+    `NODE_OPTIONS` form, so a release
+       that breaks it goes red here.
+    
+    `workflow_dispatch` defaults `dry_run` to **true** and does everything
+    except steps 5 and 6,
+    rehearsing both `npm publish` command lines under `--dry-run` instead.
+    
+    **Order is load-bearing.** `@flanj/sdk` depends on
+    `@flanj/redaction-patterns` via `workspace:^`, and
+    `yarn pack` rewrites that to a plain semver range **at pack time** — so
+    the SDK tarball is
+    uninstallable by anyone until the floor is on the registry. Both
+    publishes are idempotent against
+    `npm view`: an npm version can never be republished, so a re-run after a
+    half-finished release has to
+    be able to finish the job rather than fail on the half that already
+    landed.
+    
+    ## Auth: trusted publishing, no token
+    
+    `permissions: id-token: write` is the whole credential. GitHub mints a
+    short-lived identity token for
+    the run, npm verifies it against a configuration stored on the package,
+    and provenance is attached.
+    Nothing to rotate, nothing to leak in a log, and not blocked by 2FA on
+    the publishing account. If an
+    `NPM_TOKEN` secret happens to exist it is used *only* as a fallback
+    after a trusted publish has already
+    failed, and its value is never printed. Nothing requires it; the
+    intended state is that it does not
+    exist.
+    
+    ### One-time setup, which only a package owner can do
+    
+    npm stores this **per package**, and the package must already exist on
+    the registry — both of ours do,
+    at 0.1.0. For **each** of the two packages:
+    
+    1. Sign in to npmjs.com as an owner.
+    2. Open the package's **Settings** page:
+       - https://www.npmjs.com/package/@flanj/sdk/access
+       - https://www.npmjs.com/package/@flanj/redaction-patterns/access
+    3. Under **Trusted Publisher** → *Select your publisher* → **GitHub
+    Actions**, enter **exactly**:
+    
+       | field | value |
+       |---|---|
+       | Organization or user | `flanj-io` |
+       | Repository | `sdk` |
+       | Workflow filename | `release.yml` |
+       | Environment name | *(leave empty)* |
+    
+    If the form offers an **Allowed actions** choice, permit `npm publish`.
+    4. Save.
+    
+    Both packages get the **same four values** — the configuration is scoped
+    to the package, not to the
+    workflow, so it has to be entered twice.
+    
+    Notes worth knowing before you fill the form:
+    
+    - npm does **not** validate the configuration when you save it. A typo
+    surfaces on the first real
+    publish, not here. It fails before anything is written, so the cost is a
+    re-tag.
+    - The workflow **filename** must match exactly. Renaming `release.yml`
+    means editing both packages.
+    - Leaving *Environment name* empty is deliberate: the job declares no
+    GitHub environment, and a name
+    configured on npm that the workflow does not also declare makes the OIDC
+    claim mismatch and the
+    publish fail. If you later want the tighter scoping, add an
+    `environment:` to the job **and** the
+      same name here, in the same change.
+    - Publishing needs npm CLI **11.5.1 or later**. The runner's bundled npm
+    is older, so the workflow
+    upgrades to a pinned npm major and refuses to continue below the floor —
+    rather than falling through
+      to a bare `ENEEDAUTH` after every other step has passed.
+    
+    ## This release: 0.2.0
+    
+    Both `package.json`s and `src/version.ts` already say `0.2.0`, and this
+    PR changes no version. Once it
+    is merged:
+    
+    ```
+    git fetch origin
+    git tag -a v0.2.0 origin/main -m "v0.2.0"
+    git push origin v0.2.0
+    gh run list --workflow release.yml --limit 3   # confirm a run actually started
+    ```
+    
+    The run publishes **`@flanj/[email]` first, then
+    `@flanj/[email]`**, in that order,
+    in one job. Do the npmjs.com setup above *before* tagging, or the
+    publish step is where it stops.
+    
+    The `git fetch` is not a formality: GitHub reads a workflow from the
+    **tag's own tree**, so a tag cut
+    from a stale checkout runs that commit's workflows — or, since
+    `release.yml` did not exist before this
+    PR, runs nothing at all, silently, with no error anywhere.
+    
+    ## `scripts/verify-release.cjs`
+    
+    Reads the **tarballs**, not the working tree. The working tree is what
+    you meant to ship; the tarball
+    is what ships, and the two have diverged here before — `files` entries
+    match by basename unless they
+    are `./`-anchored, and an emit option that is turned off leaves stale
+    output in `dist/` that is still
+    packed. It checks, collecting every failure rather than stopping at the
+    first:
+    
+    - the tag equals `v` + the `version` in **both** packed `package.json`s;
+    - the SDK tarball names the floor by a **plain semver range** carrying
+    the version being published, not
+      `workspace:`;
+    - each tarball contains its entrypoints, its `.d.ts` files, and the
+    documents a consumer needs
+      (`README.md`, `REDACTION.md`, `LICENSE`);
+    - no `*.spec.*`, no `*.map`, no non-`.d.ts` TypeScript, nothing under
+    `src/` `test/` `contracts/`
+    `scripts/` `.github/`, no unexpected file at the tarball root, and no
+    file carrying a
+      `sourceMappingURL` comment;
+    - the packed `dist/version.js` reports the version being released — it
+    is a second hardcoded copy, and
+      it is what the OTLP logger scope and the startup line report.
+    
+    `test/verify-release.spec.ts` (17 tests, part of `yarn test`) drives
+    each of those against a tarball
+    built to break exactly that one rule, and asserts the **message**, so a
+    check that goes red for an
+    unrelated reason cannot pass for the wrong one.
+    
+    ## Verification
+    
+    `gh workflow run` cannot reach this yet — GitHub only exposes
+    `workflow_dispatch` for workflows present
+    on the default branch, so the dispatch 404s until this merges. Instead
+    the workflow's **own** `run:`
+    blocks were extracted from the YAML and executed in order against a
+    **fresh clone of this branch**,
+    with `GITHUB_EVENT_NAME=workflow_dispatch`, `tag=v0.2.0`,
+    `dry_run=true`; only `checkout`, `setup-node`
+    and `upload-artifact` were stood in for. Result — every step green, all
+    three publish steps skipped:
+    
+    ```
+      ok         Resolve the version being released            (tag=v0.2.0 version=0.2.0 publishing=false)
+      ok         The commit being released must be on main     (warns, does not fail, on a dry run)
+      ok         npm must be new enough to publish with OIDC   (10.9.0 -> 11.19.1)
+      ok         yarn install --immutable / yarn lint
+      ok         Build from an empty dist
+      ok         yarn test                                     (1335 passed)
+      ok         A stranger's first run, from the tarball      (scripts/smoke-pack.sh)
+      ok         Pack both packages
+      ok         The tarballs must match the tag ...           (OK: both tarballs match the tag)
+      uploaded   Keep exactly what is about to be published    (both .tgz)
+      ok         Rehearse both publish commands                (+ @flanj/[email], + @flanj/[email])
+      skipped    Publish the redaction floor (first)
+      skipped    Publish the SDK (second)
+      skipped    Install what was published, as a stranger would
+    ```
+    
+    Nothing was published and no tag was pushed.
+    
+    Three bugs the replay caught, each now fixed and each of which would
+    have failed a real release after
+    every other step had passed:
+    
+    - `yarn workspace <pkg> pack -o <relative>` resolves the path against
+    **that workspace's** directory,
+    not the repo root — the floor's tarball landed under
+    `packages/redaction-patterns/` and never reached
+      the verifier;
+    - `npm publish <bare relative path>` reads the path as a package
+    **spec**, not a file, and goes looking
+    for a git remote by that name
+    (`ssh://[email]/release-artifacts/...`). Absolute paths only;
+    - pointing `npm_config_userconfig` and `npm_config_globalconfig` at the
+    *same* empty file makes npm
+    refuse with `double-loading config` and then **exit 0 having done
+    nothing** — a silent no-op in the
+      one step whose job is to prove the release works.
+    
+    The post-publish assertions were rehearsed separately against the packed
+    tarballs: both entry forms
+    print `[flanj] @flanj/sdk 0.2.0 ...`, the grep passes, and the same grep
+    for a version that was not
+    released is correctly red.
+    
+    ## One thing found on the way, not fixed here
+    
+    `test/integration/register-mcp.spec.ts` is **red on Node 24** (the
+    current LTS) and green on 23: the
+    CommonJS half of the dual-package preload still patches, the ESM half
+    does not, so no MCP call record
+    is produced. `engines` claims `>=22.3.0`. That is why the release job
+    pins ci.yml's Node 23 rather than
+    moving to 24, and it wants its own change — it is a capture bug, not a
+    release-pipeline one.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Signed-off-by: Author 1 [ff463b]
+    Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e1c03dd..8772d4f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -30,13 +30,21 @@ Redaction happens here, at the call site, **before** anything is attached or exp
+   below it with one sentence. Three places state that range and a test locks each pair: `engines.node`,
+   the README's Quick start line (`test/readme.spec.ts`), and `SUPPORTED_NODE_RANGE`
+   (`src/instrumentation/builtin-module.spec.ts`). Change all three or none. Develop on 22+; CI runs 23.
+-- `yarn install` · `yarn build` · `yarn test` (unit + redaction vectors + OTLP contract + pack manifest) ·
++- `yarn install` · `yarn build` · `yarn test` (unit + redaction vectors + OTLP contract + pack manifest +
++  the release-artifact checks) ·
+   `yarn test:watch` · `yarn lint` · `bash scripts/smoke-pack.sh` (packs, installs the tarball into a scratch app).
+ - `@opentelemetry/sdk-trace-base` / `-node` are devDeps of the coexistence fixtures, pinned **exactly** to the
+   version `@opentelemetry/sdk-node` already resolves: a `^` range resolves a second, newer OTel core into the
+   tree and the fixtures then run against a different core than the SDK does.
+-- **Publishing goes through `yarn npm publish`** (it rewrites the `workspace:` protocol; plain `npm publish` does not),
+-  and `@flanj/redaction-patterns` must be published **first** — the SDK tarball depends on it by plain version.
++- **Publishing is a tag, not a laptop.** `.github/workflows/release.yml` is the only thing in this repo that
++  publishes: push `vX.Y.Z` and it builds from an empty `dist/`, runs the gate, packs, verifies the tarballs
++  against the tag, keeps them as an artifact, publishes and then installs the result from the registry. The
++  floor `@flanj/redaction-patterns` goes **first** — `yarn pack` rewrites the SDK's `workspace:^` dependency
++  into a plain range at PACK time, so the SDK tarball is uninstallable until the floor is on the registry.
++  It publishes the Yarn-produced tarballs with `npm publish <tgz>`: Yarn 4 does not read `~/.npmrc`, and
++  publishing the inspected artifact means the bytes that ship are the bytes that were checked. Auth is npm
++  trusted publishing (OIDC) — no token. `CONTRIBUTING.md` has the procedure, what the `workflow_dispatch`
++  dry run does and does not prove, and the one-time per-package setup only an owner can do.
+ 
+ ## Layout
+ 
+@@ -93,7 +101,10 @@ test/fixtures/                     # child scripts the integration specs spawn:
+ test/packaging.spec.ts             # asserts the REAL `yarn pack` file list (dist entries in; src/test/contracts out;
+                                    # no source maps — sources are not shipped, so a map could not resolve: sdk#33)
+ test/readme.spec.ts                # asserts the README's first-run floor incl. the Not-captured list (fetch/undici)
++test/verify-release.spec.ts        # every release check, seen RED on a tarball built to break exactly that one
+ scripts/smoke-pack.sh              # a stranger's first run: pack -> npm install the tarball -> require ./register
++scripts/verify-release.cjs         # the pre-publish gate: tag vs both package.jsons, the rewritten floor range,
++                                   # what each tarball must and must not contain — read from the TARBALL, not the tree
+ contracts/                         # vendored from the canonical contract (do not hand-edit; re-vendor) — see contracts/README.md
+ REDACTION.md                       # the floor's design: composed validators, owned responsibilities, parity, never-subtract
+ ```
+
+commit 6f8163f9b19109c8738dfd8a374b00cc2ca94ef0
+Author: Author 1 [ff463b]
+Date:   2026-09-20 09:32:01 +0300
+
+    The zero-code entry captures MCP too; one README skeleton across both SDKs (#62)
+    
+    `node -r @flanj/sdk/register` started HTTP body capture and nothing
+    else, while the Python SDK's `import flanj.register` auto-instrumented
+    every MCP client session. An agent shop reaching for the documented
+    zero-code entry got silence from the one capture path it cared about —
+    and silence here is indistinguishable from an agent that made no calls.
+    
+    ## Behaviour
+    
+    Each change was proved red against the pre-change source before it went
+    in.
+    
+    **1. The register entry auto-instruments MCP.** With the handle's own
+    logger and body cap. Its one startup line names MCP only when a client
+    package was actually patched; with no `@modelcontextprotocol` package
+    installed it is a silent no-op. HTTP capture is unchanged, and
+    `FLANJ_QUIET=1` still silences the line without silencing capture.
+    
+    Making that work needed two fixes in `auto-instrument.ts`, both for
+    silent failure modes:
+    
+    - **Both MCP packages are dual, and `tsc` rewrites a literal `import()`
+    into `require()`** in CommonJS output. Detection therefore resolved the
+    `require` condition and patched a `Client` class that an ESM app — most
+    agent code — never holds. It now loads each peer both ways and patches
+    both halves; the real `import()` survives the downlevel through a
+    `Function` indirection.
+    - **The `require` pass has to be synchronous and run in the preload.** A
+    CommonJS app can `require` its client and call a tool in the same module
+    body, which is still before any `import()` started in the preload has
+    settled. Patching on that later tick misses exactly those calls.
+    
+    `test/integration/register-mcp.spec.ts` holds all of it with real child
+    processes against a real OTLP receiver, in an isolated `node_modules`
+    tree carrying a dual stand-in for the package (the repo installs neither
+    optional peer, and planting one in the repo's own tree would race
+    `src/mcp/auto-instrument.spec.ts`, whose point is that neither is
+    installed).
+    
+    **2. `handle.instrumentMcp(client)`** — the explicit per-client entry,
+    using the handle's logger and cap, with an option object that still
+    wins. `FlanjHandle` now exposes `logger` and `bodyCapBytes`, which is
+    what made this awkward before: an app that called `start()` itself had
+    to reach for a logger the handle did not expose, so MCP records went
+    through a second, unflushed logger or nowhere. The Python SDK's
+    `handle.instrument(session)`.
+    
+    **3. A capture failure says so, once.** `capture-warning.ts` — one line
+    to stderr the first time a capture path fails, naming what broke and
+    that the application is unaffected, silenced by
+    `FLANJ_SILENCE_CAPTURE_WARNINGS`. Same text and same variable as the
+    Python SDK. The MCP wrapper's two fences were silent before; the call
+    still passes through untouched either way.
+    
+    ## Documentation
+    
+    The two SDKs' READMEs had drifted into two unrelated documents
+    describing what is very nearly the same product. Apart from HTTP body
+    capture they are the same SDK, so both are now built on one skeleton:
+    the same sections in the same order, and the same MCP text. MCP gets a
+    quick start of its own — it was a bullet three quarters of the way down,
+    under a heading that reads like an appendix — and there are Development
+    and Security sections. The ordered heading list and the MCP quick
+    start's facts are pinned by a test here and a twin in `sdk-py`, so this
+    cannot quietly drift apart again.
+    
+    `contracts/CONTRACTS.md` is re-vendored: its *SDK parity* note listed
+    the zero-code entry as runtime-forced, which it never was.
+    
+    ## Gate
+    
+    `yarn test` (1309 passing, 44 files), `yarn lint` (clean; the two
+    remaining warnings are pre-existing, in files this branch does not
+    touch) and `yarn build`, all in the worktree.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    ---------
+    
+    Signed-off-by: Author 1 [ff463b]
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b39df52..e1c03dd 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -43,9 +43,11 @@ Redaction happens here, at the call site, **before** anything is attached or exp
+ ```
+ src/
+   index.ts                         # the distro entrypoint (start(): register both instrumentations + OTLP logs exporter)
+-  register.ts                      # the `./register` zero-code entry (see package.json exports) — KEEPS the handle
++  register.ts                      # the `./register` zero-code entry (see package.json exports) — KEEPS the handle,
++                                   # and switches on BOTH capture paths: HTTP bodies + MCP auto-instrumentation
+   otlp-endpoint.ts                 # endpoint resolution: FLANJ_/OTEL_ precedence + base-URL -> /v1/logs normalization
+   export-failure-warning.ts        # wraps the exporter so the FIRST export failure prints one line (no diag hijack)
++  capture-warning.ts               # the FIRST failed capture prints one line (same text + env var as the Python SDK)
+   flush-on-exit.ts                 # beforeExit + SIGTERM/SIGINT flush, bounded, then re-raise the signal
+   version.ts                       # package version (OTLP scope)
+   instrumentation/                 # the capture core — see instrumentation/CLAUDE.md
+@@ -63,7 +65,8 @@ src/
+     captured-call.ts, capped-buffer.ts, http-args.ts, config.ts
+   mcp/                             # v0.5 Step B: MCP CLIENT instrumentation — see mcp/CLAUDE.md
+     instrument-mcp-client.ts       # instrumentMcpClient(client): wrap listTools/callTool, pass-through, both package lines
+-    auto-instrument.ts             # constructor auto-patch path (optional peers, feature-detected, never required)
++    auto-instrument.ts             # constructor auto-patch path (optional peers, feature-detected, never required);
++                                   # loads each peer BOTH ways — see non-negotiable 6
+     assemble-mcp-call.ts           # tools/call -> CapturedCall via the shared assembler (same floor, same caps)
+     assemble-contract-snapshot.ts  # complete tools/list -> floor-redacted ToolDef-shaped contract_snapshot
+     mcp-record.ts, resolve-mcp-edge.ts, mcp-types.ts
+@@ -107,7 +110,20 @@ REDACTION.md                       # the floor's design: composed validators, ow
+    is undone before redaction, and a coding we cannot undo stores no body rather than an unscanned frame.
+ 4. **Emit the exact `flanj.*` convention** in `contracts/CONTRACTS.md` §2. The emitted record must match
+    `contracts/golden-otlp-call.json`.
+-5. **Coexist with the app's OpenTelemetry.** Patching `node:http` must STACK on whatever is already
++5. **The zero-code entry covers BOTH capture paths, and says which.** `register.ts` starts HTTP body
++   capture and auto-instruments MCP; its one startup line names MCP only when a client package was
++   actually patched. The Python SDK's `import flanj.register` is the same entry minus the HTTP half, and
++   `contracts/CONTRACTS.md` §2 (*SDK parity*) records that as the ONLY intended difference between the two
++   SDKs. Do not let the two entries diverge again without changing that note first.
++6. **Load an optional peer BOTH ways, and the `require` half synchronously.** Both
++   `@modelcontextprotocol` packages are **dual**: `require` and `import` yield two different `Client`
++   class objects, and patching one leaves the other untouched — silently. `auto-instrument.ts` therefore
++   patches both, and keeps a real `import()` alive through the CommonJS downlevel (`tsc` rewrites a
++   literal `import()` into `require()`; the `new Function` indirection is deliberate, not a style
++   choice). The `require` pass must stay **synchronous and run in the preload**: a CommonJS app can call
++   a tool in its own module body, before any `import()` started in the preload has settled. All three
++   failure modes are silent, and all three are locked by `test/integration/register-mcp.spec.ts`.
++7. **Coexist with the app's OpenTelemetry.** Patching `node:http` must STACK on whatever is already
+    installed (`instrumentation/wrap-layer.ts`) — never `isWrapped → _unwrap → wrap`, and never construct an
+    OTel `InstrumentationBase`, whose require-in-the-middle singleton caches core modules and silences
+    `@opentelemetry/instrumentation-http`. Both failure modes were silent; both are locked by
+
+commit 6d96c1b24bd4d11e445e6f9f693c48ce4f8a19ac
+Author: Author 1 [ff463b]
+Date:   2026-09-19 21:05:44 +0300
+
+    docs: stop pointing readers at material they cannot open (#60)
+    
+    ## What and why
+    
+    Comments, docs and test titles referred to things a stranger cannot
+    open: non-public repositories and their PRs, design and planning
+    documents by name and section, labels for decisions taken elsewhere, and
+    named attribution of those decisions. This removes each pointer and
+    keeps the rule and its reason in place, so a comment says *what holds
+    and why* instead of *who decided*.
+    
+    - **No behaviour change.** 26 files: comments, docs, and four test
+    titles (`resolve-ingress-peer`, `resolve-mcp-edge`,
+    `http-server-capture`, `readme`); no assertion, fixture or CI step
+    moved.
+    - `contracts/CONTRACTS.md` re-vendored **byte-identically** from the
+    canonical copy (a wording-only change: decision labels and section
+    pointers replaced by the rule they guarded; `schema_version` stays 1).
+    - Vendored brand-asset headers now read "Vendored brand asset - do not
+    edit here"; `.dockerignore` keeps its technical reasons and drops the
+    internal policy.
+    - New "This repo is public" section in `CLAUDE.md`, and a PR-template
+    checkbox so the next description stands alone.
+    
+    Left as they are on purpose: `Step A/B/C` and `v0.5` labels (the
+    contract's own vocabulary, defined in `contracts/CONTRACTS.md`) and
+    opaque dated slice labels.
+    
+    ## How was it tested?
+    
+    - `yarn install --immutable`, `yarn lint` (0 errors), `yarn build`,
+    `yarn test` (39 files, 1288 tests), `scripts/smoke-pack.sh` (SMOKE OK),
+    all green.
+    - `cmp` confirms every file under `contracts/` that has a canonical twin
+    is byte-identical to it.
+    - `git grep -P` for the pointer patterns finds no real hit; the diff was
+    read hunk by hunk for lost reasoning and invented claims.
+    
+    ## Checklist
+    
+    - [x] Commits are signed off for the DCO (`git commit -s`).
+    - [x] Tests pass locally (`yarn test`) and lint is clean (`yarn lint`).
+    - [x] If this changes a cross-repo wire format, the change went through
+    `contracts/` first (wording only; no wire change).
+    - [x] Docs and `CLAUDE.md` updated.
+    - [x] The description stands alone for a stranger: no links to
+    non-public repositories or documents, and no decision labels or
+    attributions.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Signed-off-by: Author 1 [ff463b]
+    Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1bdd97c..b39df52 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -91,7 +91,7 @@ test/packaging.spec.ts             # asserts the REAL `yarn pack` file list (dis
+                                    # no source maps — sources are not shipped, so a map could not resolve: sdk#33)
+ test/readme.spec.ts                # asserts the README's first-run floor incl. the Not-captured list (fetch/undici)
+ scripts/smoke-pack.sh              # a stranger's first run: pack -> npm install the tarball -> require ./register
+-contracts/                         # vendored from the canonical e2e/contracts (do not hand-edit; sync) — see contracts/README.md
++contracts/                         # vendored from the canonical contract (do not hand-edit; re-vendor) — see contracts/README.md
+ REDACTION.md                       # the floor's design: composed validators, owned responsibilities, parity, never-subtract
+ ```
+ 
+@@ -118,7 +118,7 @@ REDACTION.md                       # the floor's design: composed validators, ow
+ Wire formats are pinned in `contracts/` (vendored; schema_version **1**). The redaction floor is governed by
+ `contracts/redaction-vectors.json` AND `contracts/redaction-fixtures.json` (the cross-language parity battery the
+ Go collector also runs) — **lead with those suites**; they are security-critical. Never change a wire format or a
+-redaction behaviour here; change it in the canonical contract first, re-vendor to sdk/collector/control-plane,
++redaction behaviour here; change it in the canonical contract first, re-vendor to the SDK, collector and control plane,
+ and keep all three suites green. The floor must never do I/O (ESLint bans every network/process/fs import in
+ `packages/redaction-patterns/src/**`; `test/no-network.spec.ts` is the runtime sentinel). Do not hand-roll regex
+ detection: locate candidates, let the composed validators decide (see `REDACTION.md`). When the package changes,
+@@ -131,5 +131,15 @@ colocated `*.spec.ts`, Arrange-Act-Assert. `git commit -s` (DCO enforced — see
+ 
+ ## Docs
+ 
+-`docs/CONCEPTS.md` (sanitized, public-safe engineering overview). Deeper local context lives in
++`docs/CONCEPTS.md` (engineering overview). Deeper local context lives in
+ `src/instrumentation/CLAUDE.md` and `packages/redaction-patterns/README.md`.
++
++## This repo is public — write for a stranger
++
++Everything here, and everything written about it on GitHub (PR titles and descriptions, issues, comments),
++is read by people outside the project. Do not point them at things they cannot open: no non-public
++repositories or their PRs, no non-public design, planning or strategy documents, no labels for decisions
++taken elsewhere, and no attribution of a decision to a person. Say the rule and the reason in place, in the
++comment or doc that needs it. Cite only what a stranger can open: files in this repo, `contracts/CONTRACTS.md`,
++and other public repos and their PRs. A vendored file's header says "Vendored — do not edit here" and
++nothing more. A PR description stands alone: it links only to public repos.
+
+commit 1160024f93e97fac93ed3ec820d5d480477dd94a
+Author: Author 1 [ff463b]
+Date:   2026-09-14 09:07:13 +0300
+
+    fix(packaging): publish no source maps — every one pointed at a src/ the tarball does not carry (#47)
+    
+    Closes #33.
+    
+    ## Still relevant?
+    
+    Yes. On `origin/main` (`f75dde5`), `yarn pack --dry-run` listed **60
+    maps of 125 entries** for `@flanj/sdk` and **50 of 104** for
+    `@flanj/redaction-patterns`. Every one points at a `../src/*.ts` that
+    the tarball doesn't carry. The published 0.1.0 has the same shape (npm
+    reports 124 / 103 files).
+    
+    ## Decision: option 1, no maps in what we publish
+    
+    - This keeps the no-source decision that `test/packaging.spec.ts`
+    already encodes. Option 2 (ship `src/`) would reverse a decision a test
+    is holding, and the source is already public on GitHub for anyone
+    reviewing the floor. If we want it, it should be its own deliberate
+    change.
+    - Maps are off in `tsconfig.base.json` itself, not in a separate
+    `tsconfig.build.json`. Nothing in dev reads them: vitest runs `src/`
+    directly, and the integration children run `dist/register.js` without
+    `--enable-source-maps`. A second emit config would also publish whatever
+    maps an earlier dev build left in `dist/` (next section).
+    
+    ## Why the `files` exclusion as well
+    
+    I rebuilt over a `dist/` that `main` had built. tsc re-emits the
+    `.js`/`.d.ts` without the `sourceMappingURL` comment, but it **does not
+    delete the old `.map` files**, and `yarn pack` still shipped all 110 of
+    them. So any machine that built before this change would publish them.
+    Adding `"!./dist/**/*.map"` to both manifests' `files` stops that,
+    whatever state `dist/` is in.
+    
+    ## Tests (each proven red before going green)
+    
+    | check | red state it was run against | red message |
+    |---|---|---|
+    | both packaging specs: no `.map` in the pack listing | stale `dist/`,
+    no exclusion | lists the 60 / 50 map files |
+    | both packaging specs: no shipped `.js`/`.d.ts` carries
+    `sourceMappingURL` | maps on, exclusion in | 60 / 50 files |
+    | `smoke-pack.sh`: no `.map` installed | stale `dist/`, no exclusion |
+    `SMOKE FAIL: a source map was published` |
+    | `smoke-pack.sh`: no installed file carries `sourceMappingURL` | maps
+    on, exclusion in | `SMOKE FAIL: a published file carries a
+    sourceMappingURL` |
+    
+    The specs guard their own premise: the scan asserts it found
+    `dist/index.js` before asserting that nothing matched. The smoke checks
+    read the **installed tarball bytes**. The specs read `dist/` after the
+    dry-run's prepack, and both specs build into that same `dist/` at the
+    same time, so the smoke run is the check nothing else can race.
+    
+    ## Not in this PR
+    
+    No version bump or republish. 0.1.0 on npm keeps its maps until the next
+    release.
+    
+    ## Verification (in the worktree, from a clean `dist/`)
+    
+    - `yarn lint`: clean
+    - `yarn clean && yarn build`: **0** `.map` emitted in either package
+    - `yarn test`: 38 files, 1261 tests passed. Both new tests show a ✓ by
+    title under `--reporter=verbose`.
+    - `bash scripts/smoke-pack.sh`: `SMOKE OK`
+    - `yarn pack --dry-run`: `@flanj/sdk` 125 → **65** entries,
+    `@flanj/redaction-patterns` 104 → **54**, no maps in either
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Signed-off-by: Author 1 [ff463b]
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index cf10378..1bdd97c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -87,7 +87,8 @@ test/integration/                  # real in-process http calls end-to-end (clie
+                                    # REAL children — the latter proves OTel's http spans survive both orders)
+ test/fixtures/                     # child scripts the integration specs spawn: plain-CJS (register-flush),
+                                    # esm-named-import/, otel-coexistence/ (OTel HttpInstrumentation + Flanj)
+-test/packaging.spec.ts             # asserts the REAL `yarn pack` file list (dist entries in; src/test/contracts out)
++test/packaging.spec.ts             # asserts the REAL `yarn pack` file list (dist entries in; src/test/contracts out;
++                                   # no source maps — sources are not shipped, so a map could not resolve: sdk#33)
+ test/readme.spec.ts                # asserts the README's first-run floor incl. the Not-captured list (fetch/undici)
+ scripts/smoke-pack.sh              # a stranger's first run: pack -> npm install the tarball -> require ./register
+ contracts/                         # vendored from the canonical e2e/contracts (do not hand-edit; sync) — see contracts/README.md
+
+commit 0a13cf9eb0a5ed35c672014461fa3d31a1068fec
+Author: Author 1 [ff463b]
+Date:   2026-09-08 11:17:02 +0300
+
+    fix(instrumentation): coexist with @opentelemetry/instrumentation-http — either order silenced one of them (#29)
+    
+    ## Defect (pre-existing; confirmed here with a fresh probe)
+    
+    The product's pitch is running next to an app's existing OpenTelemetry
+    setup. It did not work, in either direction, and the loser was silent.
+    
+    `@opentelemetry/instrumentation-http` and this SDK patch the same
+    functions — `request`/`get` on the core `http`/`https` exports and
+    `Server.prototype.emit` — and whoever patched second removed the other.
+    Measured before writing any fix, one real process per row, driving one
+    POST (through `http.request`) and one GET (through `http.get`) against a
+    loopback server (`test/fixtures/otel-coexistence/probe.cjs`):
+    
+    | registration order | OTel spans | flanj records |
+    |---|---|---|
+    | OTel alone | 4 | 0 |
+    | Flanj alone | 0 | 4 |
+    | OTel, then Flanj | **0** | 4 |
+    | Flanj, then OTel | **0** | 4 |
+    | ESM preload under OTel's `hook.mjs` | **0** | 4 |
+    
+    Two independent causes, one per order:
+    
+    1. **OTel first.** Flanj's inherited `InstrumentationBase._wrap` is
+    `isWrapped → _unwrap → wrap`: it *removes* the wrapper it finds before
+    installing its own, so it tore out OTel's
+    `outgoingRequest`/`incomingRequest` wrappers.
+    2. **Flanj first.** Constructing an `InstrumentationBase` instantiates
+    `RequireInTheMiddleSingleton` in a field initializer. That hook covers
+    `Module.prototype.require` **and** `process.getBuiltinModule`, and
+    caches every core module it sees. Flanj's own module lookups filled it
+    with `http`/`https` before the app registered `HttpInstrumentation`,
+    whose patch then never ran.
+    
+    ## Fix shape chosen: (1) coexist
+    
+    Option (2) — detect the other instrumentation and fail loudly — was not
+    taken. It would turn a silent failure into a loud one while still
+    leaving the two mutually exclusive, and "runs next to your existing
+    OTel" is the deployment story, not a nice-to-have. Coexistence turned
+    out to be achievable with no ordering requirement at all (one exception,
+    below).
+    
+    **`src/instrumentation/wrap-layer.ts` — stack, never unwrap.**
+    `wrapLayer` installs a wrapper on top of whatever is already installed,
+    so the previous function stays in the call chain and both sides see the
+    call. The layer carries shimmer's `__original` and `__unwrap` — so
+    `shimmer.unwrap()` can still traverse it instead of logging "no original
+    to unwrap to" — but deliberately **not** `__wrapped`. `isWrapped()`
+    requires all three marks, so ours reads as unwrapped and an OTel
+    instrumentation registered *after* us stacks on top rather than tearing
+    us out. That single omission is what makes the Flanj-first order
+    survivable, and it is asserted directly against the real `isWrapped` in
+    `wrap-layer.spec.ts`.
+    
+    `unwrapLayer` pops only while our layer is outermost: the wrapper above
+    holds our function by reference, so splicing ourselves out would cut the
+    chain. A layer we cannot pop goes inert instead — every patch body
+    checks `isEnabled()`, which is why `disable()` flips the flag *before*
+    calling `unpatch()`.
+    
+    **`src/instrumentation/flanj-instrumentation.ts` — no module hooks, so
+    no RITM singleton.** Both classes already returned `[]` from `init()`
+    and patched the loaded core modules directly; `InstrumentationBase`
+    bought them nothing but the cache-poisoning hazard. The new base is
+    config, an enabled flag, and `patch()`/`unpatch()`. It still implements
+    OTel's `Instrumentation` interface, so these objects can be handed to
+    `registerInstrumentations()` as before; the tracer/meter/logger setters
+    are no-ops because Flanj emits through the logger provider `start()`
+    owns and reads span context from the API's active context.
+    
+    **`src/instrumentation/builtin-module.ts`** (the file #28 introduced;
+    this branch is rebased on it) now takes its `process.getBuiltinModule`
+    reference **at module load**, so our lookups never seed another
+    library's require-hook cache on its behalf. #28's
+    `assertSupportedNodeVersion()` still reads the accessor live, so a
+    runtime that has it taken away — which its spec does — fails exactly as
+    before.
+    
+    After the fix every order matches its solo baseline exactly: 4 OTel
+    spans and 4 flanj records, one per call, no double capture — including
+    through `http.get`, whose OTel patch calls the request function it
+    captured at patch time rather than the module's current one.
+    
+    ## One behaviour change worth calling out
+    
+    A layer is tagged by instrumentation name, and `wrapLayer` declines when
+    a **live** layer with that tag is already in the chain. So with two live
+    `start()` calls in one process the **first** now captures and the second
+    handle's sink stays empty, where `_wrap` used to unwrap the first and
+    let the last win. Measured, and the better default: the preload's handle
+    is the one wired to `flushOnExit`, so a short-lived process no longer
+    loses its last batch. A layer whose owner is disabled does not count as
+    live, so an inert layer never blocks a fresh instrumentation.
+    
+    ## Rebased on #28
+    
+    #28 landed while this was in review and independently extracted the same
+    `builtin-module.ts`. Rebased onto it: its Node-version gate
+    (`SUPPORTED_NODE_RANGE`, `assertSupportedNodeVersion`, the `engines`
+    range) is kept intact, and the load-time snapshot is added on top. Its
+    `builtin-module.spec.ts` passes unchanged.
+    
+    ## Regression test
+    
+    `test/integration/otel-coexistence.spec.ts` — real children, because the
+    whole defect lives in module-loading order and an in-process vitest
+    suite cannot reproduce it.
+    
+    - `probe.cjs` registers OTel's `HttpInstrumentation` against an
+    `InMemorySpanExporter` and/or `start()`, in the order `PROBE_ORDER`
+    names, then drives one POST and one GET and prints what each side saw.
+    The spec runs all four orders and asserts the two mixed ones equal the
+    two solo baselines.
+    - The ESM case runs the existing
+    `test/fixtures/esm-named-import/entry.mjs` — an app whose `{ request,
+    get, createServer }` bindings predate both SDKs — under `node --import
+    @opentelemetry/instrumentation/hook.mjs --import <otel setup> --import
+    <register> app.mjs`, and asserts 3 client + 1 server span alongside the
+    4 flanj rows.
+    
+    **It fails 4 of 7 on the pre-fix code** (verified by stashing `src/` and
+    rebuilding), and passes on this branch. `wrap-layer.spec.ts` (11 tests)
+    and `flanj-instrumentation.spec.ts` (7) cover the mechanism and the
+    lifecycle it rests on.
+    
+    ## The one ordering rule left, and one known interaction
+    
+    Under OTel's ESM loader hook the order is: `hook.mjs`, then your OTel
+    setup, then the Flanj preload. Same caveat as #25 — a named import binds
+    to the hook's wrapper-module copy — and the preload is the documented
+    answer there. Now covered by a test rather than only by prose.
+    
+    Disabling OTel's http instrumentation at runtime pops the **outermost**
+    wrapper, which may be ours. That is `shimmer`'s behaviour, shared by
+    every library that patches this way; measured and documented, and
+    `disable()` then `enable()` on our instrumentation reinstalls it.
+    
+    ## Verification (in the worktree)
+    
+    - `yarn build` ✓
+    - `yarn test` — 37 files, 1249 tests ✓ (was 34 / 1223 on `main`)
+    - `yarn lint` — 0 errors (1 pre-existing warning in
+    `test/packaging.spec.ts`, untouched)
+    
+    ## Docs
+    
+    - README: new "Running next to OpenTelemetry" section — both orders, the
+    loader-hook ordering rule, the `disable()` interaction.
+    `test/readme.spec.ts` locks it.
+    - `src/instrumentation/CLAUDE.md`: three new file-table rows, a
+    "Coexisting with another instrumentation" section carrying the
+    before/after table and the three rules that must not be "cleaned up",
+    the updated capture-path point 1, the new specs.
+    - `CLAUDE.md`: layout entries, and a fifth non-negotiable — coexist with
+    the app's OpenTelemetry.
+    
+    ## Noted, not changed
+    
+    `@opentelemetry/instrumentation-http` and `@opentelemetry/sdk-node` sit
+    in `dependencies` but are imported nowhere in `src/` — they ship to
+    every consumer for nothing. Left alone here; it is a packaging decision,
+    not part of this fix. The two trace packages the fixtures need are added
+    as devDeps pinned **exactly** to the version `sdk-node` already
+    resolves, because a `^` range resolves a second, newer OTel core into
+    the tree.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    ---------
+    
+    Signed-off-by: Author 1 [ff463b]
+    Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 55156f0..cf10378 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -32,6 +32,9 @@ Redaction happens here, at the call site, **before** anything is attached or exp
+   (`src/instrumentation/builtin-module.spec.ts`). Change all three or none. Develop on 22+; CI runs 23.
+ - `yarn install` · `yarn build` · `yarn test` (unit + redaction vectors + OTLP contract + pack manifest) ·
+   `yarn test:watch` · `yarn lint` · `bash scripts/smoke-pack.sh` (packs, installs the tarball into a scratch app).
++- `@opentelemetry/sdk-trace-base` / `-node` are devDeps of the coexistence fixtures, pinned **exactly** to the
++  version `@opentelemetry/sdk-node` already resolves: a `^` range resolves a second, newer OTel core into the
++  tree and the fixtures then run against a different core than the SDK does.
+ - **Publishing goes through `yarn npm publish`** (it rewrites the `workspace:` protocol; plain `npm publish` does not),
+   and `@flanj/redaction-patterns` must be published **first** — the SDK tarball depends on it by plain version.
+ 
+@@ -53,7 +56,10 @@ src/
+     trusted-proxies.ts             # the peers whose X-Forwarded-For ingress may believe (IPs/CIDRs; default none)
+     resolve-ingress-peer.ts        # ingress caller: socket peer, or the hop a TRUSTED proxy appended (never the leftmost)
+     otlp-record.ts                 # build the flanj.* OTLP log record from a CapturedCall
+-    builtin-module.ts              # the LIVE core exports both paths patch + the Node-version gate (start() throws below it)
++    wrap-layer.ts                  # patch by STACKING on the wrapper already there (coexist with OTel's http instr.)
++    flanj-instrumentation.ts       # the base both capture classes extend — no OTel module hooks, no RITM singleton
++    builtin-module.ts              # the LIVE core exports both paths patch (accessor snapshotted at load) + the
++                                   # Node-version gate (start() throws below it)
+     captured-call.ts, capped-buffer.ts, http-args.ts, config.ts
+   mcp/                             # v0.5 Step B: MCP CLIENT instrumentation — see mcp/CLAUDE.md
+     instrument-mcp-client.ts       # instrumentMcpClient(client): wrap listTools/callTool, pass-through, both package lines
+@@ -77,8 +83,10 @@ packages/
+     test/no-network.spec.ts        # zero-external-calls sentinel
+     test/property.spec.ts, recognizers.spec.ts, redact-headers.spec.ts
+ test/integration/                  # real in-process http calls end-to-end (client, server, ignore-self-export,
+-                                   # otlp-endpoint 404-is-not-silent, register-flush spawning REAL children)
+-test/fixtures/                     # plain-CJS child scripts driven by test/integration/register-flush.spec.ts
++                                   # otlp-endpoint 404-is-not-silent, register-flush + otel-coexistence spawning
++                                   # REAL children — the latter proves OTel's http spans survive both orders)
++test/fixtures/                     # child scripts the integration specs spawn: plain-CJS (register-flush),
++                                   # esm-named-import/, otel-coexistence/ (OTel HttpInstrumentation + Flanj)
+ test/packaging.spec.ts             # asserts the REAL `yarn pack` file list (dist entries in; src/test/contracts out)
+ test/readme.spec.ts                # asserts the README's first-run floor incl. the Not-captured list (fetch/undici)
+ scripts/smoke-pack.sh              # a stranger's first run: pack -> npm install the tarball -> require ./register
+@@ -98,6 +106,11 @@ REDACTION.md                       # the floor's design: composed validators, ow
+    is undone before redaction, and a coding we cannot undo stores no body rather than an unscanned frame.
+ 4. **Emit the exact `flanj.*` convention** in `contracts/CONTRACTS.md` §2. The emitted record must match
+    `contracts/golden-otlp-call.json`.
++5. **Coexist with the app's OpenTelemetry.** Patching `node:http` must STACK on whatever is already
++   installed (`instrumentation/wrap-layer.ts`) — never `isWrapped → _unwrap → wrap`, and never construct an
++   OTel `InstrumentationBase`, whose require-in-the-middle singleton caches core modules and silences
++   `@opentelemetry/instrumentation-http`. Both failure modes were silent; both are locked by
++   `test/integration/otel-coexistence.spec.ts`.
+ 
+ ## Contract
+ 
+
+commit 495512ac2bb990747df8dbed929ddc9ed5d66072
+Author: Author 1 [ff463b]
+Date:   2026-09-08 11:04:36 +0300
+
+    fix(engines): require Node ^20.16.0 || >=22.3.0 — the range the capture path actually runs on (#28)
+    
+    ## The defect
+    
+    `package.json` promised `engines.node: "^18.19.0 || >=20.6.0"` — a range
+    copied from OpenTelemetry's own
+    engines, which the capture path does not honour. Both
+    `http-body-capture.ts` and `http-server-capture.ts`
+    reach core `http`/`https` through `process.getBuiltinModule`, added in
+    Node **20.16.0** and **22.3.0**.
+    Below that the accessor is `undefined` and `start()` throws
+    
+    ```
+    TypeError: Cannot read properties of undefined (reading 'call')
+        at builtin (dist/instrumentation/http-body-capture.js:26:16)
+        at HttpBodyCaptureInstrumentation.enable (dist/instrumentation/http-body-capture.js:55:26)
+        at new InstrumentationBase (@opentelemetry/instrumentation/…/instrumentation.js:35:18)
+    ```
+    
+    an install that satisfies `engines` and cannot run. Worse,
+    `test/readme.spec.ts:59` asserted
+    `/Node\s*`?\^?18\.19/`, locking the matching README claim — so the code,
+    the field npm enforces, and the
+    docs were pinned wrong **together**. Flagged as out of scope by #25's
+    body, then confirmed in its review.
+    
+    ## The honest range, measured
+    
+    One real http call under the built entry, per version on this machine
+    (2026-09-08):
+    
+    | Node | `getBuiltinModule` | `start()` + one call |
+    | --- | --- | --- |
+    | 18.14.0 | absent | ✗ TypeError |
+    | 20.15.1 | absent | ✗ TypeError |
+    | **20.16.0** | present | ✓ 2 records |
+    | 20.20.2 | present | ✓ 2 records |
+    | 21.6.0 | absent | ✗ TypeError |
+    | 22.2.0 | absent | ✗ TypeError |
+    | **22.3.0** | present | ✓ 2 records |
+    | 22.22.1 | present | ✓ 2 records |
+    | 23.3.0 | present | ✓ 2 records |
+    
+    That is exactly `^20.16.0 || >=22.3.0`. Note this is **wider than the
+    `>=22.3.0` the defect report
+    proposed**: the accessor was backported to the 20.x line at 20.16.0, so
+    most of Node 20 genuinely works.
+    The 20 clause must be a **caret**, not `>=` — 21.x has no accessor at
+    all, so `>=20.16.0` would claim a
+    line that cannot run.
+    
+    To prove the floor is real and not just "the accessor exists", the #25
+    `esm-named-import` fixture (the ESM
+    named-import binding taken *before* `start()`, plus the `--import`
+    preload) was re-run against the built
+    `dist/register.js` under **20.16.0, 20.20.2, 22.3.0, 22.22.1 and
+    23.3.0** — 10/10 assertions pass on each.
+    
+    ## Decision: (a), make the requirement honest
+    
+    - `engines.node` → `^20.16.0 || >=22.3.0`; README's Quick start row says
+    the same string.
+    - `start()` calls `assertSupportedNodeVersion()` **first**, before any
+    option is read, so the throw
+    precedes every side effect — the same reasoning that already puts the
+    `trustedProxies` parse first
+    (an app that catches and carries on must not be left with a
+    half-registered SDK). One sentence:
+    
+    ```
+    @flanj/sdk requires Node ^20.16.0 || >=22.3.0 — this is Node v21.6.0, which has no
+    process.getBuiltinModule, the patchable core-module accessor the http/https capture patches through.
+    ```
+    
+    - New `src/instrumentation/builtin-module.ts` collapses the `builtin()`
+    helper that was **duplicated in
+    both capture files** into one guarded accessor, so the gate cannot be
+    bypassed by either path.
+    
+    ### Why not (b), the CJS `require()` fallback
+    
+    **It works** — I built it and measured it rather than assuming.
+    `require('node:http')` is `===` the object
+    `process.getBuiltinModule('node:http')` returns on 20.16+/22.3+, its
+    `request` property is writable and
+    configurable on 18.14.0 and 21.6.0, and `module.syncBuiltinESMExports()`
+    has existed since 12.12. With the
+    fallback spliced into `dist`, capture works on **18.14.0, 20.15.1,
+    21.6.0 and 22.2.0**, and the #25 ESM
+    late-start case passes on 18.14.0 and 21.6.0. The dist is CommonJS
+    (`module: CommonJS`), so no
+    `createRequire(import.meta.url)` is even needed. Rejected anyway, on
+    cost rather than capability:
+    
+    1. **Everything it rescues is end-of-life.** Node 18 EOL 2025-04-30,
+    Node 20 EOL 2026-04-30, Node 21 EOL
+    2024-06. With the 20.16.0 backport, every Node line still receiving
+    security patches already works.
+    2. **No CI lane could ever exercise it.** vitest 4 declares `^20.0.0 ||
+    ^22.0.0 || >=24.0.0`, and in
+    practice its config loader needs `require(esm)` — it fails to start
+    below Node 22.12 (hit while testing
+    this). The fallback would be verified once, by hand, in this PR, and
+    then rot. An untested second patch
+    path in the one place the SDK mutates a core module is precisely the
+    silent-miss class #25 just fixed.
+    3. **The direction is safe.** Nothing is published yet, so no consumer
+    depends on the old range. Widening
+    `engines` later is non-breaking; narrowing it later would not be. If a
+    real user turns up on an EOL
+       Node, (b) is measured and ready.
+    
+    On 18.14.0 the `--import` preload also fails outright (`bad option:
+    --import`; the flag landed in 18.18.0),
+    though that is below the previously declared `^18.19.0` floor.
+    
+    ## Regression tests
+    
+    `test/readme.spec.ts` no longer matches a hand-written version number.
+    It reads `engines.node` from
+    `package.json` and asserts the README carries that exact string — the
+    requirement can now only be
+    *restated*, never independently invented, which is the failure this PR
+    is cleaning up.
+    
+    `src/instrumentation/builtin-module.spec.ts` (8 tests) locks the rest:
+    `SUPPORTED_NODE_RANGE` equals
+    `engines.node` byte-for-byte, the range is the caret form that excludes
+    21.x, the error is an `Error` and
+    not a `TypeError`, it is one line naming both the range and
+    `process.version`, and `start()` refuses
+    **without leaving `node:http` patched**.
+    
+    Three places state the range, and a test locks each pair, so they cannot
+    drift again.
+    
+    ## Verification
+    
+    | Gate | Result |
+    | --- | --- |
+    | `yarn lint` | 0 errors (1 pre-existing warning in
+    `test/packaging.spec.ts`, untouched) |
+    | `yarn build` | clean |
+    | `yarn test` | 34 files, **1222 passed** |
+    | `scripts/smoke-pack.sh` | SMOKE OK — 1 record from the installed
+    tarball |
+    | #25 fixture, 5 Node versions | 10/10 assertions on each |
+    
+    `yarn pack` ships `dist/instrumentation/builtin-module.js` and no
+    `*.spec.*`.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Signed-off-by: Author 1 [ff463b]
+    Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 50b4a67..55156f0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -23,7 +23,13 @@ Redaction happens here, at the call site, **before** anything is attached or exp
+ 
+ ## Stack & commands
+ 
+-- TypeScript, Node 23, Yarn 4. OTel-JS `@opentelemetry/api ^1.9`, SDK+instrumentation `^0.221`.
++- TypeScript, Yarn 4. OTel-JS `@opentelemetry/api ^1.9`, SDK+instrumentation `^0.221`.
++- **Node `^20.16.0 || >=22.3.0`** — the published `engines`, and a real floor, not a preference: the
++  capture path patches core `http` through `process.getBuiltinModule`, which exists only from Node
++  20.16.0 and 22.3.0 (so NOT 18.x, 20.6–20.15, any 21.x, or 22.0–22.2). `start()` refuses to run
++  below it with one sentence. Three places state that range and a test locks each pair: `engines.node`,
++  the README's Quick start line (`test/readme.spec.ts`), and `SUPPORTED_NODE_RANGE`
++  (`src/instrumentation/builtin-module.spec.ts`). Change all three or none. Develop on 22+; CI runs 23.
+ - `yarn install` · `yarn build` · `yarn test` (unit + redaction vectors + OTLP contract + pack manifest) ·
+   `yarn test:watch` · `yarn lint` · `bash scripts/smoke-pack.sh` (packs, installs the tarball into a scratch app).
+ - **Publishing goes through `yarn npm publish`** (it rewrites the `workspace:` protocol; plain `npm publish` does not),
+@@ -47,6 +53,7 @@ src/
+     trusted-proxies.ts             # the peers whose X-Forwarded-For ingress may believe (IPs/CIDRs; default none)
+     resolve-ingress-peer.ts        # ingress caller: socket peer, or the hop a TRUSTED proxy appended (never the leftmost)
+     otlp-record.ts                 # build the flanj.* OTLP log record from a CapturedCall
++    builtin-module.ts              # the LIVE core exports both paths patch + the Node-version gate (start() throws below it)
+     captured-call.ts, capped-buffer.ts, http-args.ts, config.ts
+   mcp/                             # v0.5 Step B: MCP CLIENT instrumentation — see mcp/CLAUDE.md
+     instrument-mcp-client.ts       # instrumentMcpClient(client): wrap listTools/callTool, pass-through, both package lines
+
+commit 3d0e86e33495e9429615221bd6bcf62962e218fa
+Author: Author 1 [ff463b]
+Date:   2026-09-08 09:22:14 +0300
+
+    fix(ingress): believe X-Forwarded-For only from configured trusted proxies (#26)
+    
+    ## Defect (launch-week item 1)
+    
+    `src/instrumentation/http-server-capture.ts` classified the ingress
+    CALLER as `firstForwardedHop(x-forwarded-for) ?? socket.remoteAddress` —
+    the header's first hop, unconditionally, from any peer. The first hop is
+    client-controlled by definition, so the caller picked its own edge class
+    and therefore whether its bodies were captured:
+    
+    - **(a)** any caller sends `X-Forwarded-For: 10.0.0.1` → classified
+    `internal` → no request/response body captured → drift detection blind
+    for that call, silently.
+    - **(b)** an internal caller (or attacker) sends a public IP →
+    classified `external` → internal bodies captured and stored, which the
+    metadata-only policy for internal edges exists to prevent.
+    
+    ## Fix
+    
+    - The **socket peer** is the caller. `X-Forwarded-For` is believed only
+    when that peer is in a new `trustedProxies` set
+    (`HttpBodyCaptureConfig.trustedProxies` / `start({ trustedProxies })` /
+    `FLANJ_TRUSTED_PROXIES`, IPs or CIDRs, **default empty = never**).
+    - When trusted, the caller is **the hop our own proxy appended**: walk
+    the chain from the right, skip every hop that is itself a trusted proxy
+    (multi-tier LBs), take the first untrusted one. Never the leftmost. A
+    chain made only of trusted hops originated inside the proxy tier (its
+    leftmost is reported).
+    - The set is parsed in `setConfig` (the OTel base constructor routes
+    through it), so an unparseable entry throws at `start()` rather than
+    silently trusting nobody.
+    - `flanj.peer.addr` stays the socket address (unchanged contract).
+    
+    New modules: `trusted-proxies.ts` (node core `net.BlockList`, no new
+    dependency) and `resolve-ingress-peer.ts`.
+    
+    ## Behaviour change to be aware of
+    
+    Behind a load balancer, every inbound call now classifies **internal**
+    (metadata-only) until the balancer is declared trusted. The README says
+    so in the `FLANJ_TRUSTED_PROXIES` row and in a "behind a reverse proxy"
+    paragraph; `readme.spec.ts` pins both.
+    
+    ## Tests
+    
+    - `src/instrumentation/trusted-proxies.spec.ts` — IPs, CIDRs (v4/v6),
+    mapped/zoned/ported spellings, non-IP hops never trusted, invalid
+    entries throw.
+    - `src/instrumentation/resolve-ingress-peer.spec.ts` — no config →
+    header ignored (both spoof directions); trusted proxy → rightmost
+    untrusted hop; multi-tier chains; all-trusted chain; hostname hops;
+    array shape.
+    - `test/integration/http-server-capture.spec.ts` — now starts with
+    loopback declared trusted via the env route, and its "external caller"
+    case is exploit (a)'s chain (`10.0.0.1, 203.0.113.7` → `203.0.113.7`);
+    plus a matrix: internal caller claiming public (b), two-tier chain,
+    all-trusted chain, hostname hop (the e2e consumer shape).
+    - `test/integration/http-server-capture-untrusted.spec.ts` (new, own
+    process) — the default: the header is ignored from any peer, public or
+    private claims alike; a bad entry fails `start()`.
+    
+    `yarn test` (1153 passed), `yarn lint`, `yarn build` — all green in the
+    worktree.
+    
+    ## Sibling
+    
+    The e2e harness relies on the consumers' forwarded identity for the two
+    inbound edges; its org-app now declares the private ranges trusted, and
+    a new spec pins the rule from the host: **flanj-io/e2e#37**
+    (https://github.com/flanj-io/e2e/pull/37). Merge this PR first — the
+    harness builds org-app from the sibling `sdk` tree, so the compose key
+    is inert until this lands.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    ---------
+    
+    Signed-off-by: Author 1 [ff463b]
+    Co-authored-by: Claude Fable 5.1 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index acc2ae3..50b4a67 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -44,6 +44,8 @@ src/
+     http-server-capture.ts         # INGRESS: incoming request + response body capture (direction="server")
+     assemble-call.ts               # direction-agnostic redact-at-source assembler (both paths funnel through here)
+     classify-host.ts               # external | internal edge heuristic (byte-identical in the collector)
++    trusted-proxies.ts             # the peers whose X-Forwarded-For ingress may believe (IPs/CIDRs; default none)
++    resolve-ingress-peer.ts        # ingress caller: socket peer, or the hop a TRUSTED proxy appended (never the leftmost)
+     otlp-record.ts                 # build the flanj.* OTLP log record from a CapturedCall
+     captured-call.ts, capped-buffer.ts, http-args.ts, config.ts
+   mcp/                             # v0.5 Step B: MCP CLIENT instrumentation — see mcp/CLAUDE.md
+
+commit c0e3356287d2ba35a4e4eadc739edbf23e48bc00
+Author: Author 1 [ff463b]
+Date:   2026-09-02 21:42:20 +0300
+
+    fix(capture): decode content-encoded bodies before redaction; record writeHead response headers (#21)
+    
+    Two capture defects from the 2026-09-02 QA run. The first bypasses the
+    redaction floor and was the run's highest-severity finding. Both are
+    invisible to every existing lane, because every existing lane drives the
+    one shape that happens to work.
+    
+    ## 1. Compressed responses were stored raw and reported clean
+    
+    `IncomingMessage` never decompresses — axios, got and node-fetch inflate
+    downstream, in userland — so any provider honouring the default
+    `Accept-Encoding` handed the response tee gzip/brotli bytes. Those went
+    into the row verbatim under `content-type: application/json`, with
+    `redaction.applied=false` and `patterns []`. An email or PAN inside that
+    JSON was never scanned, and the drift detector could not parse it
+    either. A grep for `content-encoding`, `gzip`, `deflate` or `brotli`
+    across `src/` returned nothing.
+    
+    New `src/instrumentation/decode-body.ts` undoes `gzip`/`x-gzip`,
+    `deflate`/`x-deflate` and `br` with node core `zlib`, before
+    `assembleCapturedCall` sees any text:
+    
+    | choice | why |
+    |---|---|
+    | `maxOutputLength: body_cap_bytes` | a compression bomb cannot expand
+    past the cap — not even transiently, inside zlib |
+    | FLUSH `finishFlush` (`Z_SYNC_FLUSH` / `BROTLI_OPERATION_FLUSH`) | the
+    retained bytes are capped, so a stream is very often cut mid-member; the
+    default `Z_FINISH` rejects that outright with `Z_BUF_ERROR` |
+    | bounded binary search for the largest decodable prefix, when the
+    payload inflates past the cap | a compressed body then degrades exactly
+    like an over-cap identity one — truncated evidence, redacted — instead
+    of silence |
+    | a coding we cannot undo (unknown, or a stacked chain) keeps **no
+    body** | storing the frame would put an unscanned payload in the row
+    under a text content-type and report it clean |
+    
+    `content-encoding` joins the header allowlist so the row distinguishes
+    "decoded" from "kept nothing". That is a contract change: the canonical
+    prose moves first in flanj-io/e2e#25 and is re-vendored here in the same
+    PR (collector's copy: flanj-io/collector#27).
+    
+    **Scope note.** The same decode now runs on all four body slots, egress
+    *and* ingress — not only the egress response the finding named. An app
+    behind compression middleware writes plaintext, but the bytes reaching
+    the `res.write` tee are already compressed: byte-for-byte the same floor
+    bypass, in the sibling file this PR already touches. Leaving it would
+    have fixed the finding and not the defect.
+    
+    ## 2. Ingress response bodies vanished for `writeHead` apps
+    
+    Node's `writeHead(status, headers)` fast path passes its headers
+    straight to `_storeHeader` and never populates `kOutHeaders` when
+    `setHeader` was not called first, so `res.getHeader('content-type')` and
+    `res.getHeaders()` both come back empty. The content-type gate then
+    discarded response bytes that had already been teed. Fastify's
+    `reply.js` does exactly `res.writeHead(statusCode,
+    reply[kReplyHeaders])`, so every Fastify provider produced request-only
+    ingress rows — and so did e2e's own `org-app`, whose `send()` helper has
+    always used that idiom (all 66 `direction=server` rows on the postgres
+    lane: empty body, no content type, no response headers).
+    
+    `res.writeHead` is now wrapped alongside `write`/`end`, recording its
+    headers argument in all three shapes Node accepts — `(code, obj)`,
+    `(code, reason, obj)` and the flat `[k, v, k, v]` array — and
+    `buildCall` merges `res.getHeaders()` **over** them before deriving the
+    content type and the response headers. It records headers only, never
+    bytes, so the internal-edge "nothing is ever teed" invariant is
+    untouched; it runs on every edge because internal rows carry headers
+    too.
+    
+    ## Tests
+    
+    Every new case was run against the unfixed code first — 5 fail without
+    the decode wiring, 3 without the header merge.
+    
+    - `src/instrumentation/decode-body.spec.ts` — each coding, the
+    cut-at-the-cap prefix, the over-cap bound, the honest-empty paths (16
+    cases).
+    - `test/integration/http-capture-encoding.spec.ts` — gzip- and
+    brotli-serving providers returning JSON with an email and a Luhn-valid
+    PAN: the stored body is decoded and tokenised, `patterns` non-empty, no
+    raw PAN or email anywhere in the emitted attributes; an identity control
+    on the same provider; an unknown-coding case asserting the honest-empty
+    path (and that the row still says `content-encoding: zstd`).
+    - `test/integration/http-server-capture.spec.ts` — the three `writeHead`
+    header shapes plus a gzip'd ingress response, A/B'd against the existing
+    `setHeader` case.
+    
+    `yarn test` 1014 passed · `yarn build` · `yarn lint`, all in the
+    worktree.
+    
+    ## Not in this PR
+    
+    `package.json`, `register.ts`, `index.ts` and `README.md` are untouched
+    — another session owns the SDK front door this wave.
+    
+    ## Wave
+    
+    | repo | PR | what |
+    |---|---|---|
+    | `e2e` | flanj-io/e2e#25 | canonical contract + the lane that catches
+    both defects |
+    | `sdk` | this | the fix + unit/integration regression tests +
+    re-vendored contract |
+    | `collector` | flanj-io/collector#27 | doc-only re-vendor |
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Signed-off-by: Author 1 [ff463b]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f91cc78..acc2ae3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -85,7 +85,8 @@ REDACTION.md                       # the floor's design: composed validators, ow
+    `on('data')` listener breaks apps that read the body via `for await`). v0 targets the core `http`/`https`
+    client path (egress) and server path (ingress); `fetch`/undici body capture is deferred.
+ 3. **Caps & gating.** Content-type gate (JSON/text/form only); 16 KiB body cap (`body_cap_bytes`); header
+-   allowlist (never emit `authorization`/`cookie` raw).
++   allowlist (never emit `authorization`/`cookie` raw). Bodies are stored DECODED — any `content-encoding`
++   is undone before redaction, and a coding we cannot undo stores no body rather than an unscanned frame.
+ 4. **Emit the exact `flanj.*` convention** in `contracts/CONTRACTS.md` §2. The emitted record must match
+    `contracts/golden-otlp-call.json`.
+ 
+
+commit 9a9cdd982b3877d6b8a426bf901fed37ec681e4d
+Author: Author 1 [ff463b]
+Date:   2026-09-02 21:24:32 +0300
+
+    fix: make @flanj/sdk installable and lossless on a stranger's first run (#22)
+    
+    Four defects that made the package uninstallable and silently lossy on a first run. Each has a test that
+    fails against the code it replaces.
+    
+    1. **The tarball shipped no runnable code.** `exports` pointed at `./dist` with no `files`, `prepack` or
+       `.npmignore`, so `yarn pack` emitted only `dist/index.js` (force-included as `main`) — no
+       `dist/register.js`, no declarations — while shipping `src/`, `test/` and `contracts/`. `files` entries
+       are `./`-anchored because Yarn matches a bare `README.md` by basename anywhere in the tree;
+       `!./dist/**/*.spec.*` keeps compiled specs out while `tsc -b` still type-checks them. Adds `engines`
+       matching the OpenTelemetry floor already inherited.
+    
+    2. **A base-URL endpoint 404'd in total silence.** OTel appends `v1/logs` only on the env path, never for an
+       explicit `url`. `src/otlp-endpoint.ts` appends it when the pathname is empty or `/` and leaves any other
+       path alone, honouring `OTEL_EXPORTER_OTLP_LOGS_ENDPOINT` / `OTEL_EXPORTER_OTLP_ENDPOINT` as fallbacks.
+       `src/export-failure-warning.ts` wraps the exporter so the first failure prints one line with the HTTP
+       status — wrapping, not a global diag logger, so the host app's diag config is untouched.
+    
+    3. **The zero-code entry lost the last records.** `register.ts` discarded the handle, the only flush path,
+       while the batch processor exports on a 1s unref'd timer. `FlanjHandle` gains `flush()`;
+       `src/flush-on-exit.ts` adds `beforeExit` plus SIGTERM/SIGINT handlers that shut down and then re-raise
+       the signal, bounded by `FLANJ_FLUSH_TIMEOUT_MS` so a wedged exporter cannot make a pod unkillable.
+    
+    4. **The README had no quick start and no not-captured list.** Adds install/run lines, the env table, the
+       explicit `/v1/logs` form, a verify step, the ESM/CJS note and Node range — and names global `fetch`,
+       `undici` and `node:http2` as not captured, measured: an `http.request` child delivers 1 record, the same
+       call via `fetch` delivers 0, silently.
+    
+    Tests: `test/packaging.spec.ts` (real packer output), `src/otlp-endpoint.spec.ts`,
+    `src/export-failure-warning.spec.ts`, `test/integration/otlp-endpoint.spec.ts`,
+    `test/integration/register-flush.spec.ts` (spawns real children under the built entry),
+    `test/readme.spec.ts`, and a new `smoke` CI job running `scripts/smoke-pack.sh` — pack, `npm install` the
+    tarball into a scratch app with no workspace links, require the register entry end to end.
+    
+    Release note: `yarn pack` rewrites `workspace:*` to a plain version, so `@flanj/redaction-patterns` must be
+    published before `@flanj/sdk`. Publishing goes through `yarn npm publish`.
+    
+    `src/instrumentation/*` untouched.
+    
+    Signed-off-by: Author 1 [ff463b]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2d7cde0..f91cc78 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -24,14 +24,20 @@ Redaction happens here, at the call site, **before** anything is attached or exp
+ ## Stack & commands
+ 
+ - TypeScript, Node 23, Yarn 4. OTel-JS `@opentelemetry/api ^1.9`, SDK+instrumentation `^0.221`.
+-- `yarn install` · `yarn build` · `yarn test` (unit + redaction vectors + OTLP contract) · `yarn test:watch` · `yarn lint`.
++- `yarn install` · `yarn build` · `yarn test` (unit + redaction vectors + OTLP contract + pack manifest) ·
++  `yarn test:watch` · `yarn lint` · `bash scripts/smoke-pack.sh` (packs, installs the tarball into a scratch app).
++- **Publishing goes through `yarn npm publish`** (it rewrites the `workspace:` protocol; plain `npm publish` does not),
++  and `@flanj/redaction-patterns` must be published **first** — the SDK tarball depends on it by plain version.
+ 
+ ## Layout
+ 
+ ```
+ src/
+   index.ts                         # the distro entrypoint (start(): register both instrumentations + OTLP logs exporter)
+-  register.ts                      # the `./register` zero-code entry (see package.json exports)
++  register.ts                      # the `./register` zero-code entry (see package.json exports) — KEEPS the handle
++  otlp-endpoint.ts                 # endpoint resolution: FLANJ_/OTEL_ precedence + base-URL -> /v1/logs normalization
++  export-failure-warning.ts        # wraps the exporter so the FIRST export failure prints one line (no diag hijack)
++  flush-on-exit.ts                 # beforeExit + SIGTERM/SIGINT flush, bounded, then re-raise the signal
+   version.ts                       # package version (OTLP scope)
+   instrumentation/                 # the capture core — see instrumentation/CLAUDE.md
+     http-body-capture.ts           # EGRESS: PassThrough-tee capture of req/resp bodies on the http/https client path
+@@ -61,7 +67,12 @@ packages/
+     test/fixtures.spec.ts          # the CROSS-LANGUAGE parity battery (contracts/redaction-fixtures.json; Go runs it too)
+     test/no-network.spec.ts        # zero-external-calls sentinel
+     test/property.spec.ts, recognizers.spec.ts, redact-headers.spec.ts
+-test/integration/                  # real in-process http calls end-to-end (client, server, ignore-self-export)
++test/integration/                  # real in-process http calls end-to-end (client, server, ignore-self-export,
++                                   # otlp-endpoint 404-is-not-silent, register-flush spawning REAL children)
++test/fixtures/                     # plain-CJS child scripts driven by test/integration/register-flush.spec.ts
++test/packaging.spec.ts             # asserts the REAL `yarn pack` file list (dist entries in; src/test/contracts out)
++test/readme.spec.ts                # asserts the README's first-run floor incl. the Not-captured list (fetch/undici)
++scripts/smoke-pack.sh              # a stranger's first run: pack -> npm install the tarball -> require ./register
+ contracts/                         # vendored from the canonical e2e/contracts (do not hand-edit; sync) — see contracts/README.md
+ REDACTION.md                       # the floor's design: composed validators, owned responsibilities, parity, never-subtract
+ ```
+
+commit 064312cbdbde6f6d808529279f6558e0014b3b30
+Author: Author 1 [ff463b]
+Date:   2026-08-29 16:48:08 +0300
+
+    chore: rename Vinifera -> Flanj (#11)
+    
+    Coordinated brand rename of this repo from Vinifera to Flanj — one
+    commit covering every identifier class, with the vendored `contracts/`
+    files included as re-vendored (already renamed, byte-identical to the
+    canonical source; not hand-edited).
+    
+    ## Identifier classes changed
+    
+    - **npm scope**: `@vinifera/sdk` -> `@flanj/sdk`,
+    `@vinifera/redaction-patterns` -> `@flanj/redaction-patterns` — package
+    names, root workspace dependency, `tsconfig.json` paths,
+    `vitest.config.ts` alias, `SDK_NAME` in `src/version.ts` (now matches
+    the golden fixtures), and `yarn.lock` regenerated via `yarn install`.
+    - **OTel attributes**: `vinifera.*` -> `flanj.*` in `otlp-record.ts`,
+    `mcp-record.ts`, and all specs — byte-matching the re-vendored
+    `contracts/` (CONTRACTS.md §2 + three golden OTLP fixtures).
+    - **Env prefix**: `VINIFERA_` -> `FLANJ_` (`FLANJ_INTEGRATION_ID`,
+    `FLANJ_OTLP_ENDPOINT`, `FLANJ_BODY_CAP_BYTES`, `FLANJ_IGNORE_URLS`),
+    definition and every read site in the same commit.
+    - **Exported API**: `ViniferaHandle` -> `FlanjHandle` — clean break, no
+    deprecation alias (pre-launch decision).
+    - **Global symbol-registry keys**: `Symbol.for('vinifera.mcp.*')` ->
+    `Symbol.for('flanj.mcp.*')` (ctorPatched / instrumented /
+    sendObservers).
+    - **Default OTEL service name**: `vinifera-consumer` ->
+    `flanj-consumer`.
+    - **GitHub org URLs**: `vinifera-io/*` -> `flanj-io/*`, including the
+    functional fix to `ci.yml`'s `repository_dispatch` URL
+    (`api.github.com/repos/flanj-io/e2e/dispatches` — the old URL 404s/301s
+    today, silently no-oping the e2e integration-gate dispatch) and the
+    security-advisories link in the issue-template config.
+    - **Contact emails**: `[email]` / `[email]` ->
+    `@flanj.io`.
+    - **Prose/docs/JSDoc**: Vinifera -> Flanj across README, CONTRIBUTING,
+    SECURITY, CODE_OF_CONDUCT, REDACTION.md, docs/CONCEPTS.md, CLAUDE.md
+    files, package descriptions, and the `vinifera` keyword -> `flanj`.
+    - **LICENSE**: vanilla Apache-2.0 with no brand text — untouched
+    (nothing to change).
+    
+    ## BREAKING
+    
+    - **Env prefix** `VINIFERA_` -> `FLANJ_`: old vars are silently ignored;
+    the SDK falls back to defaults (`unknown-integration`,
+    `http://localhost:4318/v1/logs`, 16384 cap).
+    - **OTel wire convention** `vinifera.*` -> `flanj.*`: a breaking OTLP
+    change — requires the lockstep collector/control-plane/e2e releases
+    (sibling PRs).
+    - **npm scope** `@vinifera/*` -> `@flanj/*` (final decision: `@flanj`,
+    not `@flanj-io`): imports, `-r @flanj/sdk/register`, and the published
+    package names all change.
+    - **Public API**: `ViniferaHandle` -> `FlanjHandle`, no alias.
+    - **Default `service.name`** `vinifera-consumer` -> `flanj-consumer`
+    (wire-visible in every exported record).
+    - **Global symbols**: mixed old/new SDK copies in one process will no
+    longer dedupe MCP instrumentation.
+    
+    No config keys (`viniferastore`/`viniferaui`) are defined in this repo —
+    they appear only inside the vendored CONTRACTS.md, already renamed at
+    the canonical source.
+    
+    ## Verification
+    
+    - `yarn install` (lockfile regenerated, zero vinifera), `yarn build`
+    (fresh `dist/`), then the repo gate: **`yarn test` — 16 files, 973
+    tests, all passed** (unit + redaction vectors + cross-language parity
+    fixtures + zero-network sentinel + OTLP contract vs the renamed golden
+    fixtures); **`yarn lint` — clean**. All run bare in the worktree.
+    - Rebuilt `dist/` (root and `packages/redaction-patterns`) swept:
+    **zero** `vinifera` strings.
+    - Repacked `@flanj/redaction-patterns` tarball swept: **zero**
+    `vinifera` strings.
+    - Final case-insensitive residual sweep of the tree (excluding
+    `.git`/`node_modules`): the only hit is the worktree's `.git` gitdir
+    pointer, a machine-local filesystem path — no repo content remains.
+    - Left alone as ordered: redaction token format `⟦REDACTED:<TYPE>⟧`,
+    fixture payload bytes, and version/schema_version values.
+    
+    Part of the coordinated Flanj rename; sibling PRs cross-linked after
+    creation.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    ## Sibling PRs (coordinated rename — merge in one window)
+    - https://github.com/flanj-io/collector/pull/13
+    - https://github.com/flanj-io/control-plane/pull/19
+    - https://github.com/flanj-io/e2e/pull/20
+    
+    Signed-off-by: Author 1 [ff463b]
+    Co-authored-by: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d038486..2d7cde0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,10 +1,10 @@
+-# CLAUDE.md — `@vinifera/sdk`
++# CLAUDE.md — `@flanj/sdk`
+ 
+ Guidance for Claude Code (and engineers) working in this repo.
+ 
+ ## What this repo is
+ 
+-The **Vinifera SDK**: a thin OpenTelemetry-JS distribution that adds HTTP **request/response body capture**
++The **Flanj SDK**: a thin OpenTelemetry-JS distribution that adds HTTP **request/response body capture**
+ and **redaction-at-source**, then exports one OTLP log record per call to the collector. Since v0.5 (Step B)
+ it also instruments the **MCP client** (`instrumentMcpClient` — transport-independent, out-of-band, both
+ `@modelcontextprotocol` package lines as optional peers; see `src/mcp/CLAUDE.md`). It is the first
+@@ -12,12 +12,12 @@ step of the pipeline (**capture** → detect → surface → flag → peek). Pub
+ pristine (legal and compliance teams at regulated organizations inspect it; no copyleft/source-available deps,
+ prefer Apache/MIT/BSD/ISC).
+ 
+-It also publishes **`@vinifera/redaction-patterns`** (Apache), the shared redaction floor the control plane
++It also publishes **`@flanj/redaction-patterns`** (Apache), the shared redaction floor the control plane
+ reuses for reply-box DLP.
+ 
+ ## Role in the system
+ 
+-`app → (vinifera SDK captures + redacts) → OTLP/HTTP :4318 → collector`. OTel auto-instrumentation gives
++`app → (flanj SDK captures + redacts) → OTLP/HTTP :4318 → collector`. OTel auto-instrumentation gives
+ spans/metadata but **not** bodies; bodies are the non-redundant evidence that make drift detection possible.
+ Redaction happens here, at the call site, **before** anything is attached or exported.
+ 
+@@ -38,7 +38,7 @@ src/
+     http-server-capture.ts         # INGRESS: incoming request + response body capture (direction="server")
+     assemble-call.ts               # direction-agnostic redact-at-source assembler (both paths funnel through here)
+     classify-host.ts               # external | internal edge heuristic (byte-identical in the collector)
+-    otlp-record.ts                 # build the vinifera.* OTLP log record from a CapturedCall
++    otlp-record.ts                 # build the flanj.* OTLP log record from a CapturedCall
+     captured-call.ts, capped-buffer.ts, http-args.ts, config.ts
+   mcp/                             # v0.5 Step B: MCP CLIENT instrumentation — see mcp/CLAUDE.md
+     instrument-mcp-client.ts       # instrumentMcpClient(client): wrap listTools/callTool, pass-through, both package lines
+@@ -75,7 +75,7 @@ REDACTION.md                       # the floor's design: composed validators, ow
+    client path (egress) and server path (ingress); `fetch`/undici body capture is deferred.
+ 3. **Caps & gating.** Content-type gate (JSON/text/form only); 16 KiB body cap (`body_cap_bytes`); header
+    allowlist (never emit `authorization`/`cookie` raw).
+-4. **Emit the exact `vinifera.*` convention** in `contracts/CONTRACTS.md` §2. The emitted record must match
++4. **Emit the exact `flanj.*` convention** in `contracts/CONTRACTS.md` §2. The emitted record must match
+    `contracts/golden-otlp-call.json`.
+ 
+ ## Contract
+
+commit 7961bb8f6eb5fdda2e592cb0bf1cbd2de417fa93
+Author: Author 1 [ff463b]
+Date:   2026-08-24 15:55:05 +0300
+
+    feat(mcp): instrument the MCP client — contract snapshots + redacted call records (v0.5 Step B)
+    
+    Redaction first: four MCP cases appended to the shared cross-language
+    battery (PAN in tool-call args / nested in structuredContent / inside a
+    JSON string in text content / base64-encoded body in args) — expected
+    outputs are the existing floor's (no floor change needed); TS, Go and CP
+    parity suites all green.
+    
+    New src/mcp/: instrumentMcpClient wraps the MCP Client for both the
+    @modelcontextprotocol/sdk 1.x and 2.x package lines (optional peers,
+    feature-detected, zero hard imports; byte-identical pass-through proven
+    with mock clients — the wrapper never changes a call or a result).
+    listTools → ONE vinifera.mcp.contract_snapshot per complete cursor
+    chain (ToolDef wire shape + serverInfo + protocolVersion, floor-
+    redacted; cursor-keyed accumulation discards interleaved chains; refetch
+    on notifications/tools/list_changed via the chained fallback handler).
+    callTool → a call record on the SAME RedactedCall shape (tool name in
+    the method/route slots, is_error instead of a fabricated status, args/
+    result as floor-redacted bodies with captured-value props). Honest
+    correlation labels: vinifera.corr.client_request_id from observing the
+    client's OWN transport.send (observation-only, keyed per
+    (transport, client)); provider-issued ids documented as absent in v0.5
+    (the Client abstraction sees no response headers) — never fabricated.
+    CONTRACTS.md §2 gains the v0.5 rows additively.
+    
+    corepack yarn test 973 green + lint + build.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    Signed-off-by: Author 1 [ff463b]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3f47d0b..d038486 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -5,7 +5,9 @@ Guidance for Claude Code (and engineers) working in this repo.
+ ## What this repo is
+ 
+ The **Vinifera SDK**: a thin OpenTelemetry-JS distribution that adds HTTP **request/response body capture**
+-and **redaction-at-source**, then exports one OTLP log record per call to the collector. It is the first
++and **redaction-at-source**, then exports one OTLP log record per call to the collector. Since v0.5 (Step B)
++it also instruments the **MCP client** (`instrumentMcpClient` — transport-independent, out-of-band, both
++`@modelcontextprotocol` package lines as optional peers; see `src/mcp/CLAUDE.md`). It is the first
+ step of the pipeline (**capture** → detect → surface → flag → peek). Public, **Apache-2.0** — keep it
+ pristine (legal and compliance teams at regulated organizations inspect it; no copyleft/source-available deps,
+ prefer Apache/MIT/BSD/ISC).
+@@ -38,6 +40,12 @@ src/
+     classify-host.ts               # external | internal edge heuristic (byte-identical in the collector)
+     otlp-record.ts                 # build the vinifera.* OTLP log record from a CapturedCall
+     captured-call.ts, capped-buffer.ts, http-args.ts, config.ts
++  mcp/                             # v0.5 Step B: MCP CLIENT instrumentation — see mcp/CLAUDE.md
++    instrument-mcp-client.ts       # instrumentMcpClient(client): wrap listTools/callTool, pass-through, both package lines
++    auto-instrument.ts             # constructor auto-patch path (optional peers, feature-detected, never required)
++    assemble-mcp-call.ts           # tools/call -> CapturedCall via the shared assembler (same floor, same caps)
++    assemble-contract-snapshot.ts  # complete tools/list -> floor-redacted ToolDef-shaped contract_snapshot
++    mcp-record.ts, resolve-mcp-edge.ts, mcp-types.ts
+ packages/
+   redaction-patterns/              # published Apache package: the redaction floor (see REDACTION.md)
+     src/recognizer.ts              # the swappable interface: Recognizer.find(scalar, ctx) -> confirmed spans
+
+commit 87326381937c96c15005718d75f6165145dc48ec
+Author: Author 1 [ff463b]
+Date:   2026-08-23 11:54:44 +0300
+
+    docs: vendor the public contract; align docs with ingress capture, framing, layout (#6)
+    
+    ## What & why
+    
+    This repo is going public. Two doc-only commits:
+    
+    **1. Vendor the public `CONTRACTS.md` + document `contracts/`**
+    - The canonical contract (private `e2e/contracts/`) was split into a
+    public half (`CONTRACTS.md`) and a private control-plane half
+    (`CONTRACTS-CP.md`, never vendored here). This vendors the public half
+    byte-identically so the `contracts/CONTRACTS.md §2` pointer in
+    `CLAUDE.md` resolves.
+    - New `contracts/README.md`: this directory is the SDK↔collector
+    contract (wire convention + redaction floor), not test data owned by
+    another repo; nothing here ships in the npm package; flat layout vs the
+    canonical `v1/` tree.
+    
+    **2. Doc audit against the code**
+    - README / `CLAUDE.md` / `src/instrumentation/CLAUDE.md`: the SDK
+    captures **egress and ingress** (`http-server-capture`); layout tree
+    rebuilt from the actual tree (`src/redaction/` didn't exist;
+    `register.ts`, `http-server-capture.ts`, `assemble-call.ts`, … were
+    missing); config keys (`ignoreUrls`) and test lists completed.
+    - Positioning: "fintech legal inspects it" → legal/compliance teams at
+    regulated organizations; README tagline names the licenses (Apache-2.0
+    SDK, ELv2 source-available collector); `docs/CONCEPTS.md`: OpenAPI (not
+    AsyncAPI), store is embedded or Postgres (aligned with the collector's
+    copy).
+    - Removed a control-plane build detail (`control-plane/vendor/` tarball)
+    and internal milestone jargon ("gate-2") from a public repo.
+    - `REDACTION.md`: `props.ts` path; `redaction-patterns/README`: CVV key
+    list matches the contract (`cvc2`, `card_` prefix).
+    - `contracts/CONTRACTS.md` re-vendored after two additive canonical
+    edits (§8 `peer_host` row; de-financed §4 example).
+    
+    **Companion PRs** (same branch `docs/oss-contract-split`):
+    [e2e](https://github.com/vinifera-io/e2e/pull/9) (canonical contract
+    split) · [collector](https://github.com/vinifera-io/collector/pull/5)
+    (re-vendor + collector docs) ·
+    [control-plane](https://github.com/vinifera-io/control-plane/pull/13)
+    (pointers + CP docs).
+    
+    ## How was it tested?
+    
+    - `cmp contracts/CONTRACTS.md e2e/contracts/CONTRACTS.md` → identical.
+    - grep sweep for CP-internal markers / payments framing / jargon → none
+    remain.
+    - Docs-only; `yarn test` / `yarn lint` were **not** run in this change.
+    
+    ## Checklist
+    
+    - [x] Commits are **signed off** for the DCO (`git commit -s`).
+    - [ ] `yarn test` / `yarn lint` — not run (docs only; no source
+    changes).
+    - [x] Redaction/capture untouched.
+    - [x] Cross-repo wire format: contract edits went through the canonical
+    `e2e/contracts/` first and were re-vendored here byte-identically.
+    - [x] Docs / `CLAUDE.md` updated.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    ---------
+    
+    Signed-off-by: Author 1 [ff463b]
+    Co-authored-by: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 9c11e6b..3f47d0b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -6,8 +6,9 @@ Guidance for Claude Code (and engineers) working in this repo.
+ 
+ The **Vinifera SDK**: a thin OpenTelemetry-JS distribution that adds HTTP **request/response body capture**
+ and **redaction-at-source**, then exports one OTLP log record per call to the collector. It is the first
+-step of the gate-2 loop (**capture** → detect → surface → flag → peek). Public, **Apache-2.0** — keep it
+-pristine (fintech legal inspects it; no copyleft/source-available deps, prefer Apache/MIT/BSD/ISC).
++step of the pipeline (**capture** → detect → surface → flag → peek). Public, **Apache-2.0** — keep it
++pristine (legal and compliance teams at regulated organizations inspect it; no copyleft/source-available deps,
++prefer Apache/MIT/BSD/ISC).
+ 
+ It also publishes **`@vinifera/redaction-patterns`** (Apache), the shared redaction floor the control plane
+ reuses for reply-box DLP.
+@@ -23,15 +24,20 @@ Redaction happens here, at the call site, **before** anything is attached or exp
+ - TypeScript, Node 23, Yarn 4. OTel-JS `@opentelemetry/api ^1.9`, SDK+instrumentation `^0.221`.
+ - `yarn install` · `yarn build` · `yarn test` (unit + redaction vectors + OTLP contract) · `yarn test:watch` · `yarn lint`.
+ 
+-## Layout (target)
++## Layout
+ 
+ ```
+ src/
+-  index.ts                         # the distro entrypoint (start(): register instrumentation + OTLP logs exporter)
+-  instrumentation/
+-    http-body-capture.ts           # PassThrough-tee capture of req/resp bodies on the http/https client path
+-    otlp-record.ts                 # build the vinifera.* OTLP log record from a captured call
+-  redaction/                       # thin re-export of @vinifera/redaction-patterns applied at source
++  index.ts                         # the distro entrypoint (start(): register both instrumentations + OTLP logs exporter)
++  register.ts                      # the `./register` zero-code entry (see package.json exports)
++  version.ts                       # package version (OTLP scope)
++  instrumentation/                 # the capture core — see instrumentation/CLAUDE.md
++    http-body-capture.ts           # EGRESS: PassThrough-tee capture of req/resp bodies on the http/https client path
++    http-server-capture.ts         # INGRESS: incoming request + response body capture (direction="server")
++    assemble-call.ts               # direction-agnostic redact-at-source assembler (both paths funnel through here)
++    classify-host.ts               # external | internal edge heuristic (byte-identical in the collector)
++    otlp-record.ts                 # build the vinifera.* OTLP log record from a CapturedCall
++    captured-call.ts, capped-buffer.ts, http-args.ts, config.ts
+ packages/
+   redaction-patterns/              # published Apache package: the redaction floor (see REDACTION.md)
+     src/recognizer.ts              # the swappable interface: Recognizer.find(scalar, ctx) -> confirmed spans
+@@ -39,11 +45,16 @@ packages/
+     src/scalar.ts                  # per-scalar engine: token protection -> recognizers -> base64 decode-then-scan
+     src/text-path.ts               # the production path for body strings: JSON scanner (span-splice) + form path
+     src/redactor.ts                # createRedactor(): redact(value) structural + redactText(text)
++    src/redact.ts, redact-headers.ts   # redact()/redactDetailed() + the header allowlist/token pass
+     src/enhancer.ts                # schema-aware enhancer (ADD-only, never subtracts)
++    src/props.ts                   # captured, non-reversible properties of whole-value redactions (redaction.fields)
++    src/tokens.ts, report-order.ts, luhn.ts, base64.ts, numbers.ts, json-string.ts, chars.ts
+     test/vectors.spec.ts           # conformance against contracts/redaction-vectors.json
+     test/fixtures.spec.ts          # the CROSS-LANGUAGE parity battery (contracts/redaction-fixtures.json; Go runs it too)
+     test/no-network.spec.ts        # zero-external-calls sentinel
+-contracts/                         # vendored from the canonical e2e/contracts (do not hand-edit; sync)
++    test/property.spec.ts, recognizers.spec.ts, redact-headers.spec.ts
++test/integration/                  # real in-process http calls end-to-end (client, server, ignore-self-export)
++contracts/                         # vendored from the canonical e2e/contracts (do not hand-edit; sync) — see contracts/README.md
+ REDACTION.md                       # the floor's design: composed validators, owned responsibilities, parity, never-subtract
+ ```
+ 
+@@ -52,8 +63,8 @@ REDACTION.md                       # the floor's design: composed validators, ow
+ 1. **Redact before attach/export.** Assemble the capped raw buffer, redact, keep only the redacted string,
+    **drop the raw buffer**. A raw body must never be set as an attribute — not even transiently.
+ 2. **Capture correctly.** Use the PassThrough-tee custom instrumentation for response bodies (a passive
+-   `on('data')` listener breaks apps that read the body via `for await`). v0 targets the `http`/`https`
+-   client path; `fetch`/undici body capture is deferred.
++   `on('data')` listener breaks apps that read the body via `for await`). v0 targets the core `http`/`https`
++   client path (egress) and server path (ingress); `fetch`/undici body capture is deferred.
+ 3. **Caps & gating.** Content-type gate (JSON/text/form only); 16 KiB body cap (`body_cap_bytes`); header
+    allowlist (never emit `authorization`/`cookie` raw).
+ 4. **Emit the exact `vinifera.*` convention** in `contracts/CONTRACTS.md` §2. The emitted record must match
+@@ -68,7 +79,7 @@ redaction behaviour here; change it in the canonical contract first, re-vendor t
+ and keep all three suites green. The floor must never do I/O (ESLint bans every network/process/fs import in
+ `packages/redaction-patterns/src/**`; `test/no-network.spec.ts` is the runtime sentinel). Do not hand-roll regex
+ detection: locate candidates, let the composed validators decide (see `REDACTION.md`). When the package changes,
+-re-pack it into `control-plane/vendor/` (the CP consumes the tarball until npm publish).
++republish it so downstream consumers pick up the new version.
+ 
+ ## Conventions
+ 
+
+commit c5104f32d310229bc675e626c2f8c89ab16a0111
+Author: Author 1 [ff463b]
+Date:   2026-08-20 09:11:21 +0300
+
+    feat(redaction): rebuild the floor as composed hardened validators behind a swappable interface
+    
+    Lock the redaction-engine decision (no drop-in engine qualifies — see the
+    workspace library eval): borrow vetted validators, own the pipeline. Detection
+    decisions are made by validator (isLuhnNumber/isEmail/isIBAN/isIP) and
+    libphonenumber-js/max; our code only locates candidates, recurses structures,
+    decodes base64, anchors, and tokenizes. No hand-rolled regex detection, no
+    third-party redaction engine.
+    
+    - Recognizer/Redactor interface: per-pattern find(scalar, ctx) -> confirmed
+      spans; createRedactor() with redact(value) (structural: deep traversal incl.
+      keys, PAN-as-number, CVV-under-key) and redactText(text) (production path:
+      tolerant JSON scanner with span-splice — only fired scalars rewritten,
+      formatting preserved, truncated/malformed bodies scanned as residue;
+      form-urlencoded decode-then-scan; base64 decode-then-scan).
+    - PAN gate is pure Luhn, never brand/BIN-gated (isCreditCard rejects Luhn-valid
+      19-digit/regional cards and BIN tables drift — under-redaction + parity risk).
+    - PHONE precedes PAN in application order (the PAN chain scan could eat a
+      phone's national part that passes Luhn); phone requires +country and
+      validates via metadata — national formats are never guessed.
+    - Schema-aware enhancer (enhance(value, spec)): ADD-only above the floor;
+      floor tokens are immutable to it (poisoned-spec safety).
+    - New cross-language contract: contracts/redaction-fixtures.json (82 cases)
+      run by this suite AND the Go collector — deep-equal both entry points,
+      byte-exact text cases, idempotency, never-subtract law over every
+      fixture x every spec. 898 tests total incl. a 300-round property suite.
+    - Zero I/O enforced: ESLint no-restricted-imports ban over the floor's source
+      + a runtime network sentinel test arming http/net/dns/child_process/fetch.
+    - Docs: REDACTION.md (design reference), SECURITY.md redaction section
+      (sensitive/regulated-traffic wording), package README.
+    
+    Contract governed by contracts/redaction-vectors.json + redaction-fixtures.json
+    (vendored from e2e/contracts/v1); the fixture files, not this code, are the
+    source of truth.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    Signed-off-by: Author 1 [ff463b]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d44a08b..9c11e6b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -33,10 +33,18 @@ src/
+     otlp-record.ts                 # build the vinifera.* OTLP log record from a captured call
+   redaction/                       # thin re-export of @vinifera/redaction-patterns applied at source
+ packages/
+-  redaction-patterns/              # published Apache package: the redaction floor (PAN/Luhn, PII, tokens)
+-    src/index.ts
++  redaction-patterns/              # published Apache package: the redaction floor (see REDACTION.md)
++    src/recognizer.ts              # the swappable interface: Recognizer.find(scalar, ctx) -> confirmed spans
++    src/recognizers/*.ts           # PAN (Luhn via validator), EMAIL, IBAN, PHONE (libphonenumber-js), SSN, CVV, TOKEN, IP
++    src/scalar.ts                  # per-scalar engine: token protection -> recognizers -> base64 decode-then-scan
++    src/text-path.ts               # the production path for body strings: JSON scanner (span-splice) + form path
++    src/redactor.ts                # createRedactor(): redact(value) structural + redactText(text)
++    src/enhancer.ts                # schema-aware enhancer (ADD-only, never subtracts)
+     test/vectors.spec.ts           # conformance against contracts/redaction-vectors.json
++    test/fixtures.spec.ts          # the CROSS-LANGUAGE parity battery (contracts/redaction-fixtures.json; Go runs it too)
++    test/no-network.spec.ts        # zero-external-calls sentinel
+ contracts/                         # vendored from the canonical e2e/contracts (do not hand-edit; sync)
++REDACTION.md                       # the floor's design: composed validators, owned responsibilities, parity, never-subtract
+ ```
+ 
+ ## Non-negotiables (do not regress)
+@@ -54,8 +62,13 @@ contracts/                         # vendored from the canonical e2e/contracts (
+ ## Contract
+ 
+ Wire formats are pinned in `contracts/` (vendored; schema_version **1**). The redaction floor is governed by
+-`contracts/redaction-vectors.json` — **lead with that test suite**; it is security-critical. Never change a
+-wire format here; change it in the canonical contract first.
++`contracts/redaction-vectors.json` AND `contracts/redaction-fixtures.json` (the cross-language parity battery the
++Go collector also runs) — **lead with those suites**; they are security-critical. Never change a wire format or a
++redaction behaviour here; change it in the canonical contract first, re-vendor to sdk/collector/control-plane,
++and keep all three suites green. The floor must never do I/O (ESLint bans every network/process/fs import in
++`packages/redaction-patterns/src/**`; `test/no-network.spec.ts` is the runtime sentinel). Do not hand-roll regex
++detection: locate candidates, let the composed validators decide (see `REDACTION.md`). When the package changes,
++re-pack it into `control-plane/vendor/` (the CP consumes the tarball until npm publish).
+ 
+ ## Conventions
+ 
+
+commit d3a9bf07d10cb036f951dc3a1074ea499bb19f51
+Author: Author 1 [ff463b]
+Date:   2026-08-18 13:27:59 +0300
+
+    chore: scaffold @vinifera/sdk (Apache-2.0, DCO, CI, contracts)
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    Signed-off-by: Author 1 [ff463b]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..d44a08b
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,68 @@
++# CLAUDE.md — `@vinifera/sdk`
++
++Guidance for Claude Code (and engineers) working in this repo.
++
++## What this repo is
++
++The **Vinifera SDK**: a thin OpenTelemetry-JS distribution that adds HTTP **request/response body capture**
++and **redaction-at-source**, then exports one OTLP log record per call to the collector. It is the first
++step of the gate-2 loop (**capture** → detect → surface → flag → peek). Public, **Apache-2.0** — keep it
++pristine (fintech legal inspects it; no copyleft/source-available deps, prefer Apache/MIT/BSD/ISC).
++
++It also publishes **`@vinifera/redaction-patterns`** (Apache), the shared redaction floor the control plane
++reuses for reply-box DLP.
++
++## Role in the system
++
++`app → (vinifera SDK captures + redacts) → OTLP/HTTP :4318 → collector`. OTel auto-instrumentation gives
++spans/metadata but **not** bodies; bodies are the non-redundant evidence that make drift detection possible.
++Redaction happens here, at the call site, **before** anything is attached or exported.
++
++## Stack & commands
++
++- TypeScript, Node 23, Yarn 4. OTel-JS `@opentelemetry/api ^1.9`, SDK+instrumentation `^0.221`.
++- `yarn install` · `yarn build` · `yarn test` (unit + redaction vectors + OTLP contract) · `yarn test:watch` · `yarn lint`.
++
++## Layout (target)
++
++```
++src/
++  index.ts                         # the distro entrypoint (start(): register instrumentation + OTLP logs exporter)
++  instrumentation/
++    http-body-capture.ts           # PassThrough-tee capture of req/resp bodies on the http/https client path
++    otlp-record.ts                 # build the vinifera.* OTLP log record from a captured call
++  redaction/                       # thin re-export of @vinifera/redaction-patterns applied at source
++packages/
++  redaction-patterns/              # published Apache package: the redaction floor (PAN/Luhn, PII, tokens)
++    src/index.ts
++    test/vectors.spec.ts           # conformance against contracts/redaction-vectors.json
++contracts/                         # vendored from the canonical e2e/contracts (do not hand-edit; sync)
++```
++
++## Non-negotiables (do not regress)
++
++1. **Redact before attach/export.** Assemble the capped raw buffer, redact, keep only the redacted string,
++   **drop the raw buffer**. A raw body must never be set as an attribute — not even transiently.
++2. **Capture correctly.** Use the PassThrough-tee custom instrumentation for response bodies (a passive
++   `on('data')` listener breaks apps that read the body via `for await`). v0 targets the `http`/`https`
++   client path; `fetch`/undici body capture is deferred.
++3. **Caps & gating.** Content-type gate (JSON/text/form only); 16 KiB body cap (`body_cap_bytes`); header
++   allowlist (never emit `authorization`/`cookie` raw).
++4. **Emit the exact `vinifera.*` convention** in `contracts/CONTRACTS.md` §2. The emitted record must match
++   `contracts/golden-otlp-call.json`.
++
++## Contract
++
++Wire formats are pinned in `contracts/` (vendored; schema_version **1**). The redaction floor is governed by
++`contracts/redaction-vectors.json` — **lead with that test suite**; it is security-critical. Never change a
++wire format here; change it in the canonical contract first.
++
++## Conventions
++
++One export per file, kebab-case filenames, PascalCase classes, always type everything, avoid `any`. Tests
++colocated `*.spec.ts`, Arrange-Act-Assert. `git commit -s` (DCO enforced — see CONTRIBUTING.md).
++
++## Docs
++
++`docs/CONCEPTS.md` (sanitized, public-safe engineering overview). Deeper local context lives in
++`src/instrumentation/CLAUDE.md` and `packages/redaction-patterns/README.md`.

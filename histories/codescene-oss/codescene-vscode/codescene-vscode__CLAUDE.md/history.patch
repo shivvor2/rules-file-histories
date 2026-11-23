@@ -1,0 +1,173 @@
+commit 75f86779b75f56dcf5e516c967b47a1c04cfb1da
+Author: Author 3 [7c572a]
+Date:   2026-09-29 14:32:32 +0200
+
+    chore: reject invalid commit messages locally (#356)
+    
+    Run commitlint in a commit-msg hook so over-long subjects fail
+    before a pull request, and document the 100-character limit.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ce82caf..fdd5f9f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -11,3 +11,5 @@ Testing practices: see [TESTING.md](.claude/TESTING.md).
+ Validate your work using `make lint`. Satifying all linter faults is mandatory - they must be addressed before proceeding with other work.
+ 
+ If you find an issue at any stage, you must fix it immediately, regardless of whether you think it's pre-existing.
++
++Commit messages follow Conventional Commits. Keep the subject line (`type: imperative summary`) to at most 100 characters and do not end it with a period. Put the why in the body after a blank line, wrapped near 80 columns. The commit-msg hook rejects messages that fail commitlint. `make lint` checks every commit from `main` to `HEAD`.
+
+commit fba0a8993aa3f07a410969c587ae66a72798fb63
+Author: Author 1 [65f711]
+Date:   2026-07-08 23:24:53 +0200
+
+    feat: skip GitChangeLister and GitChangeObserver on default branch
+    
+    When the current branch equals the repository's default branch,
+    GitChangeLister and GitChangeObserver now skip processing file changes.
+    This avoids unnecessary computational work since diff-based analysis
+    against the default branch produces no meaningful results.
+    
+    Introduces DefaultBranchGate class that:
+    - Lazily fetches and caches the default branch name
+    - Computes current branch fresh on each check (not cached)
+    - Returns false (don't skip) when either branch is undefined/empty
+    - Uses case-insensitive comparison matching existing branchesEqual logic
+    
+    Integration points:
+    - GitChangeLister.start() checks once before processing the batch
+    - GitChangeObserver.processQueuedEvents() checks once per batch
+    - File deletions are exempt from skip logic to ensure proper cleanup
+    
+    A single DefaultBranchGate instance is created in extension-impl.ts
+    and passed to both GitChangeLister and GitChangeObserver via their
+    constructors, ensuring consistent behavior across components.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a885e0f..ce82caf 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -8,4 +8,6 @@ Don't add comments to any code you add, however keep any existing comments you f
+ 
+ Testing practices: see [TESTING.md](.claude/TESTING.md).
+ 
+-Validate your work using `make lint`.
++Validate your work using `make lint`. Satifying all linter faults is mandatory - they must be addressed before proceeding with other work.
++
++If you find an issue at any stage, you must fix it immediately, regardless of whether you think it's pre-existing.
+
+commit 140ad964ca0837b065bf18b3ee102a64553e2810
+Author: Author 1 [65f711]
+Date:   2026-07-08 23:47:55 +0200
+
+    chore: add `.claude/TESTING.md`
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ae2c78d..a885e0f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -6,6 +6,6 @@ If a linting issue is found, you must prioritize fixing it before resuming your
+ 
+ Don't add comments to any code you add, however keep any existing comments you find.
+ 
+-When writing tests, when possible express multiple test cases as a single array of objects to iterate on.
++Testing practices: see [TESTING.md](.claude/TESTING.md).
+ 
+ Validate your work using `make lint`.
+
+commit 0c7b5c9b479741438d372efe521de5d3a03bd1c4
+Author: Author 2 [c3294a]
+Date:   2026-07-08 20:35:19 +0200
+
+    feat: batch git check-ignore calls to reduce process spawns (#326)
+    
+    Previously, each file check spawned a separate `git check-ignore` process,
+    which was resource-intensive when many files needed checking.
+    
+    Now requests are queued and flushed after a 350ms debounce window using
+    `git check-ignore --stdin -z`, sending all pending paths to a single process.
+    The -z flag uses NUL delimiters, correctly handling paths with spaces or
+    newlines.
+    
+    Co-authored-by: Author 1 [65f711]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 979bb62..ae2c78d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,6 +1,6 @@
+ All commands for building, testing, linting etc are maintained at the Makefile. Do favor those over `npm` or `npx` commands.
+ 
+-Use `make test1 TEST='<test name>'` to run a single test.
++Use `make test1 TEST='<test name>'` to run a single test. Do not run the entire test suite unless asked to.
+ 
+ If a linting issue is found, you must prioritize fixing it before resuming your previous intent.
+ 
+
+commit 11a73abf14a4d7a84eed4945338ee08a7db162c9
+Author: Author 1 [65f711]
+Date:   2026-07-07 04:04:18 +0200
+
+    feat: skip GitChangeLister when analyses are running
+    
+    Add skip condition to runScheduledGitChangeReview that prevents
+    periodic GitChangeLister runs when DevtoolsAPI analyses are in progress,
+    reducing load.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2f4036e..979bb62 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,6 +1,6 @@
+ All commands for building, testing, linting etc are maintained at the Makefile. Do favor those over `npm` or `npx` commands.
+ 
+-Use `make test1='<test name>'` to run a single test.
++Use `make test1 TEST='<test name>'` to run a single test.
+ 
+ If a linting issue is found, you must prioritize fixing it before resuming your previous intent.
+ 
+
+commit 255f4f4278bd3890f3ee79f52bb2c43ac0694946
+Author: Author 1 [65f711]
+Date:   2026-07-06 19:45:03 +0200
+
+    feat: dynamically increase GitChangeLister period based on execution time
+    
+    When GitChangeLister calls take longer than the base period (9s),
+    the scheduler now dynamically increases its period to prevent excessive resource consumption.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8c93570..2f4036e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -5,3 +5,7 @@ Use `make test1='<test name>'` to run a single test.
+ If a linting issue is found, you must prioritize fixing it before resuming your previous intent.
+ 
+ Don't add comments to any code you add, however keep any existing comments you find.
++
++When writing tests, when possible express multiple test cases as a single array of objects to iterate on.
++
++Validate your work using `make lint`.
+
+commit 1dc0ec06fbc9c22c10ea54179f647ab4abd953c5
+Author: Author 1 [65f711]
+Date:   2026-07-06 14:24:02 +0200
+
+    feat: skip periodic GitChangeLister if VSCode is in the background
+    
+    This can be a considered a performance improvement, with little downside.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..8c93570
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,7 @@
++All commands for building, testing, linting etc are maintained at the Makefile. Do favor those over `npm` or `npx` commands.
++
++Use `make test1='<test name>'` to run a single test.
++
++If a linting issue is found, you must prioritize fixing it before resuming your previous intent.
++
++Don't add comments to any code you add, however keep any existing comments you find.

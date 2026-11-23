@@ -1,0 +1,594 @@
+commit f5f41d4c2ca9d2ae71ed0ee806079c4dc4a17088
+Author: Author 2 [295f30]
+Date:   2026-07-19 10:33:40 +0100
+
+    Docs: make CLAUDE.md the canonical agent guide; thin GEMINI.md to a pointer
+    
+    Four agent-instruction files (CLAUDE.md, AGENTS.md, GEMINI.md, learnings_agents.md)
+    restated the same shared build/architecture/tracker rules and had already drifted
+    apart. Establish one source of truth:
+    
+    - CLAUDE.md gains a short, additive "Canonical agent guide" note declaring it the
+      single home for shared rules; no shared rule is duplicated elsewhere.
+    - GEMINI.md drops its ~180 lines of duplicated rules and becomes a pointer to
+      CLAUDE.md + docs/features.md, with an empty, clearly-scoped section for any
+      future genuinely-Gemini-specific note. No unique rule is lost — it held none.
+    - learnings_agents.md keeps all 100 retrospective learnings verbatim; a scope
+      header marks it an essay (CLAUDE.md wins where a learning restates a rule).
+    
+    AGENTS.md is left untouched — the architecture/library-structure staleness it
+    shares is out of scope here and belongs to the separate architecture-doc card.
+    
+    Part of kanban/pending/34 repository-hygiene-doc-source -refactor.md.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 759c7fb..0c0dfdf 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -1,190 +1,18 @@
+ # GEMINI.md - Draxul Project Context
+ 
+-## Project Overview
++**[CLAUDE.md](CLAUDE.md) is the canonical agent guide for this repository.** Read it first.
+ 
+-Draxul is a high-performance, cross-platform Neovim GUI frontend built with C++20. It also supports shell hosts (Bash, Zsh, PowerShell, WSL). It leverages native GPU rendering (Vulkan on Windows, Metal on macOS) for low-latency text and grid updates, with SDL3 for windowing/input.
++It is the single source of truth for the shared rules every agent needs — build and run
++commands (per platform), the architecture and dependency graph, threading invariants, the
++`kanban/` work-item tracker, validation expectations, and known pitfalls. This file used to
++restate all of that for Gemini-based tools, which meant the same rules lived in two places
++and drifted apart. To stop that divergence, the shared content now lives only in CLAUDE.md.
+ 
+-- **Communication:** msgpack-RPC via `nvim --embed` over stdin/stdout pipes
+-- **Text Stack:** FreeType (loading), HarfBuzz (shaping), dynamic glyph atlas (shelf-packed, RGBA8)
+-- **Main Goal:** Provide a visually polished and responsive Neovim experience with robust Unicode/emoji/ligature support and native OS integration.
++For the feature inventory (hosts, config keys, CLI flags, build options, CI), see
++**[docs/features.md](docs/features.md)**, with per-host detail under `docs/features/`.
+ 
+-See `docs/features.md` for a complete list of implemented features, configuration options, CLI flags, and build infrastructure.
++## Gemini-specific notes
+ 
+-## Building and Running
+-
+-### Prerequisites
+-- **Windows:** CMake 3.25+, Visual Studio 2022, Vulkan SDK (with `glslc`), `nvim` on PATH.
+-- **macOS:** CMake 3.25+, Xcode CLT, `nvim` on PATH.
+-
+-### Build Commands
+-
+-The project uses CMake Presets for configuration.
+-
+-- **Windows (Debug):**
+-  ```powershell
+-  cmake --preset default
+-  cmake --build build --config Debug --parallel
+-  ```
+-- **Windows (Release):**
+-  ```powershell
+-  cmake --preset release
+-  cmake --build build --config Release --parallel
+-  ```
+-- **macOS (Debug):**
+-  ```bash
+-  cmake --preset mac-debug
+-  cmake --build build --parallel
+-  ```
+-- **macOS (Release):**
+-  ```bash
+-  cmake --preset mac-release
+-  cmake --build build --parallel
+-  ```
+-- **macOS (ASan):**
+-  ```bash
+-  cmake --preset mac-asan
+-  cmake --build build --target draxul-tests
+-  ctest --test-dir build -R draxul-tests
+-  ```
+-
+-### Running the App
+-- **Windows:** `.\build\Release\draxul.exe` (or `.\build\Debug\draxul.exe`)
+-- **macOS:** `./build/draxul.app/Contents/MacOS/draxul` or `open ./build/draxul.app`
+-- **Flags:** `--console` (Windows only, opens log console), `--smoke-test` (brief startup check), `--host <type>` (nvim/bash/zsh/powershell/wsl/megacity), `--log-file <path>`, `--log-level <level>`
+-
+-### Convenience Scripts
+-- `do run`: Configure, build, and run the application (supports `debug`/`release`, `--vs`/`--ninja`, `--reconfigure`).
+-- `t.bat` / `t.sh`: Build and run the test suite.
+-
+-### Debugging / Logging
+-
+-Use `--log-file` and `--log-level` CLI flags (reliable on all platforms; env vars don't propagate into macOS `.app` bundles).
+-
+-```bash
+-./build/draxul.app/Contents/MacOS/draxul --host zsh --log-file /tmp/debug.log --log-level debug
+-```
+-
+-- Log levels: `error`, `warn`, `info`, `debug`, `trace`
+-- Log categories: `App`, `Rpc`, `Nvim`, `Window`, `Font`, `Renderer`, `Input`, `Test`
+-- Macros: `DRAXUL_LOG_ERROR`, `DRAXUL_LOG_WARN`, `DRAXUL_LOG_INFO`, `DRAXUL_LOG_DEBUG`, `DRAXUL_LOG_TRACE`
+-
+-## Testing
+-
+-- **Framework:** Catch2 with CTest runner
+-- **Run Tests:** `t.bat` (Windows) or `./t.sh` (macOS), or `ctest --test-dir build --output-on-failure`
+-- **Smoke Test:** `py do.py smoke` (spawns Neovim, verifies flush, exits within timeout)
+-- **Render Tests:** TOML scenario files in `tests/render/`, reference BMP images in `tests/render/reference/`
+-- **Bless References:** `py do.py blessbasic`, `blesscmdline`, `blessunicode`, `blessligatures`, `blessall`
+-- **Replay Fixtures:** Use `tests/support/replay_fixture.h` for redraw-oriented tests without launching Neovim
+-
+-## Architecture
+-
+-### Library Structure
+-
+-- `libs/draxul-types`: Shared POD types, events, logging (header-only)
+-- `libs/draxul-window`: `IWindow` abstraction and SDL3 implementation
+-- `libs/draxul-renderer`: Renderer hierarchy (`IBaseRenderer` -> `I3DRenderer` -> `IGridRenderer`), Vulkan and Metal backends
+-- `libs/draxul-font`: FreeType/HarfBuzz font loading, shaping, glyph atlas
+-- `libs/draxul-grid`: Cell-based grid model, dirty tracking, highlight table
+-- `libs/draxul-nvim`: Neovim process management, msgpack-RPC, redraw parsing, input translation
+-- `libs/draxul-host`: Host abstraction (`IHost` -> `I3DHost` -> `IGridHost` -> `GridHostBase`), HostManager, terminal emulation (VT parser, scrollback, selection, mouse protocols)
+-- `libs/draxul-app-support`: Config I/O, grid rendering pipeline, render test infrastructure
+-- `libs/draxul-ui`: ImGui-based diagnostics panel
+-- `modules/markdown/`: Optional/product Markdown module. Contains `draxul-markdown` (document parsing/layout/draw-list model) and `draxul-markdown-host` (native Markdown pane host and renderer integration).
+-- `modules/kanban/`: Optional/product Kanban module. Contains `draxul-kanban` (board store/layout/navigation plus native Kanban host).
+-- `modules/megacity/`: Optional megacity module (gated by `DRAXUL_ENABLE_MEGACITY`). Contains internal libraries — `draxul-megacity`, `draxul-code-semantics`, `draxul-treesitter`, `draxul-geometry`. The terminal product has zero source-level dependency on this directory; megacity self-registers via `HostProviderRegistry` from `app/main.cpp` under `#ifdef DRAXUL_ENABLE_MEGACITY`.
+-- `app/`: Orchestration only
+-
+-### Key Abstractions
+-
+-- **Renderer hierarchy**: `IBaseRenderer` -> `I3DRenderer` -> `IGridRenderer`. `MetalRenderer` and `VkRenderer` implement `IGridRenderer`.
+-- **IRenderPass / IRenderContext**: Typed render pass abstraction. Subsystems register passes with `I3DRenderer::register_render_pass()`.
+-- **Host hierarchy**: `IHost` -> `I3DHost` -> `IGridHost` -> `GridHostBase`. Terminal/Neovim hosts inherit `GridHostBase`. `MegaCityHost` inherits `I3DHost` directly.
+-- **HostManager**: Manages host lifecycle, split tree layout, and `dynamic_cast<I3DHost*>` for 3D renderer attachment.
+-
+-### Dependency Direction
+-
+-- `app` depends on public headers only
+-- Renderer backends stay private to `draxul-renderer`
+-- Pure logic stays testable without launching Neovim or opening a window
+-
+-### Threading
+-
+-- **Main thread**: SDL events, nvim message processing, grid mutation, GPU rendering
+-- **Reader thread**: blocking reads from nvim stdout, MPack decode, push to thread-safe queue
+-
+-All grid and GPU state is only touched by the main thread.
+-
+-## Dependencies
+-
+-All fetched via CMake FetchContent: SDL3, FreeType, HarfBuzz, MPack, ImGui, GLM, Catch2. Windows-only: vk-bootstrap, VMA. Shaders: GLSL -> SPIR-V via glslc (Windows), Metal -> metallib via xcrun (macOS).
+-
+-- **GLM** is the preferred library for vector and matrix types. Use GLM rather than custom structs.
+-
+-## Config Notes
+-
+-- User settings live in `config.toml`.
+-- `enable_ligatures = true/false` — programming ligature combining (default: `true`).
+-- `smooth_scroll = true/false` — trackpad momentum accumulation (default: `true`).
+-- `scroll_speed = 1.0` — multiplier, range (0.1, 10.0]; out-of-range logs WARN and resets to `1.0`.
+-- GUI shortcuts under `[keybindings]` table: `toggle_diagnostics`, `copy`, `paste`, `font_increase`, `font_decrease`, `font_reset`, `split_vertical`, `split_horizontal`, `open_file_dialog`.
+-- Keep GUI keybinding changes in the Draxul layer only; Neovim key remapping belongs in Neovim config.
+-
+-## Validation Expectations
+-
+-- **Always build and run the smoke test before committing.**
+-- If you touch RPC, redraw handling, or input translation, run `ctest`.
+-- If you touch renderer code, build the platform-specific app target and verify startup.
+-- After implementing a user-facing feature, run the render smoke/snapshot suite.
+-- When blessing render references, use `py do.py bless*` helpers.
+-- If you change build wiring, keep both Windows and macOS paths valid in CI.
+-- After every completed work item, run `clang-format`. The pre-commit hook runs it automatically on staged files.
+-- Work items live in `kanban/`. When you complete one from `kanban/pending/*.md`, tick entries and move to `kanban/done/`.
+-- After implementing a new feature, config option, CLI flag, or build/CI change, update `docs/features.md`.
+-- Before creating new work items, check `docs/features.md` to verify the capability is not already implemented.
+-
+-## Platform
+-
+-- **Windows**: MSVC/Visual Studio 2022. Process spawning via `CreateProcess` with piped stdin/stdout. Built as a Windows GUI app (`WIN32_EXECUTABLE`).
+-- **macOS**: Clang/Xcode. Process spawning via `fork()`/`exec()` with `pipe()`. Rendering via Metal.
+-
+-## Known Pitfalls
+-
+-- Do not include backend-private renderer headers from `app/`.
+-- Keep shutdown paths non-blocking; a stuck Neovim child must not hang the UI on exit.
+-- Font-size changes must relayout existing grid geometry even before Neovim acknowledges a resize.
+-- Unicode rendering is still cell-oriented. Be careful when changing shaping or grid-line parsing.
+-- Never duplicate a header between `src/` and `include/draxul/`. Each header lives in exactly one place.
+-
+-## Key Files
+-
+-- `app/main.cpp`: Entry point, CLI arg parsing, platform init
+-- `app/app.cpp`: Main application orchestrator
+-- `app/input_dispatcher.h/cpp`: Input routing (GUI actions vs host dispatch)
+-- `app/split_tree.h/cpp`: Binary split tree for pane layout
+-- `libs/draxul-renderer/include/draxul/renderer.h`: Public grid rendering interface
+-- `libs/draxul-renderer/include/draxul/base_renderer.h`: Base renderer + render pass abstractions
+-- `libs/draxul-host/include/draxul/host.h`: Host interface hierarchy
+-- `libs/draxul-nvim/src/ui_events.cpp`: Neovim UI redraw event processing
+-- `libs/draxul-app-support/include/draxul/app_config_types.h`: Config struct definitions
+-- `CMakeLists.txt`: Root build configuration
+-- `cmake/FetchDependencies.cmake`: External library management
+-- `docs/features.md`: Canonical feature reference
+-
+-## Review Consensus
+-
+-When the user asks to "come to consensus" on reviews, treat it as a synthesis task:
+-
+-- read review notes from `plans/reviews/`
+-- identify agreements, additions, and real disagreements
+-- reconcile against the current tree (flag stale/fixed issues)
+-- produce a planning-oriented consensus note with fix order
+-- attribute points to the agent models that raised them
+-
+-## Consensus Shortcut
+-
+-When the user says `come to consensus`, execute the saved consensus prompt in `plans/prompts/consensus_review.md`.
+-
+-## Prompt History
+-
+-When the user asks to store prompts from the current thread, write them to a dated markdown file under `plans/prompts/history/` in chronological order.
++There are currently no Gemini-only rules. If a genuinely Gemini-specific instruction ever
++becomes necessary, add it here as a clearly-scoped note — never by copying a shared rule out
++of CLAUDE.md, so the two cannot diverge.
+
+commit c244cee2762aec839721cecba41ec17e3727de89
+Author: Author 2 [295f30]
+Date:   2026-07-17 13:51:24 +0100
+
+    Point all work-item references at kanban/, retire plans/work-items*
+    
+    The plans/work-items* directories were replaced by kanban/pending|ice-box|done
+    long ago, but the docs and tooling never followed: CLAUDE.md/AGENTS.md/GEMINI.md
+    instructed agents to file items in a directory that does not exist, the review
+    prompt templates did the same, Doxygen indexed the dead path, and — functionally
+    broken — scripts/sync_project_board.py listdir'd the missing directories, so
+    `do.py syncboard` crashed on launch.
+    
+    - CLAUDE.md gains a Work Items section (board layout, naming, full-filename
+      cross-reference rule); AGENTS/GEMINI/learnings updated to match
+    - kanban/README.md now carries the board conventions (preserving the ice-box
+      number-collision note from the old plans/README)
+    - plans/README.md rewritten for what plans/ actually holds: design docs and
+      research notes, with a signpost to kanban/
+    - sync_project_board.py maps kanban lanes to Backlog/IceBox/Done and skips
+      README/index files
+    - dropped a dead pointer to a never-migrated completed item from
+      vtparser_overflow_tests.cpp (the regression description stays)
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 58c9f79..759c7fb 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -139,7 +139,7 @@ All fetched via CMake FetchContent: SDL3, FreeType, HarfBuzz, MPack, ImGui, GLM,
+ - When blessing render references, use `py do.py bless*` helpers.
+ - If you change build wiring, keep both Windows and macOS paths valid in CI.
+ - After every completed work item, run `clang-format`. The pre-commit hook runs it automatically on staged files.
+-- When you complete a work item from `plans/work-items/*.md`, tick entries and move to `plans/work-items-complete/`.
++- Work items live in `kanban/`. When you complete one from `kanban/pending/*.md`, tick entries and move to `kanban/done/`.
+ - After implementing a new feature, config option, CLI flag, or build/CI change, update `docs/features.md`.
+ - Before creating new work items, check `docs/features.md` to verify the capability is not already implemented.
+ 
+
+commit 320456c2ce2ddd230977ca4c4e7a22f3e4a7f19d
+Author: Author 1 [fc9d85]
+Date:   2026-07-01 15:33:04 +0100
+
+    Expand semantic visualizations and SatView catalog
+
+diff --git a/GEMINI.md b/GEMINI.md
+index d9d4e3e..58c9f79 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -92,7 +92,7 @@ Use `--log-file` and `--log-level` CLI flags (reliable on all platforms; env var
+ - `libs/draxul-ui`: ImGui-based diagnostics panel
+ - `modules/markdown/`: Optional/product Markdown module. Contains `draxul-markdown` (document parsing/layout/draw-list model) and `draxul-markdown-host` (native Markdown pane host and renderer integration).
+ - `modules/kanban/`: Optional/product Kanban module. Contains `draxul-kanban` (board store/layout/navigation plus native Kanban host).
+-- `modules/megacity/`: Optional megacity module (gated by `DRAXUL_ENABLE_MEGACITY`). Contains internal libraries — `draxul-megacity`, `draxul-citymodel`, `draxul-treesitter`, `draxul-geometry`. The terminal product has zero source-level dependency on this directory; megacity self-registers via `HostProviderRegistry` from `app/main.cpp` under `#ifdef DRAXUL_ENABLE_MEGACITY`.
++- `modules/megacity/`: Optional megacity module (gated by `DRAXUL_ENABLE_MEGACITY`). Contains internal libraries — `draxul-megacity`, `draxul-code-semantics`, `draxul-treesitter`, `draxul-geometry`. The terminal product has zero source-level dependency on this directory; megacity self-registers via `HostProviderRegistry` from `app/main.cpp` under `#ifdef DRAXUL_ENABLE_MEGACITY`.
+ - `app/`: Orchestration only
+ 
+ ### Key Abstractions
+
+commit 8f566a5f5bfecfdba766d646a805df7e5666b5e0
+Author: Author 1 [fc9d85]
+Date:   2026-06-22 14:48:53 +0100
+
+    Refactor feature modules and megacity source handling
+
+diff --git a/GEMINI.md b/GEMINI.md
+index d7e8436..d9d4e3e 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -90,6 +90,8 @@ Use `--log-file` and `--log-level` CLI flags (reliable on all platforms; env var
+ - `libs/draxul-host`: Host abstraction (`IHost` -> `I3DHost` -> `IGridHost` -> `GridHostBase`), HostManager, terminal emulation (VT parser, scrollback, selection, mouse protocols)
+ - `libs/draxul-app-support`: Config I/O, grid rendering pipeline, render test infrastructure
+ - `libs/draxul-ui`: ImGui-based diagnostics panel
++- `modules/markdown/`: Optional/product Markdown module. Contains `draxul-markdown` (document parsing/layout/draw-list model) and `draxul-markdown-host` (native Markdown pane host and renderer integration).
++- `modules/kanban/`: Optional/product Kanban module. Contains `draxul-kanban` (board store/layout/navigation plus native Kanban host).
+ - `modules/megacity/`: Optional megacity module (gated by `DRAXUL_ENABLE_MEGACITY`). Contains internal libraries — `draxul-megacity`, `draxul-citymodel`, `draxul-treesitter`, `draxul-geometry`. The terminal product has zero source-level dependency on this directory; megacity self-registers via `HostProviderRegistry` from `app/main.cpp` under `#ifdef DRAXUL_ENABLE_MEGACITY`.
+ - `app/`: Orchestration only
+ 
+
+commit eec85d405ee0623a977587d6974941fbf11b1ef1
+Author: Author 1 [fc9d85]
+Date:   2026-06-17 12:53:40 +0100
+
+    refactor: remove citydb module
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 293e6d4..d7e8436 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -90,7 +90,7 @@ Use `--log-file` and `--log-level` CLI flags (reliable on all platforms; env var
+ - `libs/draxul-host`: Host abstraction (`IHost` -> `I3DHost` -> `IGridHost` -> `GridHostBase`), HostManager, terminal emulation (VT parser, scrollback, selection, mouse protocols)
+ - `libs/draxul-app-support`: Config I/O, grid rendering pipeline, render test infrastructure
+ - `libs/draxul-ui`: ImGui-based diagnostics panel
+-- `modules/megacity/`: Optional megacity module (gated by `DRAXUL_ENABLE_MEGACITY`). Contains four internal libraries — `draxul-megacity`, `draxul-citydb`, `draxul-treesitter`, `draxul-geometry`. The terminal product has zero source-level dependency on this directory; megacity self-registers via `HostProviderRegistry` from `app/main.cpp` under `#ifdef DRAXUL_ENABLE_MEGACITY`.
++- `modules/megacity/`: Optional megacity module (gated by `DRAXUL_ENABLE_MEGACITY`). Contains internal libraries — `draxul-megacity`, `draxul-citymodel`, `draxul-treesitter`, `draxul-geometry`. The terminal product has zero source-level dependency on this directory; megacity self-registers via `HostProviderRegistry` from `app/main.cpp` under `#ifdef DRAXUL_ENABLE_MEGACITY`.
+ - `app/`: Orchestration only
+ 
+ ### Key Abstractions
+
+commit 64a27156e912dcda687dc97e52f155401c7e61bb
+Author: Author 2 [295f30]
+Date:   2026-04-08 14:01:57 +0100
+
+    WI 133: extract megacity into optional modules/ boundary
+    
+    Move megacity behind a clean module boundary so the terminal product
+    builds, ships, and tests with zero source-level dependency on megacity.
+    
+    Source-level boundary:
+    - Add HostProviderRegistry as the single host registration mechanism;
+      builtin (nvim, bash, zsh, powershell, wsl) and nanovg-demo hosts
+      register through it. Megacity self-registers from app/main.cpp under
+      #ifdef DRAXUL_ENABLE_MEGACITY.
+    - Remove #include <draxul/megacity_host.h> and the dynamic_cast blocks
+      from app/host_manager.cpp.
+    - Generalize two megacity-only options into host-agnostic
+      HostLaunchOptions flags: request_continuous_refresh and
+      hide_host_ui_panels. Rename the GUI action toggle_megacity_ui to
+      toggle_host_ui across config, default keybindings, the macOS menu,
+      and tests.
+    - draxul-app no longer links draxul-megacity; the megacity link moves
+      onto the draxul executable target. Add explicit draxul-gui to
+      draxul-app to replace a transitive include.
+    
+    Physical move:
+    - git mv libs/draxul-{megacity,citydb,treesitter,geometry} to
+      modules/megacity/draxul-{...}.
+    - New modules/megacity/CMakeLists.txt aggregates the four sublibraries
+      so the top-level CMakeLists.txt adds the entire module with one
+      conditional add_subdirectory(modules/megacity).
+    - Gate megacity-only test files (citydb_tests, treesitter_tests, the
+      megacity round-trip case in app_config_tests) with
+      #ifdef DRAXUL_ENABLE_MEGACITY so the core test suite compiles cleanly
+      with the module disabled.
+    
+    Verification:
+    - megacity-ON: 974/974 tests pass, smoke exits 0.
+    - megacity-OFF: 880/880 tests pass, smoke exits 0.
+    
+    Docs: update AGENTS.md, GEMINI.md, docs/features.md to describe the
+    core/optional split. Move WI 133 to plans/work-items-complete/.
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 8456f7f..293e6d4 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -90,8 +90,7 @@ Use `--log-file` and `--log-level` CLI flags (reliable on all platforms; env var
+ - `libs/draxul-host`: Host abstraction (`IHost` -> `I3DHost` -> `IGridHost` -> `GridHostBase`), HostManager, terminal emulation (VT parser, scrollback, selection, mouse protocols)
+ - `libs/draxul-app-support`: Config I/O, grid rendering pipeline, render test infrastructure
+ - `libs/draxul-ui`: ImGui-based diagnostics panel
+-- `libs/draxul-megacity`: Optional 3D demo host (spinning cube + code visualization)
+-- `libs/draxul-treesitter`: Optional TreeSitter integration
++- `modules/megacity/`: Optional megacity module (gated by `DRAXUL_ENABLE_MEGACITY`). Contains four internal libraries — `draxul-megacity`, `draxul-citydb`, `draxul-treesitter`, `draxul-geometry`. The terminal product has zero source-level dependency on this directory; megacity self-registers via `HostProviderRegistry` from `app/main.cpp` under `#ifdef DRAXUL_ENABLE_MEGACITY`.
+ - `app/`: Orchestration only
+ 
+ ### Key Abstractions
+
+commit 2af04c964fb57dfae80e597186b2584bf5b8000b
+Author: Author 1 [fc9d85]
+Date:   2026-04-07 15:58:54 +0100
+
+    Init
+
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..8456f7f
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1,189 @@
++# GEMINI.md - Draxul Project Context
++
++## Project Overview
++
++Draxul is a high-performance, cross-platform Neovim GUI frontend built with C++20. It also supports shell hosts (Bash, Zsh, PowerShell, WSL). It leverages native GPU rendering (Vulkan on Windows, Metal on macOS) for low-latency text and grid updates, with SDL3 for windowing/input.
++
++- **Communication:** msgpack-RPC via `nvim --embed` over stdin/stdout pipes
++- **Text Stack:** FreeType (loading), HarfBuzz (shaping), dynamic glyph atlas (shelf-packed, RGBA8)
++- **Main Goal:** Provide a visually polished and responsive Neovim experience with robust Unicode/emoji/ligature support and native OS integration.
++
++See `docs/features.md` for a complete list of implemented features, configuration options, CLI flags, and build infrastructure.
++
++## Building and Running
++
++### Prerequisites
++- **Windows:** CMake 3.25+, Visual Studio 2022, Vulkan SDK (with `glslc`), `nvim` on PATH.
++- **macOS:** CMake 3.25+, Xcode CLT, `nvim` on PATH.
++
++### Build Commands
++
++The project uses CMake Presets for configuration.
++
++- **Windows (Debug):**
++  ```powershell
++  cmake --preset default
++  cmake --build build --config Debug --parallel
++  ```
++- **Windows (Release):**
++  ```powershell
++  cmake --preset release
++  cmake --build build --config Release --parallel
++  ```
++- **macOS (Debug):**
++  ```bash
++  cmake --preset mac-debug
++  cmake --build build --parallel
++  ```
++- **macOS (Release):**
++  ```bash
++  cmake --preset mac-release
++  cmake --build build --parallel
++  ```
++- **macOS (ASan):**
++  ```bash
++  cmake --preset mac-asan
++  cmake --build build --target draxul-tests
++  ctest --test-dir build -R draxul-tests
++  ```
++
++### Running the App
++- **Windows:** `.\build\Release\draxul.exe` (or `.\build\Debug\draxul.exe`)
++- **macOS:** `./build/draxul.app/Contents/MacOS/draxul` or `open ./build/draxul.app`
++- **Flags:** `--console` (Windows only, opens log console), `--smoke-test` (brief startup check), `--host <type>` (nvim/bash/zsh/powershell/wsl/megacity), `--log-file <path>`, `--log-level <level>`
++
++### Convenience Scripts
++- `do run`: Configure, build, and run the application (supports `debug`/`release`, `--vs`/`--ninja`, `--reconfigure`).
++- `t.bat` / `t.sh`: Build and run the test suite.
++
++### Debugging / Logging
++
++Use `--log-file` and `--log-level` CLI flags (reliable on all platforms; env vars don't propagate into macOS `.app` bundles).
++
++```bash
++./build/draxul.app/Contents/MacOS/draxul --host zsh --log-file /tmp/debug.log --log-level debug
++```
++
++- Log levels: `error`, `warn`, `info`, `debug`, `trace`
++- Log categories: `App`, `Rpc`, `Nvim`, `Window`, `Font`, `Renderer`, `Input`, `Test`
++- Macros: `DRAXUL_LOG_ERROR`, `DRAXUL_LOG_WARN`, `DRAXUL_LOG_INFO`, `DRAXUL_LOG_DEBUG`, `DRAXUL_LOG_TRACE`
++
++## Testing
++
++- **Framework:** Catch2 with CTest runner
++- **Run Tests:** `t.bat` (Windows) or `./t.sh` (macOS), or `ctest --test-dir build --output-on-failure`
++- **Smoke Test:** `py do.py smoke` (spawns Neovim, verifies flush, exits within timeout)
++- **Render Tests:** TOML scenario files in `tests/render/`, reference BMP images in `tests/render/reference/`
++- **Bless References:** `py do.py blessbasic`, `blesscmdline`, `blessunicode`, `blessligatures`, `blessall`
++- **Replay Fixtures:** Use `tests/support/replay_fixture.h` for redraw-oriented tests without launching Neovim
++
++## Architecture
++
++### Library Structure
++
++- `libs/draxul-types`: Shared POD types, events, logging (header-only)
++- `libs/draxul-window`: `IWindow` abstraction and SDL3 implementation
++- `libs/draxul-renderer`: Renderer hierarchy (`IBaseRenderer` -> `I3DRenderer` -> `IGridRenderer`), Vulkan and Metal backends
++- `libs/draxul-font`: FreeType/HarfBuzz font loading, shaping, glyph atlas
++- `libs/draxul-grid`: Cell-based grid model, dirty tracking, highlight table
++- `libs/draxul-nvim`: Neovim process management, msgpack-RPC, redraw parsing, input translation
++- `libs/draxul-host`: Host abstraction (`IHost` -> `I3DHost` -> `IGridHost` -> `GridHostBase`), HostManager, terminal emulation (VT parser, scrollback, selection, mouse protocols)
++- `libs/draxul-app-support`: Config I/O, grid rendering pipeline, render test infrastructure
++- `libs/draxul-ui`: ImGui-based diagnostics panel
++- `libs/draxul-megacity`: Optional 3D demo host (spinning cube + code visualization)
++- `libs/draxul-treesitter`: Optional TreeSitter integration
++- `app/`: Orchestration only
++
++### Key Abstractions
++
++- **Renderer hierarchy**: `IBaseRenderer` -> `I3DRenderer` -> `IGridRenderer`. `MetalRenderer` and `VkRenderer` implement `IGridRenderer`.
++- **IRenderPass / IRenderContext**: Typed render pass abstraction. Subsystems register passes with `I3DRenderer::register_render_pass()`.
++- **Host hierarchy**: `IHost` -> `I3DHost` -> `IGridHost` -> `GridHostBase`. Terminal/Neovim hosts inherit `GridHostBase`. `MegaCityHost` inherits `I3DHost` directly.
++- **HostManager**: Manages host lifecycle, split tree layout, and `dynamic_cast<I3DHost*>` for 3D renderer attachment.
++
++### Dependency Direction
++
++- `app` depends on public headers only
++- Renderer backends stay private to `draxul-renderer`
++- Pure logic stays testable without launching Neovim or opening a window
++
++### Threading
++
++- **Main thread**: SDL events, nvim message processing, grid mutation, GPU rendering
++- **Reader thread**: blocking reads from nvim stdout, MPack decode, push to thread-safe queue
++
++All grid and GPU state is only touched by the main thread.
++
++## Dependencies
++
++All fetched via CMake FetchContent: SDL3, FreeType, HarfBuzz, MPack, ImGui, GLM, Catch2. Windows-only: vk-bootstrap, VMA. Shaders: GLSL -> SPIR-V via glslc (Windows), Metal -> metallib via xcrun (macOS).
++
++- **GLM** is the preferred library for vector and matrix types. Use GLM rather than custom structs.
++
++## Config Notes
++
++- User settings live in `config.toml`.
++- `enable_ligatures = true/false` — programming ligature combining (default: `true`).
++- `smooth_scroll = true/false` — trackpad momentum accumulation (default: `true`).
++- `scroll_speed = 1.0` — multiplier, range (0.1, 10.0]; out-of-range logs WARN and resets to `1.0`.
++- GUI shortcuts under `[keybindings]` table: `toggle_diagnostics`, `copy`, `paste`, `font_increase`, `font_decrease`, `font_reset`, `split_vertical`, `split_horizontal`, `open_file_dialog`.
++- Keep GUI keybinding changes in the Draxul layer only; Neovim key remapping belongs in Neovim config.
++
++## Validation Expectations
++
++- **Always build and run the smoke test before committing.**
++- If you touch RPC, redraw handling, or input translation, run `ctest`.
++- If you touch renderer code, build the platform-specific app target and verify startup.
++- After implementing a user-facing feature, run the render smoke/snapshot suite.
++- When blessing render references, use `py do.py bless*` helpers.
++- If you change build wiring, keep both Windows and macOS paths valid in CI.
++- After every completed work item, run `clang-format`. The pre-commit hook runs it automatically on staged files.
++- When you complete a work item from `plans/work-items/*.md`, tick entries and move to `plans/work-items-complete/`.
++- After implementing a new feature, config option, CLI flag, or build/CI change, update `docs/features.md`.
++- Before creating new work items, check `docs/features.md` to verify the capability is not already implemented.
++
++## Platform
++
++- **Windows**: MSVC/Visual Studio 2022. Process spawning via `CreateProcess` with piped stdin/stdout. Built as a Windows GUI app (`WIN32_EXECUTABLE`).
++- **macOS**: Clang/Xcode. Process spawning via `fork()`/`exec()` with `pipe()`. Rendering via Metal.
++
++## Known Pitfalls
++
++- Do not include backend-private renderer headers from `app/`.
++- Keep shutdown paths non-blocking; a stuck Neovim child must not hang the UI on exit.
++- Font-size changes must relayout existing grid geometry even before Neovim acknowledges a resize.
++- Unicode rendering is still cell-oriented. Be careful when changing shaping or grid-line parsing.
++- Never duplicate a header between `src/` and `include/draxul/`. Each header lives in exactly one place.
++
++## Key Files
++
++- `app/main.cpp`: Entry point, CLI arg parsing, platform init
++- `app/app.cpp`: Main application orchestrator
++- `app/input_dispatcher.h/cpp`: Input routing (GUI actions vs host dispatch)
++- `app/split_tree.h/cpp`: Binary split tree for pane layout
++- `libs/draxul-renderer/include/draxul/renderer.h`: Public grid rendering interface
++- `libs/draxul-renderer/include/draxul/base_renderer.h`: Base renderer + render pass abstractions
++- `libs/draxul-host/include/draxul/host.h`: Host interface hierarchy
++- `libs/draxul-nvim/src/ui_events.cpp`: Neovim UI redraw event processing
++- `libs/draxul-app-support/include/draxul/app_config_types.h`: Config struct definitions
++- `CMakeLists.txt`: Root build configuration
++- `cmake/FetchDependencies.cmake`: External library management
++- `docs/features.md`: Canonical feature reference
++
++## Review Consensus
++
++When the user asks to "come to consensus" on reviews, treat it as a synthesis task:
++
++- read review notes from `plans/reviews/`
++- identify agreements, additions, and real disagreements
++- reconcile against the current tree (flag stale/fixed issues)
++- produce a planning-oriented consensus note with fix order
++- attribute points to the agent models that raised them
++
++## Consensus Shortcut
++
++When the user says `come to consensus`, execute the saved consensus prompt in `plans/prompts/consensus_review.md`.
++
++## Prompt History
++
++When the user asks to store prompts from the current thread, write them to a dated markdown file under `plans/prompts/history/` in chronological order.

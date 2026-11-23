@@ -1,0 +1,241 @@
+commit 9b1183fbb245f69bfe38d91a1bb48dc1ae0040b7
+Author: Author 2 [4b2875]
+Date:   2026-10-02 00:29:58 -0400
+
+    Verify native Betaflight landing and refresh the recorded replay
+    
+    Append a native LAND waypoint and require firmware disarm, ground-truth touchdown, and two seconds of stopped motors. Preserve separate pre-landing diagnostics. Publish two successful landing reports and the new recorded trajectory; require simulation and replay refreshes after flight logic changes.
+    
+    Validation: 40 native tests passed, 2 ignored; two SITL landings passed; cumulative patch applies cleanly; browser playback reaches landed state without console errors.
+    
+    Signed-off-by: Author 2 [4b2875]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5c396fb..43bbef5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -34,3 +34,15 @@
+   documentation in the same change.
+ - Create commits with DCO sign-off (`git commit -s`). Do not add AI co-author
+   attribution or `Co-authored-by` trailers naming an AI tool or model.
++
++## Flight logic and replay updates
++
++- Whenever flight logic, adapter timing, controller gains, missions, or plant
++  behavior changes, rerun every affected native simulation before calling the
++  change complete. Preserve unsuccessful attempts and report blocking errors.
++- Refresh `docs/replay/source.html` and its exported `index.html` from the actual
++  new trajectory, retaining its final sample. Update recording dates, provenance,
++  reports and end-state labels together, then publish and verify GitHub Pages.
++- Verify landing using native firmware state/disarm, plant ground truth and
++  stopped motor commands. Never animate a landing absent from the recording.
++- Unaffected recordings can remain, with their original dates clearly labeled.
+
+commit cda870823bb0502a1af44f84c2490d645115dce1
+Author: Author 1 [966ac6]
+Date:   2026-08-14 21:15:54 -0400
+
+    Update workspace.
+    
+    Signed-off-by: Author 1 [966ac6]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 607de53..5c396fb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -9,11 +9,19 @@
+ - Devenv owns development task dependencies and process supervision. West owns
+   repository and Zephyr workspace operations. Cargo, npm, CMake, Meson, colcon,
+   Nix project flakes, and native package managers own project behavior.
++- Every project-native workflow must remain usable without Nix or Devenv. A
++  Rust project uses Cargo, a ROS workspace uses ROS tooling and colcon, and a
++  Zephyr application uses West as its standalone interface.
++- Project `flake.nix` files are opt-in reproducibility layers around native
++  project behavior. The root Devenv is the separate opt-in coordination layer
++  for editable cross-project dependencies, tasks, and processes.
+ - Project repositories remain editable below `src/`. Do not copy editable
+   workspaces or mutable `target`, build, or node-module directories into Nix
+   derivations.
+-- Project flakes may provide immutable packages and project-owned applications.
+-  The root workspace may invoke them, but must not duplicate their build logic.
++- Project flakes may provide reproducible shells, immutable packages, and
++  project-owned applications. The root workspace may invoke them, but must not
++  duplicate their build logic or make them mandatory for standalone project
++  development.
+ - Each Zephyr application owns its West manifest and an isolated West
+   workspace. Do not create shared root `zephyr/`, `modules/`, or `models/`
+   trees, or add a root West manifest or `.west/` workspace.
+
+commit 38a77a200f282799224fba1e1a98f1da1c62419f
+Author: Author 1 [966ac6]
+Date:   2026-07-15 07:12:47 -0400
+
+    Isolate vehicle West workspaces
+    
+    Signed-off-by: Author 1 [966ac6]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c49e080..607de53 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -14,6 +14,9 @@
+   derivations.
+ - Project flakes may provide immutable packages and project-owned applications.
+   The root workspace may invoke them, but must not duplicate their build logic.
++- Each Zephyr application owns its West manifest and an isolated West
++  workspace. Do not create shared root `zephyr/`, `modules/`, or `models/`
++  trees, or add a root West manifest or `.west/` workspace.
+ - Do not implement workspace control, tests, fixtures, or release orchestration
+   in Python. Project-native Python remains allowed inside project repositories.
+ - Keep shell in `setup` and Devenv task bodies short and declarative. Do not hide
+
+commit 34cef377f90455dd5b990df5af3de2900a6db38c
+Author: Author 1 [966ac6]
+Date:   2026-07-15 06:44:21 -0400
+
+    Remove root Modelica compatibility link
+    
+    Signed-off-by: Author 1 [966ac6]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d3c2469..c49e080 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -21,3 +21,5 @@
+ - Do not add compatibility aliases or retain replaced implementation. Complete
+   cutovers delete the old code, tests, state paths, environment variables, and
+   documentation in the same change.
++- Create commits with DCO sign-off (`git commit -s`). Do not add AI co-author
++  attribution or `Co-authored-by` trailers naming an AI tool or model.
+
+commit 0c3b6feb4376612d72b7e3489e1444995fafa7df
+Author: Author 1 [966ac6]
+Date:   2026-07-15 01:45:54 -0400
+
+    refactor: replace nixspace with canonical devenv
+    
+    Signed-off-by: Author 1 [966ac6]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9d8dd2a..d3c2469 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,31 +1,23 @@
+ # Workspace development rules
+ 
+-- Do not implement workspace discovery, schema validation, graph planning,
+-  build orchestration, launch orchestration, compliance, or release tooling in
+-  Python.
+-- Do not write workspace tests, fixtures, or test harnesses in Python. Use Nix
+-  checks for static semantics and Rust tests for `nixspace` behavior.
+-- Nix modules and flake outputs are the sole static semantic authority.
+-- Use generated devenv tasks for editable actions, west for Zephyr workspace
+-  operations, and the devenv process manager for supervision. Use the
+-  Nix-built Rust client only as a typed cross-platform client over
+-  Nix-generated data and those established tools.
+-- Checked-in shell is limited to the smallest bootstrap needed before the
+-  Nix-built Rust client is available. Do not implement orchestration in Bash or
+-  hide substantial Bash programs inside Nix strings.
+-- The Rust client is the reusable `nixspace` Cargo package and `nixspace`
+-  binary. It must remain independently locked, publishable, and installable
+-  with `cargo install nixspace`; `ws` is only a CogniPilot convenience alias.
+-  Rust must not hard-code CogniPilot package semantics, environment names,
+-  state paths, or flake output names. Those enter through a versioned generic
+-  Nix workspace interface and explicit CLI configuration.
+-- `nixspace` must not link workspace project crates, use path/Git dependencies
+-  into `src/`, import project-generated code, or join a project Cargo
+-  workspace. It may invoke project-exported apps and external tools through
+-  versioned data and process boundaries, like a typed replacement for shell
+-  orchestration.
+-- Project-native Python is allowed under `src/` when an upstream package or
+-  ecosystem requires it; the workspace may provision and invoke that tool but
+-  must not move its own control plane into Python.
+-- Do not add compatibility fallbacks during a cutover. Delete the replaced
+-  implementation and its tests in the same change.
++- This repository is a canonical Devenv project. Use `devenv.nix`, ordinary
++  imported Devenv modules, profiles, tasks, processes, outputs, tests, and
++  Cachix integration directly.
++- Do not add a workspace client, alternate command wrapper, generated workspace
++  index, package schema, custom task runner, launch/session protocol, or second
++  dependency graph.
++- Devenv owns development task dependencies and process supervision. West owns
++  repository and Zephyr workspace operations. Cargo, npm, CMake, Meson, colcon,
++  Nix project flakes, and native package managers own project behavior.
++- Project repositories remain editable below `src/`. Do not copy editable
++  workspaces or mutable `target`, build, or node-module directories into Nix
++  derivations.
++- Project flakes may provide immutable packages and project-owned applications.
++  The root workspace may invoke them, but must not duplicate their build logic.
++- Do not implement workspace control, tests, fixtures, or release orchestration
++  in Python. Project-native Python remains allowed inside project repositories.
++- Keep shell in `setup` and Devenv task bodies short and declarative. Do not hide
++  a substantial program in Bash or a Nix string.
++- Do not add compatibility aliases or retain replaced implementation. Complete
++  cutovers delete the old code, tests, state paths, environment variables, and
++  documentation in the same change.
+
+commit 8aa313577c681a9da193ec34983d1071e8f3a266
+Author: Author 1 [966ac6]
+Date:   2026-07-14 22:11:50 -0400
+
+    fix: enforce Nix-owned workspace boundaries
+    
+    Signed-off-by: Author 1 [966ac6]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e285514..9d8dd2a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -3,6 +3,8 @@
+ - Do not implement workspace discovery, schema validation, graph planning,
+   build orchestration, launch orchestration, compliance, or release tooling in
+   Python.
++- Do not write workspace tests, fixtures, or test harnesses in Python. Use Nix
++  checks for static semantics and Rust tests for `nixspace` behavior.
+ - Nix modules and flake outputs are the sole static semantic authority.
+ - Use generated devenv tasks for editable actions, west for Zephyr workspace
+   operations, and the devenv process manager for supervision. Use the
+
+commit 0e74e9cbd8ab393eb4aa65c0d037307f0d3fa903
+Author: Author 1 [966ac6]
+Date:   2026-07-14 18:17:10 -0400
+
+    feat: replace workspace control plane with Nix
+    
+    Signed-off-by: Author 1 [966ac6]
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..e285514
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,29 @@
++# Workspace development rules
++
++- Do not implement workspace discovery, schema validation, graph planning,
++  build orchestration, launch orchestration, compliance, or release tooling in
++  Python.
++- Nix modules and flake outputs are the sole static semantic authority.
++- Use generated devenv tasks for editable actions, west for Zephyr workspace
++  operations, and the devenv process manager for supervision. Use the
++  Nix-built Rust client only as a typed cross-platform client over
++  Nix-generated data and those established tools.
++- Checked-in shell is limited to the smallest bootstrap needed before the
++  Nix-built Rust client is available. Do not implement orchestration in Bash or
++  hide substantial Bash programs inside Nix strings.
++- The Rust client is the reusable `nixspace` Cargo package and `nixspace`
++  binary. It must remain independently locked, publishable, and installable
++  with `cargo install nixspace`; `ws` is only a CogniPilot convenience alias.
++  Rust must not hard-code CogniPilot package semantics, environment names,
++  state paths, or flake output names. Those enter through a versioned generic
++  Nix workspace interface and explicit CLI configuration.
++- `nixspace` must not link workspace project crates, use path/Git dependencies
++  into `src/`, import project-generated code, or join a project Cargo
++  workspace. It may invoke project-exported apps and external tools through
++  versioned data and process boundaries, like a typed replacement for shell
++  orchestration.
++- Project-native Python is allowed under `src/` when an upstream package or
++  ecosystem requires it; the workspace may provision and invoke that tool but
++  must not move its own control plane into Python.
++- Do not add compatibility fallbacks during a cutover. Delete the replaced
++  implementation and its tests in the same change.

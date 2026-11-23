@@ -1,0 +1,1249 @@
+commit daee0fd58a83e2dd4a731d8a3a80a1b0c004d2d3
+Author: Author 4 [05abf2]
+Date:   2026-10-07 15:38:17 +0200
+
+    Add local attempt investigation commands (#1636)
+    
+    * feat(cli): investigate recorded run attempts
+    
+    * chore(cli): add investigation release metadata
+    
+    * feat(cli): simplify attempt investigation commands
+    
+    * fix(cli): harden investigation evidence redaction
+    
+    * fix(cli): redact JWTs that no field name points at
+    
+    * fix(cli): show each summarized action's error and selector
+    
+    * docs(cli): say which entries attempt inspect --limit keeps
+    
+    * refactor(cli): drop attempt list now that run get lists attempt IDs
+    
+    * refactor(cli): read attempt artifacts through the published contract
+    
+    * feat(cli): take the attempt as --attempt-id like generated commands
+    
+    * test(cli): give the synthetic attempt contract annotation justifications
+    
+    * fix(cli): read attempt artifacts through attempt.get
+    
+    * refactor(cli): move the investigation parser under domains/investigation
+    
+    * refactor(cli): rename the investigation commands dir to attempt
+    
+    * fix(cli): hand the binary its parser path without touching worker setup
+    
+    * fix(cli): load the investigation parser from source when running unbuilt
+    
+    * fix(cli): redact secrets by field-name pattern and bearer tokens
+    
+    * refactor(cli): drop unreachable investigation parser options
+    
+    * docs(cli): fix the stale run log limit comment
+    
+    * fix(cli): cap attempt inspect --limit at 100
+    
+    * fix(cli): reject unparseable inspect timestamps before calling the API
+    
+    * fix(cli): reject inspect filters that do not apply to the selector
+    
+    * fix(cli): allow two minutes per artifact download and report timeouts
+    
+    * test(cli): cover the attempt investigate and inspect handlers
+    
+    * docs(cli): say --evidence-id selects exactly one record
+    
+    * docs(cli): describe qawolf attempt without the dropped attempt list
+    
+    * docs(cli): note the commands the api-contracts bump adds and removes
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e177da7..3f66575 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -72,11 +72,13 @@ src/
+ │   ├── init/            # init handler + templates
+ │   ├── install/         # installBrowsers, installBrowserList
+ │   ├── interactiveRunner/ # remote runners: launch, stop, keepalive, runFlow, journal, screenshot, act, exec
++│   ├── investigation/   # attempt investigate/inspect: artifact download; parser/ is a lazily loaded bundle (dist/investigation-parser.js)
+ │   ├── runner/          # the LOCAL execution engine: flowsRun, runWebFlow, runAndroidFlow, worker dispatch + pool
+ │   └── updateCheck/     # startUpdateCheck: new-version notice after commands
+ ├── commands/            # Thin CLI glue — Commander registration + composite root
+     ├── context.ts       # withContext() / withAuthContext() action wrappers
+     ├── program.ts       # createProgram() factory
++    ├── attempt/         # attempt investigate/inspect (domains/investigation)
+     ├── auth/            # login, logout, whoami handlers
+     ├── doctor/          # doctor handler
+     ├── flows/           # flows run/list/pull handlers; runDefaults composite root
+
+commit 06a282ded57984fbb64749ad4625af665d5aae2c
+Author: Author 4 [05abf2]
+Date:   2026-09-10 22:01:23 +0200
+
+    docs(cli): say which context wrapper a command action needs (#1594)
+    
+    The rule named only `withContext`, so every authenticated command looked
+    like a violation of it: a review of the runner exec registration asked
+    for `withContext` where `withAuthContext` is required, which does not
+    compile. Ten runner registrations and 14 command files use the
+    authenticated wrapper.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 14b2c4a..e177da7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -75,7 +75,7 @@ src/
+ │   ├── runner/          # the LOCAL execution engine: flowsRun, runWebFlow, runAndroidFlow, worker dispatch + pool
+ │   └── updateCheck/     # startUpdateCheck: new-version notice after commands
+ ├── commands/            # Thin CLI glue — Commander registration + composite root
+-    ├── context.ts       # withContext() Commander action wrapper
++    ├── context.ts       # withContext() / withAuthContext() action wrappers
+     ├── program.ts       # createProgram() factory
+     ├── auth/            # login, logout, whoami handlers
+     ├── doctor/          # doctor handler
+
+commit c18ea31ee3cf50e89b9c0e7ee828fa458c1186e1
+Author: Author 5 [0c43e2]
+Date:   2026-09-02 23:01:39 +0530
+
+    fix(runner): fail keepalive on an unreachable runner and bound SDK imports
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c941ca7..14b2c4a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -74,7 +74,7 @@ src/
+ │   ├── interactiveRunner/ # remote runners: launch, stop, keepalive, runFlow, journal, screenshot, act, exec
+ │   ├── runner/          # the LOCAL execution engine: flowsRun, runWebFlow, runAndroidFlow, worker dispatch + pool
+ │   └── updateCheck/     # startUpdateCheck: new-version notice after commands
+-└── commands/            # Thin CLI glue — Commander registration + composite root
++├── commands/            # Thin CLI glue — Commander registration + composite root
+     ├── context.ts       # withContext() Commander action wrapper
+     ├── program.ts       # createProgram() factory
+     ├── auth/            # login, logout, whoami handlers
+@@ -83,9 +83,13 @@ src/
+     ├── init/            # init handler
+     ├── install/         # install browsers/android handlers
+     └── runner/          # lifecycle/run/interact registrations (domains/interactiveRunner)
++└── runnerSdk/           # Published library entry — @qawolf/cli/runner-sdk
++    ├── index.ts         # createRunnerSdk() — the only file `exports` points at
++    ├── types.ts         # the public types; imports only @qawolf/api-contracts
++    └── *Verbs.ts        # one file per verb group
+ ```
+ 
+-The codebase is organized into four strict layers. **`core/`** holds pure functions and types with zero I/O. **`shell/`** holds I/O executors (process spawning, Playwright, UI rendering, API clients). **`domains/`** holds bounded-context business logic; each domain may import `core/` and `shell/` but never a sibling domain. **`commands/`** is the composite root: thin Commander registration plus `runDefaults.ts`, which bridges multiple domains to assemble the `flows run` command. oxlint enforces these boundaries via per-layer `no-restricted-imports` overrides in `.oxlintrc.json`.
++The codebase is organized into five layers. **`core/`** holds pure functions and types with zero I/O. **`shell/`** holds I/O executors (process spawning, Playwright, UI rendering, API clients). **`domains/`** holds bounded-context business logic; each domain may import `core/` and `shell/` but never a sibling domain. **`commands/`** is the composite root: thin Commander registration plus `runDefaults.ts`, which bridges multiple domains to assemble the `flows run` command. **`runnerSdk/`** is the second composite root, serving a library consumer where `commands/` serves the terminal: it is the only directory the `exports` field points at, and it reuses `domains/interactiveRunner` rather than reimplementing it. oxlint enforces these boundaries via per-layer `no-restricted-imports` overrides in `.oxlintrc.json`; `runnerSdk/` additionally may not import from `commands/` or from `bun`, since it is published and runs under Node.
+ 
+ API clients (tRPC for the QA Wolf platform, GitHub REST) live in `src/shell/platform/` and `src/shell/` respectively — one module per auth boundary.
+ 
+
+commit d2460a76d7cd428e8b1b88595ac180f8ad47aefc
+Author: Author 4 [05abf2]
+Date:   2026-08-12 20:36:00 +0200
+
+    feat(runner): see, act on and keep alive a runner from the terminal (#1445)
+    
+    * feat(runner): see, act on and keep alive a runner from the terminal
+    
+    Completes the group: a screenshot written to disk, one raw action per call,
+    a snippet against the live page, and a way to stop a runner being reaped
+    while its caller thinks.
+    
+    The screenshot is decoded before it is written, in the same module that
+    writes it so the two cannot drift apart, and the test asserts real image
+    bytes reach the file — writing the encoded string would leave a caller with
+    text named like a picture. The default filename says jpg because that is
+    what the answer carries. A screen that is still coming up and a runner that
+    has none read differently and exit differently: one is worth retrying and
+    the other never will be, which is why the platform answers them separately.
+    
+    Actions keep the model's own spelling, underscores and all, so an agent
+    forwards its model's tool call rather than translating it into flags for us
+    to reassemble — and a whole action can be piped in as JSON for exactly that
+    path. Unset flags are omitted rather than sent as empty, so asking for a
+    click while passing text is refused instead of quietly dropping the text.
+    Bounds come from the published schema; nothing here restates them.
+    
+    A snippet does not demand a package.json, because only running a flow does,
+    and demanding it here would refuse requests the server accepts. Its success
+    message says the value is not returned and where to read what was printed,
+    because the obvious expectation is that an expression comes back.
+    
+    Keeping a runner alive needed no new endpoint: every request a runner serves
+    already counts as activity, refusals included. So this is the cheapest one
+    that also answers — a one-entry status read, which seeks from the end rather
+    than scanning. It never launches a runner: someone asking to keep one alive
+    has one in mind.
+    
+    NOVA-1365
+    
+    * fix(runner): answer a bad --out, a blank coordinate and a stray flag
+    
+    Review of the four new commands turned up cases where the CLI did the wrong
+    thing quietly instead of saying so.
+    
+    A screenshot written into a directory that does not exist failed with a raw
+    ENOENT and exit 1, and the command's own help suggests exactly that path. The
+    directory is now created, and a write that still fails names the path and
+    exits 2. A payload that does not decode to a JPEG, which an empty answer or a
+    data-URI prefix both produce, is refused rather than written and called a
+    success.
+    
+    A blank coordinate reached the runner as 0, so a script with an unset variable
+    clicked the top-left pixel. It is now refused the same way --x abc is.
+    
+    Passing an action flag alongside "-" ignored the flag, which is the mistake
+    this command refuses everywhere else. Reading stdin from a terminal waited for
+    a Ctrl-D that an agent cannot send; it now reads as nothing piped in. The
+    empty-stdin message for act no longer offers to take a file, because act has
+    no file to take.
+    
+    The test double for writeScreenshot decoded base64 for itself, so it would
+    have kept passing if the real writer had been changed to write the string,
+    which is the one thing that module exists to prevent. It now runs the real
+    writer over an in-memory filesystem.
+    
+    Also: keepalive's docblock claimed every request the pod serves counts as
+    activity, which is not true of /status or /notification, and cites the
+    published contract's own promise instead.
+    
+    * feat(runner): answer screen-needs-a-run as its own outcome
+    
+    * fix(runner): pass on a refused see, act or exec request's reason too
+    
+    * refactor(runner): trim comment padding
+    
+    * fix(runner): warn against repeating an action whose answer timed out
+    
+    * fix(runner): say an unreachable exec is not proof the snippet did not run
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 864a299..c941ca7 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -71,7 +71,7 @@ src/
+ │   ├── flows/           # expandPatterns, peekFlowMeta, flowsList, pull/
+ │   ├── init/            # init handler + templates
+ │   ├── install/         # installBrowsers, installBrowserList
+-│   ├── interactiveRunner/ # remote runners on the platform: launch, stop, runFlow, journal
++│   ├── interactiveRunner/ # remote runners: launch, stop, keepalive, runFlow, journal, screenshot, act, exec
+ │   ├── runner/          # the LOCAL execution engine: flowsRun, runWebFlow, runAndroidFlow, worker dispatch + pool
+ │   └── updateCheck/     # startUpdateCheck: new-version notice after commands
+ └── commands/            # Thin CLI glue — Commander registration + composite root
+@@ -82,7 +82,7 @@ src/
+     ├── flows/           # flows run/list/pull handlers; runDefaults composite root
+     ├── init/            # init handler
+     ├── install/         # install browsers/android handlers
+-    └── runner/          # runner launch/stop/run/events (domains/interactiveRunner)
++    └── runner/          # lifecycle/run/interact registrations (domains/interactiveRunner)
+ ```
+ 
+ The codebase is organized into four strict layers. **`core/`** holds pure functions and types with zero I/O. **`shell/`** holds I/O executors (process spawning, Playwright, UI rendering, API clients). **`domains/`** holds bounded-context business logic; each domain may import `core/` and `shell/` but never a sibling domain. **`commands/`** is the composite root: thin Commander registration plus `runDefaults.ts`, which bridges multiple domains to assemble the `flows run` command. oxlint enforces these boundaries via per-layer `no-restricted-imports` overrides in `.oxlintrc.json`.
+
+commit 72753584cc58e9a3e55dc6ee6cedd3ddf61a2aab
+Author: Author 4 [05abf2]
+Date:   2026-08-12 20:35:59 +0200
+
+    feat(runner): drive an interactive runner from the terminal (#1444)
+    
+    * feat(runner): drive an interactive runner from the terminal
+    
+    A runner became a public resource on the platform, but nothing a person or
+    an agent would actually use could reach it — every consumer would hand-roll
+    requests.
+    
+    Adds `qawolf runner launch`, `stop`, `run` and `events`. Commands name which
+    runner they mean by flag, environment variable, or the workspace's
+    remembered default, so a caller can hold several. When none is available a
+    command launches one and says so, naming it and warning that the browser is
+    fresh with nothing signed in, because an agent that assumes otherwise will
+    act on a page that is not there.
+    
+    `run` collects the workspace's files through the published travel rule's own
+    predicate rather than a second copy of it, so what a client ships is exactly
+    what the server accepts. Following a run ends on its settled status and
+    never on its logs — a run that prints nothing still ends the follow, and one
+    whose pod dies still reports how. The logs are re-read once after the status
+    settles, because the two arrive on different streams and the status can win
+    the race, which would otherwise cut off the failure being reported.
+    
+    `events` prints one payload per line so a shell can pipe it, which needed an
+    output primitive that reaches stdout in every mode: the existing one writes
+    to stderr for agents and nothing at all for machines, so piping a stream to
+    jq was structurally impossible.
+    
+    Listing a team's runners is absent rather than stubbed. That endpoint does
+    not exist yet, and a command that only ever errors is surface an agent has
+    to learn and then discover is dead.
+    
+    The contracts bump was not inert: two generated commands threw at startup,
+    taking the whole CLI with them. Intersection-shaped inputs are now flattened
+    into flags, so `run create` works again and gains the flags it had been
+    missing. A union-shaped input cannot become flags at all, since which ones
+    are valid depends on another flag's value — that one is skipped explicitly,
+    under its own name, so "we serve this elsewhere" and "we cannot express
+    this" stay different statements.
+    
+    NOVA-1365
+    
+    * fix(runner): stop a lost launch from billing a second pod
+    
+    Addresses an independent review of the runner command group.
+    
+    A launch that reached the platform but whose answer was lost left a
+    running pod nobody could name: the id was recorded only on success, so
+    the retry minted a new one and paid twice. The id is now written before
+    the request and the failure names it, so a retry attaches instead.
+    
+    Also: check the flow's files before resolving a runner, so a misspelled
+    name is not answered with a pod; report the entries a bounded journal
+    dropped out from under a follow rather than printing a log with a silent
+    hole; print a followed run's logs as journal entries under --json so
+    everything on stdout stays parseable as one stream; hold --run to the
+    published bound the way --stream already is; and name the largest files
+    when a payload is refused for its size.
+    
+    * build(cli): name node types when staging local api-contracts
+    
+    * fix(runner): ship run files as the record the contract now takes
+    
+    * test(runner): skip a control-character path where names cannot hold one
+    
+    * fix(runner): keep a follow alive through a runner that is not answering yet
+    
+    Addresses an independent review of the runner command group.
+    
+    A journal read that answers `runner-unreachable` is transient by contract:
+    the runner may still be starting, or be too busy to answer, and nothing was
+    changed. The first read of a fresh run reliably hits one, because the pod is
+    installing dependencies and starting a browser at that moment, so ending the
+    follow on it reported a run that was starting normally as a failed one. Both
+    follow loops now keep asking for a grace window, and any answer resets it.
+    
+    The two loops were also the same algorithm written twice, and the copy in
+    `run --follow` was missing the guard its twin had: it measured every read
+    against sequence zero, so any runner whose history had rotated was reported
+    as having dropped thousands of entries that no reader had missed. One cursor
+    now owns advancing forwards, applying `tail` to the first read only, and
+    warning about truncation only when there is a cursor to measure against.
+    
+    Also: bound `run --follow` with a --timeout, because a journal read counts
+    as activity and a run that never settles would have the follow hold a
+    billing pod open for as long as the terminal stayed open; say on `events
+    --follow` that the same is true of it; tell a caller how to stop a runner
+    launched for one command; check the encoded request against the cap the
+    server applies to it, which files inside the content cap can still break;
+    report a file that cannot be read as a configuration problem rather than as
+    a failed flow; surface a read that stopped before searching all of the
+    history; warn on a stream name QA Wolf does not write, which otherwise
+    exits 0 with no output; keep the submitted run off stdout while following so
+    the stream carries one shape; forget a runner id whose launch was refused
+    rather than pointing later commands at a pod that was never started, and
+    stop offering to relaunch an id that will be refused again; and let a failed
+    store write report a stop that already succeeded as a warning.
+    
+    * fix(runner): pass on the reason a refused request came back with
+    
+    * refactor(runner): trim comment padding
+    
+    * fix(runner): restore the prior default when a launch is refused
+    
+    * fix(runner): treat an unreadable reply as a request that arrived
+    
+    * build(cli): drop the local api-contracts staging script
+    
+    * build(cli): block runner imports of interactiveRunner both ways
+    
+    * docs(runner): say a followed journal keeps the runner billing
+    
+    * feat(runner): bound events --follow with the same --timeout run has
+    
+    * fix(runner): keep the server's reason on a failed journal read
+    
+    * fix(runner): refuse to exit 0 on a submission outcome the CLI does not know
+    
+    * fix(runner): stop a symlink from shipping files outside the directory
+    
+    * fix(runner): give each store write its own temp file
+    
+    * fix(runner): treat a network failure as a request that may have arrived
+
+diff --git a/AGENTS.md b/AGENTS.md
+index aca451a..864a299 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -71,7 +71,8 @@ src/
+ │   ├── flows/           # expandPatterns, peekFlowMeta, flowsList, pull/
+ │   ├── init/            # init handler + templates
+ │   ├── install/         # installBrowsers, installBrowserList
+-│   ├── runner/          # flowsRun, runWebFlow, runAndroidFlow, worker dispatch + pool
++│   ├── interactiveRunner/ # remote runners on the platform: launch, stop, runFlow, journal
++│   ├── runner/          # the LOCAL execution engine: flowsRun, runWebFlow, runAndroidFlow, worker dispatch + pool
+ │   └── updateCheck/     # startUpdateCheck: new-version notice after commands
+ └── commands/            # Thin CLI glue — Commander registration + composite root
+     ├── context.ts       # withContext() Commander action wrapper
+@@ -80,7 +81,8 @@ src/
+     ├── doctor/          # doctor handler
+     ├── flows/           # flows run/list/pull handlers; runDefaults composite root
+     ├── init/            # init handler
+-    └── install/         # install browsers/android handlers
++    ├── install/         # install browsers/android handlers
++    └── runner/          # runner launch/stop/run/events (domains/interactiveRunner)
+ ```
+ 
+ The codebase is organized into four strict layers. **`core/`** holds pure functions and types with zero I/O. **`shell/`** holds I/O executors (process spawning, Playwright, UI rendering, API clients). **`domains/`** holds bounded-context business logic; each domain may import `core/` and `shell/` but never a sibling domain. **`commands/`** is the composite root: thin Commander registration plus `runDefaults.ts`, which bridges multiple domains to assemble the `flows run` command. oxlint enforces these boundaries via per-layer `no-restricted-imports` overrides in `.oxlintrc.json`.
+
+commit 24041b1c6fe830811c55a60e805847379991eee3
+Author: Author 3 [33d9ff]
+Date:   2026-07-30 15:33:51 +0100
+
+    feat(cli): notify when a newer version is published
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bf55ac6..6ac1d3e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -43,7 +43,8 @@ src/
+ │   ├── patternArgs.ts   # CLI pattern argument parsing
+ │   ├── pluralize.ts     # pluralize
+ │   ├── sleep.ts         # sleep
+-│   └── types.ts         # BrowserName, VideoMode, TraceMode, HarMode, TestCounts
++│   ├── types.ts         # BrowserName, VideoMode, TraceMode, HarMode, TestCounts
++│   └── version.ts       # isNewerVersion
+ ├── shell/               # I/O executors — process spawning, UI, API clients
+ │   ├── appium/          # Android emulator + Appium server lifecycle
+ │   ├── commandContext.ts # CommandContext, CommandResult types
+@@ -52,6 +53,7 @@ src/
+ │   ├── logger.ts        # pino-based structured logger
+ │   ├── manifest/        # bundle manifest read/lookup
+ │   ├── npm.ts           # resolveNpmCommand
++│   ├── npmRegistry.ts   # fetchLatestVersion (update-check registry lookup)
+ │   ├── platform/        # tRPC client, getIdentity, signed-URL/bundle download, team storage
+ │   ├── reporter/        # Reporter interface, console + JUnit + composite reporters
+ │   ├── resolveExport.ts # ESM export resolution
+@@ -68,7 +70,8 @@ src/
+ │   ├── flows/           # expandPatterns, peekFlowMeta, flowsList, pull/
+ │   ├── init/            # init handler + templates
+ │   ├── install/         # installBrowsers, installBrowserList
+-│   └── runner/          # flowsRun, runWebFlow, runAndroidFlow, worker dispatch + pool
++│   ├── runner/          # flowsRun, runWebFlow, runAndroidFlow, worker dispatch + pool
++│   └── updateCheck/     # startUpdateCheck: new-version notice after commands
+ └── commands/            # Thin CLI glue — Commander registration + composite root
+     ├── context.ts       # withContext() Commander action wrapper
+     ├── program.ts       # createProgram() factory
+
+commit 5d4304655cbe31b4da7da3a6f4669dc10dc618c9
+Author: Author 4 [05abf2]
+Date:   2026-07-31 10:01:57 +0200
+
+    fix(clients): report a request that ran out of time as a timeout
+    
+    Every platform call shared one fifteen-second deadline, and reaching it was
+    reported as an unreachable host -- so the caller was told to check their network
+    and QAWOLF_HOST_URL when the truth was that the CLI stopped waiting. A reached
+    deadline is now its own wire-error kind, named as the wait it was.
+    
+    A call can also carry its own deadline now, for endpoints whose work outlasts a
+    database read. Nothing asks for one yet; every call keeps the same default.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bf55ac6..559ae56 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -35,8 +35,9 @@ src/
+ │   ├── androidBins.ts   # Android SDK binary paths per platform
+ │   ├── androidTargets.ts # Android target parsing helpers
+ │   ├── batchMap.ts      # bounded-concurrency async map
+-│   ├── errors.ts        # errorMessage, isNoEntError
++│   ├── errors.ts        # errorMessage, isNoEntError, isTimeoutError
+ │   ├── flowMeta.ts      # extractFlowMeta, targetToBrowser, flowBasename
++│   ├── formatSeconds.ts # formatSeconds
+ │   ├── messages/        # user-facing strings (auth, doctor, flows, init, install, runner)
+ │   ├── nodeModulesBins.ts # node_modules/.bin shim candidates per platform
+ │   ├── paths.ts         # getConfigDir
+
+commit 91f8d54ab34f6716762cca71cb10130ea90f1873
+Author: Author 2 [df6121]
+Date:   2026-07-30 18:12:54 -0400
+
+    refactor(cli): give the win32 shim-name policy one home
+    
+    appiumBins.ts and playwrightBins.ts held the same 13 lines with one string
+    changed, including a byte-identical comment. Their tests differed only in the
+    tool name. spawn.ts tests the resolved name with /\.(cmd|bat)$/i, so every
+    producer of a shim name has to stay in sync with that regex by hand. One
+    producer is trackable; two identical copies are not.
+    
+    appiumCliCandidates and playwrightCliCandidates stay as wrappers over
+    nodeModulesBinCandidates, so the six consumers changed only their import path.
+    androidBins.ts stays separate: a different suffix rule over different
+    directories, not node_modules/.bin.
+    
+    WIZ-11296
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 0d8cd3f..bf55ac6 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -32,15 +32,15 @@ Tests use Bun's test runner. Run a single test file with `bun run test <path>`.
+ src/
+ ├── main.ts              # Entry point — createProgram().parse()
+ ├── core/                # Pure functions and types — zero I/O
++│   ├── androidBins.ts   # Android SDK binary paths per platform
+ │   ├── androidTargets.ts # Android target parsing helpers
+-│   ├── appiumBins.ts    # appiumCliCandidates
+ │   ├── batchMap.ts      # bounded-concurrency async map
+ │   ├── errors.ts        # errorMessage, isNoEntError
+ │   ├── flowMeta.ts      # extractFlowMeta, targetToBrowser, flowBasename
+ │   ├── messages/        # user-facing strings (auth, doctor, flows, init, install, runner)
++│   ├── nodeModulesBins.ts # node_modules/.bin shim candidates per platform
+ │   ├── paths.ts         # getConfigDir
+ │   ├── patternArgs.ts   # CLI pattern argument parsing
+-│   ├── playwrightBins.ts # playwrightCliCandidates
+ │   ├── pluralize.ts     # pluralize
+ │   ├── sleep.ts         # sleep
+ │   └── types.ts         # BrowserName, VideoMode, TraceMode, HarMode, TestCounts
+
+commit deea363a005c8718b3f9e9563189b06eb2346325
+Author: Author 2 [df6121]
+Date:   2026-07-30 15:55:33 -0400
+
+    fix(cli): find the .exe shims when bun installed the project on Windows
+    
+    bun install writes playwright.exe and appium.exe into node_modules/.bin, not
+    the .cmd wrappers npm writes, so the CLI reported Playwright missing and
+    Android flows failed on projects that had both installed.
+    
+    allPinnedResolved carried a second copy of the playwright name list. It now
+    shares the platform-parameterized one, which also tightens POSIX to reject a
+    lone .cmd. The platform is a required argument through every caller so one
+    value decides both the resolved path and the spawn.
+    
+    Skipping playwright.bunx and appium.bunx: those are bun's metadata shims, not
+    PE images, and buildSpawnCommand routes only .cmd and .bat through cmd.exe,
+    so CreateProcess cannot run them. bun always writes the .exe beside them.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bd9e242..0d8cd3f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -33,6 +33,7 @@ src/
+ ├── main.ts              # Entry point — createProgram().parse()
+ ├── core/                # Pure functions and types — zero I/O
+ │   ├── androidTargets.ts # Android target parsing helpers
++│   ├── appiumBins.ts    # appiumCliCandidates
+ │   ├── batchMap.ts      # bounded-concurrency async map
+ │   ├── errors.ts        # errorMessage, isNoEntError
+ │   ├── flowMeta.ts      # extractFlowMeta, targetToBrowser, flowBasename
+
+commit 9cfdc4eda5d9527e116c07b319800f7a9a339fbc
+Author: Author 2 [df6121]
+Date:   2026-07-30 15:13:58 -0400
+
+    refactor(cli): resolve platform-dependent paths inside the domains
+    
+    Every composite root resolved a platform-dependent binary path and passed
+    `platform` as a separate dep field. A test could pair `platform: "win32"`
+    with a path some other platform resolved, and the domain forwarded that
+    platform to the spawn — a pairing production never produces.
+    
+    The deps now carry the platform plus the inputs a path needs, so one value
+    decides both the path and the spawn. `playwrightCliCandidates` in core/
+    replaces `shell/playwright.ts`; the domains pick the first existing
+    candidate via their `checkExists` dep.
+    
+    WIZ-11280
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8f07b92..bd9e242 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -39,6 +39,7 @@ src/
+ │   ├── messages/        # user-facing strings (auth, doctor, flows, init, install, runner)
+ │   ├── paths.ts         # getConfigDir
+ │   ├── patternArgs.ts   # CLI pattern argument parsing
++│   ├── playwrightBins.ts # playwrightCliCandidates
+ │   ├── pluralize.ts     # pluralize
+ │   ├── sleep.ts         # sleep
+ │   └── types.ts         # BrowserName, VideoMode, TraceMode, HarMode, TestCounts
+@@ -51,7 +52,6 @@ src/
+ │   ├── manifest/        # bundle manifest read/lookup
+ │   ├── npm.ts           # resolveNpmCommand
+ │   ├── platform/        # tRPC client, getIdentity, signed-URL/bundle download, team storage
+-│   ├── playwright.ts    # resolvePlaywrightCli
+ │   ├── reporter/        # Reporter interface, console + JUnit + composite reporters
+ │   ├── resolveExport.ts # ESM export resolution
+ │   ├── signals/         # SignalRegistry for graceful shutdown
+
+commit 16f19e521828fc8bf18536303e437013e1ef93d1
+Author: Author 2 [df6121]
+Date:   2026-07-30 13:38:23 -0400
+
+    fix(cli): keep the doctor npm diagnostic alive on Windows
+    
+    Review follow-up. With shell:true, cmd.exe launches successfully and
+    reports a missing npm.cmd as exit 9009, so the spawn error path never
+    fires on win32. That left the doctor's own "not installed" message
+    unreachable on the platform it describes; the check now maps 9009 to it.
+    
+    spawnNpmInstall takes an injectable spawn so a test asserts it forwards
+    the built options. Without that, dropping the argument would restore the
+    Windows failure with every other test still green.
+    
+    Also: trim the resolveNpmCommand comment, refresh the .cmd caller list in
+    the spawn.ts security contract, and list src/shell/npm.ts in AGENTS.md.
+    
+    Refs WIZ-11274
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 82a616a..8f07b92 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -49,6 +49,7 @@ src/
+ │   ├── fs.ts            # filesystem helpers
+ │   ├── logger.ts        # pino-based structured logger
+ │   ├── manifest/        # bundle manifest read/lookup
++│   ├── npm.ts           # resolveNpmCommand
+ │   ├── platform/        # tRPC client, getIdentity, signed-URL/bundle download, team storage
+ │   ├── playwright.ts    # resolvePlaywrightCli
+ │   ├── reporter/        # Reporter interface, console + JUnit + composite reporters
+
+commit 8f603dda0b0a0863e10f8a8012449f8888891d6c
+Author: Author 3 [33d9ff]
+Date:   2026-07-10 17:13:37 +0100
+
+    feat(cli): skip public-API generation for hand-written contracts
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8282ed9..82a616a 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -81,7 +81,7 @@ The codebase is organized into four strict layers. **`core/`** holds pure functi
+ 
+ API clients (tRPC for the QA Wolf platform, GitHub REST) live in `src/shell/platform/` and `src/shell/` respectively — one module per auth boundary.
+ 
+-Commands register in one of two ways: platform public-API endpoints are generated from contracts via `registerPublicApiCommands` (`src/commands/publicApi/`), while commands with local logic or multi-step UX flows are hand-written under `src/commands/<domain>/`. Never both for the same endpoint. See `.claude/rules/domain-structure.md` ("Adding a command") for the full decision rule.
++Commands register in one of two ways: platform public-API endpoints are generated from contracts via `registerPublicApiCommands` (`src/commands/publicApi/`), while commands with local logic or multi-step UX flows are hand-written under `src/commands/<domain>/`. Never both for the same endpoint — contracts served by a hand-written command go in the generator's skip-list (`handWrittenContractNames`). See `.claude/rules/domain-structure.md` ("Adding a command") for the full decision rule.
+ 
+ ## Code Style
+ 
+
+commit 20d59ebc8078ab1ceb517870f435e6438ee02ef3
+Author: Author 1 [81971e]
+Date:   2026-06-12 00:11:31 -0400
+
+    docs(cli): document the two command-registration patterns
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9862749..c6d5b9f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -81,6 +81,8 @@ The codebase is organized into four strict layers. **`core/`** holds pure functi
+ 
+ API clients (tRPC for the QA Wolf platform, GitHub REST) live in `src/shell/platform/` and `src/shell/` respectively — one module per auth boundary.
+ 
++Commands register in one of two ways: platform public-API endpoints are generated from contracts via `registerPublicApiCommands` (`src/commands/publicApi/`), while commands with local logic or multi-step UX flows are hand-written under `src/commands/<domain>/`. Never both for the same endpoint. See `.claude/rules/domain-structure.md` ("Adding a command") for the full decision rule.
++
+ ## Code Style
+ 
+ - Prefer string unions over enums
+
+commit 3708592a50752af0962d2d6c36a8bb222bd0c77c
+Author: Author 1 [81971e]
+Date:   2026-06-12 00:10:16 -0400
+
+    docs(cli): polish README, CONTRIBUTING, AGENTS for public launch
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9862749..857ac25 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -91,7 +91,7 @@ API clients (tRPC for the QA Wolf platform, GitHub REST) live in `src/shell/plat
+ 
+ Run `bun run lint:fix` and `bun run format` on changed files. Do not make cosmetic or stylistic changes to files unrelated to your task.
+ 
+-A pre-commit hook (`.githooks/pre-commit`) runs lint, format check, `knip`, and typecheck automatically. Activate it once per clone with `bun install`.
++A pre-commit hook (`.githooks/pre-commit`) runs the naming check, lint, format check, typecheck, and `knip` automatically. Activate it once per clone with `bun install`.
+ 
+ ## Output Modes
+ 
+
+commit cde7326c414037e3752dc54879633d5ca44ed778
+Author: Author 2 [df6121]
+Date:   2026-06-01 11:47:51 -0400
+
+    docs(cli): fix stale paths, exports, and structure in AGENTS/CONTRIBUTING/exit-codes
+    
+    - docs/exit-codes.md: src/exit.ts → src/shell/exit.ts; EXIT_CODES → exitCodes; import path corrected.
+    - AGENTS.md: refresh project structure tree to match current src/ layout (add core/androidTargets, batchMap, patternArgs, sleep; shell/appium, fs, logger, manifest, resolveExport, signals, workerCommand; domains/init; commands/init); add runner to conventional-commit scope list.
+    - CONTRIBUTING.md: pre-commit hook description now includes the naming check.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3c644a5..9862749 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -32,36 +32,49 @@ Tests use Bun's test runner. Run a single test file with `bun run test <path>`.
+ src/
+ ├── main.ts              # Entry point — createProgram().parse()
+ ├── core/                # Pure functions and types — zero I/O
++│   ├── androidTargets.ts # Android target parsing helpers
++│   ├── batchMap.ts      # bounded-concurrency async map
+ │   ├── errors.ts        # errorMessage, isNoEntError
+-│   ├── paths.ts         # getConfigDir
+ │   ├── flowMeta.ts      # extractFlowMeta, targetToBrowser, flowBasename
+-│   ├── messages/        # authCopy — user-facing strings for auth commands
++│   ├── messages/        # user-facing strings (auth, doctor, flows, init, install, runner)
++│   ├── paths.ts         # getConfigDir
++│   ├── patternArgs.ts   # CLI pattern argument parsing
+ │   ├── pluralize.ts     # pluralize
++│   ├── sleep.ts         # sleep
+ │   └── types.ts         # BrowserName, VideoMode, TraceMode, HarMode, TestCounts
+ ├── shell/               # I/O executors — process spawning, UI, API clients
++│   ├── appium/          # Android emulator + Appium server lifecycle
+ │   ├── commandContext.ts # CommandContext, CommandResult types
+-│   ├── spawn.ts         # defaultSpawn, SpawnFn
++│   ├── exit.ts          # exitCodes, exit
++│   ├── fs.ts            # filesystem helpers
++│   ├── logger.ts        # pino-based structured logger
++│   ├── manifest/        # bundle manifest read/lookup
++│   ├── platform/        # tRPC client, getIdentity, signed-URL/bundle download, team storage
+ │   ├── playwright.ts    # resolvePlaywrightCli
++│   ├── reporter/        # Reporter interface, console + JUnit + composite reporters
++│   ├── resolveExport.ts # ESM export resolution
++│   ├── signals/         # SignalRegistry for graceful shutdown
++│   ├── spawn.ts         # defaultSpawn, SpawnFn
+ │   ├── testkit.ts       # configureTestkit
+-│   ├── exit.ts          # exitCodes, exit
+-│   ├── platform/        # getIdentity — platform detection and API identity
+-│   ├── reporter/        # Reporter interface, createConsoleReporter
+-│   └── ui/              # createUI, detectOutputMode, OutputMode
++│   ├── ui/              # createUI, detectOutputMode, OutputMode (clack + renderers)
++│   └── workerCommand.ts # worker-subprocess command wiring
+ ├── domains/             # Business logic — one directory per bounded context
+ │   ├── auth/            # resolveApiKey, validateApiKey, saveApiKey
+ │   ├── config/          # loadConfig (not yet wired)
+ │   ├── doctor/          # runChecks, renderResults
+ │   ├── emails/          # configureEmails (not yet wired)
+ │   ├── flows/           # expandPatterns, peekFlowMeta, flowsList, pull/
++│   ├── init/            # init handler + templates
+ │   ├── install/         # installBrowsers, installBrowserList
+-│   └── runner/          # flowsRun, runWebFlow, runAndroidFlow, run.fixtures
++│   └── runner/          # flowsRun, runWebFlow, runAndroidFlow, worker dispatch + pool
+ └── commands/            # Thin CLI glue — Commander registration + composite root
+     ├── context.ts       # withContext() Commander action wrapper
+     ├── program.ts       # createProgram() factory
+     ├── auth/            # login, logout, whoami handlers
+     ├── doctor/          # doctor handler
+-    ├── install/         # install browsers handler
+-    └── flows/           # flows run/list/pull handlers; runDefaults composite root
++    ├── flows/           # flows run/list/pull handlers; runDefaults composite root
++    ├── init/            # init handler
++    └── install/         # install browsers/android handlers
+ ```
+ 
+ The codebase is organized into four strict layers. **`core/`** holds pure functions and types with zero I/O. **`shell/`** holds I/O executors (process spawning, Playwright, UI rendering, API clients). **`domains/`** holds bounded-context business logic; each domain may import `core/` and `shell/` but never a sibling domain. **`commands/`** is the composite root: thin Commander registration plus `runDefaults.ts`, which bridges multiple domains to assemble the `flows run` command. oxlint enforces these boundaries via per-layer `no-restricted-imports` overrides in `.oxlintrc.json`.
+@@ -95,7 +108,7 @@ All required inputs are passable as flags so agents never hit interactive prompt
+ Conventional commits: `type(scope): description`
+ 
+ - **Types:** feat, fix, build, chore, docs, refactor, test
+-- **Scopes:** scaffold, auth, flows, runs, diff, pr, config, cli, lib, clients
++- **Scopes:** scaffold, auth, flows, runs, diff, pr, config, cli, lib, clients, runner
+ - Imperative mood ("add", not "added"). Subject line under 72 characters.
+ 
+ ## Boundaries
+
+commit 963c258da276f8cad5ffad8e6a21cfc22844559f
+Author: Author 2 [df6121]
+Date:   2026-05-22 13:54:37 -0400
+
+    build(config): pin action SHAs, scope permissions to job, document bun constraint
+    
+    - Pin actions/checkout, oven-sh/setup-bun, changesets/action to commit
+      SHAs to eliminate supply chain risk with NPM_TOKEN in scope
+    - Move permissions block from workflow level to release job to prevent
+      future jobs from implicitly inheriting write access
+    - Document --outdir bun constraint in AGENTS.md build command comment
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d9d8713..3c644a5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -10,7 +10,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for human contributor setup.
+ bun install                        # install dependencies
+ bun run dev                        # run CLI in development
+ bun run dev -- <args>              # pass args to CLI (e.g. -- --help)
+-bun run build                      # JS bundle → dist/cli.js
++bun run build                      # JS bundle → dist/cli.js + dist/cli.js.map (uses --outdir; bun rejects --sourcemap=external with --outfile)
+ bun run build:binary               # standalone binary → dist/qawolf
+ bun run typecheck                  # tsc --noEmit
+ bun run lint                       # oxlint
+
+commit 3f8ebd9283a951156bc57452aa67dba46e1ba978
+Author: Author 2 [df6121]
+Date:   2026-05-21 16:45:36 -0400
+
+    docs(cli): fix review findings and add AGENTS.md reference
+    
+    - Remove duplicate bun install block in CONTRIBUTING.md setup section
+    - Standardise --env placeholder to <env-id> throughout README
+    - Add CONTRIBUTING.md reference to AGENTS.md for human contributors
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1b29556..674579e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -2,6 +2,8 @@
+ 
+ CLI for agents, CI, and humans to interact with QA Wolf. TypeScript, Bun runtime, Commander.js framework.
+ 
++See [CONTRIBUTING.md](CONTRIBUTING.md) for human contributor setup.
++
+ ## Commands
+ 
+ ```bash
+
+commit 00c63055ff29bb6a53228ecc7c59ed95c84afcc8
+Author: Author 2 [df6121]
+Date:   2026-05-21 13:37:21 -0400
+
+    refactor(cli): rename core/copy/ to core/messages/, prune dead authCopy keys
+    
+    Move authCopy to src/core/messages/. Remove unused validationRequired
+    and ci sub-object (ci.errorTitle/ci.errorBody were never referenced).
+    Update import paths in auth command handlers and AGENTS.md.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1b29556..5d6136e 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -33,7 +33,7 @@ src/
+ │   ├── errors.ts        # errorMessage, isNoEntError
+ │   ├── paths.ts         # getConfigDir
+ │   ├── flowMeta.ts      # extractFlowMeta, targetToBrowser, flowBasename
+-│   ├── copy/            # copyFile, copyDir
++│   ├── messages/        # authCopy — user-facing strings for auth commands
+ │   ├── pluralize.ts     # pluralize
+ │   └── types.ts         # BrowserName, VideoMode, TraceMode, HarMode, TestCounts
+ ├── shell/               # I/O executors — process spawning, UI, API clients
+
+commit 872ba5aefd8d7defa82a183c931f150c61e259a4
+Author: Author 2 [df6121]
+Date:   2026-05-17 16:46:14 -0400
+
+    chore(scaffold): fix .gitignore .claude/rules negation and update TODO convention
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 87696bd..1b29556 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -102,4 +102,4 @@ Conventional commits: `type(scope): description`
+ - Do not commit `.env` files or API keys
+ - Do not add dependencies without justification
+ - The CLI is a thin client — business logic belongs in the platform API, not here
+-- When adding a hacky workaround, add a `TODO TECH-0000` comment to track it
++- When adding a hacky workaround, file a follow-up ticket in Linear, then add a `TODO $TICKET_ID` comment to track it
+
+commit 024c0c900a048e0a78e27186561757036efcc655
+Author: Author 2 [df6121]
+Date:   2026-05-17 00:53:45 -0400
+
+    refactor(shell,commands): split context.ts; update four-layer docs
+    
+    Move CommandContext/CommandResult types to src/shell/commandContext.ts;
+    move withContext to src/commands/context.ts; update all 14+ import sites.
+    Update AGENTS.md Project Structure and domain-structure.md for the
+    completed four-layer layout.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index eb541aa..87696bd 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -28,30 +28,43 @@ Tests use Bun's test runner. Run a single test file with `bun run test <path>`.
+ 
+ ```
+ src/
+-├── main.ts              # Entry point (setup and registration in lib/program.ts)
+-├── commands/            # One directory per command domain
+-│   ├── auth/            # whoami
+-│   ├── flows/           # list, download
+-│   ├── runs/            # trigger
+-│   ├── diff/            # hash (content-stable change hashing)
+-│   └── pr/              # context (PR diff, comments, reviewer state)
+-├── clients/             # API client modules (one per auth boundary)
+-│   ├── platform.ts      # tRPC client + QAWOLF_API_KEY resolution
+-│   └── github.ts        # GitHub API + GITHUB_TOKEN resolution
+-└── lib/                 # Shared utilities
++├── main.ts              # Entry point — createProgram().parse()
++├── core/                # Pure functions and types — zero I/O
++│   ├── errors.ts        # errorMessage, isNoEntError
++│   ├── paths.ts         # getConfigDir
++│   ├── flowMeta.ts      # extractFlowMeta, targetToBrowser, flowBasename
++│   ├── copy/            # copyFile, copyDir
++│   ├── pluralize.ts     # pluralize
++│   └── types.ts         # BrowserName, VideoMode, TraceMode, HarMode, TestCounts
++├── shell/               # I/O executors — process spawning, UI, API clients
++│   ├── commandContext.ts # CommandContext, CommandResult types
++│   ├── spawn.ts         # defaultSpawn, SpawnFn
++│   ├── playwright.ts    # resolvePlaywrightCli
++│   ├── testkit.ts       # configureTestkit
++│   ├── exit.ts          # exitCodes, exit
++│   ├── platform/        # getIdentity — platform detection and API identity
++│   ├── reporter/        # Reporter interface, createConsoleReporter
++│   └── ui/              # createUI, detectOutputMode, OutputMode
++├── domains/             # Business logic — one directory per bounded context
++│   ├── auth/            # resolveApiKey, validateApiKey, saveApiKey
++│   ├── config/          # loadConfig (not yet wired)
++│   ├── doctor/          # runChecks, renderResults
++│   ├── emails/          # configureEmails (not yet wired)
++│   ├── flows/           # expandPatterns, peekFlowMeta, flowsList, pull/
++│   ├── install/         # installBrowsers, installBrowserList
++│   └── runner/          # flowsRun, runWebFlow, runAndroidFlow, run.fixtures
++└── commands/            # Thin CLI glue — Commander registration + composite root
++    ├── context.ts       # withContext() Commander action wrapper
+     ├── program.ts       # createProgram() factory
+-    ├── output.ts        # JSON / Markdown / human formatting
+-    └── config.ts        # env-paths, credentials
+-actions/                 # GitHub Action wrappers
+-plugins/                 # Claude Code plugin
+-skills/                  # Agent skills (agentskills.io format)
++    ├── auth/            # login, logout, whoami handlers
++    ├── doctor/          # doctor handler
++    ├── install/         # install browsers handler
++    └── flows/           # flows run/list/pull handlers; runDefaults composite root
+ ```
+ 
+-Commands are organized by **domain** — one directory per top-level CLI namespace. Each directory contains command registration, handler logic, and colocated types.
++The codebase is organized into four strict layers. **`core/`** holds pure functions and types with zero I/O. **`shell/`** holds I/O executors (process spawning, Playwright, UI rendering, API clients). **`domains/`** holds bounded-context business logic; each domain may import `core/` and `shell/` but never a sibling domain. **`commands/`** is the composite root: thin Commander registration plus `runDefaults.ts`, which bridges multiple domains to assemble the `flows run` command. oxlint enforces these boundaries via per-layer `no-restricted-imports` overrides in `.oxlintrc.json`.
+ 
+-API clients live in `clients/` — one module per auth boundary. Command handlers import the client they need.
+-
+-`lib/` contains cross-cutting concerns: output formatting (JSON/Markdown/Clack), config, and the program factory.
++API clients (tRPC for the QA Wolf platform, GitHub REST) live in `src/shell/platform/` and `src/shell/` respectively — one module per auth boundary.
+ 
+ ## Code Style
+ 
+
+commit e2eb520b06483de38ad188f236767ac4e6e3999d
+Author: Author 2 [df6121]
+Date:   2026-05-05 13:45:00 -0400
+
+    fix(cli): address review findings on program factory
+    
+    - Update AGENTS.md main.ts comment to reflect that setup/registration
+      moved to lib/program.ts
+    - Add best-effort comment on version test explaining its limitation
+    - Add tests for unknown command and unknown option error paths
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c18efa9..39fb13f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -28,7 +28,7 @@ Tests use bun:test. Run a single test file with `bun run test <path>`. Place tes
+ 
+ ```
+ src/
+-├── main.ts              # Entry point: program setup + command registration + parse
++├── main.ts              # Entry point (setup and registration in lib/program.ts)
+ ├── commands/            # One directory per command domain
+ │   ├── auth/            # whoami
+ │   ├── flows/           # list, download
+
+commit b88137b82c7cc2c3f8860ac3c9fe2a089c0b2c36
+Author: Author 2 [df6121]
+Date:   2026-05-05 13:18:23 -0400
+
+    Apply suggestion from @smonn
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c18efa9..e09aa98 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -22,7 +22,7 @@ bun run test:watch                 # bun test --watch
+ 
+ ## Testing
+ 
+-Tests use bun:test. Run a single test file with `bun run test <path>`. Place test files next to the code they test, named `*.test.ts`.
++Tests use Bun's test runner. Run a single test file with `bun run test <path>`. Place test files next to the code they test, named `*.test.ts`.
+ 
+ ## Project Structure
+ 
+
+commit 1e11e8505ac42ba335d304f8b037453072e04dfd
+Author: Author 2 [df6121]
+Date:   2026-05-05 11:17:32 -0400
+
+    test(lib): port test suite from vitest to bun:test and drop vitest
+    
+    Replace all vitest imports with bun:test equivalents across 22 test files.
+    vi.fn() → mock(), vi.spyOn() → spyOn(), vi.restoreAllMocks() → mock.restore(),
+    .toHaveBeenCalledOnce() → .toHaveBeenCalledTimes(1). Remove vitest from
+    devDependencies, delete vitest.config.ts and bunSmoke.test.ts. Update package.json
+    scripts (test → bun test), AGENTS.md, and .oxlintrc.json. Add .claude/rules/testing.md
+    documenting bun:test rejects.toThrow() behaviour.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d03c113..c18efa9 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -16,13 +16,13 @@ bun run lint:fix                   # oxlint with auto-fix
+ bun run format:check               # oxfmt check
+ bun run format                     # oxfmt write
+ bun run knip                       # dead-code / unused-dep detection
+-bun run test                       # Vitest
+-bun run test:watch                 # Vitest watch mode
++bun run test                       # bun test
++bun run test:watch                 # bun test --watch
+ ```
+ 
+ ## Testing
+ 
+-Tests use Vitest. Run a single test file with `bun run test <path>`. Place test files next to the code they test, named `*.test.ts`.
++Tests use bun:test. Run a single test file with `bun run test <path>`. Place test files next to the code they test, named `*.test.ts`.
+ 
+ ## Project Structure
+ 
+
+commit e59de9344c81d98502a14761e432678e7a0812f1
+Author: Author 2 [df6121]
+Date:   2026-05-04 14:58:35 -0400
+
+    fix(config): address Copilot review findings
+    
+    - Guard prepare script so non-git installs (Docker, tarballs) don't fail
+    - Add knip to README Quality section
+    - Mention knip in AGENTS.md pre-commit hook description
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b14d9d1..d03c113 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -63,7 +63,7 @@ API clients live in `clients/` — one module per auth boundary. Command handler
+ 
+ Run `bun run lint:fix` and `bun run format` on changed files. Do not make cosmetic or stylistic changes to files unrelated to your task.
+ 
+-A pre-commit hook (`.githooks/pre-commit`) runs lint, format check, and typecheck automatically. Activate it once per clone with `bun install`.
++A pre-commit hook (`.githooks/pre-commit`) runs lint, format check, `knip`, and typecheck automatically. Activate it once per clone with `bun install`.
+ 
+ ## Output Modes
+ 
+
+commit 15f626cf2293d90f14a6b363dd65ff4ff5cd5367
+Author: Author 2 [df6121]
+Date:   2026-05-04 14:37:14 -0400
+
+    docs: update AGENTS.md and commit conventions for new toolchain
+    
+    - Replace ESLint/Prettier command references with oxlint/oxfmt/knip
+    - Drop code style items now enforced by lint rules (filename-case,
+      prefer-undefined, no-null, import type)
+    - Document pre-commit hook and how to activate it
+    - Update commit convention example to reflect current dep names
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f966555..b14d9d1 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -11,10 +11,11 @@ bun run dev -- <args>              # pass args to CLI (e.g. -- --help)
+ bun run build                      # JS bundle → dist/cli.js
+ bun run build:binary               # standalone binary → dist/qawolf
+ bun run typecheck                  # tsc --noEmit
+-bun run lint                       # ESLint
+-bun run lint:fix                   # ESLint with auto-fix
+-bun run format:check               # Prettier check
+-bun run format                     # Prettier write
++bun run lint                       # oxlint
++bun run lint:fix                   # oxlint with auto-fix
++bun run format:check               # oxfmt check
++bun run format                     # oxfmt write
++bun run knip                       # dead-code / unused-dep detection
+ bun run test                       # Vitest
+ bun run test:watch                 # Vitest watch mode
+ ```
+@@ -54,19 +55,16 @@ API clients live in `clients/` — one module per auth boundary. Command handler
+ 
+ ## Code Style
+ 
+-- ESM throughout (`"type": "module"`)
+-- TypeScript strict mode (extends `@tsconfig/strictest`)
+-- `verbatimModuleSyntax` — use `import type` for type-only imports
+ - Prefer string unions over enums
+-- Prefer `undefined` over `null`
+ - Colocate types with their domain (`commands/flows/` exports `FlowListItem`, not a shared types dir)
+ - Organize directories by meaning, not by shape
+-- File names use camelCase (`resolveAuth.ts`, not `resolve-auth.ts`)
+ 
+ ## After Editing
+ 
+ Run `bun run lint:fix` and `bun run format` on changed files. Do not make cosmetic or stylistic changes to files unrelated to your task.
+ 
++A pre-commit hook (`.githooks/pre-commit`) runs lint, format check, and typecheck automatically. Activate it once per clone with `bun install`.
++
+ ## Output Modes
+ 
+ The CLI auto-detects its context:
+
+commit a37883b3fc8fcb78ff7653114fa95cde175793d6
+Author: Author 2 [df6121]
+Date:   2026-05-01 23:22:19 -0400
+
+    chore(config): lock workspace config and remove turbo
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 21e17cb..f966555 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -17,7 +17,6 @@ bun run format:check               # Prettier check
+ bun run format                     # Prettier write
+ bun run test                       # Vitest
+ bun run test:watch                 # Vitest watch mode
+-bunx turbo run typecheck lint test build  # all checks (cached, parallel)
+ ```
+ 
+ ## Testing
+
+commit 6b53d59d0793f50988143cd33d4a0c79997b62b2
+Author: Author 1 [81971e]
+Date:   2026-04-11 13:03:01 -0400
+
+    fix(build): add test to turbo pipeline command
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e26a492..21e17cb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -17,7 +17,7 @@ bun run format:check               # Prettier check
+ bun run format                     # Prettier write
+ bun run test                       # Vitest
+ bun run test:watch                 # Vitest watch mode
+-bunx turbo run typecheck lint build  # all checks (cached, parallel)
++bunx turbo run typecheck lint test build  # all checks (cached, parallel)
+ ```
+ 
+ ## Testing
+
+commit 5a717dca23c48d329abefea559518cb0c66df310
+Author: Author 1 [81971e]
+Date:   2026-04-08 20:07:59 -0400
+
+    docs(cli): add camelCase file naming convention
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 829023b..e26a492 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -62,6 +62,7 @@ API clients live in `clients/` — one module per auth boundary. Command handler
+ - Prefer `undefined` over `null`
+ - Colocate types with their domain (`commands/flows/` exports `FlowListItem`, not a shared types dir)
+ - Organize directories by meaning, not by shape
++- File names use camelCase (`resolveAuth.ts`, not `resolve-auth.ts`)
+ 
+ ## After Editing
+ 
+
+commit 4ca59fd81c9ba85aee196b88afb59054b9214e37
+Author: Author 1 [81971e]
+Date:   2026-04-07 22:30:39 -0400
+
+    chore(config): add AGENTS.md, CLAUDE.md, and Claude Code rules
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..829023b
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,94 @@
++# @qawolf/cli — Agent Instructions
++
++CLI for agents, CI, and humans to interact with QA Wolf. TypeScript, Bun runtime, Commander.js framework.
++
++## Commands
++
++```bash
++bun install                        # install dependencies
++bun run dev                        # run CLI in development
++bun run dev -- <args>              # pass args to CLI (e.g. -- --help)
++bun run build                      # JS bundle → dist/cli.js
++bun run build:binary               # standalone binary → dist/qawolf
++bun run typecheck                  # tsc --noEmit
++bun run lint                       # ESLint
++bun run lint:fix                   # ESLint with auto-fix
++bun run format:check               # Prettier check
++bun run format                     # Prettier write
++bun run test                       # Vitest
++bun run test:watch                 # Vitest watch mode
++bunx turbo run typecheck lint build  # all checks (cached, parallel)
++```
++
++## Testing
++
++Tests use Vitest. Run a single test file with `bun run test <path>`. Place test files next to the code they test, named `*.test.ts`.
++
++## Project Structure
++
++```
++src/
++├── main.ts              # Entry point: program setup + command registration + parse
++├── commands/            # One directory per command domain
++│   ├── auth/            # whoami
++│   ├── flows/           # list, download
++│   ├── runs/            # trigger
++│   ├── diff/            # hash (content-stable change hashing)
++│   └── pr/              # context (PR diff, comments, reviewer state)
++├── clients/             # API client modules (one per auth boundary)
++│   ├── platform.ts      # tRPC client + QAWOLF_API_KEY resolution
++│   └── github.ts        # GitHub API + GITHUB_TOKEN resolution
++└── lib/                 # Shared utilities
++    ├── program.ts       # createProgram() factory
++    ├── output.ts        # JSON / Markdown / human formatting
++    └── config.ts        # env-paths, credentials
++actions/                 # GitHub Action wrappers
++plugins/                 # Claude Code plugin
++skills/                  # Agent skills (agentskills.io format)
++```
++
++Commands are organized by **domain** — one directory per top-level CLI namespace. Each directory contains command registration, handler logic, and colocated types.
++
++API clients live in `clients/` — one module per auth boundary. Command handlers import the client they need.
++
++`lib/` contains cross-cutting concerns: output formatting (JSON/Markdown/Clack), config, and the program factory.
++
++## Code Style
++
++- ESM throughout (`"type": "module"`)
++- TypeScript strict mode (extends `@tsconfig/strictest`)
++- `verbatimModuleSyntax` — use `import type` for type-only imports
++- Prefer string unions over enums
++- Prefer `undefined` over `null`
++- Colocate types with their domain (`commands/flows/` exports `FlowListItem`, not a shared types dir)
++- Organize directories by meaning, not by shape
++
++## After Editing
++
++Run `bun run lint:fix` and `bun run format` on changed files. Do not make cosmetic or stylistic changes to files unrelated to your task.
++
++## Output Modes
++
++The CLI auto-detects its context:
++
++- `stdout.isTTY` true → Clack UI (styled tables, spinners, prompts)
++- Piped / CI / `--json` flag → structured JSON
++- `--agent` flag or agent env vars → Markdown
++
++All required inputs are passable as flags so agents never hit interactive prompts.
++
++## Git Conventions
++
++Conventional commits: `type(scope): description`
++
++- **Types:** feat, fix, build, chore, docs, refactor, test
++- **Scopes:** scaffold, auth, flows, runs, diff, pr, config, cli, lib, clients
++- Imperative mood ("add", not "added"). Subject line under 72 characters.
++
++## Boundaries
++
++- Do not modify `dist/` — it is build output
++- Do not commit `.env` files or API keys
++- Do not add dependencies without justification
++- The CLI is a thin client — business logic belongs in the platform API, not here
++- When adding a hacky workaround, add a `TODO TECH-0000` comment to track it

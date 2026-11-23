@@ -1,0 +1,301 @@
+commit fceecb765e7f7e04e1b9b9f9de77e63fd7041f75
+Author: Author 1 [1d9162]
+Date:   2026-06-30 17:23:34 -0700
+
+    docs: fix CLAUDE.md staleness across 10 packages (#2847)
+    
+    Audit-verified fixes: dropped a nonexistent pnpm lint reference
+    (rialto-catalog), corrected file names and removed a phantom module
+    (agent-test-utils), rewrote a stale per-tool-switch recipe to describe
+    the generic defineTool/TOOLS dispatcher (mcp-server), and added missing
+    files to structure trees (database, service-bootstrap, types,
+    api-client, auth, jobs). Also dropped a dead lineage reference to a
+    deleted task-intelligence.ts (agent-core).
+    
+    Co-authored-by: Author 2 [0e5e33]
+
+diff --git a/packages/database/CLAUDE.md b/packages/database/CLAUDE.md
+index c222ccb3..e3a4bcb9 100644
+--- a/packages/database/CLAUDE.md
++++ b/packages/database/CLAUDE.md
+@@ -7,7 +7,9 @@ Prisma/Postgres connection pool wrapper. Creates a `DatabaseInstance` that manag
+ ```
+ src/
+ ├── index.ts        # createDatabase — Prisma client + pg.Pool + monitoring
+-└── list-utils.ts   # parsePaginationQuery, createListResponseSchema
++├── list-utils.ts   # parsePaginationQuery, createListResponseSchema
++├── validators.ts   # validateDateString, validatePartySize, validateDateRange, validateEnum — query-param validation
++└── testing.ts      # createMockDatabaseService, createMockDatabaseModule — mocks for the "./testing" subpath export
+ ```
+ 
+ ## createDatabase
+@@ -44,6 +46,17 @@ const { page, limit } = parsePaginationQuery({ page: "2", limit: "25" });
+ const schema = createListResponseSchema("$ref:User");
+ ```
+ 
++## Testing helpers
++
++`src/testing.ts` is published as the `@mbe/database/testing` subpath export. It provides typed mocks (`createMockDatabaseService`, `createMockDatabaseModule`) for a service's database module — a stubbed `prisma` (always includes `$queryRaw`) plus `getSlowQueryStats`/`getServiceStatus`/`getPoolMetrics` — so consuming services can mock their `database.js` module in tests without re-implementing the shape by hand:
++
++```typescript
++vi.mock("../services/database.js", async () => {
++  const { createMockDatabaseService } = await import("@mbe/database/testing");
++  return createMockDatabaseService();
++});
++```
++
+ ## Commands
+ 
+ ```bash
+
+commit 8b0dd5fb92a69b251950f6cdf4ef6f39c8912943
+Author: Author 1 [1d9162]
+Date:   2026-06-29 13:18:45 -0700
+
+    refactor(database): merge parseListQuery + validatePagination into parsePaginationQuery (#2803)
+    
+    * refactor(database): merge parseListQuery + validatePagination into parsePaginationQuery
+    
+    Replaces two pagination helpers with diverging defaults (parseListQuery default 10,
+    validatePagination default 20) with a single unified parsePaginationQuery (default 10).
+    Updates all 10 callers: reservations.ts, venues.ts, floor-plans.ts, tables.ts,
+    guests.ts, sessions.ts, users.ts. Removes validatePagination from validators.ts and
+    its index.ts re-export. GET /guests now defaults to 10 items/page, matching every
+    other list endpoint.
+    
+    Closes #2792
+    
+    * chore: fix root llms.txt artifact after gen source revert
+    
+    Regenerated root llms.txt/llms-full.txt based on committed source state.
+    
+    ---------
+    
+    Co-authored-by: Author 2 [0e5e33]
+
+diff --git a/packages/database/CLAUDE.md b/packages/database/CLAUDE.md
+index 1746f0ad..c222ccb3 100644
+--- a/packages/database/CLAUDE.md
++++ b/packages/database/CLAUDE.md
+@@ -7,7 +7,7 @@ Prisma/Postgres connection pool wrapper. Creates a `DatabaseInstance` that manag
+ ```
+ src/
+ ├── index.ts        # createDatabase — Prisma client + pg.Pool + monitoring
+-└── list-utils.ts   # parseListQuery, createListResponseSchema
++└── list-utils.ts   # parsePaginationQuery, createListResponseSchema
+ ```
+ 
+ ## createDatabase
+@@ -35,10 +35,10 @@ Health status degrades when: slow queries exceed 10 in 5 min, or pool utilizatio
+ ## list-utils
+ 
+ ```typescript
+-import { parseListQuery, createListResponseSchema } from "@mbe/database";
++import { parsePaginationQuery, createListResponseSchema } from "@mbe/database";
+ 
+ // Pagination
+-const { page, limit } = parseListQuery({ page: "2", limit: "25" });
++const { page, limit } = parsePaginationQuery({ page: "2", limit: "25" });
+ 
+ // Response schema (Fastify)
+ const schema = createListResponseSchema("$ref:User");
+
+commit 8913d8bbde78df3ddfd0f7076b0ad48647049456
+Author: Author 1 [1d9162]
+Date:   2026-06-15 09:40:28 -0700
+
+    refactor(rialto): extract useReturnFocus hook for overlay trigger-focus restore (#2303)
+    
+    * refactor(rialto): extract useReturnFocus hook to centralize trigger-focus restore
+    
+    All overlay components (Dialog, Drawer, Popover, DropdownMenu, ContextMenu,
+    CommandPalette) duplicated a 13-line useEffect that captured document.activeElement
+    on open and restored it via requestAnimationFrame on close. The hook owns this
+    pattern in one place; overlays now call useReturnFocus(open) and have no inline
+    focus-restore logic.
+    
+    Closes #2077
+    
+    * chore: sync generated llms-full.txt artifacts after regen
+    
+    * chore: sync pnpm-lock.yaml after merge
+    
+    * refactor(rialto): extract useReturnFocus hook to centralize trigger-focus restore
+    
+    All overlay components (Dialog, Drawer, Popover, DropdownMenu, ContextMenu,
+    CommandPalette) duplicated a 13-line useEffect that captured document.activeElement
+    on open and restored it via requestAnimationFrame on close. The hook owns this
+    pattern in one place; overlays now call useReturnFocus(open) and have no inline
+    focus-restore logic.
+    
+    Closes #2077
+    
+    * fix: reconcile useReturnFocus with merged useFocusTrap extraction
+    
+    - fix(observability): fetchFn default uses lazy wrapper so vi.stubGlobal
+      takes effect — registerStandardChecks was capturing fetch at call time
+      (module init), so the test's beforeEach stub never applied to the auth
+      check; wrapper closes over globalThis.fetch at invocation time instead
+    - fix(ci): a11y vitest command — pnpm --dir does not run binaries, use
+      pnpm --filter exec vitest run instead
+    - fix(build): check-service-bindings.js falls back to routes-config.json
+      when edge-router.js derives STATIC_SITE_BINDINGS dynamically (PR #2300
+      topology registry refactor broke the static-array regex)
+    - chore: update ai-antipattern baselines to match codebase after merged
+      PRs (magicTimeouts 27→33, noopTestAssertions 267→280, anyType 387→394,
+      consoleLogs 739→749)
+    - chore: update pnpm-lock.yaml for @mbe/api-client dep desync
+    
+    * chore: retrigger CI after lazy fetch fix
+    
+    * fix: remove duplicate useReturnFocus imports in rialto components
+    
+    CommandPalette, Dialog, and Drawer each had useReturnFocus imported
+    twice — the hook was already imported before useFocusTrap, and a
+    second identical import was inserted below it. This caused TS2300
+    duplicate identifier errors blocking typecheck and the rialto build.
+    
+    * chore: regen stale artifacts
+    
+    * chore: regen artifacts and update antipattern baselines
+    
+    Regenerate llms.txt context files and rialto-catalog schemas to sync with latest codebase. Update AI antipattern detection baselines.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    * fix: remove stale api.ts reference from CLI docs
+    
+    * chore: regen stale artifacts
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 2 [0e5e33]
+    Co-authored-by: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/packages/database/CLAUDE.md b/packages/database/CLAUDE.md
+index 79d8b218..1746f0ad 100644
+--- a/packages/database/CLAUDE.md
++++ b/packages/database/CLAUDE.md
+@@ -21,14 +21,14 @@ const db = createDatabase<PrismaClient>(PrismaClient);
+ 
+ `createDatabase` accepts a PrismaClient constructor and an optional `DATABASE_URL`. It creates a `pg.Pool` with `PRISMA_CONNECTION_LIMIT` (default 5), wraps the Prisma client with query monitoring, and returns:
+ 
+-| Export             | Type                                    | Purpose                                    |
+-| ------------------ | --------------------------------------- | ------------------------------------------ |
+-| `prisma`           | `T` (Prisma client)                     | Query interface with $extends monitoring   |
+-| `getSlowQueryStats`| `() => SlowQueryStats`                  | Count + slowest duration (last 5 min)      |
+-| `getPoolStats`     | `() => PoolStats`                       | Pool utilization metrics                   |
+-| `getPoolMetrics`   | `() => PoolMetrics`                     | Pool + degradation check                   |
+-| `getServiceStatus` | `() => ServiceStatus`                   | `"ok"` or `"degraded"`                     |
+-| `shutdown`         | `() => Promise<void>`                   | Disconnect Prisma + end pool               |
++| Export              | Type                   | Purpose                                  |
++| ------------------- | ---------------------- | ---------------------------------------- |
++| `prisma`            | `T` (Prisma client)    | Query interface with $extends monitoring |
++| `getSlowQueryStats` | `() => SlowQueryStats` | Count + slowest duration (last 5 min)    |
++| `getPoolStats`      | `() => PoolStats`      | Pool utilization metrics                 |
++| `getPoolMetrics`    | `() => PoolMetrics`    | Pool + degradation check                 |
++| `getServiceStatus`  | `() => ServiceStatus`  | `"ok"` or `"degraded"`                   |
++| `shutdown`          | `() => Promise<void>`  | Disconnect Prisma + end pool             |
+ 
+ Health status degrades when: slow queries exceed 10 in 5 min, or pool utilization exceeds 80%.
+ 
+
+commit 24be7e7599f568286b0625004f07f03444898c7d
+Author: Author 1 [1d9162]
+Date:   2026-06-13 19:36:04 -0700
+
+    docs: add CLAUDE.md for 5 packages missing agent context (#2204)
+    
+    * docs(agent): fix mock export names, add undocumented routes, scripts, and StoredSpec model
+    
+    * docs: fix command/currency bugs in gen and rialto-web CLAUDE.md
+    
+    apps/gen/CLAUDE.md:
+    - Replace nonexistent test:e2e with test:a11y
+    - Add missing size/size:check commands
+    
+    apps/rialto-web/CLAUDE.md:
+    - Remove PR #nnn placeholder, keep descriptive text
+    - Add explicit root-only scripts section for test:visual
+    
+    Closes #2190
+    
+    * docs: add CLAUDE.md for 5 packages missing agent context
+    
+    Create package-level CLAUDE.md for database, jobs, notifications, sentry,
+    and service-bootstrap following sibling package conventions.
+    
+    Note: feature-flags package was deleted in #2135 (inlined into
+    service-bootstrap), so its CLAUDE.md is not applicable. The stale
+    worktree observability/CLAUDE.md improvements (baggage context) are
+    forward-looking and not yet implemented in the codebase.
+    
+    Closes #2193
+    
+    ---------
+    
+    Co-authored-by: Author 2 [0e5e33]
+
+diff --git a/packages/database/CLAUDE.md b/packages/database/CLAUDE.md
+new file mode 100644
+index 00000000..79d8b218
+--- /dev/null
++++ b/packages/database/CLAUDE.md
+@@ -0,0 +1,55 @@
++# @mbe/database
++
++Prisma/Postgres connection pool wrapper. Creates a `DatabaseInstance` that manages a Prisma client backed by a `pg.Pool` with slow-query tracking, pool metrics, and health status.
++
++## Structure
++
++```
++src/
++├── index.ts        # createDatabase — Prisma client + pg.Pool + monitoring
++└── list-utils.ts   # parseListQuery, createListResponseSchema
++```
++
++## createDatabase
++
++```typescript
++import { createDatabase } from "@mbe/database";
++import { PrismaClient } from "@prisma/client";
++
++const db = createDatabase<PrismaClient>(PrismaClient);
++```
++
++`createDatabase` accepts a PrismaClient constructor and an optional `DATABASE_URL`. It creates a `pg.Pool` with `PRISMA_CONNECTION_LIMIT` (default 5), wraps the Prisma client with query monitoring, and returns:
++
++| Export             | Type                                    | Purpose                                    |
++| ------------------ | --------------------------------------- | ------------------------------------------ |
++| `prisma`           | `T` (Prisma client)                     | Query interface with $extends monitoring   |
++| `getSlowQueryStats`| `() => SlowQueryStats`                  | Count + slowest duration (last 5 min)      |
++| `getPoolStats`     | `() => PoolStats`                       | Pool utilization metrics                   |
++| `getPoolMetrics`   | `() => PoolMetrics`                     | Pool + degradation check                   |
++| `getServiceStatus` | `() => ServiceStatus`                   | `"ok"` or `"degraded"`                     |
++| `shutdown`         | `() => Promise<void>`                   | Disconnect Prisma + end pool               |
++
++Health status degrades when: slow queries exceed 10 in 5 min, or pool utilization exceeds 80%.
++
++## list-utils
++
++```typescript
++import { parseListQuery, createListResponseSchema } from "@mbe/database";
++
++// Pagination
++const { page, limit } = parseListQuery({ page: "2", limit: "25" });
++
++// Response schema (Fastify)
++const schema = createListResponseSchema("$ref:User");
++```
++
++## Commands
++
++```bash
++pnpm build          # Compile TypeScript
++pnpm test           # Vitest unit tests
++pnpm test:coverage  # Coverage report
++pnpm lint           # ESLint
++pnpm typecheck      # Type check
++```

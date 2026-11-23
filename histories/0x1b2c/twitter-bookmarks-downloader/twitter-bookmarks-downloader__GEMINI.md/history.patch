@@ -1,0 +1,289 @@
+commit d4a49996fc19084e11678e6b57da60d07c522dc3
+Author: Author 1 [9d2c4b]
+Date:   2025-12-20 23:22:25 +0800
+
+    Update GEMINI.md with critical commit message rules
+    
+    Co-authored-by: Gemini
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 32eab22..2d6eaa2 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -1,5 +1,13 @@
+ # TBD (Twitter Bookmarks Depot) - Developer Guide
+ 
++# CRITICAL MANDATES
++
++> **⚠️ COMMIT MESSAGE RULES (HIGHEST PRIORITY)**
++>
++> 1.  **NO CONVENTIONAL COMMITS**: Absolutely **DO NOT** use prefixes like `feat:`, `fix:`, `docs:`, `chore:`, etc.
++> 2.  **SIMPLE & DESCRIPTIVE**: Use clear, natural language sentences (e.g., "Add MIT license", "Fix parsing bug").
++> 3.  **CO-AUTHOR**: Always include `Co-authored-by: Gemini <[email]>`.
++
+ ## 1. Architecture Overview
+ 
+ This project (TBD) uses a hybrid architecture to safely and reliably sync Twitter bookmarks.
+@@ -63,7 +71,6 @@ Strictly adhere to the legacy format to avoid re-downloading existing libraries:
+ 
+ - **No Proactive Commits**: Do not commit code unless explicitly instructed.
+ - **Format**: Run `go fmt ./...` before every commit.
+-- **Commit Messages**: Simple, descriptive, non-conventional. Always include `Co-authored-by: Gemini <[email]>`.
+ 
+ ### Testing Strategy
+ 
+@@ -79,4 +86,4 @@ Strictly adhere to the legacy format to avoid re-downloading existing libraries:
+ ## 5. Troubleshooting
+ 
+ - **Missing ScreenName (files named `twitter-@-...`)**: Means struct parsing failed AND regex fallback failed. Check `logs` for warnings. The raw JSON structure likely changed.
+-- **CORS/Network Errors**: Ensure the Userscript version matches the Server port, and `GM_xmlhttpRequest` permission is granted in Tampermonkey.
++- **CORS/Network Errors**: Ensure the Userscript version matches the Server port, and `GM_xmlhttpRequest` permission is granted in Tampermonkey.
+\ No newline at end of file
+
+commit a77f30d717e81c4453afb4154843df403aade4b1
+Author: Author 1 [9d2c4b]
+Date:   2025-12-20 20:55:55 +0800
+
+    Branding: rename project to TBD (Twitter Bookmarks Depot)
+    
+    - Rebrand the project as TBD, representing Twitter Bookmarks Downloader, Twitter Backup Daemon, and Twitter Bookmarks Depot.
+    - Update README.md with the new branding and improved project description.
+    - Update userscript UI and log messages to use the TBD branding.
+    - Sync GEMINI.md with the new project name.
+    
+    Co-authored-by: Gemini
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 0e588a9..32eab22 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -1,8 +1,8 @@
+-# Twitter Bookmarks Downloader - Developer Guide
++# TBD (Twitter Bookmarks Depot) - Developer Guide
+ 
+ ## 1. Architecture Overview
+ 
+-This project uses a hybrid architecture to safely and reliably sync Twitter bookmarks.
++This project (TBD) uses a hybrid architecture to safely and reliably sync Twitter bookmarks.
+ 
+ - **Frontend (Userscript)**: A Tampermonkey script running on `https://x.com`. It acts as a **passive interceptor**.
+ - **Backend (Go)**: A local HTTP server (`:41008`) backed by SQLite. It handles data parsing, storage, and media downloading.
+
+commit d6e93fb1a69917e30f05d0505115623c857105e5
+Author: Author 1 [9d2c4b]
+Date:   2025-12-20 05:19:39 +0800
+
+    Docs: finalize legacy-import track and update project plans
+    
+    - Mark 'legacy-import' as completed in Conductor.
+    - Initialize 'userscript-ui' track in backlog.
+    - Update GEMINI.md with CLI command for legacy import.
+    
+    Co-authored-by: Gemini
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 51de4b5..0e588a9 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -34,7 +34,9 @@ This project uses a hybrid architecture to safely and reliably sync Twitter book
+   - The `result` field often contains a `__typename` wrapper.
+   - **Strategy**: We use a comprehensive struct matching the observed `@d.json` schema.
+ - **Regex Fallback**: Parsing structure often fails due to API changes or suspended users. We use a Regex (`"screen_name"\s*:\s*"([^"]+)"`) as a last line of defense to extract the username. **This is critical for correct file naming.**
+-- **RawJSON Preservation**: We store the complete, original JSON payload in the `raw_json` column of the `tweets` table. This serves as the **single source of truth** for future data recovery, re-parsing (if logic changes), and regression testing.
++*   **RawJSON Preservation**: We store the complete, original JSON payload in the `raw_json` column of the `tweets` table. This serves as the **single source of truth** for future data recovery and re-parsing.
++    *   **Heterogeneity Note**: After the legacy data import, `raw_json` may contain two distinct formats: the official Twitter GraphQL response (new data) and the `twitter-scraper` format (legacy data).
++    *   **Parsing Policy**: Business logic (downloader, worker) must rely on **normalized fields** (e.g., `TweetModel.ID`, `MediaModel.URL`) rather than `RawJSON`. If re-parsing `RawJSON` is needed, use structural detection (e.g., checking for the presence of `"OrderedMedia"`) to determine the format.
+ - **Deduplication**: Sync stops (sets `duplicate_limit_reached`) if 5 consecutive existing tweets are encountered.
+ 
+ ### File Naming Convention
+@@ -52,8 +54,10 @@ Strictly adhere to the legacy format to avoid re-downloading existing libraries:
+ ## 4. Development Workflow
+ 
+ ### Task Management
++*   **Conductor**: We use the Conductor extension for project planning and track management. 
++    *   `conductor/tracks.md`: Index of active development tracks.
++    *   `conductor/tracks/<track-id>/plan.md`: Detailed plan and status for a specific task.
+ 
+-- **TODO.taskpaper**: We use a `TODO.taskpaper` file in the root directory to track current tasks, future ideas, and backlog items. This file serves as the shared memory for project planning.
+ 
+ ### Rules
+ 
+@@ -67,10 +71,10 @@ Strictly adhere to the legacy format to avoid re-downloading existing libraries:
+ - **Regression Tests**: For complex parsing scenarios (e.g., Mixed Media), use saved `RawJSON` snapshots from the database as test cases.
+ 
+ ### Common Commands
+-
+-- **Run**: `go run .`
+-- **Build**: `go build .`
+-- **Test Userscript**: Update the version in `sync-bookmarks.user.js` and reinstall in Tampermonkey.
++*   **Run**: `go run .`
++*   **Build**: `go build .`
++*   **Import Legacy Data**: `./twitter-bookmarks-downloader --import-legacy` (scans `tweets/` directory)
++*   **Test Userscript**: Update the version in `sync-bookmarks.user.js` and reinstall in Tampermonkey.
+ 
+ ## 5. Troubleshooting
+ 
+
+commit 71c3aedef055fdf744777b2bfd07dfb93dd958cd
+Author: Author 1 [9d2c4b]
+Date:   2025-12-20 04:43:00 +0800
+
+    Docs: update GEMINI.md with task management and testing strategies
+    
+    - Document the usage of TODO.taskpaper for project planning.
+    - Clarify the role of RawJSON preservation for data integrity and future testing.
+    - Outline the shift to mock-based unit tests and regression testing strategy.
+    
+    Co-authored-by: Gemini
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 2e9b347..51de4b5 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -34,6 +34,7 @@ This project uses a hybrid architecture to safely and reliably sync Twitter book
+   - The `result` field often contains a `__typename` wrapper.
+   - **Strategy**: We use a comprehensive struct matching the observed `@d.json` schema.
+ - **Regex Fallback**: Parsing structure often fails due to API changes or suspended users. We use a Regex (`"screen_name"\s*:\s*"([^"]+)"`) as a last line of defense to extract the username. **This is critical for correct file naming.**
++- **RawJSON Preservation**: We store the complete, original JSON payload in the `raw_json` column of the `tweets` table. This serves as the **single source of truth** for future data recovery, re-parsing (if logic changes), and regression testing.
+ - **Deduplication**: Sync stops (sets `duplicate_limit_reached`) if 5 consecutive existing tweets are encountered.
+ 
+ ### File Naming Convention
+@@ -44,18 +45,27 @@ Strictly adhere to the legacy format to avoid re-downloading existing libraries:
+ ## 3. Configuration
+ 
+ - **Port**: `41008` (Hardcoded in `main.go` and Userscript).
+-*   **Database**: `bookmarks.db` (SQLite).
+-*   **Storage Migration**: Historically, bookmarks were saved as individual JSON files in `tweets/`. This feature has been **deprecated** in favor of full DB persistence (storing the raw payload in the `raw_json` column).
+-*   **Directories**: `media/` (images/videos). The `tweets/` directory is no longer used for new bookmarks.
++- **Database**: `bookmarks.db` (SQLite).
++- **Storage Migration**: Historically, bookmarks were saved as individual JSON files in `tweets/`. This feature has been **deprecated** in favor of full DB persistence (storing the raw payload in the `raw_json` column).
++- **Directories**: `media/` (images/videos). The `tweets/` directory is no longer used for new bookmarks.
+ 
+ ## 4. Development Workflow
+ 
++### Task Management
++
++- **TODO.taskpaper**: We use a `TODO.taskpaper` file in the root directory to track current tasks, future ideas, and backlog items. This file serves as the shared memory for project planning.
++
+ ### Rules
+ 
+ - **No Proactive Commits**: Do not commit code unless explicitly instructed.
+ - **Format**: Run `go fmt ./...` before every commit.
+ - **Commit Messages**: Simple, descriptive, non-conventional. Always include `Co-authored-by: Gemini <[email]>`.
+ 
++### Testing Strategy
++
++- **Unit Tests (`download_test.go`)**: Focus on pure logic (e.g., filename generation) using mocked data. Avoid external network dependencies.
++- **Regression Tests**: For complex parsing scenarios (e.g., Mixed Media), use saved `RawJSON` snapshots from the database as test cases.
++
+ ### Common Commands
+ 
+ - **Run**: `go run .`
+
+commit e0a3bc80ee812109f776cb35785c1edf3c0fb88d
+Author: Author 1 [9d2c4b]
+Date:   2025-12-20 04:23:23 +0800
+
+    Refactor: simplify configuration and update architecture documentation
+    
+    - Remove deprecated configuration fields TweetsDir and MaxBookmarksCount.
+    - Update GEMINI.md to reflect the shift from JSON file storage to pure database persistence.
+    
+    Co-authored-by: Gemini
+
+diff --git a/GEMINI.md b/GEMINI.md
+index 517e1ec..2e9b347 100644
+--- a/GEMINI.md
++++ b/GEMINI.md
+@@ -44,8 +44,9 @@ Strictly adhere to the legacy format to avoid re-downloading existing libraries:
+ ## 3. Configuration
+ 
+ - **Port**: `41008` (Hardcoded in `main.go` and Userscript).
+-- **Database**: `bookmarks.db` (SQLite).
+-- **Directories**: `media/` (images/videos), `tweets/` (legacy JSONs, currently unused but preserved).
++*   **Database**: `bookmarks.db` (SQLite).
++*   **Storage Migration**: Historically, bookmarks were saved as individual JSON files in `tweets/`. This feature has been **deprecated** in favor of full DB persistence (storing the raw payload in the `raw_json` column).
++*   **Directories**: `media/` (images/videos). The `tweets/` directory is no longer used for new bookmarks.
+ 
+ ## 4. Development Workflow
+ 
+
+commit b831f56a1217ee2f4b219c391883dbf87202c6f2
+Author: Author 1 [9d2c4b]
+Date:   2025-12-20 02:36:39 +0800
+
+    Add Gemini CLI generated GEMINI.md
+
+diff --git a/GEMINI.md b/GEMINI.md
+new file mode 100644
+index 0000000..517e1ec
+--- /dev/null
++++ b/GEMINI.md
+@@ -0,0 +1,67 @@
++# Twitter Bookmarks Downloader - Developer Guide
++
++## 1. Architecture Overview
++
++This project uses a hybrid architecture to safely and reliably sync Twitter bookmarks.
++
++- **Frontend (Userscript)**: A Tampermonkey script running on `https://x.com`. It acts as a **passive interceptor**.
++- **Backend (Go)**: A local HTTP server (`:41008`) backed by SQLite. It handles data parsing, storage, and media downloading.
++
++### Data Flow
++
++1.  User scrolls the Twitter Bookmarks page.
++2.  **Userscript** intercepts the native `XMLHttpRequest`.
++3.  Userscript detects GraphQL responses containing "Bookmarks".
++4.  Userscript forwards the **raw response text** (string) to `http://localhost:41008/api/sync-raw` using `GM_xmlhttpRequest` (to bypass CSP).
++5.  **Go Server** parses the complex GraphQL JSON.
++6.  **Go Server** saves metadata to SQLite (`bookmarks.db`) and checks for duplicates.
++7.  **Background Worker** scans the DB for undownloaded media and downloads them to `media/`.
++
++## 2. Key Technical Decisions & "Gotchas"
++
++### Frontend (Userscript)
++
++- **Why `GM_xmlhttpRequest`?** Twitter's Content Security Policy (CSP) blocks XHR/Fetch to `localhost`. `GM_xmlhttpRequest` operates in the extension context, bypassing this restriction.
++- **Why Raw Text Forwarding?**
++  - **Memory/Sandbox Limits**: Twitter's GraphQL responses can be huge. Parsing them in the browser or passing large objects across the Tampermonkey sandbox boundary often causes `RangeError: Invalid array length` or memory crashes.
++  - **Stability**: Sending the raw string shifts the heavy lifting to Go, which handles large memory allocations much better.
++- **Hooking Strategy**: We hook `XMLHttpRequest.prototype.send` and listen to the `load` event. This is more reliable than hooking `fetch` for capturing the complete response stream without stream locking issues.
++
++### Backend (Go)
++
++- **Deep Parsing (`sync.go`)**: Twitter's JSON structure is deeply nested and polymorphic.
++  - User info path: `core.user_results.result.legacy` OR `core.user_results.result.core`.
++  - The `result` field often contains a `__typename` wrapper.
++  - **Strategy**: We use a comprehensive struct matching the observed `@d.json` schema.
++- **Regex Fallback**: Parsing structure often fails due to API changes or suspended users. We use a Regex (`"screen_name"\s*:\s*"([^"]+)"`) as a last line of defense to extract the username. **This is critical for correct file naming.**
++- **Deduplication**: Sync stops (sets `duplicate_limit_reached`) if 5 consecutive existing tweets are encountered.
++
++### File Naming Convention
++
++Strictly adhere to the legacy format to avoid re-downloading existing libraries:
++`twitter-@<ScreenName>-<YYYYMMDD>-<HHMMSS>-<TweetID>[-<Index>].<Ext>`
++
++## 3. Configuration
++
++- **Port**: `41008` (Hardcoded in `main.go` and Userscript).
++- **Database**: `bookmarks.db` (SQLite).
++- **Directories**: `media/` (images/videos), `tweets/` (legacy JSONs, currently unused but preserved).
++
++## 4. Development Workflow
++
++### Rules
++
++- **No Proactive Commits**: Do not commit code unless explicitly instructed.
++- **Format**: Run `go fmt ./...` before every commit.
++- **Commit Messages**: Simple, descriptive, non-conventional. Always include `Co-authored-by: Gemini <[email]>`.
++
++### Common Commands
++
++- **Run**: `go run .`
++- **Build**: `go build .`
++- **Test Userscript**: Update the version in `sync-bookmarks.user.js` and reinstall in Tampermonkey.
++
++## 5. Troubleshooting
++
++- **Missing ScreenName (files named `twitter-@-...`)**: Means struct parsing failed AND regex fallback failed. Check `logs` for warnings. The raw JSON structure likely changed.
++- **CORS/Network Errors**: Ensure the Userscript version matches the Server port, and `GM_xmlhttpRequest` permission is granted in Tampermonkey.

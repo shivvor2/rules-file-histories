@@ -1,0 +1,527 @@
+commit 60473879d82b81da6a88b889ed613ae85eaf0cd8
+Author: Author 1 [ed5d7a]
+Date:   2026-09-24 11:13:42 -0300
+
+    docs: publish the contribution quality bar (#977)
+    
+    * docs: publish the contribution quality bar
+    
+    Phase 1 of docs/CONTRIBUTION_QUALITY_SPEC.md, documentation only:
+    
+    - CONTRIBUTING.md gains "Contribution quality bar": the close policy,
+      issue before pull request (`status: accepted`), the template, Manual
+      testing rules with an example, and the `test:` red test commit.
+    - AGENTS.md points AI agents to it with the rules they most often break.
+    - .github/pull_request_template.md and .github/quality/close-message.md
+      copied verbatim from the spec (§5, §3).
+    
+    Maintainers apply the policy by hand until the triage bot (Phase 2).
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YNifZSTQphFHHpEbQanV73
+    
+    * docs: apply the quality bar exemptions to all of it
+    
+    The Markdown-only, maintainer, bot and quality:exempt exemptions cover
+    the accepted issue, the template, Manual testing and the red test
+    (spec § 7.3), not only the issue. AGENTS.md now says so too, so agents
+    do not refuse legitimate docs-only pull requests.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YNifZSTQphFHHpEbQanV73
+    
+    * docs: say manual testing is done by hand
+    
+    Ortsom is an internal tool of the Mostro developers (a private
+    repository), so external contributors cannot use it. Manual testing
+    is run by a person against a mostrod built from the branch, with
+    mostro-cli or Mostro Mobile; the Setup rule and both examples no
+    longer offer the Ortsom stack. AGENTS.md tells agents not to use or
+    cite Ortsom and not to present steps nobody ran as results.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01YNifZSTQphFHHpEbQanV73
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3ccd7e3..2d00fe0 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -38,6 +38,25 @@
+ - PRs: link the motivating issue, include `cargo test` output, and call out schema or config changes to ease verification.
+ - **Protocol/tag changes:** prefer single-kind (single event domain) PRs. Cross-kind changes require a scope declaration and compatibility statement in the PR body (see `CONTRIBUTING.md § Protocol / Tag Changes`).
+ 
++## Before opening a pull request
++
++If you are an AI agent preparing a pull request, follow
++`CONTRIBUTING.md § Contribution quality bar`. In short:
++
++- Link an issue labelled `status: accepted` (`Closes #N`). If there is no
++  accepted issue, do not open the pull request; comment on the issue instead.
++- Fill in every section of `.github/pull_request_template.md`, including
++  Manual testing: steps a person ran by hand against a mostrod, with
++  mostro-cli or Mostro Mobile. Do not present steps nobody ran as results.
++  Ortsom is an internal tool of the Mostro developers; do not use or cite it.
++- For a fix, the first commit is `test:` and adds a regression test that
++  fails on `main`.
++- If you could not build or run mostrod, say so in the pull request instead
++  of claiming results.
++
++A pull request that only changes Markdown files is exempt from the first
++three points (see the exemptions in that section); commits are still signed.
++
+ ## Documentation Guidelines
+ - Do not hardcode source code line numbers in documentation (e.g., `src/app/take_buy.rs:11`). Line numbers drift as the codebase evolves, misleading developers. Reference file paths (`src/app/take_buy.rs`) or function names (`fn take_buy_action`) instead, which are far more stable and easily searchable.
+ - Add a language specifier to every fenced code block. Static analysis (markdownlint MD040) flags blocks without a language identifier. Example: ` ```flutter test ` instead of bare ` ``` `.
+
+commit 800ee810297ac8b1430c2aa55fa1b2e8205af311
+Author: Author 1 [ed5d7a]
+Date:   2026-07-20 12:29:24 -0300
+
+    docs: state the English-language convention explicitly (#822)
+    
+    Every artifact in this repository is already in English, but the
+    convention was never written down: neither AGENTS.md nor CONTRIBUTING.md
+    mentions it, and the only "language" hits in the docs are the ACK/NACK
+    review vocabulary and markdownlint's code-block specifiers.
+    
+    That gap is easy to fall into for contributors and AI agents whose
+    working conversation happens in another language — the leap from "we are
+    discussing this in Spanish" to "I will write the PR in Spanish" is a
+    short one, and it produces artifacts that a good part of the project
+    cannot review.
+    
+    Documents it in both places, since the two audiences read different
+    files: AGENTS.md under Commit & Pull Request Guidelines for agents,
+    CONTRIBUTING.md under Contributor Workflow for humans.
+    
+    Docs only, no code changes.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index c03b2d4..3ccd7e3 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -31,6 +31,7 @@
+ - Run `cargo test` locally after schema or query changes.
+ 
+ ## Commit & Pull Request Guidelines
++- **Write in English.** Commit messages, PR titles and bodies, issue and review comments, documentation, and code comments are all English, regardless of the language a contributor or maintainer is speaking in elsewhere. Mostro has contributors who do not read Spanish, and a repository that mixes languages is one they cannot review.
+ - Base work on `main`; keep topics scoped.
+ - Commit subject: imperative, ≤50 chars; sign with `git commit -S`.
+ - Squash fixups before review.
+
+commit 2b8e45ca726180946f0c5af9765993f1f758c378
+Author: Author 4 [c8da86]
+Date:   2026-07-01 21:56:58 +0200
+
+    chore: upgrade sqlx to 0.9 and drop sqlx-crud (#791)
+    
+    * chore: drop sqlx-crud; use mostro_core::db::Crud
+    
+    Replace the unmaintained sqlx-crud dependency with the in-tree Crud trait
+    from mostro-core 0.13.2. Add hand-written Bond persistence in bond/crud.rs
+    and switch all Order, Dispute, and Bond call sites to mostro_core::db::Crud.
+    
+    Co-authored-by: Cursor
+    
+    * chore: upgrade sqlx to 0.9 and simplify DB tooling
+    
+    Bump mostro-core to 0.14, sqlx 0.9, and MSRV 1.94; replace query!
+    macros with runtime SQL; remove init_db.sh and offline cache files.
+    
+    Co-authored-by: Cursor
+    
+    * fix: harden Bond CRUD persistence
+    
+    Delegate find_bond_by_id to Crud::by_id, omit created_at from UPDATE,
+    and add sentinel-based INSERT column/bind alignment tests.
+    
+    Closes #790
+    
+    Co-authored-by: Cursor
+    
+    * chore: cargo fmt fix
+    
+    * docs: fix bond alignment test path in crud comment
+    
+    The BOND_INSERT_COLUMNS doc pointed to db.rs, but the
+    bond_insert_column_bind_alignment test lives in bond/db.rs.
+    Disambiguate from the top-level src/db.rs.
+    
+    ---------
+    
+    Co-authored-by: Cursor
+    Co-authored-by: Author 1 [ed5d7a]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5f25696..c03b2d4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -7,7 +7,6 @@
+   - `src/rpc/` – gRPC service and types.
+   - `src/config/` – settings and loaders.
+ - DB migrations in `migrations/`. Reusable assets in `static/`.
+-- SQLx offline metadata in `sqlx-data.json`.
+ - Docker assets in `docker/`. Cross‑compile targets in `archs/`.
+ 
+ ## Build, Test, and Development Commands
+@@ -17,7 +16,7 @@
+ - `cargo fmt` – apply Rustfmt profile.
+ - `cargo clippy --all-targets --all-features` – lints must be clean.
+ - `make docker-up` / `make docker-down` – start/stop local relay stack.
+-- After SQL/schema changes: `cargo sqlx prepare -- --bin mostrod` to refresh `sqlx-data.json`.
++- After schema changes: add a file under `migrations/`; `mostrod` applies pending migrations on connect.
+ 
+ ## Coding Style & Naming Conventions
+ - Rust 2021: 4‑space indent, `snake_case` functions, `PascalCase` types, `SCREAMING_SNAKE` constants.
+@@ -29,7 +28,7 @@
+ - Co‑locate tests in their modules under `mod tests`.
+ - Name descriptively, e.g., `handles_expired_hold_invoice`.
+ - Mirror fixtures under `src/app/` where applicable.
+-- Run `cargo test` locally; update SQLx data after query changes.
++- Run `cargo test` locally after schema or query changes.
+ 
+ ## Commit & Pull Request Guidelines
+ - Base work on `main`; keep topics scoped.
+
+commit acada4c346fdb9d98f008ec5e3c6fc0d93dc3417
+Author: Author 3 [322293]
+Date:   2026-03-25 16:57:30 -0400
+
+    docs: add protocol/tag change scope guidelines and reviewer checklist (#677)
+    
+    Closes #662
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 27d1a37..5f25696 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -36,6 +36,7 @@
+ - Commit subject: imperative, ≤50 chars; sign with `git commit -S`.
+ - Squash fixups before review.
+ - PRs: link the motivating issue, include `cargo test` output, and call out schema or config changes to ease verification.
++- **Protocol/tag changes:** prefer single-kind (single event domain) PRs. Cross-kind changes require a scope declaration and compatibility statement in the PR body (see `CONTRIBUTING.md § Protocol / Tag Changes`).
+ 
+ ## Documentation Guidelines
+ - Do not hardcode source code line numbers in documentation (e.g., `src/app/take_buy.rs:11`). Line numbers drift as the codebase evolves, misleading developers. Reference file paths (`src/app/take_buy.rs`) or function names (`fn take_buy_action`) instead, which are far more stable and easily searchable.
+
+commit 1b0c1a2d386daac4641f12cc3e9a5679b2f0263e
+Author: Author 2 [93fa46]
+Date:   2026-02-11 17:28:25 -0300
+
+    docs: add fenced code block language specifier guideline to AGENTS.md (#579)
+    
+    Co-authored-by: Author 2 [93fa46]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index bb7db27..27d1a37 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -39,6 +39,7 @@
+ 
+ ## Documentation Guidelines
+ - Do not hardcode source code line numbers in documentation (e.g., `src/app/take_buy.rs:11`). Line numbers drift as the codebase evolves, misleading developers. Reference file paths (`src/app/take_buy.rs`) or function names (`fn take_buy_action`) instead, which are far more stable and easily searchable.
++- Add a language specifier to every fenced code block. Static analysis (markdownlint MD040) flags blocks without a language identifier. Example: ` ```flutter test ` instead of bare ` ``` `.
+ 
+ ## Security & Configuration Tips
+ - Do not commit populated `settings.toml`. Copy from `settings.tpl.toml` to `~/.mostro/settings.toml` for local runs.
+
+commit 5aac6538aaae2f25032a2d75718b907b0fca9c88
+Author: Author 1 [ed5d7a]
+Date:   2026-02-07 22:37:32 +0400
+
+    docs: Remove hardcoded line numbers and add guideline against them (#573)
+    
+    Remove stale source code line numbers from ARCHITECTURE.md and
+    EVENT_ROUTING.md references. Add a documentation guideline to
+    AGENTS.md prohibiting hardcoded line numbers since they drift
+    as the codebase evolves.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b1cae3c..bb7db27 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -37,6 +37,9 @@
+ - Squash fixups before review.
+ - PRs: link the motivating issue, include `cargo test` output, and call out schema or config changes to ease verification.
+ 
++## Documentation Guidelines
++- Do not hardcode source code line numbers in documentation (e.g., `src/app/take_buy.rs:11`). Line numbers drift as the codebase evolves, misleading developers. Reference file paths (`src/app/take_buy.rs`) or function names (`fn take_buy_action`) instead, which are far more stable and easily searchable.
++
+ ## Security & Configuration Tips
+ - Do not commit populated `settings.toml`. Copy from `settings.tpl.toml` to `~/.mostro/settings.toml` for local runs.
+ - Protect LND credentials before `make docker-build`.
+
+commit fbbad4044cae845bf146b07ac511fcce5f7aee9b
+Author: Author 1 [ed5d7a]
+Date:   2025-12-23 21:32:37 +0400
+
+    Document development fund payment phases and architecture (#556)
+    
+    * Update docs/DEV_FEE.md
+    
+    * Phase 2: Development fee calculation and integration
+    
+    - Implement get_dev_fee(total_mostro_fee) and unit tests
+    - Compute/store dev_fee in prepare_new_order() (total fee basis)
+    - Include seller’s dev fee in show_hold_invoice() amount
+    - Subtract buyer’s dev fee when requesting buyer invoice amount
+    - Reset dev_fee for market price orders when returning to pending
+    - Add concise contributor guide in AGENTS.md
+    
+    Notes:
+    - All new fee math follows docs/DEV_FEE.md Phase 2 spec
+    - cargo test passes for new tests; one unrelated test fails due to env permission
+    
+    * fix format
+    
+    * Update correct total amount
+    
+    * Make dev fee calculation testable without settings
+    
+    * fixed the integer division rounding issue in dev_fee splitting
+    
+    * Include dev_fee in amount in missing messages
+    
+    * Fix lint errors
+    
+    * Potential underflow in payment amount calculation
+    
+    * Update DEV_FEE.md file with latest changes implemented
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b57eaf1..b1cae3c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -13,14 +13,14 @@
+ ## Build, Test, and Development Commands
+ - `cargo build` – compile daemon (debug).
+ - `cargo run` – start Mostro using current `settings.toml`.
+-- `cargo test` – run module tests; ensure green before pushing.
++- `cargo test` – run module tests; keep green before pushing.
+ - `cargo fmt` – apply Rustfmt profile.
+ - `cargo clippy --all-targets --all-features` – lints must be clean.
+ - `make docker-up` / `make docker-down` – start/stop local relay stack.
+ - After SQL/schema changes: `cargo sqlx prepare -- --bin mostrod` to refresh `sqlx-data.json`.
+ 
+ ## Coding Style & Naming Conventions
+-- Rust 2021: 4‑space indent, `snake_case` functions, `PascalCase` types, SCREAMING_SNAKE constants.
++- Rust 2021: 4‑space indent, `snake_case` functions, `PascalCase` types, `SCREAMING_SNAKE` constants.
+ - Document non‑obvious public APIs with `///`.
+ - Prefer `tracing` spans over ad‑hoc logging.
+ - Keep config templates in `settings.tpl.toml`.
+@@ -29,7 +29,7 @@
+ - Co‑locate tests in their modules under `mod tests`.
+ - Name descriptively, e.g., `handles_expired_hold_invoice`.
+ - Mirror fixtures under `src/app/` where applicable.
+-- Run `cargo test` locally; update SQLx data as noted above when queries change.
++- Run `cargo test` locally; update SQLx data after query changes.
+ 
+ ## Commit & Pull Request Guidelines
+ - Base work on `main`; keep topics scoped.
+
+commit df1e8a8ec5e1a1d3f66178d053e3727a7be655f6
+Author: Author 1 [ed5d7a]
+Date:   2025-12-13 00:35:02 +0400
+
+    docs: add comprehensive technical documentation (#553)
+    
+    * docs: add comprehensive technical documentation
+    
+    Add extensive technical documentation covering architecture, startup
+    sequence, event routing, Lightning operations, RPC interface, and admin
+    capabilities.
+    
+    New documentation files:
+    - docs/README.md: Documentation index with quick links
+    - docs/ARCHITECTURE.md: System architecture with module maps and sequence diagrams
+    - docs/STARTUP_AND_CONFIG.md: Boot sequence and configuration guide
+    - docs/EVENT_ROUTING.md: Event intake pipeline and action routing
+    - docs/LIGHTNING_OPS.md: LND integration, invoices, payments, and retry system
+    - docs/ORDERS_AND_ACTIONS.md: Order lifecycle and action handlers
+    - docs/ADMIN_RPC_AND_DISPUTES.md: Admin operations and dispute resolution
+    
+    Enhanced existing documentation:
+    - docs/RPC.md: Added ValidateDbPassword and GetVersion operations
+    - AGENTS.md: Reformatted for improved readability
+    
+    The documentation includes:
+    - Detailed function signatures and entry points
+    - Mermaid diagrams for visual architecture representation
+    - Code examples for complex workflows
+    - Configuration options and global variables
+    - Error handling patterns and validation flows
+    - GitHub links to source files for easy navigation
+    
+    * docs: fix documentation links and complete settings reference
+    
+    - Fix README.md links: Remove redundant docs/ prefix from all internal
+      links to resolve correctly from docs/ directory on GitHub (prevents
+      docs/docs/... path resolution)
+    
+    - Complete settings structure documentation in STARTUP_AND_CONFIG.md:
+      - Add missing Database section (url field)
+      - Add missing Nostr section (nsec_privkey, relays fields)
+      - Expand Mostro section from 4 to 14 fields with logical grouping:
+        * Fee configuration (fee, max_routing_fee)
+        * Order limits (max_order_amount, min_payment_amount, max_orders_per_response)
+        * Expiration settings (expiration_hours, max_expiration_days, expiration_seconds)
+        * Publishing intervals (publish_relays_interval, user_rates_sent_interval_seconds, publish_mostro_info_interval)
+        * Network/API (pow, bitcoin_price_api_url)
+        * Market support (fiat_currencies_accepted)
+      - Remove invoice_expiration_window from Mostro section (belongs in Lightning)
+      - Add clarification that default values come from settings.tpl.toml template
+      - Distinguish between template defaults and Rust defaults (RPC section)
+      - Document all 28 configuration fields across 5 sections
+      - Include type information and default values from source files
+    
+    * Add documentation of the first-run exit
+    
+    Add documentation of the first-run exit behavior when creating config file.
+    
+    Co-authored-by: coderabbitai[bot] <136622811+coderabbitai[bot]@users.noreply.github.com>
+    
+    * Clarify "required settings" vs "Rust Default impl exists"
+    
+    * Fix markdownlint MD034 by avoiding a bare URL
+    
+    * Fix docs
+    
+    - Standardized “Rust Default” wording
+        - Replaced “Default impl” phrasing with “Rust Default implementation” and used it consistently.
+        - Clarified fallback behavior to “falls back to the Rust Default value.”
+    - Required-keys guidance
+        - docs/STARTUP_AND_CONFIG.md:87 refined sentence for clarity and consistent wording: keys must exist; if present but empty or omitted by tooling, daemon falls
+    back to Rust Default.
+        - docs/STARTUP_AND_CONFIG.md:144 note now uses “Rust Default implementation” and repeats the required-keys rule.
+        - docs/RPC.md:15 configuration intro now reads “keys are required; fields have Rust Default implementations but must be present.” Kept explicit defaults
+    inline per key.
+        - docs/README.md: clarified pointer about Startup & Configuration explaining template-required keys and Rust Default.
+    
+    ---------
+    
+    Co-authored-by: coderabbitai[bot] <136622811+coderabbitai[bot]@users.noreply.github.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 255c072..b57eaf1 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,23 +1,43 @@
+ # Repository Guidelines
+ 
+ ## Project Structure & Module Organization
+-Mostro is a Rust daemon; runtime code lives under `src/`, with `app/` for order flows, `lightning/` for LND bindings, `rpc/` for the gRPC surface, and `config/` for settings helpers. Database migrations reside in `migrations/`, reusable assets in `static/`, and SQLx offline metadata in `sqlx-data.json`. Docker assets inside `docker/` drive local infrastructure; cross-compilation targets are tracked in `archs/`.
++- Runtime code lives in `src/`.
++  - `src/app/` – order flows and business logic.
++  - `src/lightning/` – LND bindings and Lightning helpers.
++  - `src/rpc/` – gRPC service and types.
++  - `src/config/` – settings and loaders.
++- DB migrations in `migrations/`. Reusable assets in `static/`.
++- SQLx offline metadata in `sqlx-data.json`.
++- Docker assets in `docker/`. Cross‑compile targets in `archs/`.
+ 
+ ## Build, Test, and Development Commands
+-- `cargo build` compiles the daemon in debug mode.
+-- `cargo run` launches Mostro using the current `settings.toml`.
+-- `cargo test` exercises module-level suites; run it before pushing.
+-- `cargo fmt` enforces the Rustfmt profile; `cargo clippy --all-targets --all-features` must be clean.
+-- `make docker-up` boots the relay stack; shut it down with `make docker-down` when finished.
++- `cargo build` – compile daemon (debug).
++- `cargo run` – start Mostro using current `settings.toml`.
++- `cargo test` – run module tests; ensure green before pushing.
++- `cargo fmt` – apply Rustfmt profile.
++- `cargo clippy --all-targets --all-features` – lints must be clean.
++- `make docker-up` / `make docker-down` – start/stop local relay stack.
++- After SQL/schema changes: `cargo sqlx prepare -- --bin mostrod` to refresh `sqlx-data.json`.
+ 
+ ## Coding Style & Naming Conventions
+-Use Rust 2021 defaults: four-space indentation, `snake_case` functions, `PascalCase` types, and screaming snake constants. Document non-obvious public APIs with `///`. Favor `tracing` spans over ad-hoc logging, and keep configuration templates in `settings.tpl.toml`.
++- Rust 2021: 4‑space indent, `snake_case` functions, `PascalCase` types, SCREAMING_SNAKE constants.
++- Document non‑obvious public APIs with `///`.
++- Prefer `tracing` spans over ad‑hoc logging.
++- Keep config templates in `settings.tpl.toml`.
+ 
+ ## Testing Guidelines
+-Co-locate tests within their modules inside `mod tests`. Name cases descriptively (e.g., `handles_expired_hold_invoice`) and mirror fixtures already present under `src/app/`. After changing SQLx queries or schema, regenerate offline data with `cargo sqlx prepare -- --bin mostrod` so `sqlx-data.json` stays valid.
++- Co‑locate tests in their modules under `mod tests`.
++- Name descriptively, e.g., `handles_expired_hold_invoice`.
++- Mirror fixtures under `src/app/` where applicable.
++- Run `cargo test` locally; update SQLx data as noted above when queries change.
+ 
+ ## Commit & Pull Request Guidelines
+-Base work on `main`, keep topics scoped, and write imperative commit subjects ≤50 characters. Sign commits with `git commit -S` and squash fixups before review. Pull requests should link the motivating issue, list manual test output (e.g., `cargo test`), and call out schema or config changes to ease verification.
++- Base work on `main`; keep topics scoped.
++- Commit subject: imperative, ≤50 chars; sign with `git commit -S`.
++- Squash fixups before review.
++- PRs: link the motivating issue, include `cargo test` output, and call out schema or config changes to ease verification.
+ 
+ ## Security & Configuration Tips
+-Never commit populated `settings.toml`; copy from `settings.tpl.toml` into `~/.mostro/settings.toml` when running locally. Protect LND credentials before `make docker-build`, and scrub logs that might leak invoices or nostr keys. Rotate secrets promptly if accidents happen.
++- Do not commit populated `settings.toml`. Copy from `settings.tpl.toml` to `~/.mostro/settings.toml` for local runs.
++- Protect LND credentials before `make docker-build`.
++- Scrub logs that might leak invoices or Nostr keys; rotate secrets promptly if exposed.
+
+commit a484c1c483cdd73a5eeb0d452cbf1b6dfec9e748
+Author: Author 1 [ed5d7a]
+Date:   2025-10-14 11:30:21 -0300
+
+    Add request orders detail (#534)
+    
+    * Add request orders detail
+    
+    * Improve orders retrieval and add coverage
+    
+    * Fix linting warning
+    
+    * clear order queue
+    
+    * Add configurable limit for orders per request
+    
+    Introduce max_orders_per_response setting to prevent excessive order
+    queries. Validates request size and rejects empty ID lists. Includes
+    test coverage for validation logic and exposes limit via NIP-33 tags.
+    
+    * sort use at beginning of the file to avoid fmt errors
+    
+    * Add max_orders_per_response default values for test
+    
+    * Use identity key on get orders query
+    
+    * Remove failing tests
+    
+    * Remove patch file
+    
+    * Fix clippy error
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..255c072
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,23 @@
++# Repository Guidelines
++
++## Project Structure & Module Organization
++Mostro is a Rust daemon; runtime code lives under `src/`, with `app/` for order flows, `lightning/` for LND bindings, `rpc/` for the gRPC surface, and `config/` for settings helpers. Database migrations reside in `migrations/`, reusable assets in `static/`, and SQLx offline metadata in `sqlx-data.json`. Docker assets inside `docker/` drive local infrastructure; cross-compilation targets are tracked in `archs/`.
++
++## Build, Test, and Development Commands
++- `cargo build` compiles the daemon in debug mode.
++- `cargo run` launches Mostro using the current `settings.toml`.
++- `cargo test` exercises module-level suites; run it before pushing.
++- `cargo fmt` enforces the Rustfmt profile; `cargo clippy --all-targets --all-features` must be clean.
++- `make docker-up` boots the relay stack; shut it down with `make docker-down` when finished.
++
++## Coding Style & Naming Conventions
++Use Rust 2021 defaults: four-space indentation, `snake_case` functions, `PascalCase` types, and screaming snake constants. Document non-obvious public APIs with `///`. Favor `tracing` spans over ad-hoc logging, and keep configuration templates in `settings.tpl.toml`.
++
++## Testing Guidelines
++Co-locate tests within their modules inside `mod tests`. Name cases descriptively (e.g., `handles_expired_hold_invoice`) and mirror fixtures already present under `src/app/`. After changing SQLx queries or schema, regenerate offline data with `cargo sqlx prepare -- --bin mostrod` so `sqlx-data.json` stays valid.
++
++## Commit & Pull Request Guidelines
++Base work on `main`, keep topics scoped, and write imperative commit subjects ≤50 characters. Sign commits with `git commit -S` and squash fixups before review. Pull requests should link the motivating issue, list manual test output (e.g., `cargo test`), and call out schema or config changes to ease verification.
++
++## Security & Configuration Tips
++Never commit populated `settings.toml`; copy from `settings.tpl.toml` into `~/.mostro/settings.toml` when running locally. Protect LND credentials before `make docker-build`, and scrub logs that might leak invoices or nostr keys. Rotate secrets promptly if accidents happen.

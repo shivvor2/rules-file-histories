@@ -1,0 +1,251 @@
+commit 868aa03d447f5f5c02d8fbc7941a59c4cd67bf14
+Author: Author 1 [cfcf6d]
+Date:   2026-10-14 11:13:22 +0300
+
+    Add verified branch impact analysis (1.9.26) (#35)
+    
+    * Add verified branch impact analysis (1.9.26)
+    
+    /impact measures what a branch changed in behavior against its merge base
+    and the production branch: deterministic baseline (agentic impact),
+    specialist and sweep fan-out (new impact-analyst), adversarial three-lens
+    verification (new impact-verifier), and a verified register in Markdown,
+    CSV for Excel and JSON (agentic impact-report).
+    
+    behavior-regression-reviewer gains the regression patterns found in a real
+    large Flutter refactor, plus production-branch and shipping-path checks.
+    Adds three subagent eval cases and selftests for both scripts.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Route impact agents and add evals that measure them directly
+    
+    Adds read-only roles impact-analysis and impact-verification (workflow and
+    subagent contracts; not scheduled by feature stages), three eval cases that
+    exercise impact-analyst and impact-verifier, and lists /impact and both
+    agents in CLAUDE.md.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Require raw JSON output from impact agents
+    
+    A live eval showed impact-verifier wrapping a correct verdict in a Markdown
+    code fence, which the grader cannot parse.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    * Record live eval baseline for 1.9.26
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 2 [f352d2]
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 5c774ab..b9069ee 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -22,14 +22,17 @@ enforces them). Architecture for guardrails, evals and AI tasks: `ai/README.md`.
+   are part of done.
+ - **Specialists** (`.claude/agents/`): mobile-architect, android-expert,
+   ios-expert, flutter-expert, security-reviewer, qa-engineer,
+-  performance-reviewer, code-reviewer, backend-expert, frontend-expert —
++  performance-reviewer, code-reviewer, backend-expert, frontend-expert,
++  impact-analyst, impact-verifier —
+   example packs; keep the ones your stack needs and rename freely. They analyse
+   and review, read-only; the orchestrator edits.
+ - **Flutter**: `pubspec.yaml` + Flutter/Dart application sources trigger the
+   `flutter` workflow role. Flutter UI features use the same final Appium
+   screenshot evidence gate through their Android/iOS build. Native platform
+   changes can additionally route to `android-expert` / `ios-expert`.
+-- **Commands** (`.claude/commands/`): `/plan`, `/review`, `/fix-issue`, `/fence`.
++- **Commands** (`.claude/commands/`): `/plan`, `/review`, `/fix-issue`, `/fence`,
++  `/impact` (verified impact analysis of a branch vs its merge base and the
++  production branch; see `docs/impact-analysis.md`).
+ - **Rules** (`.claude/rules/`): example path-scoped rules plus workflow rules,
+   including Flutter routing; `ai-tasks` always. Replace examples with your
+   project conventions.
+
+commit 05710422a869884abdddb65c39b4870112b02109
+Author: Author 1 [cfcf6d]
+Date:   2026-09-17 15:39:11 +0300
+
+    Automatically execute Appium evidence before verification
+    
+    * Add automatic Appium mobile evidence runner
+    
+    * Add mobile evidence workflow command
+    
+    * Test automatic mobile evidence runner
+    
+    * Require automatic mobile evidence runner before verification
+    
+    * Align Appium evidence skill with automatic runner
+    
+    * Require executable Appium evidence before verification
+    
+    * Document automatic Appium evidence execution
+    
+    * Document automatic Appium execution runner
+    
+    * Document automatic mobile evidence execution
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 120922d..5c774ab 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -11,6 +11,13 @@ enforces them). Architecture for guardrails, evals and AI tasks: `ai/README.md`.
+   → fixes → verification). The plan gate is enforced: no product edits before
+   the plan is approved. Artifacts land in `ai/runs/<id>/`. Add `plan-only` to
+   stop at the plan.
++- **Mobile verification execution**: after fixes and before final verification,
++  `/feature` must run `npm run workflow:mobile-evidence` (or
++  `node ai/tasks/feature/mobile-evidence.js run <id>`). For mobile/UI runs this
++  command executes the routed `mobile-evidence` role and Appium; do not replace
++  it with a manual statement that device QC is required. Final verification
++  requires `ai/runs/<id>/device/mobile-device-qc.md` and fresh
++  `ai/runs/<id>/device/screenshots/*.png` produced by that attempt.
+ - **New or changed AI capability**: `/ai-task new <name>` — guardrails + evals
+   are part of done.
+ - **Specialists** (`.claude/agents/`): mobile-architect, android-expert,
+
+commit 4d2c7d48255304a15d43d09105ddc30d8a2e792e
+Author: Author 1 [cfcf6d]
+Date:   2026-09-17 00:32:47 +0300
+
+    Add first-class Flutter workflow support
+    
+    * Add Flutter specialist to feature workflow
+    
+    * Add Flutter specialist agent
+    
+    * Add Flutter workflow routing rule
+    
+    * Make QA workflow Flutter-aware
+    
+    * Support Flutter in Appium mobile evidence skill
+    
+    * Include Flutter specialist in review routing
+    
+    * Document Flutter specialist support
+    
+    * Document Flutter in feature task
+    
+    * Document Flutter Appium workflow
+    
+    * Validate Flutter workflow routing in CI
+    
+    * Document Flutter workflow support
+    
+    * Make mobile architect stack-aware
+    
+    * Make Android specialist Flutter-aware
+    
+    * Make iOS specialist Flutter-aware
+    
+    * Make code reviewer stack-aware for Flutter
+    
+    * Make security reviewer stack-aware for Flutter
+    
+    * Make performance reviewer stack-aware for Flutter
+    
+    * Add Flutter support guide
+    
+    * Add Flutter routing to feature skill
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 75007c9..120922d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -14,11 +14,16 @@ enforces them). Architecture for guardrails, evals and AI tasks: `ai/README.md`.
+ - **New or changed AI capability**: `/ai-task new <name>` — guardrails + evals
+   are part of done.
+ - **Specialists** (`.claude/agents/`): mobile-architect, android-expert,
+-  ios-expert, security-reviewer, qa-engineer, performance-reviewer,
+-  code-reviewer, backend-expert, frontend-expert — example packs; keep the
+-  ones your stack needs and rename freely. They analyse and review, read-only; the orchestrator edits.
++  ios-expert, flutter-expert, security-reviewer, qa-engineer,
++  performance-reviewer, code-reviewer, backend-expert, frontend-expert —
++  example packs; keep the ones your stack needs and rename freely. They analyse
++  and review, read-only; the orchestrator edits.
++- **Flutter**: `pubspec.yaml` + Flutter/Dart application sources trigger the
++  `flutter` workflow role. Flutter UI features use the same final Appium
++  screenshot evidence gate through their Android/iOS build. Native platform
++  changes can additionally route to `android-expert` / `ios-expert`.
+ - **Commands** (`.claude/commands/`): `/plan`, `/review`, `/fix-issue`, `/fence`.
+-- **Rules** (`.claude/rules/`): example path-scoped rules for a React Native
+-  app (`code-style`, `testing`, `api-conventions`, `translations`, `native`);
+-  `ai-tasks` always. Replace the examples with your conventions.
++- **Rules** (`.claude/rules/`): example path-scoped rules plus workflow rules,
++  including Flutter routing; `ai-tasks` always. Replace examples with your
++  project conventions.
+ - **Personal overrides** go in `CLAUDE.local.md` (never committed).
+
+commit d4ff82359821fbecf79bc4308a617f373ae267fe
+Author: Author 1 [cfcf6d]
+Date:   2026-09-15 13:53:33 +0300
+
+    Plain-words case files, backend/frontend specialists, any-stack section
+    
+    cases.yaml now reads like a brief: name, ask, may_change, diff_must_contain, answer_must_contain, check, undo_fix, why (the grader still accepts the internal shape). Added backend-expert and frontend-expert to the specialists and to the /feature routing table. README explains what is stack-agnostic and what to swap.
+    
+    Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6920b49..75007c9 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -15,8 +15,8 @@ enforces them). Architecture for guardrails, evals and AI tasks: `ai/README.md`.
+   are part of done.
+ - **Specialists** (`.claude/agents/`): mobile-architect, android-expert,
+   ios-expert, security-reviewer, qa-engineer, performance-reviewer,
+-  code-reviewer — an example pack for a React Native app; rename or replace
+-  for your stack. They analyse and review, read-only; the orchestrator edits.
++  code-reviewer, backend-expert, frontend-expert — example packs; keep the
++  ones your stack needs and rename freely. They analyse and review, read-only; the orchestrator edits.
+ - **Commands** (`.claude/commands/`): `/plan`, `/review`, `/fix-issue`, `/fence`.
+ - **Rules** (`.claude/rules/`): example path-scoped rules for a React Native
+   app (`code-style`, `testing`, `api-conventions`, `translations`, `native`);
+
+commit 5ead355d12f1a3594771a0a3d89f0fffdb0ce45b
+Author: Author 1 [cfcf6d]
+Date:   2026-09-15 13:37:48 +0300
+
+    AI guardrails + evals + agentic workflow for any coding agent
+    
+    Fence: YAML rules, one hook engine (Claude Code, Codex), Cursor adapter, git pre-commit/pre-push for everyone. Exam: end-state graded evals with --agent claude|cursor|codex. Workflow: /feature with seven read-only specialists and an enforced plan gate. Starter tasks: coding, feature; task template.
+    
+    Co-Authored-By: Claude Fable 5.1 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..6920b49
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,24 @@
++# Claude Code project instructions
++
++Follow `AGENTS.md` (the rules every agent reads; the fence in `ai/guard.yaml`
++enforces them). Architecture for guardrails, evals and AI tasks: `ai/README.md`.
++
++## How work is done here
++
++- **Features and tickets**: `/feature <request or PROJ-123>` — the agentic
++  workflow (requirements → AC → DoD → inspection → parallel specialist
++  analyses → plan for approval → implementation → tests → independent reviews
++  → fixes → verification). The plan gate is enforced: no product edits before
++  the plan is approved. Artifacts land in `ai/runs/<id>/`. Add `plan-only` to
++  stop at the plan.
++- **New or changed AI capability**: `/ai-task new <name>` — guardrails + evals
++  are part of done.
++- **Specialists** (`.claude/agents/`): mobile-architect, android-expert,
++  ios-expert, security-reviewer, qa-engineer, performance-reviewer,
++  code-reviewer — an example pack for a React Native app; rename or replace
++  for your stack. They analyse and review, read-only; the orchestrator edits.
++- **Commands** (`.claude/commands/`): `/plan`, `/review`, `/fix-issue`, `/fence`.
++- **Rules** (`.claude/rules/`): example path-scoped rules for a React Native
++  app (`code-style`, `testing`, `api-conventions`, `translations`, `native`);
++  `ai-tasks` always. Replace the examples with your conventions.
++- **Personal overrides** go in `CLAUDE.local.md` (never committed).

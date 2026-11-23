@@ -1,0 +1,257 @@
+commit b90aad989432757a4a22104eb8e948ff240799ca
+Author: Author 1 [64d305]
+Date:   2026-08-14 17:32:02 -0500
+
+    fix(deps): pin znn-sdk-go v0.3.1 — SubscriberApi post-Stop panic (P1)
+    
+    The v0.3.0 upgrade review found a P1: SDK v0.3.0's RpcClient.Stop()
+    detaches SubscriberApi's underlying *server.Client (SetClient(nil)),
+    and the To* subscribe methods dereferenced it without a nil check.
+    StartAutoReceive snapshots n.client and subscribes without holding the
+    node-transition lock, so a concurrent Disconnect/SetNodeMode stopping
+    the client between those steps panicked the whole app. v0.2.1 kept a
+    closed, non-nil client that returned an error.
+    
+    Fixed upstream in znn-sdk-go v0.3.1 (0x3639/znn-sdk-go#8): all four
+    To* methods now return the exported sentinel api.ErrNotConnected.
+    
+    Adds the regression test the review requested: it deterministically
+    constructs the racy interleaving (a real ws-dialed client stopped
+    after install, before StartAutoReceive subscribes) and asserts an
+    error — not a panic — plus release of the auto-receive slot. Red under
+    v0.3.0 with the production panic stack; green under v0.3.1. The test
+    promotes gorilla/websocket from indirect to direct (test-only use).
+    
+    Verified: go build/vet/test ./... green, -race pass on the new test,
+    govulncheck gate (allowlisted-only) and gosec clean.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9f82e14..82994a0 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -15,7 +15,7 @@ A reimplementation of the Zenon `syrius` wallet (originally Flutter/Dart) as a *
+ ## Stack (locked decisions — see plan.md §6)
+ 
+ - **Wails v2** (v2.12.0; not v3 — stability for a funds-handling app)
+-- **Go 1.25.13** (go.mod toolchain floor), importing `znn-sdk-go` (pinned, author-controlled; currently v0.3.0) and `go-zenon`
++- **Go 1.25.13** (go.mod toolchain floor), importing `znn-sdk-go` (pinned, author-controlled; currently v0.3.1) and `go-zenon`
+ - **Vue 3 + TypeScript + Vite**, **Tailwind CSS 4**, **Pinia** for state, **vue-router** (memory history). UI built on **nom-ui** (Vue component library, `github:digitalSloth/nom-ui` pinned) — Dialog/Tabs/Address/TxStatus/TxDirection/TokenIcon/toast + its blockchain primitives. *(Originally scaffolded in Svelte; migrated to Vue 3 + nom-ui — merged to main `a9c2880`, 2026-06-25. The Go backend + Wails bindings were untouched by the migration.)*
+ - Build via Wails CLI + GitHub Actions cross-platform matrix
+ 
+
+commit 4f2a691ef7fa38c43a89a0fecd159dcd025746a4
+Author: Author 1 [64d305]
+Date:   2026-08-14 16:46:24 -0500
+
+    chore(deps): upgrade znn-sdk-go v0.2.1 -> v0.3.0, Go toolchain 1.25.11 -> 1.25.13
+    
+    znn-sdk-go v0.3.0 is a security-hardening release (36 external-review
+    findings fixed). Its five breaking signature changes —
+    utils.GetTransactionBytes/GetTransactionHash, utils.BigIntToBytes/
+    BigIntToBytesSigned, and pow.BenchmarkPoW now returning errors — touch
+    no API go-syrius calls directly (we import rpc_client, api/embedded,
+    transport, wallet, pow.PowStatus, and the zenon facade only), so no
+    code changes were required. The hardened GetTransactionHash inside
+    zenon.Send rejects malformed amounts but produces identical hashes for
+    valid blocks, per the SDK's own regression tests.
+    
+    The RPC lifecycle change ("Stop() made final") is compatible with
+    NodeService: every connect dials a fresh RpcClient and every teardown
+    nils the handle, so a stopped client is never reused.
+    
+    The toolchain bump to 1.25.13 clears five stdlib vulnerabilities
+    (GO-2026-5026/5972/6089/6090/6218, all fixed in go1.25.13) that the
+    govulncheck gate flagged after go get moved the floor to 1.25.12.
+    
+    Verified: go build/vet/test ./... clean, govulncheck gate passes
+    (only the known allowlisted go-ethereum p2p findings remain), gosec
+    clean, full wails build succeeds. Governance remains absent from the
+    stable SDK surface in v0.3.0 — the internal/governance adapter and
+    kill switch are unchanged.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4a99948..9f82e14 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -15,7 +15,7 @@ A reimplementation of the Zenon `syrius` wallet (originally Flutter/Dart) as a *
+ ## Stack (locked decisions — see plan.md §6)
+ 
+ - **Wails v2** (v2.12.0; not v3 — stability for a funds-handling app)
+-- **Go 1.25.11** (go.mod toolchain floor), importing `znn-sdk-go` (pinned, author-controlled; currently v0.2.1) and `go-zenon`
++- **Go 1.25.13** (go.mod toolchain floor), importing `znn-sdk-go` (pinned, author-controlled; currently v0.3.0) and `go-zenon`
+ - **Vue 3 + TypeScript + Vite**, **Tailwind CSS 4**, **Pinia** for state, **vue-router** (memory history). UI built on **nom-ui** (Vue component library, `github:digitalSloth/nom-ui` pinned) — Dialog/Tabs/Address/TxStatus/TxDirection/TokenIcon/toast + its blockchain primitives. *(Originally scaffolded in Svelte; migrated to Vue 3 + nom-ui — merged to main `a9c2880`, 2026-06-25. The Go backend + Wails bindings were untouched by the migration.)*
+ - Build via Wails CLI + GitHub Actions cross-platform matrix
+ 
+@@ -75,7 +75,7 @@ Ordered by risk; do not start UI-heavy work before the foundation is proven.
+ 
+ ## Commands
+ 
+-**Local dev hazard:** a parent `go.work` on the author's machine references a missing sibling module, so local `go`/`wails` commands need `GOWORK=off` (and `GOTOOLCHAIN=auto`, since go.mod pins go 1.25.11). CI does **not** need these (standalone checkout). The build emits an unrelated gopsutil/IOKit cgo deprecation warning — not an error.
++**Local dev hazard:** a parent `go.work` on the author's machine references a missing sibling module, so local `go`/`wails` commands need `GOWORK=off` (and `GOTOOLCHAIN=auto`, since go.mod pins go 1.25.13). CI does **not** need these (standalone checkout). The build emits an unrelated gopsutil/IOKit cgo deprecation warning — not an error.
+ 
+ - **Run / build the app:** `GOWORK=off wails dev` (run), `GOWORK=off wails build` (package). Linux build needs `-tags webkit2_41` (+ `libgtk-3-dev libwebkit2gtk-4.1-dev`).
+ - **Backend tests:** `GOWORK=off GOTOOLCHAIN=auto go test ./...` (plus `go vet ./...`, `go build ./...`). Integration/live-node tests are behind `//go:build integration` and need `ZNN_NODE_URL` (e.g. `... go test -tags integration ./internal/spike -run TestReadOnly... -v`).
+
+commit 99ab6a279deb20463e17ba6e2529034e5c4eb271
+Author: Author 1 [64d305]
+Date:   2026-08-03 20:55:22 -0500
+
+    docs: update README/AGENTS.md to two node modes
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b792218..4a99948 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,7 +4,7 @@ This file provides guidance to Codex (Codex.ai/code) when working with code in t
+ 
+ ## Project status
+ 
+-The wallet is **substantially built**: Phases 0–5 and Phase 7a are shipped and merged to `main`. Working today: read-only wallet, send/receive, wallet lifecycle (create/import/manage), all three node modes (remote/local/embedded), the full Network-of-Momentum feature set (plasma, staking, pillars, sentinels, tokens, accelerator), and CI. **Remaining:** Phase 7b–7f (release builds, signing/notarization, auto-update, a11y/telemetry, security pass + docs). **Phase 6 (Ledger) is deferred** (out of scope for now). See "Working order" below for per-phase status.
++The wallet is **substantially built**: Phases 0–5 and Phase 7a are shipped and merged to `main`. Working today: read-only wallet, send/receive, wallet lifecycle (create/import/manage), both node modes (remote/embedded), the full Network-of-Momentum feature set (plasma, staking, pillars, sentinels, tokens, accelerator), and CI. **Remaining:** Phase 7b–7f (release builds, signing/notarization, auto-update, a11y/telemetry, security pass + docs). **Phase 6 (Ledger) is deferred** (out of scope for now). See "Working order" below for per-phase status.
+ 
+ `plan.md` is the authoritative spec; read it before substantial work, and keep it in sync as decisions change. Per-phase design specs and plans live under `docs/superpowers/{specs,plans}/`, and per-phase acceptance records under `docs/phase*-acceptance.md`.
+ 
+@@ -29,12 +29,13 @@ The frontend (WebView) must **never** receive a private key, mnemonic seed, or d
+ 
+ Wails-bound services live under `app/`, each a clear seam: `WalletService` (unlock/lock/accounts), `NodeService` (node modes + status events), `TxService` (build→pow→sign→publish), `NomService` (plasma/stake/pillar/sentinel/token/accelerator), `LedgerService` (Phase 6), `ConfigService` (settings/data dir). Non-bound internals under `internal/`: `signer/` (software | ledger abstraction), `powmgr/` (cancellable PoW), `compat/` (keystore compatibility + tests). Frontend under `frontend/src/` (Vue): `views/` (route components: Unlock/Create/ImportMnemonic/Home/Settings/Tokens), `router/` (vue-router + lock guard), `stores/` (Pinia: wallet/node/balances/tx/txs/unreceived/token/plasma/pillar/stake/sentinel/accelerator), `components/` (+ `components/panels/` for the 7 NoM tabs), `lib/format.ts` (BigInt `formatAmount`/`formatAmountExact` — never use nom-ui `Amount` for balances, it loses precision), and the generated `frontend/wailsjs/` bindings.
+ 
+-### Three node modes
++### Two node modes
+ 
+-`NodeService` abstracts all three behind one interface so the frontend only sees "mode / connected / syncing / height / peers":
++`NodeService` abstracts both behind one interface so the frontend only sees "mode / connected / syncing / height / peers":
+ 1. **Remote** — `wss://` third-party node (built first)
+-2. **Local** — user-run `znnd` at `ws://127.0.0.1:35998`
+-3. **Embedded** — `go-zenon` imported and run in-process (goroutine); the feature where Wails materially beats the Flutter original
++2. **Embedded** — `go-zenon` imported and run in-process (goroutine); the feature where Wails materially beats the Flutter original
++
++Local mode removed 2026-08-03 (`docs/superpowers/specs/2026-08-03-node-mode-hardening-design.md`) — self-hosted `znnd` users point Remote at `ws://127.0.0.1:35998`.
+ 
+ ### Frontend ⇄ Go contract
+ 
+
+commit 14ebafef38553a3b28066194f47cedeceb959ede
+Author: Author 1 [64d305]
+Date:   2026-07-20 06:18:33 -0500
+
+    ci(security): pin Actions and scanners to immutable refs; fix stale SDK version (GS-06, GS-10)
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4b1a812..b792218 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -15,7 +15,7 @@ A reimplementation of the Zenon `syrius` wallet (originally Flutter/Dart) as a *
+ ## Stack (locked decisions — see plan.md §6)
+ 
+ - **Wails v2** (v2.12.0; not v3 — stability for a funds-handling app)
+-- **Go 1.25.11** (go.mod toolchain floor), importing `znn-sdk-go` (pinned, author-controlled; currently v0.1.19) and `go-zenon`
++- **Go 1.25.11** (go.mod toolchain floor), importing `znn-sdk-go` (pinned, author-controlled; currently v0.2.1) and `go-zenon`
+ - **Vue 3 + TypeScript + Vite**, **Tailwind CSS 4**, **Pinia** for state, **vue-router** (memory history). UI built on **nom-ui** (Vue component library, `github:digitalSloth/nom-ui` pinned) — Dialog/Tabs/Address/TxStatus/TxDirection/TokenIcon/toast + its blockchain primitives. *(Originally scaffolded in Svelte; migrated to Vue 3 + nom-ui — merged to main `a9c2880`, 2026-06-25. The Go backend + Wails bindings were untouched by the migration.)*
+ - Build via Wails CLI + GitHub Actions cross-platform matrix
+ 
+
+commit ac98db93a6a91d07e3eea382ed9cc04ef667a4ca
+Author: Author 1 [64d305]
+Date:   2026-06-28 15:50:52 -0500
+
+    docs: add AGENTS.md (Codex guidance, mirrors CLAUDE.md)
+    
+    Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..4b1a812
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,83 @@
++# AGENTS.md
++
++This file provides guidance to Codex (Codex.ai/code) when working with code in this repository.
++
++## Project status
++
++The wallet is **substantially built**: Phases 0–5 and Phase 7a are shipped and merged to `main`. Working today: read-only wallet, send/receive, wallet lifecycle (create/import/manage), all three node modes (remote/local/embedded), the full Network-of-Momentum feature set (plasma, staking, pillars, sentinels, tokens, accelerator), and CI. **Remaining:** Phase 7b–7f (release builds, signing/notarization, auto-update, a11y/telemetry, security pass + docs). **Phase 6 (Ledger) is deferred** (out of scope for now). See "Working order" below for per-phase status.
++
++`plan.md` is the authoritative spec; read it before substantial work, and keep it in sync as decisions change. Per-phase design specs and plans live under `docs/superpowers/{specs,plans}/`, and per-phase acceptance records under `docs/phase*-acceptance.md`.
++
++## What this project is
++
++A reimplementation of the Zenon `syrius` wallet (originally Flutter/Dart) as a **Go + Wails v2** desktop app. The core insight driving the whole design: the hard cryptographic/node backend already exists in Go — `github.com/0x3639/znn-sdk-go` (BIP39/BIP44 HD wallets, keystore encryption, pure-Go PoW, all 11 embedded-contract APIs, WebSocket RPC) and `go-zenon` (the full node). Because Wails runs a Go backend, these are direct imports rather than FFI boundaries. The work is therefore mostly a **web frontend rebuild plus a thin, security-reviewed binding layer** over an SDK the author owns.
++
++## Stack (locked decisions — see plan.md §6)
++
++- **Wails v2** (v2.12.0; not v3 — stability for a funds-handling app)
++- **Go 1.25.11** (go.mod toolchain floor), importing `znn-sdk-go` (pinned, author-controlled; currently v0.1.19) and `go-zenon`
++- **Vue 3 + TypeScript + Vite**, **Tailwind CSS 4**, **Pinia** for state, **vue-router** (memory history). UI built on **nom-ui** (Vue component library, `github:digitalSloth/nom-ui` pinned) — Dialog/Tabs/Address/TxStatus/TxDirection/TokenIcon/toast + its blockchain primitives. *(Originally scaffolded in Svelte; migrated to Vue 3 + nom-ui — merged to main `a9c2880`, 2026-06-25. The Go backend + Wails bindings were untouched by the migration.)*
++- Build via Wails CLI + GitHub Actions cross-platform matrix
++
++## Architecture
++
++### Binding boundary (the central invariant)
++
++The frontend (WebView) must **never** receive a private key, mnemonic seed, or decrypted keystore. The frontend sends *intent* ("send X ZNN to Y"); Go builds → PoWs → signs → publishes. Mnemonics surface exactly once at creation and via an explicit, password-gated `RevealMnemonic`. Every state-changing Go method re-validates its inputs — never trust frontend validation. Long operations (especially PoW, which takes seconds) emit progress events instead of blocking.
++
++### Service layout (planned — see plan.md §4)
++
++Wails-bound services live under `app/`, each a clear seam: `WalletService` (unlock/lock/accounts), `NodeService` (node modes + status events), `TxService` (build→pow→sign→publish), `NomService` (plasma/stake/pillar/sentinel/token/accelerator), `LedgerService` (Phase 6), `ConfigService` (settings/data dir). Non-bound internals under `internal/`: `signer/` (software | ledger abstraction), `powmgr/` (cancellable PoW), `compat/` (keystore compatibility + tests). Frontend under `frontend/src/` (Vue): `views/` (route components: Unlock/Create/ImportMnemonic/Home/Settings/Tokens), `router/` (vue-router + lock guard), `stores/` (Pinia: wallet/node/balances/tx/txs/unreceived/token/plasma/pillar/stake/sentinel/accelerator), `components/` (+ `components/panels/` for the 7 NoM tabs), `lib/format.ts` (BigInt `formatAmount`/`formatAmountExact` — never use nom-ui `Amount` for balances, it loses precision), and the generated `frontend/wailsjs/` bindings.
++
++### Three node modes
++
++`NodeService` abstracts all three behind one interface so the frontend only sees "mode / connected / syncing / height / peers":
++1. **Remote** — `wss://` third-party node (built first)
++2. **Local** — user-run `znnd` at `ws://127.0.0.1:35998`
++3. **Embedded** — `go-zenon` imported and run in-process (goroutine); the feature where Wails materially beats the Flutter original
++
++### Frontend ⇄ Go contract
++
++Methods and events are enumerated in plan.md §5. Events flow Go→frontend via `runtime.EventsEmit`: `node:status`, `node:sync`, `wallet:locked`, `tx:pow-progress`, `tx:signed`, `tx:published`, `tx:received`, `balance:updated`. Define this contract early and keep it stable; both sides build against it.
++
++## Correctness-critical compatibility (plan.md §2)
++
++These invariants determine whether wallet files and transactions interoperate with the original syrius. Most are *inherited* from `go-zenon`'s `common/types` and crypto via the SDK rather than reimplemented — that is why the project is tractable. Do not diverge from them:
++
++- **Keystore format** — must read/write existing syrius `.dat` keystores byte-compatibly: same Argon2 variant + params (memory/iterations/parallelism), same AES mode, same layout.
++- **Address derivation** — BIP39 → BIP44 → Ed25519 → `z1…` must match syrius byte-for-byte.
++- **PoW links** — nonce algorithm + difficulty must match go-zenon's verifier exactly.
++- **Tx hashing & signing** — AccountBlock hash + Ed25519 signature must verify on-chain.
++- **ABI encoding** — embedded-contract call encoding must match.
++
++The acceptance test for compatibility: a wallet created here opens in syrius and vice-versa.
++
++## Working order (phases — plan.md §3)
++
++Ordered by risk; do not start UI-heavy work before the foundation is proven.
++- **Phase 0 ✅** — de-risking spike: keystore round-trip against a *real* `.dat`, read-only RPC, one testnet tx end-to-end. Proved compatibility before any UI.
++- **Phase 1 ✅** — Wails skeleton + read-only wallet (remote node only)
++- **Phase 2 ✅** — send/receive (the correctness-critical milestone)
++- **Phase 3 ✅** — wallet lifecycle (create/import/manage)
++- **Phase 4 ✅** — embedded & local node modes
++- **Phase 5 ✅** — NoM features (plasma, staking, pillars, sentinels, tokens, accelerator). *Manual GUI write-flow testnet acceptance for 5b–5f remains user-run; automated + live-read gates pass.*
++- **Phase 6 ⏸ DEFERRED** — Ledger (out of scope for now; cleanly separable behind the `signer/` seam)
++- **Phase 7** — hardening, packaging, signed releases. **7a ✅** (CI: GitHub Actions PR gate). **7b–7f remaining:** release build matrix, signing/notarization, auto-update, a11y/keyboard/telemetry, security pass + docs.
++
++## Security rules (non-negotiable — plan.md §7)
++
++- No secrets ever cross into the WebView; treat the frontend as untrusted for key material.
++- **Confirm-what-you-sign:** the confirm modal renders the effect derived from the *built block*, not from raw form inputs.
++- Minimize decrypted-seed lifetime; never log anything sensitive.
++- Testnet-gate everything; the crypto-critical path (keystore, derivation, hashing, signing, PoW) gets independent review before any mainnet path ships.
++- CI runs `govulncheck` and `gosec`; deps pinned with `go.sum`.
++
++## Commands
++
++**Local dev hazard:** a parent `go.work` on the author's machine references a missing sibling module, so local `go`/`wails` commands need `GOWORK=off` (and `GOTOOLCHAIN=auto`, since go.mod pins go 1.25.11). CI does **not** need these (standalone checkout). The build emits an unrelated gopsutil/IOKit cgo deprecation warning — not an error.
++
++- **Run / build the app:** `GOWORK=off wails dev` (run), `GOWORK=off wails build` (package). Linux build needs `-tags webkit2_41` (+ `libgtk-3-dev libwebkit2gtk-4.1-dev`).
++- **Backend tests:** `GOWORK=off GOTOOLCHAIN=auto go test ./...` (plus `go vet ./...`, `go build ./...`). Integration/live-node tests are behind `//go:build integration` and need `ZNN_NODE_URL` (e.g. `... go test -tags integration ./internal/spike -run TestReadOnly... -v`).
++- **Frontend** (in `frontend/`, pnpm 10.17.1): `pnpm install --frozen-lockfile`, `pnpm run typecheck` (vue-tsc), `pnpm test` (vitest + @vue/test-utils), `pnpm run build` (Vite). nom-ui ships uncompiled source, so the build carries `tailwindcss-animate` + a couple of tsconfig accommodations.
++- **Security gates:** `bash scripts/govulncheck-gate.sh` (allowlist gate over `govulncheck ./...`), `gosec -conf .gosec.json ./...`.
++- **CI:** `.github/workflows/ci.yml` runs on PR→main / push→main — jobs `frontend`, `security`, and a `build-test` matrix (ubuntu/macOS/windows: go vet/test + `wails build`).

@@ -1,0 +1,1054 @@
+commit 9ce0f8a2a3710ffc7d4d00ff545d0af02f0e54e3
+Author: Author 1 [584749]
+Date:   2026-07-17 18:04:16 +0100
+
+    Add Hacker Stats section: bootstrap, permutation, three routes, post-stratification
+    
+    New amber top-level section docs/hacker-stats/ (6 pages), the interactive
+    companion to the JonStats Hacker Stats course:
+    
+    - index.html: 'where's the standard error of a median?' hook; resample
+      widget with multiplicity badges that calibrates the loop on the mean
+      (sigma/sqrt-n overlay) then unleashes it on the median (no overlay
+      exists); JonStats taxonomy flowchart as clickable routing
+    - bootstrap.html: 'equally likely, equally precise' dialogue; slope
+      handshake with the curvature route (SE* 0.2964 vs 0.2915); headline
+      median/quantile CIs on a new skewed BP dataset (q10 width 6 vs q90
+      width 19); logistic separation demo (115/1000 resamples diverge -
+      a feature, not a bug); Bayesian bootstrap aside (Rubin 1981)
+    - permutation.html: JonStats' two-coins example with identical data
+      (9/12 vs 3/8, diff 0.375; seeded p = 0.106 vs Fisher exact 0.113);
+      shuffle-Y regression null (0/1000, null sd rebuilds the analytic SE)
+    - comparison.html: three routes (Wald | bootstrap | credible) computed
+      live on three scenarios - agreement at n=60, shape-followers outvoting
+      Wald at n=30, boundary case where only the posterior is comfortable
+    - when-to-use.html: expandable decision guide; bias-reproduction and
+      exchangeability limits
+    - poststratification.html (un-deferred per Jon): Xbox 2012 election
+      study hook; skew-and-repair interactive with omit-a-variable toggle
+      showing residual bias (gender-only leaves 0.08); MrP outro framed
+      towards small-area public-health estimation over election forecasting
+    
+    Exact-match validation: mulberry32 ported bit-faithfully to Python
+    (scripts/py/validate_hacker_stats.py) so every seeded CI, p-value,
+    separation count and cell tally reproduces to the digit (node parity
+    32/32 + poststrat draws). New docs/js/hacker-stats/resampling.js;
+    new docs/data/hacker-bp.json. Site index card, inference cross-links,
+    CROSS-LINKS.md and spec status updated.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+index 9750b05..3ddafd7 100644
+--- a/claude.md
++++ b/claude.md
+@@ -180,7 +180,9 @@ glm-dashboard-explainer/
+ │   ├── js/
+ │   │   ├── feedback.js       # Feedback widget
+ │   │   ├── inference/        # Shared ES6 modules for inference section
+-│   │   │   └── inference-math.js  # OLS/logistic fits, Hessian→vcov, grid posteriors, Metropolis (validated vs Python/R)
++│   │   │   └── inference-math.js  # OLS/logistic fits, Hessian→vcov, grid posteriors, Metropolis, gammaQ/normalSf/chiSqSf, olsFitK, aic/bic (validated vs Python/R)
++│   │   ├── hacker-stats/     # Shared ES6 modules for resampling section
++│   │   │   └── resampling.js # Seeded bootstrap/permutation/quantiles — mulberry32 ported bit-faithfully to scripts/py/validate_hacker_stats.py
+ │   │   └── optimization/     # Shared ES6 modules
+ │   │       ├── algorithms.js # Optimization algorithms (gradient, Newton, MCMC)
+ │   │       ├── terrain.js    # Elevation lookup, Hessian, ellipse functions
+@@ -199,13 +201,20 @@ glm-dashboard-explainer/
+ │   │   ├── 4d.html           # 4D+ beyond visualisation
+ │   │   ├── multi-optima.html # Speed/Accuracy/Representativeness comparison
+ │   │   └── mcmc.html         # Bayesian MCMC exploration
+-│   └── inference/            # Statistical inference section (follows optimisation; forks after curvature)
+-│       ├── index.html        # Why uncertainty: peak shape → error bar (1D); route cards
+-│       ├── curvature.html    # Hessian → vcov → SEs; barefoot probes; ellipse; fork buttons
+-│       ├── wald.html         # (purple branch) z = β̂/SE; rejection picture; CI = unrejected nulls
+-│       ├── lr-test.html      # (purple branch) two peaks compared; Λ on χ²₁; profile CIs
+-│       ├── model-comparison.html # (purple branch) AIC/BIC ladder; junk-predictor demo
+-│       └── bayes.html        # (teal branch) quadratic-approx failures; credible intervals
++│   ├── inference/            # Statistical inference section (follows optimisation; forks after curvature)
++│   │   ├── index.html        # Why uncertainty: peak shape → error bar (1D); route cards
++│   │   ├── curvature.html    # Hessian → vcov → SEs; barefoot probes; ellipse; fork buttons
++│   │   ├── wald.html         # (purple branch) z = β̂/SE; rejection picture; CI = unrejected nulls
++│   │   ├── lr-test.html      # (purple branch) two peaks compared; Λ on χ²₁; profile CIs
++│   │   ├── model-comparison.html # (purple branch) AIC/BIC ladder; junk-predictor demo
++│   │   └── bayes.html        # (teal branch) quadratic-approx failures; credible intervals
++│   └── hacker-stats/         # Resampling section (amber; seeded runs reproduce validation exactly)
++│       ├── index.html        # Why resample: median hook; calibrate-on-the-mean loop; taxonomy router
++│       ├── bootstrap.html    # Slope handshake vs Wald; median/quantile CIs; separation demo
++│       ├── permutation.html  # Two-coins card shuffle (JonStats data); shuffle-Y regression null
++│       ├── comparison.html   # Three routes: Wald | bootstrap | credible on three scenarios
++│       ├── when-to-use.html  # Decision guide; bias/exchangeability limits
++│       └── poststratification.html # Xbox study; skew-and-repair demo; MrP outro
+ ├── scripts/
+ │   ├── build/                # Site processing scripts (Python)
+ │   ├── R/                    # R validation scripts
+
+commit a654dafe1bd2457eb7a8cbfc6819e7eb05f42d63
+Author: Author 1 [584749]
+Date:   2026-07-17 17:20:00 +0100
+
+    Add testing trio (Wald, LR, AIC/BIC) and fork the inference section
+    
+    Three new purple-branch pages completing the Hypothesis Testing spec:
+    - wald.html: z = estimate/SE; rejection-region interactive with three
+      real examples; slide-the-null interactive showing CI = set of
+      unrejected nulls; summary()-table exhibits with t/z columns
+      highlighted; Hauck-Donner caveat
+    - lr-test.html: profile-LL surface with full and restricted peaks and a
+      height gauge whose bracket IS Lambda; chi-squared(1) tail; n slider;
+      logistic example where LR sharpens Wald's p a thousandfold
+    - model-comparison.html: AIC/BIC ladder on an expanded heart-rate study
+      (new seed-4242 dataset with age + junk shoe-size predictor); stacked
+      misfit+penalty bars; AIC/BIC toggle and n slider showing live
+      disagreement at n=50
+    
+    Fork structure (agreed): the section now explicitly splits after
+    curvature.html into the purple curvature branch (SEs -> tests -> AIC)
+    and the teal sampling branch (bayes.html), presented as parallel
+    traditions - dual fork buttons on curvature, colour-coded nav on all
+    six pages, 'one surface read two ways' flat-prior framing on the index,
+    parallel-route positioning note on bayes.
+    
+    Validation: generate_inference_data.py and validate-inference.R
+    extended (Wald p's, LR Lambdas at five n's, AIC/BIC ladder at n=150/50,
+    R and Python agree to 4 d.p.); inference-math.js gains gammaQ,
+    normalSf/Cdf/Pdf, chiSqSf/Pdf, olsFitK, aic/bic - node-verified 43/43
+    against the validated numbers.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+index fb83cb3..9750b05 100644
+--- a/claude.md
++++ b/claude.md
+@@ -199,10 +199,13 @@ glm-dashboard-explainer/
+ │   │   ├── 4d.html           # 4D+ beyond visualisation
+ │   │   ├── multi-optima.html # Speed/Accuracy/Representativeness comparison
+ │   │   └── mcmc.html         # Bayesian MCMC exploration
+-│   └── inference/            # Statistical inference section (follows optimisation)
+-│       ├── index.html        # Why uncertainty: peak shape → error bar (1D)
+-│       ├── curvature.html    # Hessian → vcov → SEs; barefoot probes; confidence ellipse
+-│       └── bayes.html        # Quadratic-approx failures; credible intervals; Wald vs posterior
++│   └── inference/            # Statistical inference section (follows optimisation; forks after curvature)
++│       ├── index.html        # Why uncertainty: peak shape → error bar (1D); route cards
++│       ├── curvature.html    # Hessian → vcov → SEs; barefoot probes; ellipse; fork buttons
++│       ├── wald.html         # (purple branch) z = β̂/SE; rejection picture; CI = unrejected nulls
++│       ├── lr-test.html      # (purple branch) two peaks compared; Λ on χ²₁; profile CIs
++│       ├── model-comparison.html # (purple branch) AIC/BIC ladder; junk-predictor demo
++│       └── bayes.html        # (teal branch) quadratic-approx failures; credible intervals
+ ├── scripts/
+ │   ├── build/                # Site processing scripts (Python)
+ │   ├── R/                    # R validation scripts
+
+commit 6f2c9c2a9aa13becfbe82f9b2d758d6daa4e8266
+Author: Author 1 [584749]
+Date:   2026-07-16 16:09:57 +0100
+
+    Update self-referencing URLs to stats-board.jonminton.net
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+index cd5462f..fb83cb3 100644
+--- a/claude.md
++++ b/claude.md
+@@ -53,7 +53,7 @@ Where:
+ - **Code examples**: R and Python for follow-along exercises (tabbed display)
+ - **Interactive visualisations**: Canvas API, D3.js, Plotly.js - all vanilla JS (no build step)
+ - **Math rendering**: KaTeX (CDN-based)
+-- **Hosting**: GitHub Pages (static site from `docs/` folder)
++- **Hosting**: GitHub Pages (static site from `docs/` folder) at **https://stats-board.jonminton.net/** (custom domain via `docs/CNAME`; DNS CNAME record lives in Netlify DNS for jonminton.net; old jonminton.github.io/glm-dashboard-explainer/ URLs 301-redirect with paths preserved)
+ - **No build step**: All HTML files are self-contained with inline CSS/JS
+ 
+ *Note: The project originally planned to use Quarto but moved to standalone HTML for simplicity and faster iteration. Quarto files have been removed.*
+
+commit d51eddc1dcb47ae317585661ce0ea6deb5b7c1d9
+Author: Author 1 [584749]
+Date:   2026-07-13 12:14:53 +0100
+
+    Add Statistical Inference section: curvature → SEs, Bayesian uncertainty
+    
+    New docs/inference/ section following the optimisation arc:
+    - index.html: peak sharpness → error bar (1D, sample-size slider)
+    - curvature.html: barefoot-and-blind Hessian probes, H → -H → vcov → SE
+      pipeline, live confidence ellipse with MVN draws, R/Python code tabs
+    - bayes.html: quadratic-approximation failures (binomial near boundary),
+      Hessian ellipse vs Metropolis walker portraits, Wald vs credible intervals
+    
+    Supporting infrastructure:
+    - docs/js/inference/inference-math.js: shared ES6 module (OLS/logistic fits,
+      Hessian→vcov, grid posteriors, Metropolis), node-verified to 4 d.p. against
+      scripts/py/generate_inference_data.py and scripts/R/validate-inference.R
+    - Datasets (seed 42): inference-rest-hr.json, inference-logistic.json
+    
+    Integration:
+    - "Uncertainty" nav item on all optimisation pages; restored missing MCMC
+      nav link on 2d/3d/4d; feedback widget added to mcmc and multi-optima
+    - Foreshadowing on 2d; cross-links from multi-optima ellipse/MCMC boxes,
+      mcmc Bayesian-perspective card, and bridge concept table
+    - "Where do Std. Errors come from?" links on all 8 tutorial code pages
+    - New Statistical Inference card on site index; CROSS-LINKS.md updated
+      (incl. planned reciprocal JonStats links); spec status noted
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+index 15b66d9..cd5462f 100644
+--- a/claude.md
++++ b/claude.md
+@@ -179,6 +179,8 @@ glm-dashboard-explainer/
+ │   ├── data/                 # JSON datasets (terrain, heart data, etc.)
+ │   ├── js/
+ │   │   ├── feedback.js       # Feedback widget
++│   │   ├── inference/        # Shared ES6 modules for inference section
++│   │   │   └── inference-math.js  # OLS/logistic fits, Hessian→vcov, grid posteriors, Metropolis (validated vs Python/R)
+ │   │   └── optimization/     # Shared ES6 modules
+ │   │       ├── algorithms.js # Optimization algorithms (gradient, Newton, MCMC)
+ │   │       ├── terrain.js    # Elevation lookup, Hessian, ellipse functions
+@@ -190,13 +192,17 @@ glm-dashboard-explainer/
+ │   │   ├── 03-poisson/
+ │   │   ├── 04-negbin/
+ │   │   └── 05-gamma/
+-│   └── optimization/         # Optimisation visualisation pages
+-│       ├── index.html        # 1D mean-only
+-│       ├── 2d.html           # 2D line fitting
+-│       ├── 3d.html           # 3D multiple regression
+-│       ├── 4d.html           # 4D+ beyond visualisation
+-│       ├── multi-optima.html # Speed/Accuracy/Representativeness comparison
+-│       └── mcmc.html         # Bayesian MCMC exploration
++│   ├── optimization/         # Optimisation visualisation pages
++│   │   ├── index.html        # 1D mean-only
++│   │   ├── 2d.html           # 2D line fitting
++│   │   ├── 3d.html           # 3D multiple regression
++│   │   ├── 4d.html           # 4D+ beyond visualisation
++│   │   ├── multi-optima.html # Speed/Accuracy/Representativeness comparison
++│   │   └── mcmc.html         # Bayesian MCMC exploration
++│   └── inference/            # Statistical inference section (follows optimisation)
++│       ├── index.html        # Why uncertainty: peak shape → error bar (1D)
++│       ├── curvature.html    # Hessian → vcov → SEs; barefoot probes; confidence ellipse
++│       └── bayes.html        # Quadratic-approx failures; credible intervals; Wald vs posterior
+ ├── scripts/
+ │   ├── build/                # Site processing scripts (Python)
+ │   ├── R/                    # R validation scripts
+
+commit 51a55e40542788a1770ede98aab64c6b31ea4df1
+Author: Author 1 [584749]
+Date:   2026-06-12 12:23:39 +0100
+
+    Salvage tutorials 6-8 from interrupted parallel session
+    
+    A previous session built tutorials 06-beta, 07-ordinal and 08-zeroinfl
+    in three parallel agent worktrees (.claude/worktrees/) but was
+    interrupted before copying the files back, leaving docs/index.html
+    advertising tutorials that did not exist. This commit recovers that
+    stranded work plus the index/claude.md updates that accompanied it:
+    
+    - 06-beta: complete (6 pages)
+    - 07-ordinal: 4 of 6 pages (code/advanced still missing here)
+    - 08-zeroinfl: 3 of 6 pages (fitting/code/advanced still missing here)
+    - data generator scripts and the new-sections spec/plans
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+index 6540a28..15b66d9 100644
+--- a/claude.md
++++ b/claude.md
+@@ -72,6 +72,9 @@ See `.claude/specs/tutorial-series.md` for detailed implementation plan.
+ | 3 | Bike Rental Counts | Poisson + Log | **COMPLETE** |
+ | 4 | Overdispersed Counts | Negative Binomial + Log | **COMPLETE** |
+ | 5 | Blood Pressure Prediction | Gamma + Log | **COMPLETE** |
++| 6 | Exam Performance Rates | Beta + Logit | **COMPLETE** |
++| 7 | Pain Level Assessment | Ordinal + Cumulative Logit | **COMPLETE** |
++| 8 | Doctor Visit Counts | Zero-Inflated Poisson | **COMPLETE** |
+ 
+ ### Tutorial Files
+ ```
+@@ -88,7 +91,10 @@ docs/
+     ├── 02-logistic/                # Tutorial 2: Heart Disease (Binomial)
+     ├── 03-poisson/                 # Tutorial 3: Bike Rentals (Poisson)
+     ├── 04-negbin/                  # Tutorial 4: Overdispersed Counts
+-    └── 05-gamma/                   # Tutorial 5: Blood Pressure (Gamma)
++    ├── 05-gamma/                   # Tutorial 5: Blood Pressure (Gamma)
++    ├── 06-beta/                    # Tutorial 6: Exam Proportions (Beta)
++    ├── 07-ordinal/                 # Tutorial 7: Pain Levels (Ordinal)
++    └── 08-zeroinfl/                # Tutorial 8: Doctor Visits (ZIP)
+ ```
+ 
+ ### Design Pattern
+@@ -178,7 +184,7 @@ glm-dashboard-explainer/
+ │   │       ├── terrain.js    # Elevation lookup, Hessian, ellipse functions
+ │   │       └── synthetic-terrain.js  # Gaussian bump terrain generators
+ │   ├── css/                  # Shared CSS
+-│   ├── tutorials/            # GLM tutorial pages (5 complete)
++│   ├── tutorials/            # GLM tutorial pages (8 complete)
+ │   │   ├── 01-gaussian/      # 6 HTML files per tutorial
+ │   │   ├── 02-logistic/
+ │   │   ├── 03-poisson/
+
+commit 03524047596c96ce858bbde3a0312438a83767f3
+Author: Author 1 [584749]
+Date:   2025-12-18 16:10:15 +0000
+
+    Remove unused Quarto files and update documentation
+    
+    - Remove _quarto.yml and pages/ directory (Quarto prototype)
+    - Remove _site/ (Quarto build output)
+    - Remove styles.css (Quarto stylesheet)
+    - Update CLAUDE.md:
+      - Clarify standalone HTML approach (no build step)
+      - Update file structure to reflect current state
+      - Document optimization/ pages and shared JS modules
+    
+    The project moved from Quarto to standalone HTML files for
+    simplicity and faster iteration.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+index 77a3507..6540a28 100644
+--- a/claude.md
++++ b/claude.md
+@@ -47,13 +47,16 @@ Where:
+ 
+ ## Tech Stack
+ 
+-**Primary**: Quarto site (consistent with JonStats workflow)
++**Primary**: Standalone HTML files with vanilla JavaScript
+ 
+-- **Structure**: Quarto pages with guided navigation
+-- **Code examples**: R and Python for follow-along exercises
+-- **Interactive visualizations**: Observable JS for simpler interactions, React/custom JS for complex components (flow diagram, parameter sliders)
+-- **Hosting**: GitHub Pages (static site)
+-- **GLM fitting**: Pre-computed in R during build, or WebR for in-browser computation where needed
++- **Structure**: Static HTML pages served from `docs/` directory
++- **Code examples**: R and Python for follow-along exercises (tabbed display)
++- **Interactive visualisations**: Canvas API, D3.js, Plotly.js - all vanilla JS (no build step)
++- **Math rendering**: KaTeX (CDN-based)
++- **Hosting**: GitHub Pages (static site from `docs/` folder)
++- **No build step**: All HTML files are self-contained with inline CSS/JS
++
++*Note: The project originally planned to use Quarto but moved to standalone HTML for simplicity and faster iteration. Quarto files have been removed.*
+ 
+ ## Tutorial Series (Current Focus)
+ 
+@@ -99,9 +102,10 @@ Each tutorial follows a 6-page flow:
+ 
+ ### Key Technical Decisions
+ - **KaTeX** for LaTeX math rendering (CDN-based)
+-- **Standalone HTML** prototypes (no Quarto yet)
++- **Standalone HTML** files (no build step required)
+ - **Tabbed R/Python** code panels
+ - **Validated outputs** against actual R/Python sessions
++- **ES6 modules** for shared JavaScript code (`docs/js/optimization/`)
+ 
+ ## Development Principles
+ 
+@@ -154,7 +158,6 @@ python3 scripts/build/add-feedback-widget.py
+ ```
+ glm-dashboard-explainer/
+ ├── CLAUDE.md                 # This file - project overview
+-├── _quarto.yml               # Quarto project configuration
+ ├── .github/
+ │   └── ISSUE_TEMPLATE/       # GitHub issue templates
+ │       ├── bug_report.md
+@@ -165,26 +168,33 @@ glm-dashboard-explainer/
+ │   ├── handover/             # Session handover documents
+ │   ├── architecture.md       # Architectural decisions (ADRs)
+ │   └── commands/             # Custom slash commands
+-├── docs/                     # Main tutorial site (GitHub Pages source)
++├── docs/                     # Main site (GitHub Pages source)
+ │   ├── index.html            # Tutorial index page
++│   ├── data/                 # JSON datasets (terrain, heart data, etc.)
+ │   ├── js/
+-│   │   └── feedback.js       # Feedback widget (runtime JS)
+-│   ├── css/                  # Shared CSS (for future use)
+-│   └── tutorials/
+-│       ├── 01-gaussian/      # 6 HTML files per tutorial
+-│       ├── 02-logistic/
+-│       ├── 03-poisson/
+-│       ├── 04-negbin/
+-│       └── 05-gamma/
++│   │   ├── feedback.js       # Feedback widget
++│   │   └── optimization/     # Shared ES6 modules
++│   │       ├── algorithms.js # Optimization algorithms (gradient, Newton, MCMC)
++│   │       ├── terrain.js    # Elevation lookup, Hessian, ellipse functions
++│   │       └── synthetic-terrain.js  # Gaussian bump terrain generators
++│   ├── css/                  # Shared CSS
++│   ├── tutorials/            # GLM tutorial pages (5 complete)
++│   │   ├── 01-gaussian/      # 6 HTML files per tutorial
++│   │   ├── 02-logistic/
++│   │   ├── 03-poisson/
++│   │   ├── 04-negbin/
++│   │   └── 05-gamma/
++│   └── optimization/         # Optimisation visualisation pages
++│       ├── index.html        # 1D mean-only
++│       ├── 2d.html           # 2D line fitting
++│       ├── 3d.html           # 3D multiple regression
++│       ├── 4d.html           # 4D+ beyond visualisation
++│       ├── multi-optima.html # Speed/Accuracy/Representativeness comparison
++│       └── mcmc.html         # Bayesian MCMC exploration
+ ├── scripts/
+ │   ├── build/                # Site processing scripts (Python)
+-│   │   ├── extract-css.py
+-│   │   └── add-feedback-widget.py
+ │   ├── R/                    # R validation scripts
+-│   │   └── validate-*.R
+-│   └── py/                   # Python validation scripts
+-│       └── validate_*.py
+-├── data/                     # Sample datasets (JSON)
+-│   └── heart.json
+-└── _site/                    # Quarto build output (git-ignored)
++│   └── py/                   # Python validation/algorithm scripts
++│       └── optimization/     # Python implementations (mirror JS)
++└── support/                  # Background documentation
+ ```
+
+commit 3bcaa803a8409b82ead7fdece98a815211bb8833
+Author: Author 1 [584749]
+Date:   2025-12-11 20:39:32 +0000
+
+    Rename prototype/ to docs/ for GitHub Pages
+    
+    Renamed prototype/ to docs/ to enable GitHub Pages deployment from
+    the /docs folder. This is a standard GitHub Pages configuration.
+    
+    Updated references in:
+    - CLAUDE.md (file structure, tutorial files section, feedback widget path)
+    - scripts/build/add-feedback-widget.py (TUTORIALS_DIR, INDEX_FILE paths)
+    - scripts/build/extract-css.py (base_path, docstring)
+    
+    No changes to internal HTML links - they use relative paths that
+    still work correctly within the docs/ folder structure.
+    
+    To enable GitHub Pages:
+    1. Go to repo Settings → Pages
+    2. Source: "Deploy from a branch"
+    3. Branch: main (or master), folder: /docs
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+index 7a346f1..77a3507 100644
+--- a/claude.md
++++ b/claude.md
+@@ -72,7 +72,7 @@ See `.claude/specs/tutorial-series.md` for detailed implementation plan.
+ 
+ ### Tutorial Files
+ ```
+-prototype/
++docs/
+ ├── index.html                      # Tutorial/datasets index page
+ └── tutorials/
+     ├── 01-gaussian/                # Tutorial 1: Heart Rate (Gaussian)
+@@ -85,7 +85,7 @@ prototype/
+     ├── 02-logistic/                # Tutorial 2: Heart Disease (Binomial)
+     ├── 03-poisson/                 # Tutorial 3: Bike Rentals (Poisson)
+     ├── 04-negbin/                  # Tutorial 4: Overdispersed Counts
+-    └── 05-gamma/                   # Tutorial 5: Insurance Claims (optional)
++    └── 05-gamma/                   # Tutorial 5: Blood Pressure (Gamma)
+ ```
+ 
+ ### Design Pattern
+@@ -139,7 +139,7 @@ gh issue list --label bug --state open --json number,title,body
+ ### Feedback Infrastructure
+ 
+ - **Issue templates**: `.github/ISSUE_TEMPLATE/` (bug_report.md, feature_request.md)
+-- **Feedback widget**: `prototype/js/feedback.js` - floating "?" button on all pages
++- **Feedback widget**: `docs/js/feedback.js` - floating "?" button on all pages
+ - **Auto-context**: Widget pre-fills issues with current tutorial/page location
+ 
+ ### Adding Feedback to New Pages
+@@ -165,7 +165,7 @@ glm-dashboard-explainer/
+ │   ├── handover/             # Session handover documents
+ │   ├── architecture.md       # Architectural decisions (ADRs)
+ │   └── commands/             # Custom slash commands
+-├── prototype/                # Main tutorial site
++├── docs/                     # Main tutorial site (GitHub Pages source)
+ │   ├── index.html            # Tutorial index page
+ │   ├── js/
+ │   │   └── feedback.js       # Feedback widget (runtime JS)
+
+commit 6e6946a65f0f4ab73f7958e47c77af0b0a5ddda7
+Author: Author 1 [584749]
+Date:   2025-12-11 20:36:43 +0000
+
+    Document feedback system in CLAUDE.md
+    
+    Add "User Feedback System" section with:
+    - gh CLI commands for querying bugs and feature requests
+    - Infrastructure overview (issue templates, feedback widget)
+    - Instructions for adding feedback to new pages
+    
+    Also updated file structure to reflect current project state:
+    - Added .github/ISSUE_TEMPLATE/
+    - Added prototype/js/ for runtime JavaScript
+    - Updated scripts/ structure (build/, R/, py/)
+    - Removed outdated entries
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+index 987cfef..7a346f1 100644
+--- a/claude.md
++++ b/claude.md
+@@ -116,33 +116,75 @@ Each tutorial follows a 6-page flow:
+ - [JonStats Course Materials](https://jonminton.github.io/JonStats/)
+ - Prior discussion: `support/claude-concept-chat.md`
+ 
++## User Feedback System
++
++The tutorials are in alpha testing. Users can report bugs and request features via GitHub Issues.
++
++### Querying Feedback (for Claude sessions)
++
++```bash
++# List all bug reports
++gh issue list --label bug
++
++# List all feature requests
++gh issue list --label enhancement
++
++# View a specific issue
++gh issue view <issue-number>
++
++# List open issues with details
++gh issue list --label bug --state open --json number,title,body
++```
++
++### Feedback Infrastructure
++
++- **Issue templates**: `.github/ISSUE_TEMPLATE/` (bug_report.md, feature_request.md)
++- **Feedback widget**: `prototype/js/feedback.js` - floating "?" button on all pages
++- **Auto-context**: Widget pre-fills issues with current tutorial/page location
++
++### Adding Feedback to New Pages
++
++Run the build script to add the feedback widget to any new HTML files:
++```bash
++python3 scripts/build/add-feedback-widget.py
++```
++
+ ## File Structure
+ 
+ ```
+ glm-dashboard-explainer/
+-├── claude.md                 # This file - project overview
++├── CLAUDE.md                 # This file - project overview
+ ├── _quarto.yml               # Quarto project configuration
++├── .github/
++│   └── ISSUE_TEMPLATE/       # GitHub issue templates
++│       ├── bug_report.md
++│       ├── feature_request.md
++│       └── config.yml
+ ├── .claude/
+ │   ├── settings.json         # Claude Code settings
++│   ├── handover/             # Session handover documents
+ │   ├── architecture.md       # Architectural decisions (ADRs)
+-│   ├── components.md         # Component specifications
+ │   └── commands/             # Custom slash commands
+-│       ├── context.md        # Load full project context
+-│       ├── review-page.md    # Review page implementation
+-│       ├── add-scenario.md   # Add new scenario
+-│       └── check-notation.md # Check notation consistency
+-├── support/
+-│   └── claude-concept-chat.md  # Prior discussion context
+-├── pages/                    # Quarto pages (the actual content)
+-│   ├── index.qmd             # Landing / scenario selection
+-│   ├── data.qmd              # Data exploration page
+-│   ├── model.qmd             # Model builder page
+-│   ├── transform.qmd         # Predictor transformations
+-│   ├── fit.qmd               # Fitting page
+-│   └── advanced/             # Advanced topics
+-│       └── loss-functions.qmd
+-├── components/               # Reusable JS/Observable components
+-├── data/                     # Sample datasets (R/CSV)
+-├── R/                        # R scripts for data generation, examples
+-└── _site/                    # Built site (git-ignored)
++├── prototype/                # Main tutorial site
++│   ├── index.html            # Tutorial index page
++│   ├── js/
++│   │   └── feedback.js       # Feedback widget (runtime JS)
++│   ├── css/                  # Shared CSS (for future use)
++│   └── tutorials/
++│       ├── 01-gaussian/      # 6 HTML files per tutorial
++│       ├── 02-logistic/
++│       ├── 03-poisson/
++│       ├── 04-negbin/
++│       └── 05-gamma/
++├── scripts/
++│   ├── build/                # Site processing scripts (Python)
++│   │   ├── extract-css.py
++│   │   └── add-feedback-widget.py
++│   ├── R/                    # R validation scripts
++│   │   └── validate-*.R
++│   └── py/                   # Python validation scripts
++│       └── validate_*.py
++├── data/                     # Sample datasets (JSON)
++│   └── heart.json
++└── _site/                    # Quarto build output (git-ignored)
+ ```
+
+commit 12d9fc355ccf1ff0042ff76de2469601b5626b73
+Author: Author 1 [584749]
+Date:   2025-12-11 19:37:19 +0000
+
+    add clauding materials
+
+diff --git a/claude.md b/claude.md
+index 50722ae..987cfef 100644
+--- a/claude.md
++++ b/claude.md
+@@ -67,8 +67,8 @@ See `.claude/specs/tutorial-series.md` for detailed implementation plan.
+ | 1 | Heart Rate Prediction | Gaussian + Identity | **COMPLETE** |
+ | 2 | Heart Disease Classification | Binomial + Logit | **COMPLETE** |
+ | 3 | Bike Rental Counts | Poisson + Log | **COMPLETE** |
+-| 4 | Overdispersed Counts | Negative Binomial + Log | PLANNED |
+-| 5 | Insurance Claim Amounts | Gamma + Log | OPTIONAL |
++| 4 | Overdispersed Counts | Negative Binomial + Log | **COMPLETE** |
++| 5 | Blood Pressure Prediction | Gamma + Log | **COMPLETE** |
+ 
+ ### Tutorial Files
+ ```
+
+commit 34a4bca398900587af60d75bb69d8cc98508cf5e
+Author: Author 1 [584749]
+Date:   2025-12-11 17:10:29 +0000
+
+    Complete Tutorial 3: Poisson Regression (Count GLM)
+    
+    Adds the complete 6-page Poisson regression tutorial for bike rental count
+    data using the UCI Bike Sharing dataset:
+    
+    - systematic.html: Select response (cnt) & predictors (temp, hum, windspeed, workingday, weathersit)
+    - link.html: Choose link function (log correct, sqrt semi-valid, identity/logit wrong)
+    - distribution.html: Choose distribution (Poisson correct, NegBin semi-valid preview for T4)
+    - fitting.html: Explain IRLS fitting (same framework as logistic)
+    - code.html: R and Python implementation with validated outputs
+    - advanced.html: Poisson log-likelihood derivation with KaTeX
+    
+    Key pedagogical points:
+    - Log link ensures positive predictions, gives rate ratio interpretation
+    - exp(beta) = multiplicative effect on expected count
+    - Mean = Variance assumption (Poisson property)
+    - Overdispersion diagnostic (deviance/df = 524 >> 1) sets up Tutorial 4
+    
+    All outputs validated against actual R/Python sessions:
+    - Coefficients: intercept=8.24, temp=1.40, hum=-0.36, windspeed=-0.97, workingday=0.04, weathersit=-0.13
+    - Severe overdispersion confirms need for Negative Binomial in Tutorial 4
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+index 028224e..50722ae 100644
+--- a/claude.md
++++ b/claude.md
+@@ -66,7 +66,7 @@ See `.claude/specs/tutorial-series.md` for detailed implementation plan.
+ |---|----------|------------|--------|
+ | 1 | Heart Rate Prediction | Gaussian + Identity | **COMPLETE** |
+ | 2 | Heart Disease Classification | Binomial + Logit | **COMPLETE** |
+-| 3 | Bike Rental Counts | Poisson + Log | PLANNED |
++| 3 | Bike Rental Counts | Poisson + Log | **COMPLETE** |
+ | 4 | Overdispersed Counts | Negative Binomial + Log | PLANNED |
+ | 5 | Insurance Claim Amounts | Gamma + Log | OPTIONAL |
+ 
+
+commit c6be140ccdb25999a3a291d7b279092b291bdd1a
+Author: Author 1 [584749]
+Date:   2025-12-11 16:53:53 +0000
+
+    Complete Tutorial 2: Logistic Regression (Binomial GLM)
+    
+    Add complete 6-page tutorial for binary classification with logistic
+    regression using the UCI Heart Disease dataset:
+    
+    Pages created:
+    - systematic.html: Select binary response (target) and predictors
+    - link.html: Logit (correct), Probit (semi-valid), Identity/Log (wrong)
+    - distribution.html: Binomial distribution selection
+    - fitting.html: IRLS algorithm explanation (no closed-form solution)
+    - code.html: R and Python implementation with validated outputs
+    - advanced.html: Binomial log-likelihood derivation with KaTeX
+    
+    Key features:
+    - All coefficients validated against actual R/Python sessions
+    - Probit link includes historical context (pre-1980s dominance)
+    - Identity link discusses Linear Probability Model pragmatically
+    - Odds ratio interpretation guidance throughout
+    - Blue color scheme (#2980b9) for binomial tutorials
+    
+    Validated coefficients (n=303):
+      Intercept: -3.1655, age: 0.0359, sex: 1.6745
+      cp: 0.8963, thalach: -0.0247, oldpeak: 0.6829
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+index 1eea11e..028224e 100644
+--- a/claude.md
++++ b/claude.md
+@@ -65,7 +65,7 @@ See `.claude/specs/tutorial-series.md` for detailed implementation plan.
+ | # | Tutorial | GLM Family | Status |
+ |---|----------|------------|--------|
+ | 1 | Heart Rate Prediction | Gaussian + Identity | **COMPLETE** |
+-| 2 | Heart Disease Classification | Binomial + Logit | PLANNED |
++| 2 | Heart Disease Classification | Binomial + Logit | **COMPLETE** |
+ | 3 | Bike Rental Counts | Poisson + Log | PLANNED |
+ | 4 | Overdispersed Counts | Negative Binomial + Log | PLANNED |
+ | 5 | Insurance Claim Amounts | Gamma + Log | OPTIONAL |
+
+commit 61bfab06c4241e8ee0c9129e0c2ead59c601e967
+Author: Author 1 [584749]
+Date:   2025-12-11 16:33:24 +0000
+
+    Refactor tutorials into numbered folder structure
+    
+    Reorganise prototype files for multi-tutorial scalability:
+    
+    prototype/
+    ├── index.html
+    └── tutorials/
+        └── 01-gaussian/
+            ├── systematic.html
+            ├── link.html
+            ├── distribution.html
+            ├── fitting.html
+            ├── code.html
+            └── advanced.html
+    
+    Changes:
+    - Move Tutorial 1 files from prototype/ root to tutorials/01-gaussian/
+    - Rename files to consistent pattern (systematic, link, distribution, etc.)
+    - Update all internal navigation links
+    - Update index.html to point to new location
+    - Use 2-digit prefixes (01-, 02-) for proper alphabetical sorting
+    - Placeholder structure for tutorials 02-05
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+index fe0ba5e..1eea11e 100644
+--- a/claude.md
++++ b/claude.md
+@@ -73,13 +73,19 @@ See `.claude/specs/tutorial-series.md` for detailed implementation plan.
+ ### Tutorial Files
+ ```
+ prototype/
+-├── index.html              # Tutorial/datasets index page
+-├── tutorial.html           # Tutorial 1: Systematic component (drag & drop)
+-├── tutorial-link.html      # Tutorial 1: Link function selection
+-├── tutorial-distribution.html  # Tutorial 1: Distribution selection
+-├── tutorial-fitting.html   # Tutorial 1: Fitting method explanation
+-├── tutorial-code.html      # Tutorial 1: R/Python implementation
+-└── tutorial-advanced.html  # Tutorial 1: Log-likelihood derivation (KaTeX)
++├── index.html                      # Tutorial/datasets index page
++└── tutorials/
++    ├── 01-gaussian/                # Tutorial 1: Heart Rate (Gaussian)
++    │   ├── systematic.html         # Select response & predictors
++    │   ├── link.html               # Link function selection
++    │   ├── distribution.html       # Distribution selection
++    │   ├── fitting.html            # Fitting method explanation
++    │   ├── code.html               # R/Python implementation
++    │   └── advanced.html           # Log-likelihood derivation (KaTeX)
++    ├── 02-logistic/                # Tutorial 2: Heart Disease (Binomial)
++    ├── 03-poisson/                 # Tutorial 3: Bike Rentals (Poisson)
++    ├── 04-negbin/                  # Tutorial 4: Overdispersed Counts
++    └── 05-gamma/                   # Tutorial 5: Insurance Claims (optional)
+ ```
+ 
+ ### Design Pattern
+
+commit 3590e51b9bceee5b57eead515489f129a405086e
+Author: Author 1 [584749]
+Date:   2025-12-11 16:26:17 +0000
+
+    Add tutorial/datasets index page
+    
+    Create prototype/index.html as the main landing page for the tutorial series:
+    - Emphasizes why GLMs matter (matching models to data generating processes)
+    - Shows what goes wrong when using OLS for non-continuous outcomes
+    - Lists all 5 tutorials with status and dataset information
+    - Uses consistent styling with existing tutorial pages
+    - Links to completed Tutorial 1 (Gaussian)
+    - Placeholders for tutorials 2-5 (coming soon)
+    
+    Also updates claude.md to reflect the new file structure.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+index 4e225b9..fe0ba5e 100644
+--- a/claude.md
++++ b/claude.md
+@@ -70,15 +70,16 @@ See `.claude/specs/tutorial-series.md` for detailed implementation plan.
+ | 4 | Overdispersed Counts | Negative Binomial + Log | PLANNED |
+ | 5 | Insurance Claim Amounts | Gamma + Log | OPTIONAL |
+ 
+-### Tutorial 1 Files (Complete)
++### Tutorial Files
+ ```
+ prototype/
+-├── tutorial.html           # Systematic component (drag & drop)
+-├── tutorial-link.html      # Link function selection
+-├── tutorial-distribution.html  # Distribution selection
+-├── tutorial-fitting.html   # Fitting method explanation
+-├── tutorial-code.html      # R/Python implementation
+-└── tutorial-advanced.html  # Log-likelihood derivation (KaTeX)
++├── index.html              # Tutorial/datasets index page
++├── tutorial.html           # Tutorial 1: Systematic component (drag & drop)
++├── tutorial-link.html      # Tutorial 1: Link function selection
++├── tutorial-distribution.html  # Tutorial 1: Distribution selection
++├── tutorial-fitting.html   # Tutorial 1: Fitting method explanation
++├── tutorial-code.html      # Tutorial 1: R/Python implementation
++└── tutorial-advanced.html  # Tutorial 1: Log-likelihood derivation (KaTeX)
+ ```
+ 
+ ### Design Pattern
+
+commit 4dc7fa771989239aca50fd8e065ed678806cb25b
+Author: Author 1 [584749]
+Date:   2025-12-11 16:20:25 +0000
+
+    Add tutorial series plan and self-instructions for quality control
+    
+    New documentation:
+    - .claude/specs/tutorial-series.md: Comprehensive plan for 4-5 GLM tutorials
+      covering Gaussian, Logistic, Poisson, NegBin, and Gamma families
+    
+    Self-instructions added to .claude/settings.json:
+    - outputValidation: Always validate model outputs against real R/Python sessions
+    - coefficientConsistency: Ensure identical coefficient values across all pages
+    - tutorialDevelopment: Follow 6-page template structure
+    
+    Key additions:
+    - Detailed logit vs probit comparison with historical context
+    - Canonical coefficient values for Tutorial 1 (Gaussian)
+    - Placeholder structure for Tutorial 2 (Logistic) coefficients
+    - Consistency checklist to run before committing
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+index 0d0364b..4e225b9 100644
+--- a/claude.md
++++ b/claude.md
+@@ -55,17 +55,46 @@ Where:
+ - **Hosting**: GitHub Pages (static site)
+ - **GLM fitting**: Pre-computed in R during build, or WebR for in-browser computation where needed
+ 
+-## Scenarios to Implement
++## Tutorial Series (Current Focus)
+ 
+-Priority order (MVP first):
+-1. **Hospital Readmissions** (Binary/Logistic) - PRIMARY MVP
+-2. **Insurance Claims** (Count/Poisson)
+-3. **Equipment Lifespan** (Positive continuous/Gamma)
+-4. **Crop Yields** (Continuous/Gaussian)
++A series of guided tutorials, each demonstrating a complete GLM workflow for different data types.
++See `.claude/specs/tutorial-series.md` for detailed implementation plan.
+ 
+-Later expansion:
+-- Species Abundance (Zero-inflated)
+-- Market Survey (Ordinal)
++### Current Status
++
++| # | Tutorial | GLM Family | Status |
++|---|----------|------------|--------|
++| 1 | Heart Rate Prediction | Gaussian + Identity | **COMPLETE** |
++| 2 | Heart Disease Classification | Binomial + Logit | PLANNED |
++| 3 | Bike Rental Counts | Poisson + Log | PLANNED |
++| 4 | Overdispersed Counts | Negative Binomial + Log | PLANNED |
++| 5 | Insurance Claim Amounts | Gamma + Log | OPTIONAL |
++
++### Tutorial 1 Files (Complete)
++```
++prototype/
++├── tutorial.html           # Systematic component (drag & drop)
++├── tutorial-link.html      # Link function selection
++├── tutorial-distribution.html  # Distribution selection
++├── tutorial-fitting.html   # Fitting method explanation
++├── tutorial-code.html      # R/Python implementation
++└── tutorial-advanced.html  # Log-likelihood derivation (KaTeX)
++```
++
++### Design Pattern
++Each tutorial follows a 6-page flow:
++1. **Systematic** → Select response & predictors
++2. **Link** → Choose link function (with wrong-choice feedback)
++3. **Distribution** → Choose distribution family
++4. **Fitting** → Understand MLE/IRLS
++5. **Code** → R and Python implementation
++6. **Advanced** → Log-likelihood derivation, custom MLE
++
++### Key Technical Decisions
++- **KaTeX** for LaTeX math rendering (CDN-based)
++- **Standalone HTML** prototypes (no Quarto yet)
++- **Tabbed R/Python** code panels
++- **Validated outputs** against actual R/Python sessions
+ 
+ ## Development Principles
+ 
+
+commit 9f3cb1d11b9b0871afe000597489dee2862bb6a5
+Author: Author 1 [584749]
+Date:   2025-12-11 15:01:19 +0000
+
+    Add interactive GLM tutorial with systematic component and link function pages
+    
+    Implements standalone HTML tutorial prototype for teaching GLMs:
+    
+    - Tutorial page 1 (systematic component): Guided drag-and-drop variable
+      selection with on-rails tutorial flow. Users select response variable
+      and predictors to build the equation y = g(1, X₁, X₂, X₃). Includes
+      intercept term display and step-by-step progression.
+    
+    - Tutorial page 2 (link function): Interactive selection of link function
+      with educational feedback for each choice:
+      - Identity: correct choice with caveats explained
+      - Log: semi-valid, explains when more appropriate
+      - Logit/Inverse: wrong choices with explanations of proper use cases
+    
+    Also includes:
+    - Quarto site configuration and page structure
+    - Heart disease dataset metadata (heart.json)
+    - CSS styles for both Quarto and standalone prototypes
+    - Claude Code configuration files and custom commands
+    - Specification documents for tutorial mode and variable canvas
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/claude.md b/claude.md
+new file mode 100644
+index 0000000..0d0364b
+--- /dev/null
++++ b/claude.md
+@@ -0,0 +1,112 @@
++# GLM Dashboard Explainer
++
++An interactive pedagogical tool for teaching Generalised Linear Models (GLMs).
++
++## Project Vision
++
++Build a guided, step-by-step interactive dashboard that helps learners understand:
++1. How different data types require different model families
++2. The role of link functions in connecting linear predictors to response constraints
++3. How maximum likelihood estimation "tunes" model parameters
++4. The distinction between systematic (β) and random (α) components
++
++## Core Pedagogical Framework
++
++The GLM is presented as a data flow:
++
++```
++[X₁] ─h₁()→ ┐
++[X₂] ─h₂()→ ├─→ [η = Xβ] ─g⁻¹()→ [μ] ─f(·;μ,α)→ [Y]
++[X₃] ─h₃()→ ┘                              ↓
++                                      [y] (observed)
++```
++
++Where:
++- **h()** = Predictor transformers (log, sqrt, polynomial)
++- **η = Xβ** = Linear predictor
++- **g⁻¹()** = Inverse link function (logit⁻¹, exp, identity)
++- **μ** = Expected value of Y
++- **f()** = Distribution family (Binomial, Poisson, Gaussian, etc.)
++- **Y** = Random variable (what the model says could happen)
++- **y** = Observed data (what actually happened)
++
++## Key Distinctions to Maintain
++
++1. **Y vs y**: Y is the modelled random variable; y is observed data
++2. **β vs α**: β tunes the systematic component (via Xβ → μ); α tunes dispersion in f()
++3. **Link vs Distribution**: These are separate choices, though often paired conventionally
++
++## Page Structure (Guided Flow)
++
++1. **Scenario Selection** - Choose a data problem type (binary, count, continuous, etc.)
++2. **Data Exploration** - Paginated table view of the dataset
++3. **Model Family Selection** - Choose distribution and link function
++4. **Predictor Transformations** - Apply h() transforms to X variables
++5. **Model Fitting** - Manual slider exploration then algorithmic optimization
++6. **Advanced: Loss Function Comparison** - Compare MLE to other loss functions
++
++## Tech Stack
++
++**Primary**: Quarto site (consistent with JonStats workflow)
++
++- **Structure**: Quarto pages with guided navigation
++- **Code examples**: R and Python for follow-along exercises
++- **Interactive visualizations**: Observable JS for simpler interactions, React/custom JS for complex components (flow diagram, parameter sliders)
++- **Hosting**: GitHub Pages (static site)
++- **GLM fitting**: Pre-computed in R during build, or WebR for in-browser computation where needed
++
++## Scenarios to Implement
++
++Priority order (MVP first):
++1. **Hospital Readmissions** (Binary/Logistic) - PRIMARY MVP
++2. **Insurance Claims** (Count/Poisson)
++3. **Equipment Lifespan** (Positive continuous/Gamma)
++4. **Crop Yields** (Continuous/Gaussian)
++
++Later expansion:
++- Species Abundance (Zero-inflated)
++- Market Survey (Ordinal)
++
++## Development Principles
++
++- **One concept per page** - Don't mix link functions and loss functions
++- **Concrete before abstract** - See data before equations
++- **Active before passive** - Manipulate before optimize
++- **Build intuition before automation** - Manual sliders before algorithms
++- **Progressive disclosure** - Beginner/Intermediate/Advanced modes
++
++## Key Resources
++
++- [JonStats Course Materials](https://jonminton.github.io/JonStats/)
++- Prior discussion: `support/claude-concept-chat.md`
++
++## File Structure
++
++```
++glm-dashboard-explainer/
++├── claude.md                 # This file - project overview
++├── _quarto.yml               # Quarto project configuration
++├── .claude/
++│   ├── settings.json         # Claude Code settings
++│   ├── architecture.md       # Architectural decisions (ADRs)
++│   ├── components.md         # Component specifications
++│   └── commands/             # Custom slash commands
++│       ├── context.md        # Load full project context
++│       ├── review-page.md    # Review page implementation
++│       ├── add-scenario.md   # Add new scenario
++│       └── check-notation.md # Check notation consistency
++├── support/
++│   └── claude-concept-chat.md  # Prior discussion context
++├── pages/                    # Quarto pages (the actual content)
++│   ├── index.qmd             # Landing / scenario selection
++│   ├── data.qmd              # Data exploration page
++│   ├── model.qmd             # Model builder page
++│   ├── transform.qmd         # Predictor transformations
++│   ├── fit.qmd               # Fitting page
++│   └── advanced/             # Advanced topics
++│       └── loss-functions.qmd
++├── components/               # Reusable JS/Observable components
++├── data/                     # Sample datasets (R/CSV)
++├── R/                        # R scripts for data generation, examples
++└── _site/                    # Built site (git-ignored)
++```

@@ -1,0 +1,1550 @@
+commit 143b4fd56a6fcc84d2058b7f7bc6db94ee4bbe62
+Author: Author 2 [4d203c]
+Date:   2026-10-19 13:20:01 -0500
+
+    docs: names and pointers that the fixes on this branch left behind
+    
+    - lightning_fire_occurrence.esm: loi_with_lightning_rain runs the no-rain
+      branch, so it is loi_with_lightning_no_rain.
+    - water.esm points at the generator where it now lives,
+      scripts/_archive/migrations/, and that script writes OH_minus = K_w /
+      H_plus, so regenerating no longer brings back the second K_w.
+    - AGENTS.md no longer lists which documents need ${ESD_ROOT}.
+    
+    Claude-Session: https://claude.ai/code/session_0172kC58ShtsK1bAQtey7UTm
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 59834b5..b313611 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -168,8 +168,8 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+    less the four slowest) through `EarthSciAST.run_inline_tests` takes
+    about 40 minutes and returns 7,562 passes, 30 failures and 457 errors,
+    with 17 documents carrying at least one non-pass row. Measured with
+-   `${ESD_ROOT}` unset, which also errors the two `surface_runoff`
+-   documents that need it; CI sets it, so those are not in these figures.
++   `${ESD_ROOT}` unset, which also errors the documents that need it; CI
++   sets it, so those are not in these figures.
+ 
+    Those figures predate the stiffness declarations. Two documents
+    dominated them: `stratospheric_ozone_system.esm` errored all 176 of its
+
+commit b0f72cdde4d95d19c4117d4ffc9b459fe689b744
+Author: Author 2 [4d203c]
+Date:   2026-10-19 12:05:29 -0500
+
+    docs(ci): the Rust loader expands ${VAR} in a ref, and level_set uses it
+    
+    EarthSciAST#400 gave every binding esm-spec 4.7 ${VAR} expansion,
+    including Rust. The rust-cli-inline-tests job header listed unexpanded
+    ${VAR} refs among the Rust gaps, and the comment over its
+    EarthSciDiscretizations clone said the loader could not expand them yet.
+    Both are corrected, as is the same list in AGENTS.md. The wiring did what
+    it was meant to: saint_venant.esm, whose tests inject an adapter that
+    reaches its stencils through ${ESD_ROOT}, passes 3/3 under Rust.
+    
+    level_set_fire_spread.esm's calm_flat_circle analysis was the one
+    document that reached EarthSciDiscretizations through a hard-coded
+    sibling path (../../../EarthSciDiscretizations/...), which only resolves
+    when that repository is checked out next to this one. It uses
+    ${ESD_ROOT} now, like saint_venant_upwind1_inflow.esm.
+    
+    Closes #28
+    
+    Claude-Session: https://claude.ai/code/session_01XgCpNFFS4pJmYxUJNGCfxL
+
+diff --git a/AGENTS.md b/AGENTS.md
+index afa6322..59834b5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -188,10 +188,11 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+    measured when it landed, the Rust sweep leaves
+    96 of the 322 files with inline tests carrying at least one non-pass
+    row (diffsol failing the first step, algebraic unknowns with no
+-   `D(x,t)` equation, unexpanded §4.7 `${VAR}` refs, a few numeric
+-   divergences). Closing that is upstream work on EarthSciAST, not corpus
+-   work here — but it is upstream work with a red job attached to it,
+-   which is the point.
++   `D(x,t)` equation, unexpanded §4.7 `${VAR}` refs — since fixed
++   upstream by EarthSciAST#400 — and a few numeric divergences).
++   Closing that is upstream work on EarthSciAST, not corpus work here —
++   but it is upstream work with a red job attached to it, which is the
++   point.
+ 
+ What does **not** belong in this rig:
+ 
+
+commit ec4425e9f99f4436f0e7537777634a41ee191067
+Author: Author 2 [4d203c]
+Date:   2026-09-19 19:48:00 -0500
+
+    fix(stratospheric): let stratospheric_ozone_system.esm declare its stiffness
+    
+    This is the corpus's worst Julia offender and it was the same diagnosis as the
+    other three. The comprehensive system carries the whole span of Chapter 5
+    chemistry at once: O(1D) is quenched by air at 9.99e6 1/s -- a 1.0e-7 s
+    lifetime -- O(3P) relaxes on 0.042 s, and N2O, the sole NOx source, is removed
+    by j_N2O at 5e-8 1/s, a 0.63-year lifetime with no source term at all.
+    Fourteen orders of magnitude inside one 20-equation system, integrated by
+    `n2o_destruction_1day` over 86400 s. Measured through
+    `EarthSciAST.run_inline_tests` in one warm Julia session, the non-stiff default
+    returns all 176 assertions as errors with `solver retcode MaxIters` after
+    1217.0 s -- 20.3 minutes, the single largest item in the Julia walk. With
+    `solver.stiffness: "high"` declared the binding picks Rosenbrock23 and all 176
+    pass in 118.4 s, 68.6 s on a repeat.
+    
+    The stiff pick is not free, and the document says so rather than hiding it.
+    173 of the 174 assertions with a non-zero expected value land within 1.1e-7
+    relative of the recorded reference, worst being Br at t = 1 s at 1.06e-7. The
+    exception is NO at t = 3600 s in `nighttime_photolysis_off`: Rosenbrock23 gives
+    4.170514861316075e-05 m^-3 against a recorded 4.1705393178305094e-05 m^-3,
+    5.86e-6 relative, outside the model-level rel=1e-6, and it passes on that
+    test's abs=1e-6 floor -- the absolute difference is 2.45e-10 m^-3. With every
+    photolysis rate off, NO has decayed to 4e-5 m^-3, four orders of magnitude
+    below one molecule per cubic metre, which is what that floor was added for.
+    Two independent Julia sessions reproduce the value bit for bit.
+    
+    Python integrated the file either way, 176/176 before and after; the
+    declaration moves it from LSODA to BDF, 4.8 s to 5.7 s, and on that same NO
+    assertion moves the Python actual from 9.46e-8 to 1.46e-8 relative -- closer to
+    the recorded value, not further. No other Python actual moves by more than
+    1.7e-9. Rust parses and version-checks the block but maps no integrator to it:
+    167 passes and the 9 `n2o_as_nox_source` assertions erroring with diffsol's
+    `Step size is too small`, identical before and after and pre-existing.
+    
+    AGENTS.md §2 named two 1.1.0 documents and two stiffness declarations; it now
+    names four of each, with this file's and methane_ode.esm's figures beside them.
+    Its Julia-walk paragraph said chapman.esm declared no stiffness and left these
+    two as open mysteries -- all three are now declared and green under Julia, so
+    the paragraph says what the old totals no longer include and asks for a
+    re-measurement before they are quoted again. The eight-shard comment in
+    test-esm.yml justified the split partly on this file costing 19.5 minutes on
+    its own; that is no longer true, and the comment now says so while keeping
+    eight shards, because the four-shard cancellation was measured and a smaller
+    split has not been.
+    
+    Claude-Session: https://claude.ai/code/session_01R431WMhTPBNU9RKhgHJmGG
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9764322..afa6322 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -54,8 +54,10 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+    clean break with no deprecation path — `earthsci_ast` rejects every major-0
+    document outright, so there is no such thing as a file left behind on 0.x.
+    A document declares a higher minor version when, and only when, it uses a
+-   construct that arrives there: `components/gaschem/pollu.esm` and
+-   `components/gaschem/stratospheric/chapman.esm` are on **1.1.0** because the
++   construct that arrives there: `components/gaschem/pollu.esm`,
++   `components/gaschem/stratospheric/chapman.esm`,
++   `components/gaschem/stratospheric/stratospheric_ozone_system.esm` and
++   `components/gaschem/methane/methane_ode.esm` are on **1.1.0** because the
+    top-level `solver` block (esm-spec §2.2) does, and a 1.0.0 document carrying
+    one is rejected with `solver_version_too_old`.
+ 2. Provide a **thin** loader shim per language (today: the Julia shim in
+@@ -85,7 +87,8 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+      exception. A document that needs a stiff integrator says so ITSELF
+      with `solver.stiffness: "high"` (esm-spec §2.2), which every binding
+      maps to its own solver; a basename table in one gate cannot travel
+-     to the other two. Two documents in the corpus declare it.
++     to the other two. Four documents in the corpus declare it, and in
++     every case the measurement is in the document's own `notes`.
+      `components/gaschem/pollu.esm`, the POLLU stiff benchmark, whose
+      rate constants span ~8e-7 to ~7e9 1/s: with the declaration each
+      binding picks an implicit method and all 61 of its assertions pass,
+@@ -96,6 +99,18 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+      iteration budget there and returns that test's five assertions as
+      errors: 61/67 in 10.6 s without the declaration, 66/67 in 0.2 s with
+      it, while Python passes the file either way.
++     `components/gaschem/stratospheric/stratospheric_ozone_system.esm`,
++     14 orders of magnitude of chemical timescale in one 20-equation
++     system (O(1D) quenched at 1.0e-7 s, N2O photolysed on 2.0e7 s):
++     0/176 with all 176 assertions `MaxIters` in 20.3 min without it,
++     176/176 in 118.4 s with it. `components/gaschem/methane/methane_ode.esm`,
++     16 orders of magnitude in one 18-state system (CH3 at 7.6e-9 s, CH4
++     at ~5 years): 0/107 all `MaxIters` in 280.6 s without it, 107/107 in
++     36.8 s with it. Python passes both of those either way too — which is
++     the agreement-by-luck a three-binding sweep exists to stop relying on.
++     Rust parses and version-checks the block but maps no integrator to
++     it, so its rows on all four documents are unchanged by the
++     declaration.
+ 
+      `cse` is the exception, because the spec keeps it
+      out of the document (it is a SymPy-lowering knob, not a fact about
+@@ -156,15 +171,18 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+    `${ESD_ROOT}` unset, which also errors the two `surface_runoff`
+    documents that need it; CI sets it, so those are not in these figures.
+ 
+-   Two documents dominate. `stratospheric_ozone_system.esm` errors all 176
+-   of its assertions after 19.5 minutes, where the Python gate passes all
+-   176 in 5.9 s; `gaschem/methane/methane_ode.esm` errors all 107 after
+-   3.7 minutes, against 107 passes in 2.9 s. A third is diagnosed:
+-   `gaschem/stratospheric/chapman.esm`'s `dense_M_perturbation` errors with
+-   `maxiters` under the non-stiff default, and a stiff integrator clears it
+-   at no cost elsewhere (66/67 in 5.6 s against 61/67 in 94.7 s) — that
+-   document declares no `solver.stiffness`, and whether it should is a
+-   question about the model rather than about the gate.
++   Those figures predate the stiffness declarations. Two documents
++   dominated them: `stratospheric_ozone_system.esm` errored all 176 of its
++   assertions after 19.5 minutes and `gaschem/methane/methane_ode.esm` all
++   107 after 3.7 minutes, both with every row `solver retcode MaxIters`,
++   where the Python gate passed the same 176 in 5.9 s and the same 107 in
++   2.9 s. Both turned out to be the same diagnosis as
++   `gaschem/stratospheric/chapman.esm` before them: a stiff system the
++   document had not declared stiff, so the Julia binding chose its
++   non-stiff default. All three now declare `solver.stiffness: "high"` and
++   all three pass under Julia — so ~23 minutes and 288 error rows have left
++   the Julia walk, and the totals above should be re-measured before they
++   are quoted again.
+ 
+    The Rust path does not clear it either, and that job says so too:
+    measured when it landed, the Rust sweep leaves
+
+commit 6c49ef8c25941ada8500fbffe80cc81e779e9751
+Author: Author 2 [4d203c]
+Date:   2026-09-19 17:09:05 -0500
+
+    fix(stratospheric): let chapman.esm declare the stiffness one of its tests needs
+    
+    `dense_M_perturbation` drives the air number density to 1e25 m^-3, which is
+    where the Chapman system stops being something an explicit method can carry:
+    the M^2 three-body sink for O grows as the square of the density on top of a
+    radical lifetime already ~1e6 shorter than the Ox drift timescale. Measured
+    through `EarthSciAST.run_inline_tests` in one warm Julia session, the non-stiff
+    default exhausts its iteration budget on that one test and hands back all five
+    of its assertions as errors: 61 of the file's 67 assertions pass, in 10.6 s.
+    The Python binding integrates the file on its own default either way, so
+    nothing in the Python gate ever said the document was stiff — which is the
+    agreement-by-luck a three-binding sweep exists to stop relying on.
+    
+    With `solver.stiffness: "high"` declared the Julia binding picks Rosenbrock23,
+    no assertion errors remain, and the file passes 66/67 in 0.2 s. The one
+    remaining failure is `thin_M_perturbation`'s O at t=60 s, which is a stale
+    expected value and is re-derived separately — the declaration lands first
+    because changing the solver changes the value that gets recorded.
+    
+    This is the same move pollu.esm made: the fact that the model needs an implicit
+    method belongs in the document, where all three bindings read it, not in a
+    per-file solver table one gate carries and the other two cannot see. The
+    `solver` block arrives at esm 1.1.0 and a 1.0.0 document carrying one is
+    rejected with `solver_version_too_old`, so the declared version moves with it.
+    AGENTS.md §2 now names both 1.1.0 documents instead of asserting there is one.
+    
+    Claude-Session: https://claude.ai/code/session_01R431WMhTPBNU9RKhgHJmGG
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 72090eb..9764322 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -54,9 +54,10 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+    clean break with no deprecation path — `earthsci_ast` rejects every major-0
+    document outright, so there is no such thing as a file left behind on 0.x.
+    A document declares a higher minor version when, and only when, it uses a
+-   construct that arrives there: `components/gaschem/pollu.esm` is on **1.1.0**
+-   because the top-level `solver` block (esm-spec §2.2) does, and a 1.0.0
+-   document carrying one is rejected with `solver_version_too_old`.
++   construct that arrives there: `components/gaschem/pollu.esm` and
++   `components/gaschem/stratospheric/chapman.esm` are on **1.1.0** because the
++   top-level `solver` block (esm-spec §2.2) does, and a 1.0.0 document carrying
++   one is rejected with `solver_version_too_old`.
+ 2. Provide a **thin** loader shim per language (today: the Julia shim in
+    `src/EarthSciModels.jl`) that calls the canonical ESS parser and returns the
+    appropriate runtime object (`ModelingToolkit.System`, etc.).
+@@ -84,12 +85,19 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+      exception. A document that needs a stiff integrator says so ITSELF
+      with `solver.stiffness: "high"` (esm-spec §2.2), which every binding
+      maps to its own solver; a basename table in one gate cannot travel
+-     to the other two. One document in the corpus declares it —
++     to the other two. Two documents in the corpus declare it.
+      `components/gaschem/pollu.esm`, the POLLU stiff benchmark, whose
+      rate constants span ~8e-7 to ~7e9 1/s: with the declaration each
+      binding picks an implicit method and all 61 of its assertions pass,
+      and without it Julia's explicit default gives every one of them back
+-     as `retcode MaxIters`. `cse` is the exception, because the spec keeps it
++     as `retcode MaxIters`. `components/gaschem/stratospheric/chapman.esm`,
++     where one test does it — `dense_M_perturbation` drives the air number
++     density to 1e25 m^-3, and Julia's explicit default exhausts its
++     iteration budget there and returns that test's five assertions as
++     errors: 61/67 in 10.6 s without the declaration, 66/67 in 0.2 s with
++     it, while Python passes the file either way.
++
++     `cse` is the exception, because the spec keeps it
+      out of the document (it is a SymPy-lowering knob, not a fact about
+      the model) and the corpus contains one document the library default
+      cannot build in usable time: `geoschem_fullchem.esm` does not finish
+
+commit f13741f31a3926bb18be36e9eefac57a61a3fff1
+Author: Author 2 [4d203c]
+Date:   2026-09-19 16:43:30 -0500
+
+    docs(ci): count what the Julia matrix will report, instead of guessing
+    
+    This branch turns the Julia job from a walker that could not read the corpus
+    into one that can, and then leaves the reader to find out from CI how much
+    of the corpus it actually clears. Walked off CI in one process, 343 of the
+    347 documents take about 40 minutes and return 7,562 passes, 30 failures and
+    457 errors, with 17 documents carrying at least one non-pass row. Two of them
+    account for most of it: stratospheric_ozone_system.esm errors all 176 of its
+    assertions after 19.5 minutes where the Python gate passes all 176 in 5.9 s,
+    and methane_ode.esm errors all 107 after 3.7 minutes against 107 passes in
+    2.9 s. A third, chapman.esm, errors its dense_M_perturbation test with
+    maxiters under the non-stiff default and is clean under a stiff one, which
+    is a `solver.stiffness` question about that document.
+    
+    The same walk answers the sizing question the matrix comment was asserting
+    without a number: 40 minutes across four shards leaves each one far short of
+    its 60-minute cap, but only because the stride splits the expensive
+    documents up — one file is 19.5 minutes of the total, and its shard carries
+    that whole.
+    
+    Claude-Session: https://claude.ai/code/session_01R431WMhTPBNU9RKhgHJmGG
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4a9c411..72090eb 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -140,14 +140,23 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+    LSODA callback, against 86 s and 28/28 under the Julia runner and 0.02 s
+    and 28/28 under the Rust CLI.
+ 
+-   The Julia sweep has failures of its own that the Python gate does not
+-   see, and no one has yet walked the whole corpus through it to count
+-   them — the matrix job is what will. One is characterized:
+-   `gaschem/stratospheric/chapman.esm`'s `dense_M_perturbation` test errors
+-   with `maxiters` under the non-stiff default, and a stiff integrator
+-   clears it at no cost elsewhere (66/67 in 5.6 s against 61/67 in 94.7 s).
+-   That document declares no `solver.stiffness`; whether it should is a
+-   question about the model, not about the gate.
++   The Julia sweep is further behind, and until this branch nobody had
++   counted by how much. A single-process walk of 343 documents (the corpus
++   less the four slowest) through `EarthSciAST.run_inline_tests` takes
++   about 40 minutes and returns 7,562 passes, 30 failures and 457 errors,
++   with 17 documents carrying at least one non-pass row. Measured with
++   `${ESD_ROOT}` unset, which also errors the two `surface_runoff`
++   documents that need it; CI sets it, so those are not in these figures.
++
++   Two documents dominate. `stratospheric_ozone_system.esm` errors all 176
++   of its assertions after 19.5 minutes, where the Python gate passes all
++   176 in 5.9 s; `gaschem/methane/methane_ode.esm` errors all 107 after
++   3.7 minutes, against 107 passes in 2.9 s. A third is diagnosed:
++   `gaschem/stratospheric/chapman.esm`'s `dense_M_perturbation` errors with
++   `maxiters` under the non-stiff default, and a stiff integrator clears it
++   at no cost elsewhere (66/67 in 5.6 s against 61/67 in 94.7 s) — that
++   document declares no `solver.stiffness`, and whether it should is a
++   question about the model rather than about the gate.
+ 
+    The Rust path does not clear it either, and that job says so too:
+    measured when it landed, the Rust sweep leaves
+
+commit 52aafabc1aaffe8e3388f3cd3f4bce91dd19f0d8
+Author: Author 2 [4d203c]
+Date:   2026-09-19 16:22:21 -0500
+
+    fix(ci): bound what one document can cost the job, and say where the gates stand
+    
+    The gate had no per-file bound, so the slowest document in the corpus sets
+    the failure mode for the whole job. Measured off CI, the tail is minutes per
+    file — puff.esm 12.0, wesley_dry_gas.esm 9.2, geoschem_fullchem.esm 8.4,
+    urban_canopy_model.esm 2.3, and the other 343 documents 140 s between them —
+    and a document that grows past the job's own 45-minute cap takes the run with
+    it: no summary, no junit artifact, and no line naming the file it died on. A
+    gate whose point is that it can only fail by breaking loudly should not have
+    "killed from outside, verdict unknown" as its worst case.
+    
+    `--timeout-seconds` kills a worker that passes the cap, and the file then
+    takes the path every worker that could not report takes — no `__DONE__`
+    marker, so an ERROR row naming the cap — while every other file still gets
+    its verdict and the report is still written. The default is 0, no cap,
+    because a local run of one document should be allowed to take as long as it
+    takes; the workflow passes 1500 s, sized at ~2x the slowest document and
+    inside the job's own 45 minutes, with the numbers written beside it.
+    
+    AGENTS.md now records where each binding actually stands on this corpus, in
+    the same measured form the Rust paragraph already used, because "the gate is
+    honest now" is only worth saying if what it reports is written down. The
+    Python gate passes 8,181 of the 8,198 rows it emits. Seven of the seventeen
+    exceptions are numeric misses of a declared tolerance in three documents,
+    and all three bindings reproduce them, agreeing with each other to ~10
+    significant digits and disagreeing with the stored `expected` — which points
+    at the recorded value, not at an integrator. The other ten are puff.esm,
+    where the Python runner spends 12 minutes and returns `solve failed` from
+    scipy's LSODA callback for ten assertions that pass in 86 s under Julia and
+    0.02 s under the Rust CLI.
+    
+    Claude-Session: https://claude.ai/code/session_01R431WMhTPBNU9RKhgHJmGG
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 8e93aa8..4a9c411 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -93,7 +93,7 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+      out of the document (it is a SymPy-lowering knob, not a fact about
+      the model) and the corpus contains one document the library default
+      cannot build in usable time: `geoschem_fullchem.esm` does not finish
+-     in 50 minutes under `cse=True` and passes 81/81 in 8.8 minutes under
++     in 50 minutes under `cse=True` and passes 81/81 in 506 s under
+      `cse=False`, while `urban_canopy_model.esm` is the mirror image
+      (2.3 min / >50 min). `CSE_FALSE_FILENAMES` in the gate names the one
+      document, and goes away when the toolkit picks CSE from system size.
+@@ -119,8 +119,38 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+    - **Rust (`esm test`):** the `earthsci-ast` crate's CLI, built from
+      EarthSciAST main by the `rust-cli-inline-tests` job.
+ 
+-   The Rust path does not clear the corpus today, and the job says so
+-   rather than hiding it: measured when it landed, the Rust sweep leaves
++   No binding clears the corpus today, and the jobs say so rather than
++   hiding it. The Python gate — the one that reported 22 assertions while
++   running nothing — passes 8,181 of the 8,198 rows it emits over the whole
++   corpus (a count that includes one load-only row per document declaring
++   no inline tests). The seventeen exceptions are of two kinds.
++
++   Seven are numeric misses of a declared tolerance, in three documents:
++   `aerosol/transport/droplet_mass_balance.esm` (4, worst ~4e-8 against a
++   declared 1e-8), `gaschem/stratospheric/brox_cycle.esm` (2, worst 1.4e-4
++   against 1e-5) and `gaschem/stratospheric/chapman.esm` (1, 2.6e-6 against
++   1e-6). All three bindings reproduce those seven, agreeing with each
++   other to ~10 significant digits and disagreeing with the stored
++   `expected` — so the question is the recorded value or the tolerance, not
++   a binding.
++
++   The other ten are `environmental_transport/puff.esm`, the corpus's
++   sharpest cross-binding divergence: 12.0 minutes under the Python runner,
++   ten of its 28 assertions coming back as `solve failed` from scipy's
++   LSODA callback, against 86 s and 28/28 under the Julia runner and 0.02 s
++   and 28/28 under the Rust CLI.
++
++   The Julia sweep has failures of its own that the Python gate does not
++   see, and no one has yet walked the whole corpus through it to count
++   them — the matrix job is what will. One is characterized:
++   `gaschem/stratospheric/chapman.esm`'s `dense_M_perturbation` test errors
++   with `maxiters` under the non-stiff default, and a stiff integrator
++   clears it at no cost elsewhere (66/67 in 5.6 s against 61/67 in 94.7 s).
++   That document declares no `solver.stiffness`; whether it should is a
++   question about the model, not about the gate.
++
++   The Rust path does not clear it either, and that job says so too:
++   measured when it landed, the Rust sweep leaves
+    96 of the 322 files with inline tests carrying at least one non-pass
+    row (diffsol failing the first step, algebraic unknowns with no
+    `D(x,t)` equation, unexpanded §4.7 `${VAR}` refs, a few numeric
+
+commit eb2a54f030e6b51a2d2c10e08387f04b8226799b
+Author: Author 2 [4d203c]
+Date:   2026-09-19 15:29:38 -0500
+
+    fix(gaschem): let pollu.esm declare the stiffness its gates used to know
+    
+    Dropping the per-file solver tables from the two inline-test gates left the
+    one document that needed them saying nothing. POLLU is the stiff-ODE
+    benchmark — rate constants spanning ~8e-7 to ~7e9 1/s — and both gates used
+    to name it: `SOLVER_METHOD_OVERRIDE_FILENAMES` mapped it to scipy BDF and
+    `STIFF_SOLVER_OVERRIDE_FILENAMES` to Rosenbrock23. With the tables gone and
+    no declaration in the document, the Julia gate hands back every one of the
+    file's 61 assertions as `solver retcode MaxIters`; measured through
+    `EarthSciAST.run_inline_tests`, 0 of 61 pass. The Python gate happens to
+    survive on its own default, which is the kind of agreement-by-luck a
+    three-binding sweep exists to stop relying on.
+    
+    The declaration is the mechanism the spec grew for exactly this document —
+    esm-spec §2.2 names POLLU as the motivating case for `solver.stiffness` —
+    so the fact moves into the document, where all three bindings can read it.
+    With it, the file passes 61/61 in both gates (93 s in Julia including JIT,
+    2.2 s in Python).
+    
+    The `solver` block arrives at esm 1.1.0 and a 1.0.0 document carrying one is
+    rejected with `solver_version_too_old`, so this file's declared version moves
+    with it. It is the only document in the corpus above 1.0.0, and only because
+    it is the only one using a 1.1.0 construct; AGENTS.md §2 now says so, rather
+    than asserting a flat corpus version that a reader would have to un-learn.
+    
+    Claude-Session: https://claude.ai/code/session_01R431WMhTPBNU9RKhgHJmGG
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 102123c..8e93aa8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -53,6 +53,10 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+    **current** format version. The corpus is on esm **1.0.0**, which is a
+    clean break with no deprecation path — `earthsci_ast` rejects every major-0
+    document outright, so there is no such thing as a file left behind on 0.x.
++   A document declares a higher minor version when, and only when, it uses a
++   construct that arrives there: `components/gaschem/pollu.esm` is on **1.1.0**
++   because the top-level `solver` block (esm-spec §2.2) does, and a 1.0.0
++   document carrying one is rejected with `solver_version_too_old`.
+ 2. Provide a **thin** loader shim per language (today: the Julia shim in
+    `src/EarthSciModels.jl`) that calls the canonical ESS parser and returns the
+    appropriate runtime object (`ModelingToolkit.System`, etc.).
+@@ -80,7 +84,12 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+      exception. A document that needs a stiff integrator says so ITSELF
+      with `solver.stiffness: "high"` (esm-spec §2.2), which every binding
+      maps to its own solver; a basename table in one gate cannot travel
+-     to the other two. `cse` is the exception, because the spec keeps it
++     to the other two. One document in the corpus declares it —
++     `components/gaschem/pollu.esm`, the POLLU stiff benchmark, whose
++     rate constants span ~8e-7 to ~7e9 1/s: with the declaration each
++     binding picks an implicit method and all 61 of its assertions pass,
++     and without it Julia's explicit default gives every one of them back
++     as `retcode MaxIters`. `cse` is the exception, because the spec keeps it
+      out of the document (it is a SymPy-lowering knob, not a fact about
+      the model) and the corpus contains one document the library default
+      cannot build in usable time: `geoschem_fullchem.esm` does not finish
+
+commit 3994ce308e04396a35aaaa4ea2ce0ceb2e352bcb
+Author: Author 2 [4d203c]
+Date:   2026-09-19 14:24:48 -0500
+
+    fix(ci): name the one document the library's CSE default cannot build
+    
+    `cse` is the single knob this gate still states, and it is one line rather
+    than a table. It has to be stated somewhere: esm-spec §2.2 deliberately keeps
+    a SymPy-lowering knob out of the document, and the corpus contains one
+    document the library default cannot build in any usable time.
+    
+    Measured, per file, through this gate:
+    
+      geoschem_fullchem.esm   cse=True  did not finish in 50 min
+                              cse=False 8.8 min, 81/81 pass
+      urban_canopy_model.esm  cse=True  2.3 min, passes
+                              cse=False did not finish in 50 min
+    
+    The two want OPPOSITE settings, so no global choice serves the corpus, and
+    the NumPy (non-SymPy) engine finishes neither — measured too, and filed as
+    EarthSciML/EarthSciAST#425 along with the algebraic equations that engine
+    drops without failing. In CI the cost was not subtle: the walk cleared 195
+    files in 19 minutes and then spent 26 minutes on geoschem_fullchem alone
+    before the job cap.
+    
+    It goes through `options_for`, the toolkit's own per-document policy hook —
+    the seam that exists so a corpus gate's site policy does not turn into a
+    re-implementation of §6.6 — and it disappears the moment the toolkit picks
+    CSE from the system's own size. The two documents are 819 reactions against
+    78 algebraic states, so there is room for a threshold that needs no table.
+    
+    Claude-Session: https://claude.ai/code/session_01R431WMhTPBNU9RKhgHJmGG
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f786377..102123c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -76,12 +76,18 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+      It is the runner the corpus was migrated against. Walks
+      `components/**`, `lib/**` and `registered_functions/**`.
+ 
+-     No per-file knob tables live in this rig. A document that needs a
+-     stiff integrator says so ITSELF with `solver.stiffness: "high"`
+-     (esm-spec §2.2), which every binding maps to its own solver; a
+-     basename table in one gate cannot travel to the other two. The
+-     `cse` knob is likewise not the rig's business — the runner's own
+-     default is the supported path.
++     No per-file knob tables live in this rig, with one measured
++     exception. A document that needs a stiff integrator says so ITSELF
++     with `solver.stiffness: "high"` (esm-spec §2.2), which every binding
++     maps to its own solver; a basename table in one gate cannot travel
++     to the other two. `cse` is the exception, because the spec keeps it
++     out of the document (it is a SymPy-lowering knob, not a fact about
++     the model) and the corpus contains one document the library default
++     cannot build in usable time: `geoschem_fullchem.esm` does not finish
++     in 50 minutes under `cse=True` and passes 81/81 in 8.8 minutes under
++     `cse=False`, while `urban_canopy_model.esm` is the mirror image
++     (2.3 min / >50 min). `CSE_FALSE_FILENAMES` in the gate names the one
++     document, and goes away when the toolkit picks CSE from system size.
+    - **Julia (`EarthSciModels.run_esm_tests`):** drives
+      `EarthSciAST.run_inline_tests` — the TREE-WALK runner, the same
+      pathway the Python gate uses — one document at a time. It runs by
+
+commit e66c4e9937921cde1c774116e00fcb552275c608
+Author: Author 2 [4d203c]
+Date:   2026-09-19 13:03:12 -0500
+
+    docs(agents): the Julia gate runs the tree-walk runner, not the MTK walker
+    
+    Claude-Session: https://claude.ai/code/session_01R431WMhTPBNU9RKhgHJmGG
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 9348d8f..f786377 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -82,30 +82,36 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+      basename table in one gate cannot travel to the other two. The
+      `cse` knob is likewise not the rig's business — the runner's own
+      default is the supported path.
+-   - **Julia (`EarthSciModels.run_esm_tests`):** the canonical Julia
+-     walker; runs by default under `pkg test` for local development and
+-     exercises the same `.esm` files via MTK directly. In CI it runs as
+-     the `julia-inline-tests` matrix, one shard per job
+-     (`ESM_TESTS_SHARD="i/n"`, see `shard_esm_files`): the walk builds
+-     every system in-process, so its cost scales with the corpus — ~4
+-     s/file measured, ~25 min for the whole walk — which is what blew the
+-     single-job budget in esm-g97l / esm-m0r2. Sharding splits the cost
+-     across runners; it does not drop a file — the shards are a partition
+-     of the corpus. `ESM_TESTS_SKIP_LIVE_REPO=1` still
+-     short-circuits the walk locally for a fast shim-only `pkg test`.
++   - **Julia (`EarthSciModels.run_esm_tests`):** drives
++     `EarthSciAST.run_inline_tests` — the TREE-WALK runner, the same
++     pathway the Python gate uses — one document at a time. It runs by
++     default under `pkg test` for local development, and in CI as the
++     `julia-inline-tests` matrix, one shard per job
++     (`ESM_TESTS_SHARD="i/n"`, see `shard_esm_files`); the shards are a
++     partition of the corpus, so sharding splits the cost without
++     dropping a file. `ESM_TESTS_SKIP_LIVE_REPO=1` short-circuits the
++     walk locally for a fast shim-only `pkg test`.
++
++     Deliberately NOT `EarthSciAST.run_esm_tests`, the MTK walker: its
++     lowering has no arm for a long tail of ops this corpus uses (`and`,
++     `or`, `floor`, `atan2`, `datetime.hour`, an unexpanded
++     `apply_expression_template` in a reaction rate), so documents that
++     integrate fine fail there at compile time — over a sample of the
++     files the job used to report red, the MTK walker passed 0 of 276
++     assertions and the tree-walk runner 190. Materializing a document
++     as an MTK `System` is `load_esm`, and the package's own tests cover
++     it; it is not how the corpus gate runs.
+    - **Rust (`esm test`):** the `earthsci-ast` crate's CLI, built from
+      EarthSciAST main by the `rust-cli-inline-tests` job.
+ 
+-   The Rust and Julia paths do not clear the corpus today, and the jobs
+-   say so rather than hiding it. Measured when they landed: the Rust
+-   sweep leaves 96 of the 322 files with inline tests carrying at least
+-   one non-pass row (diffsol failing the first step, algebraic unknowns
+-   with no `D(x,t)` equation, unexpanded §4.7 `${VAR}` refs, a few
+-   numeric divergences), and the in-process Julia walk is not expected to
+-   survive geoschem_fullchem.esm's 819-reaction Catalyst → MTK build on a
+-   16 GB runner. Closing those is upstream work on EarthSciAST, not
+-   corpus work here — but it is upstream work with a red job attached to
+-   it, which is the point.
++   The Rust path does not clear the corpus today, and the job says so
++   rather than hiding it: measured when it landed, the Rust sweep leaves
++   96 of the 322 files with inline tests carrying at least one non-pass
++   row (diffsol failing the first step, algebraic unknowns with no
++   `D(x,t)` equation, unexpanded §4.7 `${VAR}` refs, a few numeric
++   divergences). Closing that is upstream work on EarthSciAST, not corpus
++   work here — but it is upstream work with a red job attached to it,
++   which is the point.
+ 
+ What does **not** belong in this rig:
+ 
+
+commit 3a25a0ee5958149ea54e672f60f5b8fcc87fe0f3
+Author: Author 2 [4d203c]
+Date:   2026-09-19 12:53:27 -0500
+
+    fix(ci): run both inline-test gates through EarthSciAST's public runners
+    
+    The Python gate had stopped testing anything. It reached into
+    `earthsci_ast.pde_inline_tests` — a private module, renamed upstream to
+    `inline_tests` — so every worker died on the import before emitting a row,
+    and the parent read "no rows" as "(no inline tests)" and printed `[OK]`.
+    The last green-looking run reported 22 assertions over a corpus that
+    declares 8,176, and failed only because the dead workers' exit codes leaked
+    out. A gate that can only fail by breaking loudly is the point of the
+    rewrite: it now calls `earthsci_ast.inline_tests.run_inline_tests` and owns
+    nothing but discovery, the per-file subprocess, the junit report and the
+    summary. 938 lines become 380, and §6.6 semantics — tolerance resolution,
+    the pass predicate, variable lookup, §6.6.5 field reductions, the integrator
+    — are no longer restated here. `--jobs` runs several files at a time, which
+    is what keeps a real (rather than vacuous) walk inside the job budget.
+    
+    The Julia gate moves to `EarthSciAST.run_inline_tests`, the tree-walk runner
+    — the same pathway the Python gate drives — instead of the MTK walker. The
+    MTK lowering has no arm for a long tail of ops this corpus uses (`and`,
+    `or`, `floor`, `atan2`, `datetime.hour`, an unexpanded
+    `apply_expression_template` in a reaction rate), so documents that integrate
+    fine failed at compile time: over a sample of the files this job reports red
+    today, the MTK walker passed 0 of 276 assertions and the tree-walk runner
+    190. `src/run_tests.jl` keeps only what is a fact about this repo — the
+    roots, and the shard that splits the walk across CI jobs — and drops its
+    copies of discovery, tolerance resolution, junit emission and the runner
+    loop (413 lines to 190). Loading a document as an MTK `System` is still
+    `load_esm`, still covered by the package's own tests.
+    
+    No per-file knob tables survive in either gate: no `cse` allowlist, no
+    stiff-solver basename map, no scipy `method` map. A document that needs a
+    stiff integrator declares `solver.stiffness: "high"` (esm-spec §2.2) and
+    every binding maps that to its own solver; a table in one gate could not
+    travel to the other two, which is why the spec grew the block.
+    
+    Also here, both found by the now-working gates:
+      * era5.esm declared a parameter named `t`, the document's own independent
+        variable, and failed structural validation. It is `temperature` now.
+      * the docs build crashed on the first PDE component it met, because
+        `UnsupportedDimensionalityError` was not in the plot renderer's skip
+        list; a PDE component is now reported as a skipped analysis like any
+        other un-renderable one.
+    
+    Claude-Session: https://claude.ai/code/session_01R431WMhTPBNU9RKhgHJmGG
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4c65ced..9348d8f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -68,11 +68,20 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+    a failing job. A green CI therefore means all three bindings agree on
+    every assertion, and a red one names which binding does not.
+ 
+-   - **Python (`tools/run_esm_inline_tests.py`):** drives
+-     `earthsci_ast.solve(cse=False)` per §1 (mdl-w1j → mdl-lvu).
+-     Per-file subprocess, so it is the only runner with OOM isolation,
+-     and the one the corpus was migrated against. Walks
++   - **Python (`tools/run_esm_inline_tests.py`):** drives the public
++     `earthsci_ast.inline_tests.run_inline_tests` per §1. The gate itself
++     owns only discovery, the per-file subprocess (so it is the only
++     runner with OOM isolation), the junit report and the summary —
++     §6.6 semantics, the integrator and its tolerances are the toolkit's.
++     It is the runner the corpus was migrated against. Walks
+      `components/**`, `lib/**` and `registered_functions/**`.
++
++     No per-file knob tables live in this rig. A document that needs a
++     stiff integrator says so ITSELF with `solver.stiffness: "high"`
++     (esm-spec §2.2), which every binding maps to its own solver; a
++     basename table in one gate cannot travel to the other two. The
++     `cse` knob is likewise not the rig's business — the runner's own
++     default is the supported path.
+    - **Julia (`EarthSciModels.run_esm_tests`):** the canonical Julia
+      walker; runs by default under `pkg test` for local development and
+      exercises the same `.esm` files via MTK directly. In CI it runs as
+
+commit f959f2b3d5ac4a57832e2088d040c1603707c173
+Author: Author 2 [4d203c]
+Date:   2026-09-06 11:54:32 -0500
+
+    Clarify authorship rules for commit messages
+    
+    Added a note regarding commit message authorship for LLMs.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 6059242..4c65ced 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -197,3 +197,5 @@ Rules for `scripts/_archive/`:
+ - Migration tracker (Phase-0 inventory): [`docs/migration-tracker.md`](docs/migration-tracker.md)
+ - ESS spec: <https://github.com/EarthSciML/EarthSciAST/blob/main/esm-spec.md>
+ - ESS schema: <https://github.com/EarthSciML/EarthSciAST/blob/main/esm-schema.json>
++
++Do not put "Co-Authored-By: Claude ..." in any commit messages. Claude is an LLM and LLMs cannot take responsibility for outputs, therefore they cannot be authors.
+
+commit 7259fd83d9ef17f2c45b4dc2289124bf17f25ea6
+Author: Author 2 [4d203c]
+Date:   2026-09-05 20:17:04 -0500
+
+    Revise AGENTS.md for EarthSciModels clarity
+    
+    Updated references to the simulation tool and removed outdated information.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b9b1d92..6059242 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,12 +1,8 @@
+-# AGENTS.md — EarthSciModels (ESM rig)
+-
+-This file is the rig-specific addendum to the workspace-level Gas Town agent
+-guide ([`/CLAUDE.md`](../CLAUDE.md)). Read that first; the rules here apply
+-only to the EarthSciModels repo.
++# AGENTS.md — EarthSciModels
+ 
+ ## 1. The single-pathway rule (absolute)
+ 
+-> **A model is simulated through exactly one pathway: an official ESS runner.**
++> **A model is simulated through exactly one pathway: an official EarthSciAST runner.**
+ 
+ EarthSciML defines one canonical simulation toolchain — the EarthSciAST
+ (ESS) runners — across every supported language:
+
+commit 1996ccbca26b33af758f86bebb999b767ace8d5a
+Author: Claude
+Date:   2026-09-06 00:16:15 +0000
+
+    ci(julia): size the shard matrix from a measurement, not a stale bead
+    
+    The 8-shard matrix, and the justification under it, inherited "~85 s per
+    file" from esm-g97l / esm-m0r2. Measured against the current corpus that
+    figure is long dead: a 40-way shard of 9 files walked in 30 s, and a
+    shard drawn to include the two largest non-GEOS-Chem documents
+    (registered_functions/calc_direct_fluxes.esm at 3.0 MB,
+    fastjx/fastjx_interp_troposphere.esm at 1.2 MB) came in near 5 s/file —
+    those are big lookup tables rather than big ODE systems, and MTK builds
+    them cheaply. Both shards passed every assertion (211 and 212).
+    
+    At ~4 s/file the whole 347-file walk is ~25 min in one process — still
+    past the 25-minute cap the Python gate runs under, and still growing with
+    the corpus, so the walk stays sharded. But four shards is the right size,
+    not eight: it puts each walk near 6 min, leaves room for a per-file cost
+    several times the measured one before a shard threatens the timeout, and
+    halves the duplicated Julia precompile — which, re-measured, is
+    comfortably the most expensive thing in the job, far more than the walk
+    it was sharded to fit.
+    
+    Corrects the stale per-file figure everywhere it was repeated: the
+    workflow comment, shard_esm_files' docstring and the live-repo testset.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_019kjPMkdJtSTprwPiJA6RXw
+
+diff --git a/AGENTS.md b/AGENTS.md
+index dee5e0b..b9b1d92 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -82,10 +82,11 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+      exercises the same `.esm` files via MTK directly. In CI it runs as
+      the `julia-inline-tests` matrix, one shard per job
+      (`ESM_TESTS_SHARD="i/n"`, see `shard_esm_files`): the walk builds
+-     every system in-process at ~a minute-plus per file, which is what
+-     blew the single-job budget in esm-g97l / esm-m0r2. Sharding splits
+-     the cost across runners; it does not drop a file — the shards are a
+-     partition of the corpus. `ESM_TESTS_SKIP_LIVE_REPO=1` still
++     every system in-process, so its cost scales with the corpus — ~4
++     s/file measured, ~25 min for the whole walk — which is what blew the
++     single-job budget in esm-g97l / esm-m0r2. Sharding splits the cost
++     across runners; it does not drop a file — the shards are a partition
++     of the corpus. `ESM_TESTS_SKIP_LIVE_REPO=1` still
+      short-circuits the walk locally for a fast shim-only `pkg test`.
+    - **Rust (`esm test`):** the `earthsci-ast` crate's CLI, built from
+      EarthSciAST main by the `rust-cli-inline-tests` job.
+
+commit b96d10fff78b4bb9db143073b39de9aa6c318b97
+Author: Claude
+Date:   2026-09-05 23:35:57 +0000
+
+    ci: sweep the corpus with the Rust CLI and the Julia runner, not just Python
+    
+    The inline-test sweep ran through exactly one of the three canonical ESS
+    runners (AGENTS.md §1). A single-runner sweep cannot see a cross-binding
+    divergence: op semantics, §6.6.4 tolerance resolution and the
+    flatten/classify pipeline are meant to be single-sourced across bindings,
+    and nothing here would have noticed two of them answering the same
+    `(variable, time, expected)` assertion differently.
+    
+    Adds two jobs to test-esm.yml. Both walk the whole corpus and both
+    block. There is no allowlist, no deferred set and no per-runner
+    exclusion: where a binding cannot yet run what another already does,
+    that is a red job rather than a quiet line in a skip file.
+    
+    `rust-cli-inline-tests` builds the `esm` CLI from EarthSciAST main — the
+    same revision the Python gate pip-installs — and runs
+    `esm test components lib registered_functions`.
+    
+    `julia-inline-tests` puts the rig's own MTK walker back in CI. esm-g97l
+    set ESM_TESTS_SKIP_LIVE_REPO=1 and esm-m0r2 dropped the job because the
+    in-process build does not fit one job's budget — a budget problem, so it
+    gets a budget fix rather than a coverage cut: ESM_TESTS_SHARD="i/n"
+    selects a shard, the matrix runs one shard per job, and the shards
+    partition the corpus, so no file goes unwalked. Striding (not blocking)
+    the sorted corpus keeps each shard's mix of science domains, and so its
+    wall-time, comparable.
+    
+    Both jobs are red as they land, which is the report they are here to
+    make. Measured against EarthSciAST main on this corpus, the Rust sweep
+    covers 347 files / 7977 assertions and finishes 6993 pass, 8 fail, 976
+    error — 96 of the 322 files with inline tests carry at least one
+    non-pass row, from diffsol failing the very first step, algebraic
+    unknowns with no D(x,t) equation, unexpanded §4.7 `${VAR}` refs and a
+    few numeric divergences. On the Julia side the in-process walker is not
+    expected to survive geoschem_fullchem.esm's 819-reaction Catalyst → MTK
+    build on a 16 GB runner; the Python gate carries that file in a
+    subprocess at ~196 MB peak, and ESM_TESTS_EXCLUDE is deliberately left
+    unset here rather than moving the fact out of CI and into a comment.
+    Closing either gap is upstream work on EarthSciAST, not corpus work
+    here.
+    
+    Supporting changes:
+    
+    * Project.toml: `[compat] EarthSciAST = "0.5"` named the EarthSciAST
+      *repo* version, not the Julia package's, so `Pkg.add(url=...;
+      rev="main")` — the path scripts/setup_polecat_env.sh takes — failed
+      with "empty intersection between [email] and project
+      compatibility 0.5". The Julia environment could not be instantiated at
+      all, so no Julia job could have run. Corrected to "0.2".
+    * discover_esm_files now accepts `.esm` files as roots, not only
+      directories, matching the Rust CLI's `esm test PATH...` and the Python
+      gate's --files; results are de-duplicated.
+    * shard_esm_files is new, with unit tests covering the stride, the
+      partition property, the env var and every rejected spec.
+    * DEFAULT_ROOTS gains lib/ and registered_functions/ so the Julia walk
+      covers the same corpus the Python gate does.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_019kjPMkdJtSTprwPiJA6RXw
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b081f41..dee5e0b 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -62,21 +62,44 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+    appropriate runtime object (`ModelingToolkit.System`, etc.).
+ 3. Run each `.esm` file's inline `tests` block (ESS spec §6.6) through a
+    canonical runner to verify the model's `(variable, time, expected)`
+-   assertions. Two canonical runners cover this:
+-
+-   - **CI gate of record (Python):** `tools/run_esm_inline_tests.py`,
+-     which drives `earthsci_ast.simulation.simulate(cse=False)` per
+-     §1 (mdl-w1j → mdl-lvu). Per-file subprocess for OOM isolation;
+-     walks both `components/**/*.esm` and `lib/**/*.esm`. This is the
+-     blocking gate on every PR and push.
+-   - **Julia runner (`EarthSciModels.run_esm_tests`):** the canonical
+-     Julia walker; runs by default under `pkg test` for local
+-     development and exercises the same `.esm` files via MTK directly.
+-     CI skips this walk (`ESM_TESTS_SKIP_LIVE_REPO=1`) because its
+-     ~85 s/file in-process MTK build does not scale to the migration
+-     burst — the Python gate provides the same coverage with OOM
+-     isolation in ~9 min (esm-g97l). Julia shim unit tests and the
+-     fixture-based exercise of `run_esm_tests` still run in CI.
++   assertions. All three canonical runners sweep the corpus in CI
++   (`.github/workflows/test-esm.yml`), because a single-runner sweep cannot
++   see a cross-binding divergence.
++
++   Every runner walks the WHOLE corpus and every runner blocks. There is
++   no allowlist, no deferred set and no per-runner exclusion: where one
++   binding cannot yet run what another already does, that is reported as
++   a failing job. A green CI therefore means all three bindings agree on
++   every assertion, and a red one names which binding does not.
++
++   - **Python (`tools/run_esm_inline_tests.py`):** drives
++     `earthsci_ast.solve(cse=False)` per §1 (mdl-w1j → mdl-lvu).
++     Per-file subprocess, so it is the only runner with OOM isolation,
++     and the one the corpus was migrated against. Walks
++     `components/**`, `lib/**` and `registered_functions/**`.
++   - **Julia (`EarthSciModels.run_esm_tests`):** the canonical Julia
++     walker; runs by default under `pkg test` for local development and
++     exercises the same `.esm` files via MTK directly. In CI it runs as
++     the `julia-inline-tests` matrix, one shard per job
++     (`ESM_TESTS_SHARD="i/n"`, see `shard_esm_files`): the walk builds
++     every system in-process at ~a minute-plus per file, which is what
++     blew the single-job budget in esm-g97l / esm-m0r2. Sharding splits
++     the cost across runners; it does not drop a file — the shards are a
++     partition of the corpus. `ESM_TESTS_SKIP_LIVE_REPO=1` still
++     short-circuits the walk locally for a fast shim-only `pkg test`.
++   - **Rust (`esm test`):** the `earthsci-ast` crate's CLI, built from
++     EarthSciAST main by the `rust-cli-inline-tests` job.
++
++   The Rust and Julia paths do not clear the corpus today, and the jobs
++   say so rather than hiding it. Measured when they landed: the Rust
++   sweep leaves 96 of the 322 files with inline tests carrying at least
++   one non-pass row (diffsol failing the first step, algebraic unknowns
++   with no `D(x,t)` equation, unexpanded §4.7 `${VAR}` refs, a few
++   numeric divergences), and the in-process Julia walk is not expected to
++   survive geoschem_fullchem.esm's 819-reaction Catalyst → MTK build on a
++   16 GB runner. Closing those is upstream work on EarthSciAST, not
++   corpus work here — but it is upstream work with a red job attached to
++   it, which is the point.
+ 
+ What does **not** belong in this rig:
+ 
+
+commit 8c7754e2da4704bdc60b12a2b94dc6c922a42d9f
+Author: Author 2 [4d203c]
+Date:   2026-08-20 15:53:49 -0500
+
+    docs(esm-1.0.0)!: retire the 0.x vocabulary from the rig's prose
+    
+    The corpus and the tooling moved to esm 1.0.0; the prose that describes
+    the rig's contract still taught the 0.x spellings.
+    
+    - `AGENTS.md` §1 gains a fourth forbidden thing: re-deriving variable
+      classification. 1.0.0 declares only `unknown` and `parameter`; ODE
+      state / observed / algebraic and Brownian / discrete / sampled /
+      constant are DERIVED (esm-spec §6.3.1) and single-sourced in
+      `earthsci_ast.classification`. Walking the equations locally to answer
+      the same question is the shadow-logic form of the parallel-evaluator
+      anti-pattern. §2 states the corpus's format version and that a bump is
+      a whole-corpus migration; §3 gains the `analyses` / `data_sources` /
+      no-`expression` rules both generators now follow.
+    - `README.md`: the "Versioning" section said each component starts at
+      `esm 0.1.0` and bumps to `1.0.0` when a maintainer trusts it — that
+      read the FORMAT version as a per-component maturity marker. It is the
+      schema revision, uniform across the repo. Also drops `data_loaders` /
+      `DataLoader` from the layout and shim sections.
+    - `docs/README.md`: the docs-build contract now describes the derived
+      Variables / Observed split, the `data_sources` page, and the
+      `<analysis_id>-<plot_id>.png` artifact convention.
+    - `docs/REPO_LAYOUT.md`, `docs/migration-guide.md`: `examples` →
+      `analyses` throughout, with the §6.7 `Analysis` field list spelled out
+      so an author does not reach for the removed `title`/`code`/`language`.
+    - `docs/pure-io-loader-migration.md` gets a SUPERSEDED banner rather than
+      a rewrite: it is the historical record of the 0.5→0.6 loader split, and
+      1.0.0 retired the concept it is built on (a source is no longer a
+      component, exposes no variables, and is consumed by a parameter's `data`
+      update).
+    - `src/EarthSciModels.jl`: the "no models" error pointed users at
+      `data_loaders` as a loadable non-Model entry. It is not one.
+    
+    Left alone as dated historical records: `docs/migration-tracker.md`,
+    `docs/observed-fire-loaders-framework-gaps.md`, `docs/audits/**`, and
+    everything under `scripts/_archive/` (inert by its own README policy).
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Y1zWWHbkz8cfsX2uMktNwx
+
+diff --git a/AGENTS.md b/AGENTS.md
+index dfb9dfa..b081f41 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -34,6 +34,17 @@ Concrete things this rule forbids in this repo:
+ - Hand-translating an `.esm` to a different IR (e.g. emitting raw Julia
+   `ODEProblem` code from the AST) for the purpose of simulating it. The
+   runners are the IR.
++- Re-deriving **variable classification** from a model's equations. From esm
++  1.0.0 a document declares exactly two variable types, `unknown` and
++  `parameter`. Whether an unknown is an ODE state, an observed quantity or an
++  algebraic one, and whether a parameter is Brownian / discrete / sampled /
++  constant, are DERIVED (esm-spec §6.3.1) and single-sourced in
++  `earthsci_ast.classification` — `ode_states`, `observed_definitions`,
++  `algebraic_unknowns`, `parameters`, `brownian_parameters`, … Code that used
++  to branch on `variable.type == "state"` / `"observed"` / `"brownian"` /
++  `"discrete"` calls those instead. Walking the equations locally to answer
++  the same question is the shadow-logic form of this anti-pattern: it drifts
++  from the spec and from the other four bindings.
+ 
+ If the official runner is missing a feature you need, file a bead against
+ EarthSciAST or the relevant toolkit — do not work around it locally.
+@@ -42,7 +53,10 @@ EarthSciAST or the relevant toolkit — do not work around it locally.
+ 
+ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+ 
+-1. Hold authoritative `.esm` files under `components/<domain>/`.
++1. Hold authoritative `.esm` files under `components/<domain>/`, at the
++   **current** format version. The corpus is on esm **1.0.0**, which is a
++   clean break with no deprecation path — `earthsci_ast` rejects every major-0
++   document outright, so there is no such thing as a file left behind on 0.x.
+ 2. Provide a **thin** loader shim per language (today: the Julia shim in
+    `src/EarthSciModels.jl`) that calls the canonical ESS parser and returns the
+    appropriate runtime object (`ModelingToolkit.System`, etc.).
+@@ -87,7 +101,7 @@ If a docs build needs simulation output to render plots, it **MUST** drive an
+ official ESS runner. Specifically:
+ 
+ - Python plot rendering: call `earthsci_ast.load` + `evaluate` and, for
+-  ODE examples, the toolkit's official integration entry point. Do **NOT**
++  ODE analyses, the toolkit's official integration entry point. Do **NOT**
+   introduce `sympy.lambdify` + `scipy.solve_ivp` (or any equivalent homebrew
+   ODE pipeline) in `tools/`.
+ - Julia plot rendering: use `EarthSciModels.load_esm` (or
+@@ -107,6 +121,28 @@ homebrew `sympy.lambdify` / `scipy.solve_ivp` branch back in; if simulate
+ lacks a feature the doc-build needs, file a bead to extend simulate rather
+ than re-introducing a side channel.
+ 
++Both generators read the **esm 1.0.0** vocabulary, and both take their
++variable classification from `earthsci_ast.classification` per §1:
++
++- The illustrative-run block on a Model / ReactionSystem is `analyses`
++  (esm-spec §6.7), not `examples`. The `Analysis` `$def` is
++  `additionalProperties: false`, so the 0.4-era `title` / `code` / `language`
++  keys cannot appear and nothing reads them. Plot artifacts still land at
++  `<esm_dir>/<esm_stem>.plots/<analysis_id>-<plot_id>.png`; the two modules
++  keep their `*_example_*` filenames so the CI job and this convention keep
++  resolving.
++- The document-scoped ingest registry is `data_sources` (esm-spec §8), not
++  `data_loaders`. A source is pure I/O: it is **not** a component, not a
++  coupling endpoint, not a subsystem, and it exposes no variables. A model
++  consumes one by declaring a **parameter** whose `update` is
++  `{kind: "data", source: "<registry key>", from: {file_variable, …}}` — so
++  units live on the parameter, and a `data`-updated parameter must declare a
++  `shape`. `esm_to_docs.py` still emits a page per source, carrying its I/O
++  descriptor rather than a variables table.
++- There is no `variables[v].expression`. An observed quantity is defined by a
++  bare-variable-LHS equation in the model's `equations`, and both generators
++  recover it through `classification.observed_definitions`.
++
+ ## 4. `scripts/_archive/*` is historical
+ 
+ Files under `scripts/_archive/` (currently `scripts/_archive/migrations/`,
+
+commit 668383258e49d73bb783a87836834f71faf6cd60
+Author: Author 2 [4d203c]
+Date:   2026-07-09 00:32:17 +0900
+
+    refactor: rename EarthSciSerialization -> EarthSciAST references
+    
+    Update references to the renamed package family (module EarthSciSerialization
+    -> EarthSciAST, Python earthsci_toolkit -> earthsci_ast, cross-repo paths
+    packages/ -> pkg/, repo URL -> EarthSciML/EarthSciAST). The .esm format
+    identity (extension, "esm" version key, esm-schema.json) is unchanged.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a564821..dfb9dfa 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,14 +8,14 @@ only to the EarthSciModels repo.
+ 
+ > **A model is simulated through exactly one pathway: an official ESS runner.**
+ 
+-EarthSciML defines one canonical simulation toolchain — the EarthSciSerialization
++EarthSciML defines one canonical simulation toolchain — the EarthSciAST
+ (ESS) runners — across every supported language:
+ 
+ | Language | Official runner |
+ | -------- | --------------- |
+ | Julia    | `EarthSciModels.load_esm` → `ModelingToolkit` (or a `tree_walk` evaluator over the ESS AST) |
+-| Python   | `earthsci_toolkit.load` + `earthsci_toolkit.evaluate` (the ESS `numpy_interpreter`) |
+-| Rust     | `earthsci_toolkit::simulate` (ndarray runtime over the ESS AST) |
++| Python   | `earthsci_ast.load` + `earthsci_ast.evaluate` (the ESS `numpy_interpreter`) |
++| Rust     | `earthsci_ast::simulate` (ndarray runtime over the ESS AST) |
+ 
+ Anything that takes a `.esm` file and produces numbers — at runtime, in CI, or
+ in a docs build — **MUST** go through one of these runners. Building a parallel
+@@ -29,14 +29,14 @@ Concrete things this rule forbids in this repo:
+ - Hand-rolled RK4 / forward-Euler / Rosenbrock loops that walk the ESS AST.
+ - Re-implementing `ifelse` / `max` / `min` / `^` / `log10` op semantics outside
+   the toolkit. Op semantics are single-sourced in
+-  [EarthSciSerialization](https://github.com/EarthSciML/EarthSciSerialization)
++  [EarthSciAST](https://github.com/EarthSciML/EarthSciAST)
+   and exposed via the runners listed above.
+ - Hand-translating an `.esm` to a different IR (e.g. emitting raw Julia
+   `ODEProblem` code from the AST) for the purpose of simulating it. The
+   runners are the IR.
+ 
+ If the official runner is missing a feature you need, file a bead against
+-EarthSciSerialization or the relevant toolkit — do not work around it locally.
++EarthSciAST or the relevant toolkit — do not work around it locally.
+ 
+ ## 2. ESM contract
+ 
+@@ -51,7 +51,7 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+    assertions. Two canonical runners cover this:
+ 
+    - **CI gate of record (Python):** `tools/run_esm_inline_tests.py`,
+-     which drives `earthsci_toolkit.simulation.simulate(cse=False)` per
++     which drives `earthsci_ast.simulation.simulate(cse=False)` per
+      §1 (mdl-w1j → mdl-lvu). Per-file subprocess for OOM isolation;
+      walks both `components/**/*.esm` and `lib/**/*.esm`. This is the
+      blocking gate on every PR and push.
+@@ -70,9 +70,9 @@ What does **not** belong in this rig:
+   repos).
+ - Parallel solvers, custom integrators, or any code that simulates a model
+   outside the ESS runners — see §1.
+-- Schema or op-semantics changes — those belong in EarthSciSerialization.
++- Schema or op-semantics changes — those belong in EarthSciAST.
+ - New runtime languages — those belong in the corresponding toolkit repo
+-  (`earthsci_toolkit`, etc.), not here.
++  (`earthsci_ast`, etc.), not here.
+ 
+ If you find yourself adding more than a thin call-through to a canonical runner,
+ stop and check whether the work belongs upstream (ESS) or downstream (a
+@@ -86,12 +86,12 @@ Tooling under `tools/` (e.g. `tools/render_example_plots.py`,
+ If a docs build needs simulation output to render plots, it **MUST** drive an
+ official ESS runner. Specifically:
+ 
+-- Python plot rendering: call `earthsci_toolkit.load` + `evaluate` and, for
++- Python plot rendering: call `earthsci_ast.load` + `evaluate` and, for
+   ODE examples, the toolkit's official integration entry point. Do **NOT**
+   introduce `sympy.lambdify` + `scipy.solve_ivp` (or any equivalent homebrew
+   ODE pipeline) in `tools/`.
+ - Julia plot rendering: use `EarthSciModels.load_esm` (or
+-  `EarthSciSerialization.load` for multi-component files) and integrate with
++  `EarthSciAST.load` for multi-component files) and integrate with
+   `ModelingToolkit` / `OrdinaryDiffEq` — not a hand-rolled walker.
+ 
+ CI pipelines that exercise `tools/` count as runtime for the purposes of §1:
+@@ -99,10 +99,10 @@ the parallel-evaluator anti-pattern is just as forbidden in
+ `.github/workflows/*` as in `src/`.
+ 
+ `tools/render_example_plots.py`'s time-series path now drives
+-`earthsci_toolkit.simulation.simulate` — the canonical Python ESS runner —
++`earthsci_ast.simulation.simulate` — the canonical Python ESS runner —
+ for every ODE integration (mdl-5xp). The renderer keeps its own resolution
+ plan only to recover *observed* variables from the integrated state via
+-`earthsci_toolkit.evaluate` (the canonical AST evaluator). Do not add a
++`earthsci_ast.evaluate` (the canonical AST evaluator). Do not add a
+ homebrew `sympy.lambdify` / `scipy.solve_ivp` branch back in; if simulate
+ lacks a feature the doc-build needs, file a bead to extend simulate rather
+ than re-introducing a side channel.
+@@ -123,7 +123,7 @@ Rules for `scripts/_archive/`:
+ 
+ - **MAY NOT** be invoked from CI (`.github/workflows/*`).
+ - **MAY NOT** be invoked from runtime code (`src/`, the Julia shim, the
+-  `earthsci_toolkit` Python/Rust bindings, or any consumer repo).
++  `earthsci_ast` Python/Rust bindings, or any consumer repo).
+ - **MAY NOT** be imported by `tools/` or `test/` for ongoing functionality.
+ - **MAY NOT** be added to `Project.toml`, `runtests.jl`, or any other
+   active build/test manifest.
+@@ -139,5 +139,5 @@ Rules for `scripts/_archive/`:
+ - Polecat operating contract for this rig: [`./CLAUDE.md`](./CLAUDE.md)
+ - Repo layout convention: [`docs/REPO_LAYOUT.md`](docs/REPO_LAYOUT.md)
+ - Migration tracker (Phase-0 inventory): [`docs/migration-tracker.md`](docs/migration-tracker.md)
+-- ESS spec: <https://github.com/EarthSciML/EarthSciSerialization/blob/main/esm-spec.md>
+-- ESS schema: <https://github.com/EarthSciML/EarthSciSerialization/blob/main/esm-schema.json>
++- ESS spec: <https://github.com/EarthSciML/EarthSciAST/blob/main/esm-spec.md>
++- ESS schema: <https://github.com/EarthSciML/EarthSciAST/blob/main/esm-schema.json>
+
+commit bc920ca18ec05c2333be83a84277532f32f0f7d7
+Author: Author 2 [4d203c]
+Date:   2026-05-12 16:08:46 -0500
+
+    fix(ci): defer live-repo Julia walk to Python gate (esm-g97l)
+    
+    `test-esm` has been failing on every push since 2026-05-12 17:09. The
+    bead's hypothesis (cancel-in-progress cascade) was wrong — the workflow
+    has no concurrency block; runs were independently hitting `julia-test`'s
+    30-minute timeout. Comparing the last successful run (2026-05-06, 13
+    .esm files) to the latest cancelled run (91 .esm files):
+    
+    - `Resolve unregistered deps` step: 1m07s → 14m50s (cache stuck at
+      2026-05-06 because cancelled jobs never save a fresh cache)
+    - `julia-runtest`: completed in 19m33s at N=13 (~85 s/file in the MTK
+      walk over components/); hit the 30m cap at N=91 with the walk
+      still in progress
+    
+    The Python inline-test gate (`tools/run_esm_inline_tests.py`, promoted
+    to the gate of record in mdl-lvu) already covers the same files via
+    per-file subprocess in ~9 min, walking both `components/**` and
+    `lib/**`. It is a canonical pathway per AGENTS.md §1
+    (`earthsci_toolkit.simulation.simulate`, cse=False).
+    
+    Changes:
+    - `test/runtests.jl`: add `ESM_TESTS_SKIP_LIVE_REPO` env-var guard
+      around the "live repo: every committed .esm passes" testset. Default
+      (unset) preserves the local `pkg test` walk. The shim unit tests,
+      the fixture-based exercise of `run_esm_tests`, and the junit emission
+      test continue to run in CI.
+    - `.github/workflows/test-esm.yml`: set
+      `ESM_TESTS_SKIP_LIVE_REPO=1` on the julia-test job; add a
+      concurrency block so PR pushes coalesce (cancel-in-progress) while
+      main commits queue but each runs to completion.
+    - `AGENTS.md` §2 / `README.md` / `docs/migration-guide.md`: document
+      that the Python gate is the CI gate of record while the Julia
+      walker remains the canonical local equivalent (still the call
+      polecats invoke via `Pkg.test()` before `gt done`).
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3f1f6b4..a564821 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -46,9 +46,23 @@ EarthSciModels is the **model-content rig**. Its job, and only its job, is:
+ 2. Provide a **thin** loader shim per language (today: the Julia shim in
+    `src/EarthSciModels.jl`) that calls the canonical ESS parser and returns the
+    appropriate runtime object (`ModelingToolkit.System`, etc.).
+-3. Run each `.esm` file's inline `tests` block (ESS spec §6.6) through the
+-   canonical runner — `EarthSciModels.run_esm_tests` in CI — to verify the
+-   model's `(variable, time, expected)` assertions.
++3. Run each `.esm` file's inline `tests` block (ESS spec §6.6) through a
++   canonical runner to verify the model's `(variable, time, expected)`
++   assertions. Two canonical runners cover this:
++
++   - **CI gate of record (Python):** `tools/run_esm_inline_tests.py`,
++     which drives `earthsci_toolkit.simulation.simulate(cse=False)` per
++     §1 (mdl-w1j → mdl-lvu). Per-file subprocess for OOM isolation;
++     walks both `components/**/*.esm` and `lib/**/*.esm`. This is the
++     blocking gate on every PR and push.
++   - **Julia runner (`EarthSciModels.run_esm_tests`):** the canonical
++     Julia walker; runs by default under `pkg test` for local
++     development and exercises the same `.esm` files via MTK directly.
++     CI skips this walk (`ESM_TESTS_SKIP_LIVE_REPO=1`) because its
++     ~85 s/file in-process MTK build does not scale to the migration
++     burst — the Python gate provides the same coverage with OOM
++     isolation in ~9 min (esm-g97l). Julia shim unit tests and the
++     fixture-based exercise of `run_esm_tests` still run in CI.
+ 
+ What does **not** belong in this rig:
+ 
+
+commit ea07dae5296d680d5252644ef7a53cdf9424b12d
+Author: Author 1 [f377c9]
+Date:   2026-05-01 19:30:56 +0000
+
+    docs(AGENTS): rewrite §4 to point at scripts/_archive/ (mdl-orj)
+    
+    The §4 rules referenced scripts/migrations/, which no longer exists —
+    the directory was relocated to scripts/_archive/migrations/. Any CI
+    enforcement check grepping for the old path silently missed strays.
+    
+    Rewrite §4 to key off scripts/_archive/, link to the archive's README
+    as the canonical policy source, drop the obsolete "tracked separately
+    (mdl-archive-migrations)" sentence, and align the maintainer re-run
+    guidance with the README's "move back out of _archive/" boundary rule.
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 02a0a92..3f1f6b4 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -93,29 +93,31 @@ homebrew `sympy.lambdify` / `scipy.solve_ivp` branch back in; if simulate
+ lacks a feature the doc-build needs, file a bead to extend simulate rather
+ than re-introducing a side channel.
+ 
+-## 4. `scripts/migrations/*` is historical
++## 4. `scripts/_archive/*` is historical
+ 
+-Files under `scripts/migrations/` (e.g. `migrate_geoschem_fullchem.jl`,
+-`gen_fastjx_esm.py`, `inject_tests_into_esm.py`, `rewrite_max_in_esm.py`,
+-`reference_values*.jl`, `run_*.jl`, `verify_*.jl`, `probe_*.jl`,
+-`roundtrip_wrapper.jl`, `post_process_*.py`, `extract_fastjx_data.jl`) are
+-**one-shot legacy bridge tools** that already ran during Phase-0 → Phase-3
+-migrations. They produced the `.esm` files in `components/`; their job is done.
++Files under `scripts/_archive/` (currently `scripts/_archive/migrations/`,
++e.g. `migrate_geoschem_fullchem.jl`, `gen_fastjx_esm.py`,
++`inject_tests_into_esm.py`, `rewrite_max_in_esm.py`, `reference_values*.jl`,
++`run_*.jl`, `verify_*.jl`, `probe_*.jl`, `roundtrip_wrapper.jl`,
++`post_process_*.py`, `extract_fastjx_data.jl`) are **one-shot legacy bridge
++tools** that already ran during Phase-0 → Phase-3 migrations. They produced
++the `.esm` files in `components/`; their job is done. See
++[`scripts/_archive/README.md`](scripts/_archive/README.md) for the canonical
++archive policy.
+ 
+-Rules for `scripts/migrations/`:
++Rules for `scripts/_archive/`:
+ 
+ - **MAY NOT** be invoked from CI (`.github/workflows/*`).
+ - **MAY NOT** be invoked from runtime code (`src/`, the Julia shim, the
+   `earthsci_toolkit` Python/Rust bindings, or any consumer repo).
+ - **MAY NOT** be imported by `tools/` or `test/` for ongoing functionality.
++- **MAY NOT** be added to `Project.toml`, `runtests.jl`, or any other
++  active build/test manifest.
+ - **MAY** be read for archaeological reference (how was this `.esm` produced?).
+ - **MAY** be re-run by hand by a maintainer if a migration needs to be
+-  redone — but the output of that re-run goes through normal review like any
+-  other `.esm` change.
+-
+-Archiving `scripts/migrations/` out of the active tree is tracked separately
+-(`mdl-archive-migrations`). Until that lands, treat the directory as read-only
+-historical material.
++  redone — but in that case move the script back out of `_archive/` first,
++  so the archive stays a clean "no live code" boundary, and the output of
++  that re-run goes through normal review like any other `.esm` change.
+ 
+ ## 5. Cross-references
+ 
+
+commit 41fb39ce13f94057ca99a72000bac9f68dd404d9
+Author: Author 1 [f377c9]
+Date:   2026-05-01 02:23:49 +0000
+
+    feat(tools/render_example_plots): retire homebrew sympy.lambdify+solve_ivp onto canonical simulate (mdl-5xp)
+    
+    Time-series rendering used a parallel ODE pipeline (sp.lambdify(cse=True) +
+    scipy.integrate.solve_ivp + per-rule resolution-plan post-processing) that
+    the CLAUDE.md "Simulation Pathway — ABSOLUTE Rule" lists explicitly as the
+    "Homebrew doc-build simulator" anti-pattern. This commit deletes that path
+    and routes every example integration through earthsci_toolkit.simulation.simulate
+    — the canonical Python ESS runner.
+    
+    Changes:
+    
+    - _compile_rhs_lambdify and _COMPILED_RHS_CACHE deleted.
+    - _solve_time_series wraps the per-component Model / _AdapterModel into a
+      single-component EsmFile and calls simulate() with rtol=1e-8 / atol=1e-12
+      / LSODA. Observed-variable trajectories (e.g. fastjx j_NO2, j_O31D) are
+      recovered post-integration by walking the model's resolution plan with
+      earthsci_toolkit.evaluate — the canonical AST evaluator — at each saved
+      time sample. simulate already recovers algebraic-state trajectories
+      (e.g. DiameterGrowthRate's I_D = A/D_p) internally.
+    - render_examples_for_file builds one FlattenedSystem per top-level
+      component and threads it through _render_one_example /
+      _render_time_series_example / _solve_time_series. Reusing the same flat
+      across all examples + sweep points lets simulate's _simulate_compile_cache
+      (attached to the flat instance) avoid re-lambdifying the rhs — the
+      dominant cost on geoschem_fullchem (~30 s per integration uncached).
+    - Defensive 6 GB hard-abort RSS check after each .esm file in run().
+      simulate has its own lambdify memory cliff on very large mechanisms; if
+      a future model trips it, fail loudly rather than via OOM-killer. The
+      bead's "do NOT re-add the homebrew path as a fallback" rule is enforced
+      by the abort message, which directs to extending simulate's API instead.
+    - AGENTS.md §3 updated: the homebrew note (and its tracking bead pointer)
+      is replaced by a description of the canonical-runner architecture and a
+      forward-looking rule against re-introducing a side channel.
+    
+    Empirical RSS (cse=True, simulate's hard-coded value):
+      water.esm                  peak 0.16 GB over  2.6 s
+      aerosol_scavenging.esm     peak 0.16 GB over  2.0 s
+      droplet_growth.esm         peak 0.16 GB over  2.2 s
+      diameter_growth.esm        peak 0.16 GB over  1.9 s
+      cloud_albedo.esm           peak 0.16 GB over  2.1 s
+      fastjx.esm                 peak 0.16 GB over 23.4 s   (observed-var
+                                                              recovery via
+                                                              evaluate dominates;
+                                                              interp.bilinear
+                                                              closed_fn ops)
+      geoschem_fullchem.esm      peak 0.23 GB on default_run_60s integration
+                                                (compile + 60 s sim ≈ 105 s);
+                                                sweep iters add ~25-40 s each
+                                                after compile cache hits
+    
+    Peak across all components: 0.23 GB — 26x under the 6 GB doc-build budget.
+    
+    Note: simulate currently hard-codes cse=True in _compile_flat_rhs. The
+    bead asked for a cse=True vs cse=False comparison; since simulate doesn't
+    expose a cse= knob, we ship with cse=True (under-budget). If a future
+    mechanism trips simulate's lambdify cliff, the right move is to extend
+    simulate (file a bead), not to fork the homebrew path back in.
+    
+    Verified:
+    - python3 -m unittest tools/render_example_plots_test (29 tests pass)
+    - python3 -m unittest tools/esm_to_docs_test (39 tests pass)
+    - fastjx renders 4/4 plots (no regression vs baseline; cos_sza_sweep and
+      T_sweep work via the new observed-variable evaluator path)
+    - geoschem_fullchem default_run_60s renders all 4 plots
+    - Peak RSS instrumented and reported above
+    
+    Co-Authored-By: Claude Opus 4.7 (1M context) <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index e09c59e..02a0a92 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -84,11 +84,14 @@ CI pipelines that exercise `tools/` count as runtime for the purposes of §1:
+ the parallel-evaluator anti-pattern is just as forbidden in
+ `.github/workflows/*` as in `src/`.
+ 
+-`tools/render_example_plots.py` currently still contains a homebrew
+-`sympy.lambdify` + `scipy.solve_ivp` path. Retiring that path onto the
+-canonical runner is tracked separately (`mdl-render-plots-canonical`); until
+-that bead lands, do not extend the homebrew path or copy its pattern into new
+-tooling.
++`tools/render_example_plots.py`'s time-series path now drives
++`earthsci_toolkit.simulation.simulate` — the canonical Python ESS runner —
++for every ODE integration (mdl-5xp). The renderer keeps its own resolution
++plan only to recover *observed* variables from the integrated state via
++`earthsci_toolkit.evaluate` (the canonical AST evaluator). Do not add a
++homebrew `sympy.lambdify` / `scipy.solve_ivp` branch back in; if simulate
++lacks a feature the doc-build needs, file a bead to extend simulate rather
++than re-introducing a side channel.
+ 
+ ## 4. `scripts/migrations/*` is historical
+ 
+
+commit 1c1633d3ce108ad9aecf15a41d22bce3c730f1b4
+Author: Author 1 [f377c9]
+Date:   2026-04-29 01:53:57 +0000
+
+    docs(AGENTS.md): ESM rule — model content only, no parallel ODE solvers in tools or scripts (mdl-ou4)
+    
+    Adds rig-specific AGENTS.md codifying the single-pathway rule (simulation
+    must go through an official ESS runner), the ESM contract (.esm content +
+    thin loaders + canonical-pipeline tests only), the docs-build constraint
+    (no homebrew sympy.lambdify+scipy.solve_ivp in tools/), and the historical
+    status of scripts/migrations/ (may not be invoked from CI or runtime).
+    
+    Cross-references mayor's /CLAUDE.md, mdl-render-plots-canonical, and
+    mdl-archive-migrations.
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..e09c59e
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,124 @@
++# AGENTS.md — EarthSciModels (ESM rig)
++
++This file is the rig-specific addendum to the workspace-level Gas Town agent
++guide ([`/CLAUDE.md`](../CLAUDE.md)). Read that first; the rules here apply
++only to the EarthSciModels repo.
++
++## 1. The single-pathway rule (absolute)
++
++> **A model is simulated through exactly one pathway: an official ESS runner.**
++
++EarthSciML defines one canonical simulation toolchain — the EarthSciSerialization
++(ESS) runners — across every supported language:
++
++| Language | Official runner |
++| -------- | --------------- |
++| Julia    | `EarthSciModels.load_esm` → `ModelingToolkit` (or a `tree_walk` evaluator over the ESS AST) |
++| Python   | `earthsci_toolkit.load` + `earthsci_toolkit.evaluate` (the ESS `numpy_interpreter`) |
++| Rust     | `earthsci_toolkit::simulate` (ndarray runtime over the ESS AST) |
++
++Anything that takes a `.esm` file and produces numbers — at runtime, in CI, or
++in a docs build — **MUST** go through one of these runners. Building a parallel
++solver in this rig (or any other) is the **parallel-evaluator anti-pattern** and
++is forbidden.
++
++Concrete things this rule forbids in this repo:
++
++- Calling `sympy.lambdify` on rate expressions and integrating with
++  `scipy.integrate.solve_ivp` / `odeint`.
++- Hand-rolled RK4 / forward-Euler / Rosenbrock loops that walk the ESS AST.
++- Re-implementing `ifelse` / `max` / `min` / `^` / `log10` op semantics outside
++  the toolkit. Op semantics are single-sourced in
++  [EarthSciSerialization](https://github.com/EarthSciML/EarthSciSerialization)
++  and exposed via the runners listed above.
++- Hand-translating an `.esm` to a different IR (e.g. emitting raw Julia
++  `ODEProblem` code from the AST) for the purpose of simulating it. The
++  runners are the IR.
++
++If the official runner is missing a feature you need, file a bead against
++EarthSciSerialization or the relevant toolkit — do not work around it locally.
++
++## 2. ESM contract
++
++EarthSciModels is the **model-content rig**. Its job, and only its job, is:
++
++1. Hold authoritative `.esm` files under `components/<domain>/`.
++2. Provide a **thin** loader shim per language (today: the Julia shim in
++   `src/EarthSciModels.jl`) that calls the canonical ESS parser and returns the
++   appropriate runtime object (`ModelingToolkit.System`, etc.).
++3. Run each `.esm` file's inline `tests` block (ESS spec §6.6) through the
++   canonical runner — `EarthSciModels.run_esm_tests` in CI — to verify the
++   model's `(variable, time, expected)` assertions.
++
++What does **not** belong in this rig:
++
++- Application-level workflows or pipelines (those live in downstream consumer
++  repos).
++- Parallel solvers, custom integrators, or any code that simulates a model
++  outside the ESS runners — see §1.
++- Schema or op-semantics changes — those belong in EarthSciSerialization.
++- New runtime languages — those belong in the corresponding toolkit repo
++  (`earthsci_toolkit`, etc.), not here.
++
++If you find yourself adding more than a thin call-through to a canonical runner,
++stop and check whether the work belongs upstream (ESS) or downstream (a
++consumer repo) instead.
++
++## 3. Documentation / plotting builds
++
++Tooling under `tools/` (e.g. `tools/render_example_plots.py`,
++`tools/esm_to_docs.py`) and any future docs-build script is bound by §1.
++
++If a docs build needs simulation output to render plots, it **MUST** drive an
++official ESS runner. Specifically:
++
++- Python plot rendering: call `earthsci_toolkit.load` + `evaluate` and, for
++  ODE examples, the toolkit's official integration entry point. Do **NOT**
++  introduce `sympy.lambdify` + `scipy.solve_ivp` (or any equivalent homebrew
++  ODE pipeline) in `tools/`.
++- Julia plot rendering: use `EarthSciModels.load_esm` (or
++  `EarthSciSerialization.load` for multi-component files) and integrate with
++  `ModelingToolkit` / `OrdinaryDiffEq` — not a hand-rolled walker.
++
++CI pipelines that exercise `tools/` count as runtime for the purposes of §1:
++the parallel-evaluator anti-pattern is just as forbidden in
++`.github/workflows/*` as in `src/`.
++
++`tools/render_example_plots.py` currently still contains a homebrew
++`sympy.lambdify` + `scipy.solve_ivp` path. Retiring that path onto the
++canonical runner is tracked separately (`mdl-render-plots-canonical`); until
++that bead lands, do not extend the homebrew path or copy its pattern into new
++tooling.
++
++## 4. `scripts/migrations/*` is historical
++
++Files under `scripts/migrations/` (e.g. `migrate_geoschem_fullchem.jl`,
++`gen_fastjx_esm.py`, `inject_tests_into_esm.py`, `rewrite_max_in_esm.py`,
++`reference_values*.jl`, `run_*.jl`, `verify_*.jl`, `probe_*.jl`,
++`roundtrip_wrapper.jl`, `post_process_*.py`, `extract_fastjx_data.jl`) are
++**one-shot legacy bridge tools** that already ran during Phase-0 → Phase-3
++migrations. They produced the `.esm` files in `components/`; their job is done.
++
++Rules for `scripts/migrations/`:
++
++- **MAY NOT** be invoked from CI (`.github/workflows/*`).
++- **MAY NOT** be invoked from runtime code (`src/`, the Julia shim, the
++  `earthsci_toolkit` Python/Rust bindings, or any consumer repo).
++- **MAY NOT** be imported by `tools/` or `test/` for ongoing functionality.
++- **MAY** be read for archaeological reference (how was this `.esm` produced?).
++- **MAY** be re-run by hand by a maintainer if a migration needs to be
++  redone — but the output of that re-run goes through normal review like any
++  other `.esm` change.
++
++Archiving `scripts/migrations/` out of the active tree is tracked separately
++(`mdl-archive-migrations`). Until that lands, treat the directory as read-only
++historical material.
++
++## 5. Cross-references
++
++- Workspace agent guide: [`/CLAUDE.md`](../CLAUDE.md)
++- Polecat operating contract for this rig: [`./CLAUDE.md`](./CLAUDE.md)
++- Repo layout convention: [`docs/REPO_LAYOUT.md`](docs/REPO_LAYOUT.md)
++- Migration tracker (Phase-0 inventory): [`docs/migration-tracker.md`](docs/migration-tracker.md)
++- ESS spec: <https://github.com/EarthSciML/EarthSciSerialization/blob/main/esm-spec.md>
++- ESS schema: <https://github.com/EarthSciML/EarthSciSerialization/blob/main/esm-schema.json>

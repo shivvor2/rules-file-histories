@@ -1,0 +1,277 @@
+commit cd28cec8954bc8a89ef8fdf4c21ea8bc25e17f8c
+Author: Author 1 [eb5cdb]
+Date:   2026-10-21 14:06:14 +0530
+
+    Add the remaining playgrounds, fix the SDK issues they surfaced, and move the Better Auth sample
+    
+    Add playgrounds for Vue, Next.js, Nuxt, Browser and Node.js next to React and Express, so every JavaScript SDK can be exercised from source. Every playground header now shows the ThunderID logo next to the playground's technology instead of an SDK switcher.
+    
+    Fix the SDK issues the playgrounds surfaced: generate the authorization state from random bytes and check it on the code exchange, validate the discovered issuer, load discovery on demand, report OAuth error responses readably, fail clearly when there is no session, refresh expired sessions in protect(), stop handleSignIn() from calling next() after redirecting, count session expiry in seconds, keep every on() subscriber and fire the HTTP request hooks consistently, fix the route matcher's (.*) patterns, the Vue route guard context, Nuxt's scope and organization checks, scope merging and dependency pre-bundling, field label associations in React, unhandled sign-in errors, and listener and typing issues across the packages.
+    
+    The Better Auth Next.js integration sample now lives in thunder-id/samples as integrations/better-auth-nextjs and depends on the published @thunderid/better-auth. With it gone, samples/ is empty, so the workspace glob, the ESLint copyright exemption, the PR builder's samples filters and the pack-sample action go too.
+    
+    Update vite and launch-editor for GHSA-587h-7wmj-h5pm, which fails the Security Audit job: vite 6.4.4 and 7.3.7 and launch-editor 2.14.2 through a refresh, and vite 8 pinned to 8.2.4, which pnpm otherwise keeps at 8.2.1 for vitest's peer range.
+    
+    Refs thunder-id/thunderid#5904
+    
+    Refs thunder-id/thunderid#5919
+    
+    Signed-off-by: Author 1 [eb5cdb]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1771334..4dc8ed3 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,11 +5,10 @@
+ pnpm + Turborepo monorepo of TypeScript SDKs under `packages/`: a framework-agnostic core
+ (`@thunderid/javascript`), a browser layer (`@thunderid/browser`), a server layer (`@thunderid/node`), and
+ framework SDKs built on top of those (`react`, `vue`, `nuxt`, `nextjs`, `express`, `react-router`,
+-`tanstack-router`). The per-framework quickstarts live in
++`tanstack-router`). The per-framework quickstarts and integration samples live in
+ [thunder-id/samples](https://github.com/thunder-id/samples) and depend on the published packages; the E2E
+-suite fetches them into `tests/e2e/.samples` and wires them to this workspace's builds
+-(`tests/e2e/scripts/prepare-samples.ts`). `samples/integrations/` holds integration samples that are not
+-part of any published package.
++suite fetches the quickstarts into `tests/e2e/.samples` and wires them to this workspace's builds
++(`tests/e2e/scripts/prepare-samples.ts`).
+ 
+ ## SDK development specification
+ 
+@@ -96,8 +95,7 @@ field, so storage keys, cookie names, CSS class prefixes, state keys, etc. shoul
+ ## Code style
+ 
+ - TypeScript, ESLint via `@thunderid/eslint-plugin`, Prettier.
+-- Every source file carries a copyright header (`@thunderid/copyright-header` ESLint rule); `samples/**` is
+-  exempt (see `eslint.config.js`).
++- Every source file carries a copyright header (`@thunderid/copyright-header` ESLint rule).
+ - Prefer editing or re-exporting an existing util over duplicating a helper across packages (see hierarchy
+   above).
+ 
+@@ -116,6 +114,5 @@ packages/
+   react-router/     React Router integration
+   tanstack-router/  TanStack Router integration
+ playgrounds/        Playground apps that exercise the SDKs from source (not published)
+-samples/            Integration samples (quickstarts live in thunder-id/samples)
+ tests/e2e/          Playwright suite driving the quickstarts against a real ThunderID server
+ ```
+
+commit dc00e4d9f489a85283ef0a4402c32a1f2b8a3bd6
+Author: Author 1 [eb5cdb]
+Date:   2026-10-19 22:44:58 +0530
+
+    Move the quickstarts to the samples repository and add playgrounds
+    
+    The framework quickstarts now live in thunder-id/samples and use the published packages. The E2E suite fetches them through tests/e2e/scripts/prepare-samples.ts and installs them against tarballs of this workspace's builds. SDK releases no longer attach a quickstart archive.
+    
+    playgrounds/react and playgrounds/express take their place for exercising the SDKs from source: capability checks, a component explorer, hooks and token inspection for React, and an API explorer with an SDK trace for Express.
+    
+    Refs thunder-id/thunderid#5904
+    
+    Refs thunder-id/thunderid#5919
+    
+    Signed-off-by: Author 1 [eb5cdb]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 796dcbf..1771334 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,8 +5,11 @@
+ pnpm + Turborepo monorepo of TypeScript SDKs under `packages/`: a framework-agnostic core
+ (`@thunderid/javascript`), a browser layer (`@thunderid/browser`), a server layer (`@thunderid/node`), and
+ framework SDKs built on top of those (`react`, `vue`, `nuxt`, `nextjs`, `express`, `react-router`,
+-`tanstack-router`). `samples/<framework>/quickstart` directories contain standalone demo apps — not part of
+-any published package.
++`tanstack-router`). The per-framework quickstarts live in
++[thunder-id/samples](https://github.com/thunder-id/samples) and depend on the published packages; the E2E
++suite fetches them into `tests/e2e/.samples` and wires them to this workspace's builds
++(`tests/e2e/scripts/prepare-samples.ts`). `samples/integrations/` holds integration samples that are not
++part of any published package.
+ 
+ ## SDK development specification
+ 
+@@ -112,5 +115,7 @@ packages/
+   express/          Express middleware
+   react-router/     React Router integration
+   tanstack-router/  TanStack Router integration
+-samples/            Standalone quickstart demo apps, one per framework
++playgrounds/        Playground apps that exercise the SDKs from source (not published)
++samples/            Integration samples (quickstarts live in thunder-id/samples)
++tests/e2e/          Playwright suite driving the quickstarts against a real ThunderID server
+ ```
+
+commit 36ca7ec96e4f6198c4cc2fe98a1dc748fdd464fb
+Author: Author 1 [eb5cdb]
+Date:   2026-09-11 13:51:29 +0530
+
+    Point agent instructions at the SDK development specification
+    
+    Signed-off-by: Author 1 [eb5cdb]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 5adfb78..796dcbf 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,6 +8,27 @@ framework SDKs built on top of those (`react`, `vue`, `nuxt`, `nextjs`, `express
+ `tanstack-router`). `samples/<framework>/quickstart` directories contain standalone demo apps — not part of
+ any published package.
+ 
++## SDK development specification
++
++Every change to this SDK goes through the ThunderID SDK development specification. It is
++maintained in the product repository and governs all four SDK repositories, so it is linked
++here rather than copied.
++
++- [SDK development specification](https://github.com/thunder-id/thunderid/blob/main/docs-internals/sdk-development/spec.md):
++  the contract this SDK implements. Layering, operational modes, configuration keys, client
++  surface, error model, security floor, platform packaging, testing, and the cross-SDK parity
++  rules.
++- [SDK threat model](https://github.com/thunder-id/thunderid/blob/main/docs-internals/sdk-development/threat-model.md):
++  the security posture the specification's floor comes from.
++- [`sdk-development` skill](https://github.com/thunder-id/thunderid/blob/main/.agent/skills/sdk-development/SKILL.md):
++  loads both documents and drives the work, from locating the SDK checkouts through validation
++  to raising the linked pull requests.
++
++Read the specification before adding or changing an operation, configuration key, error, or UI
++component. A capability that lands here usually needs to land in the sibling SDKs too, and the
++pull request has to answer that question either way, by linking the sibling pull requests or
++by saying why they are not needed.
++
+ ## Skills
+ 
+ - [Fix npm Vulnerability](.agent/skills/fix-npm-vulnerability/SKILL.md) — Resolve a pnpm/npm security advisory.
+
+commit 6510286a9713ec6802b4f5d6b5da8c6e42954991
+Author: Author 1 [eb5cdb]
+Date:   2026-09-03 14:25:35 +0530
+
+    Add skills for fixing npm vulnerabilities and pruning overrides
+    
+    Signed-off-by: Author 1 [eb5cdb]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 11bd555..5adfb78 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,6 +8,15 @@ framework SDKs built on top of those (`react`, `vue`, `nuxt`, `nextjs`, `express
+ `tanstack-router`). `samples/<framework>/quickstart` directories contain standalone demo apps — not part of
+ any published package.
+ 
++## Skills
++
++- [Fix npm Vulnerability](.agent/skills/fix-npm-vulnerability/SKILL.md) — Resolve a pnpm/npm security advisory.
++  Use when `pnpm audit` or Dependabot surfaces a security advisory. Tries to update the head dependency first;
++  falls back to a scoped override with a tracking GitHub issue.
++- [Prune npm Overrides](.agent/skills/prune-npm-overrides/SKILL.md) — Audit the pnpm overrides this repo
++  already carries and remove the ones upstream has since fixed. Use when asked to check, clean up, or prune
++  the overrides in `pnpm-workspace.yaml`, or when an override's tracking issue comes up for review.
++
+ ## Build & test
+ 
+ ```bash
+
+commit 3cfb3ac1646938a9c21c2bf521dc95ce80c08803
+Author: Author 1 [eb5cdb]
+Date:   2026-07-10 19:06:49 +0530
+
+    Introduce vendor namespace support across ThunderID SDKs
+    
+    - Added a `vendor` option to the ThunderIDNuxtConfig interface to allow customization of the vendor namespace used in various contexts.
+    - Updated event context handling in the Nuxt SDK to resolve the vendor dynamically from runtime configuration.
+    - Refactored session storage keys in React components to use the vendor prefix, ensuring compatibility with white-labeling.
+    - Introduced a utility function `getVendorPrefix` to standardize vendor prefix resolution across the SDK.
+    - Modified OAuth redirect logic to incorporate vendor-specific session storage keys for better isolation of state.
+    - Enhanced I18nProvider and ThunderIDProvider to accept and utilize the vendor parameter for consistent storage key generation.
+    - Updated Vue components to read the vendor prefix from context, allowing standalone usage without a ThunderIDProvider ancestor.
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..11bd555
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,86 @@
++# ThunderID JavaScript SDKs — Agent Instructions
++
++## Project overview
++
++pnpm + Turborepo monorepo of TypeScript SDKs under `packages/`: a framework-agnostic core
++(`@thunderid/javascript`), a browser layer (`@thunderid/browser`), a server layer (`@thunderid/node`), and
++framework SDKs built on top of those (`react`, `vue`, `nuxt`, `nextjs`, `express`, `react-router`,
++`tanstack-router`). `samples/<framework>/quickstart` directories contain standalone demo apps — not part of
++any published package.
++
++## Build & test
++
++```bash
++pnpm install
++
++pnpm build          # turbo run build across all packages
++pnpm test           # turbo run test
++pnpm lint           # turbo run lint (@thunderid/eslint-plugin)
++pnpm typecheck      # turbo run typecheck
++pnpm format:check
++
++# Scope to a single package:
++pnpm --filter @thunderid/<pkg> run build
++pnpm --filter @thunderid/<pkg> run test
++```
++
++## Package hierarchy — check before adding a util
++
++`@thunderid/javascript` is the framework-agnostic core (auth flows, token management, i18n, `VendorConstants`,
++shared utils). Every other package depends on it, directly or transitively:
++
++- `@thunderid/browser` → `@thunderid/javascript` + DOM/browser APIs (storage, session sync, WebAuthn).
++- `@thunderid/node` → `@thunderid/javascript` + server-side session/cookie handling.
++- `@thunderid/react`, `@thunderid/vue` → `@thunderid/browser`.
++- `@thunderid/nextjs` → `@thunderid/node` + `@thunderid/react`.
++- `@thunderid/nuxt` → `@thunderid/node` + `@thunderid/vue`.
++- `@thunderid/express` → `@thunderid/node`.
++- `@thunderid/react-router`, `@thunderid/tanstack-router` → `@thunderid/react`.
++
++**Before adding a helper/util/constant to a framework package, check whether it belongs lower in this
++hierarchy instead.** If the same logic would be needed by more than one framework package (or you're about to
++copy-paste one), it almost certainly belongs in `@thunderid/javascript` — or `@thunderid/browser`/
++`@thunderid/node` if it needs DOM/server APIs — and should be re-exported from there, not duplicated. Every
++package's `src/index.ts` re-exports its dependency's exports (`export * from '@thunderid/javascript'`, etc.),
++so check there before assuming a helper isn't already available.
++
++## Vendor naming rules
++
++The SDK is white-labelable: a consuming app can override the brand/vendor namespace via the `vendor` config
++field, so storage keys, cookie names, CSS class prefixes, state keys, etc. shouldn't be pinned to one brand.
++
++- Do not hardcode the literal `thunderid`/`ThunderID`/`THUNDERID` (any casing) when building a runtime
++  key/name that a consumer's `vendor` override should control — storage keys, cookie/session names, CSS
++  class prefixes, `useState`/composable keys, log tags, DOM `id`/`data-*` attributes, and the like.
++- It's fine for the **entry point** — the main client class, provider component, or a file whose purpose IS
++  to represent the SDK itself (e.g. `ThunderIDClient`, `ThunderIDProvider`, `ThunderIDBrowserClient`) — to
++  carry the name. That's a fixed identity, not a per-tenant value. Don't flag those.
++- Avoiding the vendor name entirely is the best outcome, when the brand prefix isn't actually load-bearing.
++- When a brand-scoped namespace is genuinely required, resolve it through `getVendorPrefix(vendor)` (defined
++  in `@thunderid/javascript`, re-exported via `@thunderid/browser`/`@thunderid/node`) instead of hardcoding a
++  literal or repeating an inline `vendor ?? 'thunderid'` fallback. That default belongs in one place.
++
++## Code style
++
++- TypeScript, ESLint via `@thunderid/eslint-plugin`, Prettier.
++- Every source file carries a copyright header (`@thunderid/copyright-header` ESLint rule); `samples/**` is
++  exempt (see `eslint.config.js`).
++- Prefer editing or re-exporting an existing util over duplicating a helper across packages (see hierarchy
++  above).
++
++## File layout
++
++```
++packages/
++  javascript/       Framework-agnostic core SDK
++  browser/          Browser/DOM layer (storage, WebAuthn, session sync)
++  node/             Server-side layer (cookies, sessions)
++  react/            React components + hooks
++  vue/              Vue components + composables
++  nextjs/           Next.js SDK (client + server)
++  nuxt/             Nuxt module
++  express/          Express middleware
++  react-router/     React Router integration
++  tanstack-router/  TanStack Router integration
++samples/            Standalone quickstart demo apps, one per framework
++```

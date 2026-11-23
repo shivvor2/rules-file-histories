@@ -1,0 +1,189 @@
+commit e1d654b07e427ce6e82748028cb94346455effcc
+Author: Author 1 [40c787]
+Date:   2026-10-17 18:30:08 -0400
+
+    refactor(issue): read command files from skills/agento/commands/ in every consumer (step 6.3)
+
+diff --git a/skills/agento/SKILL.md b/skills/agento/SKILL.md
+index 2171549..ab237c6 100644
+--- a/skills/agento/SKILL.md
++++ b/skills/agento/SKILL.md
+@@ -1,6 +1,6 @@
+ ---
+ name: agento
+-description: "Use when the user types /agento <command> [args]: routes an Agento command to its commands/<name>.md and runs it inline or through its custom agent."
++description: "Use when the user types /agento <command> [args]: routes an Agento command to its skills/agento/commands/<name>.md and runs it inline or through its custom agent."
+ argument-hint: "<command> [args]"
+ user-invocable: true
+ disable-model-invocation: true
+@@ -9,8 +9,8 @@ disable-model-invocation: true
+ # Agento command router
+ 
+ Routes `/agento <name> [args]` in every session (Copilot and Local) to the
+-command file `commands/<name>.md` and runs it inline or through its custom
+-agent. Follow the steps below in order.
++command file `skills/agento/commands/<name>.md` and runs it inline or through its
++custom agent. Follow the steps below in order.
+ 
+ ## 1. Parse
+ 
+@@ -33,12 +33,13 @@ asking.
+ Otherwise it is the `realpath` of this skill's directory, two levels up: the
+ user-level link `~/.copilot/skills/agento` points at `<clone>/skills/agento`, so
+ the clone is the real path of the skill directory's parent's parent. Confirm
+-`<agento-root>/commands/` exists.
++`<agento-root>/skills/agento/commands/` exists.
+ 
+ ## 4. Resolve
+ 
+-Read `<agento-root>/commands/<name>.md`. If it is missing, reply with the valid
+-names — the basenames of `<agento-root>/commands/*.md`, each printed as
++Read `<agento-root>/skills/agento/commands/<name>.md`. If it is missing, reply
++with the valid names — the basenames of
++`<agento-root>/skills/agento/commands/*.md`, each printed as
+ `/agento <name>` — and stop. Never guess a closest match.
+ 
+ ## 5. Dispatch
+
+commit dc6f1994204758a310c014d4287967f67b795b94
+Author: Author 1 [40c787]
+Date:   2026-10-17 17:23:48 -0400
+
+    docs(issue): router skill routes /agento in every session (step 3.3)
+
+diff --git a/skills/agento/SKILL.md b/skills/agento/SKILL.md
+index db82758..2171549 100644
+--- a/skills/agento/SKILL.md
++++ b/skills/agento/SKILL.md
+@@ -8,9 +8,9 @@ disable-model-invocation: true
+ 
+ # Agento command router
+ 
+-Routes `/agento <name> [args]` in a Copilot session (where plugin prompt commands
+-do not load) to the command file `commands/<name>.md` and runs it inline or
+-through its custom agent. Follow the steps below in order.
++Routes `/agento <name> [args]` in every session (Copilot and Local) to the
++command file `commands/<name>.md` and runs it inline or through its custom
++agent. Follow the steps below in order.
+ 
+ ## 1. Parse
+ 
+
+commit f0ff2b7ac6278708a8b5c88355ea71a0e148cbcf
+Author: Author 1 [40c787]
+Date:   2026-10-17 00:59:37 -0400
+
+    fix(agento-router): print dispatched command §9 receipt line verbatim (2.9)
+
+diff --git a/skills/agento/SKILL.md b/skills/agento/SKILL.md
+index 360dc5a..db82758 100644
+--- a/skills/agento/SKILL.md
++++ b/skills/agento/SKILL.md
+@@ -64,6 +64,8 @@ The command file's `agent:` frontmatter decides how it runs:
+   — passing the command body and the argument. Relay the subagent's final message
+   verbatim, including its receipt and result lines and its command blocks.
+ 
++Whichever mode applies, the dispatched command's §9 receipt line must be printed verbatim as visible text, before any question or other output.
++
+ ## 6. No own receipt
+ 
+ The router adds no receipt or result line of its own; the dispatched command owns
+
+commit 82a107dde06d463f32dc965337e4cebfaa7e6174
+Author: Author 1 [40c787]
+Date:   2026-10-16 15:12:45 -0400
+
+    feat(skills): 1.3 add the dispatch section to the agento router
+
+diff --git a/skills/agento/SKILL.md b/skills/agento/SKILL.md
+index 46a382c..360dc5a 100644
+--- a/skills/agento/SKILL.md
++++ b/skills/agento/SKILL.md
+@@ -40,3 +40,32 @@ the clone is the real path of the skill directory's parent's parent. Confirm
+ Read `<agento-root>/commands/<name>.md`. If it is missing, reply with the valid
+ names — the basenames of `<agento-root>/commands/*.md`, each printed as
+ `/agento <name>` — and stop. Never guess a closest match.
++
++## 5. Dispatch
++
++The command file's `agent:` frontmatter decides how it runs:
++
++| `agent:` | Mode |
++| --- | --- |
++| missing or `agent` | inline |
++| `📋 Agento Planner`, `🏛️ Agento Architect`, `🛠️ Agento Mechanic`, `🤖 Agento Autopilot` | inline, as that agent |
++| `🔨 Agento Builder`, `🔍 Agento Reviewer` | subagent |
++
++- **Inline** (missing or `agent`): follow the command file's body as this turn's
++  instructions, with the argument as its argument.
++- **Inline, as that agent**: first read the agent's `.github/agents/*.agent.md`
++  (matched by its `name:`) and follow its body as the operating rules, then the
++  command body. Where the agent needs `ask-questions` or `browser` and the tool is
++  absent, its §10 fallback applies (numbered questions in chat; headless verify).
++- **Subagent**: run `node <agento-root>/scripts/agento.mjs models pins`, take the
++  agent's pin (`builder` / `reviewer`), and invoke the agent with the subagent tool
++  available — `task` (Copilot) with `copilotModel` as its `model`, or `runSubagent`
++  (Local) with `subagentModel` as its `model`, omitting the model when it is `null`
++  — passing the command body and the argument. Relay the subagent's final message
++  verbatim, including its receipt and result lines and its command blocks.
++
++## 6. No own receipt
++
++The router adds no receipt or result line of its own; the dispatched command owns
++§9. The router's own outputs are only the redirect sentence and the unknown-name
++list.
+
+commit 7ee4d5205a2499f025633411182327016b74a99e
+Author: Author 1 [40c787]
+Date:   2026-10-16 15:11:20 -0400
+
+    feat(skills): 1.2 create the agento router skill scaffold
+
+diff --git a/skills/agento/SKILL.md b/skills/agento/SKILL.md
+new file mode 100644
+index 0000000..46a382c
+--- /dev/null
++++ b/skills/agento/SKILL.md
+@@ -0,0 +1,42 @@
++---
++name: agento
++description: "Use when the user types /agento <command> [args]: routes an Agento command to its commands/<name>.md and runs it inline or through its custom agent."
++argument-hint: "<command> [args]"
++user-invocable: true
++disable-model-invocation: true
++---
++
++# Agento command router
++
++Routes `/agento <name> [args]` in a Copilot session (where plugin prompt commands
++do not load) to the command file `commands/<name>.md` and runs it inline or
++through its custom agent. Follow the steps below in order.
++
++## 1. Parse
++
++The first whitespace token of the arguments is the command name; the rest is the
++command's argument, passed on unchanged. With no arguments, list the commands
++(step 4) and stop.
++
++## 2. Redirect rule
++
++A name carrying a `.prompt.md`, `.prompt`, or `.md` suffix — or a leading `/` — is
++the canonical command written in an old form. Strip the suffix and any leading
++`/`, say in one sentence which canonical command it is read as
++("Reading `/agento <name>.prompt` as `/agento <name>`."), and proceed without
++asking.
++
++## 3. Root discovery
++
++`<agento-root>` is the path in the session context line
++`Agento CLI: node <agento-root>/scripts/agento.mjs` when that line is present.
++Otherwise it is the `realpath` of this skill's directory, two levels up: the
++user-level link `~/.copilot/skills/agento` points at `<clone>/skills/agento`, so
++the clone is the real path of the skill directory's parent's parent. Confirm
++`<agento-root>/commands/` exists.
++
++## 4. Resolve
++
++Read `<agento-root>/commands/<name>.md`. If it is missing, reply with the valid
++names — the basenames of `<agento-root>/commands/*.md`, each printed as
++`/agento <name>` — and stop. Never guess a closest match.

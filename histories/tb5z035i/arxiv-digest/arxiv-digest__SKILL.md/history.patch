@@ -1,0 +1,332 @@
+commit 6939e623b6b489b7ae1a937637e82388df54cffb
+Author: Author 3 [321b1f]
+Date:   2026-03-21 22:33:01 +0800
+
+    feat: add discord command for Components v2 output
+    
+    - Add cmd_discord() to generate Discord Components v2 JSON
+    - Add 'discord' CLI subcommand with --relevance flag
+    - Update SKILL.md with Discord Components v2 documentation
+    - Output written to data/discord_components.json for agent use
+
+diff --git a/SKILL.md b/SKILL.md
+index 0714daa..363971a 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -127,6 +127,25 @@ This command:
+ 
+ Append `--dry-run` to skip the Zotero sync (useful for testing).
+ 
++#### Discord Components v2 Output
++
++For Discord presentation, use the Components v2 formatter which generates
++hierarchical, theme-grouped messages:
++
++```python
++from src.digest_writer import write_discord_components
++
++# After loading papers and relevance data
++messages = write_discord_components(relevant_papers, date_str="2026-03-19")
++# Returns list of component payloads, one per theme
++```
++
++**Format features:**
++- One Discord message per theme (Theme A / Theme B)
++- Unicode bullets (•) with fullwidth spaces (U+3000) for visual hierarchy
++- Bold `•` for paper titles, indented `•` for arXiv links, venues, and relevance reasons
++- Project page links shown inline when available
++
+ After this step, **present the contents of `digests/YYYY-MM-DD.md`** to
+ the user as the daily report.
+ 
+
+commit 74c4f129df9cbac2ef00673099357a1ed9fd8bd1
+Author: Author 2 [98543b]
+Date:   2026-03-06 10:58:15 +0800
+
+    Refine arXiv digest skill to focus on cs.RO category only, update documentation for clarity on relevance judgment process, and adjust file paths for consistency.
+
+diff --git a/SKILL.md b/SKILL.md
+index b1c4762..0714daa 100644
+--- a/SKILL.md
++++ b/SKILL.md
+@@ -1,18 +1,20 @@
+ ---
+ name: arxiv-digest
+ description: >
+-  Fetch daily arXiv announcements (cs.RO, cs.CV, cs.AI, cs.LG), filter by
+-  research relevance, generate a structured markdown digest, and sync matched
+-  papers to a Zotero collection with arXiv PDFs attached.
++  Fetch daily arXiv announcements (cs.RO), filter by research relevance,
++  generate a structured markdown digest, and sync matched papers to a
++  Zotero collection with arXiv PDFs attached.
+ ---
+ 
+ # arXiv Daily Digest
+ 
++All paths below are relative to this skill's root directory.
++
+ ## Quick reference
+ 
+ | Item | Value |
+ |------|-------|
+-| **Categories** | `cs.RO`, `cs.CV`, `cs.AI`, `cs.LG` |
++| **Categories** | `cs.RO` |
+ | **Announce types** | `new` and `cross` only (`replace` / `replace-cross` are ignored) |
+ | **Zotero collection** | personal library → `arxiv-digest` (auto-created if absent) |
+ | **Credentials** | `.secret/zotero.env` (`ZOTERO_API_KEY`, `ZOTERO_USER_ID`) |
+@@ -24,24 +26,35 @@ description: >
+ ## Invocation protocol
+ 
+ This is a **three-step** skill. Execute the steps in order.
++All shell commands assume the working directory is the skill root.
+ 
+ ### Step 1 — Fetch papers
+ 
+ ```bash
+-cd /Users/tianbeiwen/Develop/arxiv-digest
+ source .venv/bin/activate
+ python src/main.py fetch
+ ```
+ 
+-Fetches the arXiv RSS Atom feed for the four categories, enriches each
+-paper with metadata from the arXiv Search API, filters to `new` and
+-`cross` announcements, and writes the result to `data/papers.json`.
++Fetches the arXiv RSS Atom feed for `cs.RO`, enriches each paper with
++metadata from the arXiv Search API, filters to `new` and `cross`
++announcements, and writes the result to `data/papers.json`.
+ 
+ ### Step 2 — Judge relevance
+ 
+-Read `data/papers.json`. For **every** paper, decide whether it is
+-relevant to the research interests defined below. Write the verdicts to
+-`data/relevance.json` in this exact format:
++Read `data/papers.json`. For **every** paper, judge whether it is
++relevant to the research interests defined below based on its **title
++and abstract**. Write the verdicts to `data/relevance.json`.
++
++**You MUST use LLM subagents to perform this judgment.** Do NOT apply
++keyword matching, heuristics, or any rule-based pre-filtering. Every
++paper must be evaluated by an LLM against the research interest
++descriptions below.
++
++To avoid timeouts, split the papers into batches of **≤ 30 papers**
++and process batches in parallel via subagents. Each subagent receives a
++batch and returns a JSON array of verdicts.
++
++#### Output format for `data/relevance.json`
+ 
+ ```json
+ [
+@@ -60,9 +73,8 @@ relevant to the research interests defined below. Write the verdicts to
+ ]
+ ```
+ 
+-> **Important**: the file must contain an entry for every paper in
+-> `data/papers.json`, including irrelevant ones (set `is_relevant: false`).
+-> When there are many papers, you may batch your work, but do not skip any.
++The file must contain an entry for **every** paper in `data/papers.json`,
++including irrelevant ones (`is_relevant: false`).
+ 
+ #### Research interests
+ 
+@@ -104,7 +116,7 @@ python src/main.py process --relevance data/relevance.json
+ 
+ This command:
+ 
+-1. Loads `papers.json` and `relevance.json`.
++1. Loads `data/papers.json` and `data/relevance.json`.
+ 2. Enriches each relevant paper with **venue** information (arXiv
+    metadata and, when needed, project-page HTML) and **project page**
+    URL (extracted from abstract / comments).
+@@ -135,7 +147,6 @@ the user as the daily report.
+ A Python virtual environment is used to isolate dependencies.
+ 
+ ```bash
+-cd /Users/tianbeiwen/Develop/arxiv-digest
+ python3 -m venv .venv
+ source .venv/bin/activate
+ pip install -r requirements.txt -i https://mirrors.ustc.edu.cn/pypi/web/simple
+@@ -144,7 +155,7 @@ pip install -r requirements.txt -i https://mirrors.ustc.edu.cn/pypi/web/simple
+ If the venv already exists, just activate it before running commands:
+ 
+ ```bash
+-source /Users/tianbeiwen/Develop/arxiv-digest/.venv/bin/activate
++source .venv/bin/activate
+ ```
+ 
+ Ensure `.secret/zotero.env` contains:
+
+commit 23232dc8cc798a9b979672452c1be0cea4834e06
+Author: Author 1 [153782]
+Date:   2026-03-05 19:39:23 +0800
+
+    init ver
+
+diff --git a/SKILL.md b/SKILL.md
+new file mode 100644
+index 0000000..b1c4762
+--- /dev/null
++++ b/SKILL.md
+@@ -0,0 +1,161 @@
++---
++name: arxiv-digest
++description: >
++  Fetch daily arXiv announcements (cs.RO, cs.CV, cs.AI, cs.LG), filter by
++  research relevance, generate a structured markdown digest, and sync matched
++  papers to a Zotero collection with arXiv PDFs attached.
++---
++
++# arXiv Daily Digest
++
++## Quick reference
++
++| Item | Value |
++|------|-------|
++| **Categories** | `cs.RO`, `cs.CV`, `cs.AI`, `cs.LG` |
++| **Announce types** | `new` and `cross` only (`replace` / `replace-cross` are ignored) |
++| **Zotero collection** | personal library → `arxiv-digest` (auto-created if absent) |
++| **Credentials** | `.secret/zotero.env` (`ZOTERO_API_KEY`, `ZOTERO_USER_ID`) |
++| **Digest output** | `digests/YYYY-MM-DD.md` |
++| **Intermediate data** | `data/papers.json`, `data/relevance.json` |
++
++---
++
++## Invocation protocol
++
++This is a **three-step** skill. Execute the steps in order.
++
++### Step 1 — Fetch papers
++
++```bash
++cd /Users/tianbeiwen/Develop/arxiv-digest
++source .venv/bin/activate
++python src/main.py fetch
++```
++
++Fetches the arXiv RSS Atom feed for the four categories, enriches each
++paper with metadata from the arXiv Search API, filters to `new` and
++`cross` announcements, and writes the result to `data/papers.json`.
++
++### Step 2 — Judge relevance
++
++Read `data/papers.json`. For **every** paper, decide whether it is
++relevant to the research interests defined below. Write the verdicts to
++`data/relevance.json` in this exact format:
++
++```json
++[
++  {
++    "arxiv_id": "2603.01234",
++    "is_relevant": true,
++    "theme": "theme_a",
++    "reason": "One-sentence explanation of why this paper is relevant"
++  },
++  {
++    "arxiv_id": "2603.01235",
++    "is_relevant": false,
++    "theme": null,
++    "reason": ""
++  }
++]
++```
++
++> **Important**: the file must contain an entry for every paper in
++> `data/papers.json`, including irrelevant ones (set `is_relevant: false`).
++> When there are many papers, you may batch your work, but do not skip any.
++
++#### Research interests
++
++**Theme A — NL → Atomic Capability Planning / Execution**
++
++Given atomic capabilities (simple or expert) and a natural-language
++command, algorithms that schedule, plan, and execute the atomic actions
++to achieve high accuracy and efficiency.
++
++Includes: LLM-based planners / agents, hierarchical policies / skills,
++tool-use / skill composition, task planning, task-and-motion planning,
++verification and safety for action execution.
++
++**Theme B — Edge-Efficient Robot Learning Inference**
++
++Proposals enabling fast, in-time inference of robot learning algorithms
++(planning or action policy) on edge platforms, via platform-based
++optimisation or special network design.
++
++Includes: acceleration / compilation / runtime optimisations,
++quantisation / distillation, latency-aware architecture design,
++efficient VLA / VLM policy inference.
++
++#### Filtering guidelines
++
++- Target **balanced precision and recall**.
++- A paper must clearly address one of the two themes to be marked
++  relevant. Tangentially related work (e.g. general LLM reasoning
++  without robotic application, generic model compression without
++  edge / robotics context) should be marked **irrelevant**.
++- Judge based on **both title and abstract**.
++
++### Step 3 — Process, digest, and sync
++
++```bash
++source .venv/bin/activate   # if not already active
++python src/main.py process --relevance data/relevance.json
++```
++
++This command:
++
++1. Loads `papers.json` and `relevance.json`.
++2. Enriches each relevant paper with **venue** information (arXiv
++   metadata and, when needed, project-page HTML) and **project page**
++   URL (extracted from abstract / comments).
++3. Writes a structured markdown digest to `digests/YYYY-MM-DD.md`.
++4. Adds each paper to Zotero (deduplicated by arXiv ID), with the
++   correct item type (`conferencePaper` / `journalArticle` / `preprint`)
++   and the arXiv PDF attached.
++
++Append `--dry-run` to skip the Zotero sync (useful for testing).
++
++After this step, **present the contents of `digests/YYYY-MM-DD.md`** to
++the user as the daily report.
++
++---
++
++## Scheduling notes
++
++- The arXiv RSS feed updates **daily around midnight US Eastern Time**
++  (~13:00 GMT+8 during EST, ~12:00 GMT+8 during EDT).
++- **No updates on Saturday or Sunday.** Monday's feed contains Friday's
++  submissions. This skill should not be invoked on weekends.
++- Invoke this skill once daily, after the RSS feed has updated.
++
++---
++
++## Setup
++
++A Python virtual environment is used to isolate dependencies.
++
++```bash
++cd /Users/tianbeiwen/Develop/arxiv-digest
++python3 -m venv .venv
++source .venv/bin/activate
++pip install -r requirements.txt -i https://mirrors.ustc.edu.cn/pypi/web/simple
++```
++
++If the venv already exists, just activate it before running commands:
++
++```bash
++source /Users/tianbeiwen/Develop/arxiv-digest/.venv/bin/activate
++```
++
++Ensure `.secret/zotero.env` contains:
++
++```
++ZOTERO_API_KEY=<your key>
++ZOTERO_USER_ID=<your user id>
++```
++
++---
++
++## Attribution
++
++Thank you to arXiv for use of its open access interoperability.

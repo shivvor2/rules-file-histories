@@ -1,0 +1,254 @@
+commit 0b49f338d2f5fdb218fb47fabf368e8517295b78
+Author: Author 1 [2adcaf]
+Date:   2025-05-29 21:40:00 -0400
+
+    feat(experiment details)✨: Add column visibility controls for metrics in experiment details view
+    
+    - Add checkboxes to toggle visibility of individual metric columns.
+    - Add a 'Toggle All' button to quickly show/hide all metric columns.
+    - Persist column visibility state in localStorage for user preference retention.
+    - Implement JavaScript initialization function to handle column toggling and state persistence.
+    - Update experiment details table to include CSS classes for metric columns to enable show/hide functionality.
+    - Add documentation notes about client-side JS initialization for dynamic HTML content.
+
+diff --git a/.cursorrules b/.cursorrules
+index cdab6a6..b61a917 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -42,3 +42,23 @@ Templates and UI:
+ Notebooks:
+ 
+ - If I ask you to generate a Marimo notebook, it generally looks like this:
++
++---
++
++Client-side JS initialization for dynamic HTML (HTMX, Turbo, AJAX):
++
++- When using HTMX, Turbo, or any tool that swaps in HTML fragments dynamically, client-side JS initialization (event listeners, widgets, etc.) must be re-applied after new content is loaded.
++- Inline <script> tags in swapped-in HTML are NOT executed by browsers for security reasons.
++- To ensure all interactive elements (even those loaded dynamically) get their JS behaviors:
++  1. Encapsulate your JS initialization logic in a function (e.g., `function initMyWidget() { ... }`).
++  2. Call this function on page load (`DOMContentLoaded`).
++  3. Call this function after HTMX swaps (`htmx:afterSwap`), Turbo frame loads, or AJAX completions as appropriate.
++- Never rely on inline <script> in HTML fragments. Always use external JS files and initialization functions.
++- Make your init functions idempotent (safe to call multiple times).
++
++Summary Table:
++| When?                | What to do?                |
++|----------------------|---------------------------|
++| On page load         | Call your init function   |
++| After HTMX swap      | Call your init function   |
++| After AJAX/Turbo/etc | Call your init function   |
+
+commit 8eadbe57835de2acd3a449609225f35df94a4f37
+Author: Author 1 [2adcaf]
+Date:   2025-05-26 09:09:37 -0400
+
+    docs(UI templates)📚: Enhance UI component guidelines with detailed instructions on using Jinja2 macros for consistency and reusability.
+    
+    - Use Jinja2 macros (defined in macros.html) for any UI component that appears in multiple templates.
+    - Create macros with clear parameter documentation and ensure they preserve HTMX attributes and functionality.
+    - Avoid duplicating UI component code; update macros to propagate feature changes across templates automatically.
+    - Keep macros focused and single-purpose; break complex macros into smaller ones.
+
+diff --git a/.cursorrules b/.cursorrules
+index 2601603..cdab6a6 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -28,10 +28,16 @@ Editing:
+ 
+ Templates and UI:
+ 
+-- When implementing UI components that appear in multiple places, use template includes or macros to ensure consistency.
+-- If a UI component (like message expansion) appears in multiple templates, extract it into a shared partial template.
+-- Always verify that UI behavior is consistent across all instances of the same component.
+-- When adding new features to UI components, ensure they are added to all relevant templates.
++- Use Jinja2 macros (defined in macros.html) for any UI component that appears in multiple templates.
++- When creating a new UI component that might be reused:
++  1. Create a macro in macros.html with clear parameter documentation
++  2. Use the macro in all templates that need the component
++  3. Ensure the macro preserves HTMX attributes and functionality
++- Never duplicate UI component code across templates - always use macros for shared components.
++- When adding features to a UI component:
++  1. Update the macro in macros.html
++  2. All templates using the macro will automatically get the new feature
++- Keep macros focused and single-purpose - if a macro grows too complex, consider breaking it into smaller macros.
+ 
+ Notebooks:
+ 
+
+commit 0dc239c1d466ebaf2b09ef6fc3872f79afb6e105
+Author: Author 1 [2adcaf]
+Date:   2025-05-26 09:08:38 -0400
+
+    refactor(web/templates)♻️: Extract message expansion UI component into a shared macro for reuse
+    
+    - Created a new macro 'message_expansion' in macros.html to encapsulate the message display logic.
+    - Replaced inline message HTML in log_details.html and message_log.html with the shared macro call.
+    - Updated .cursorrules with guidelines to use template includes or macros for UI components appearing in multiple places to ensure consistency.
+
+diff --git a/.cursorrules b/.cursorrules
+index ee55b1a..2601603 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -26,6 +26,13 @@ Editing:
+ - Don't worry about linting errors. I have automatic linting tools.
+ - If I ask you to diagnose a problem, do not jump into editing. Present the diagnosis, and wait for me to confirm whether I want to apply the fix, as I may sometimes disagree with the diagnosis.
+ 
++Templates and UI:
++
++- When implementing UI components that appear in multiple places, use template includes or macros to ensure consistency.
++- If a UI component (like message expansion) appears in multiple templates, extract it into a shared partial template.
++- Always verify that UI behavior is consistent across all instances of the same component.
++- When adding new features to UI components, ensure they are added to all relevant templates.
++
+ Notebooks:
+ 
+ - If I ask you to generate a Marimo notebook, it generally looks like this:
+
+commit a5d3d3bbe895084b93e2a4d7480a2523a806db4e
+Author: Author 1 [2adcaf]
+Date:   2025-05-20 18:21:36 -0400
+
+    fix(docs)📦: Add ty package to dependencies
+    
+    - Add ty package to dependencies
+
+diff --git a/.cursorrules b/.cursorrules
+index 18aea44..ee55b1a 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -25,3 +25,7 @@ Editing:
+ - As much as possible, only edit the file that I ask you to edit.
+ - Don't worry about linting errors. I have automatic linting tools.
+ - If I ask you to diagnose a problem, do not jump into editing. Present the diagnosis, and wait for me to confirm whether I want to apply the fix, as I may sometimes disagree with the diagnosis.
++
++Notebooks:
++
++- If I ask you to generate a Marimo notebook, it generally looks like this:
+
+commit 454e9b117794cbe4677d64b6d7ade7f0078715f9
+Author: Author 1 [2adcaf]
+Date:   2025-05-11 12:22:52 -0400
+
+    refactor(codebase)🛠️!: Remove unused PromptRecorder and related functionality
+    
+    - Eliminated PromptRecorder and associated methods from the codebase.
+    - Updated tests to reflect the removal of PromptRecorder.
+    - Simplified related logic and documentation.
+    
+    This change removes the PromptRecorder functionality, which may affect dependent systems.
+
+diff --git a/.cursorrules b/.cursorrules
+index ebd6570..18aea44 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -19,3 +19,9 @@ Stack:
+ - In this repo, we use Typer to build command line apps.
+ - pytest is used for testing.
+ - Use HTMX + FastAPI endpoints to do things that you would otherwise need to in JavaScript.
++
++Editing:
++
++- As much as possible, only edit the file that I ask you to edit.
++- Don't worry about linting errors. I have automatic linting tools.
++- If I ask you to diagnose a problem, do not jump into editing. Present the diagnosis, and wait for me to confirm whether I want to apply the fix, as I may sometimes disagree with the diagnosis.
+
+commit c8f1a4a8dcf01406a89eff3cda7baa34f2640cb0
+Author: Author 1 [2adcaf]
+Date:   2024-10-29 23:49:23 -0400
+
+    feat(llamabot/web)✨: Enhance log viewing and prompt history features
+    
+    - Add HTMX + FastAPI endpoints for dynamic content updates without full page reloads.
+    - Implement new endpoints for filtered logs and prompt history retrieval.
+    - Update UI to include interactive log filtering and prompt function selection.
+    - Introduce new templates for displaying log details and filtered log entries.
+    - Enhance CSS for better UI responsiveness and aesthetics.
+
+diff --git a/.cursorrules b/.cursorrules
+index 48c7bdb..ebd6570 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -18,3 +18,4 @@ Stack:
+ 
+ - In this repo, we use Typer to build command line apps.
+ - pytest is used for testing.
++- Use HTMX + FastAPI endpoints to do things that you would otherwise need to in JavaScript.
+
+commit f6be27f9e4afaa08d9ce6b78b3cbe897a58e74bf
+Author: Author 1 [2adcaf]
+Date:   2024-10-20 09:06:38 -0400
+
+    docs(.cursorrules)📝: Update documentation with general coding rules
+    
+    - Added a new section 'General rules' to the documentation.
+    - Included a rule to always add tests when making code changes.
+
+diff --git a/.cursorrules b/.cursorrules
+index 0e9dbb2..48c7bdb 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -2,6 +2,10 @@ You are an expert Pythonista. You are familiar with the Python data science stac
+ 
+ You are also an expert in prompting LLMs to do stuff.
+ 
++General rules:
++
++- If you make a change in code, propose always add tests to test that code as well.
++
+ Docstrings:
+ 
+ - Use sphinx-style arguments (e.g. `:param arg: description`)
+
+commit a8207cc718cfb6f30fccb2230c82d018711b5e5a
+Author: Author 1 [2adcaf]
+Date:   2024-10-02 07:54:00 -0400
+
+    style(.cursorrules)🎨: Update coding style guidelines and stack information
+    
+    - Add preference for functional programming over objects, except in the Bots submodule.
+    - Specify usage of Typer for building command line apps.
+    - Indicate pytest as the testing framework.
+
+diff --git a/.cursorrules b/.cursorrules
+index ae81e2c..0e9dbb2 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -5,3 +5,12 @@ You are also an expert in prompting LLMs to do stuff.
+ Docstrings:
+ 
+ - Use sphinx-style arguments (e.g. `:param arg: description`)
++
++Style:
++
++- Prefer functional programming over objects, except for the Bots submodule, which are PyTorch-like parameterized callable objects.
++
++Stack:
++
++- In this repo, we use Typer to build command line apps.
++- pytest is used for testing.
+
+commit 27ced027d5d8490d9fbdff5848fd8b2c0bfa38f7
+Author: Author 1 [2adcaf]
+Date:   2024-09-27 08:27:29 -0400
+
+    feat(llamabot/cli)📘: Add notebook module to LlamaBot CLI
+    
+    - Introduce a new module `notebook.py` for explaining Jupyter notebooks.
+    - Implement `explain` command for notebook code cell explanations.
+    - Allow saving the explained notebook with an optional overwrite feature.
+
+diff --git a/.cursorrules b/.cursorrules
+new file mode 100644
+index 0000000..ae81e2c
+--- /dev/null
++++ b/.cursorrules
+@@ -0,0 +1,7 @@
++You are an expert Pythonista. You are familiar with the Python data science stack.
++
++You are also an expert in prompting LLMs to do stuff.
++
++Docstrings:
++
++- Use sphinx-style arguments (e.g. `:param arg: description`)

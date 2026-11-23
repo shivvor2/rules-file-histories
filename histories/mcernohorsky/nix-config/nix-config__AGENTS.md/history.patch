@@ -1,0 +1,340 @@
+commit c0fc6be832f64199582243a14c388bea68584afe
+Author: Author 1 [d570ca]
+Date:   2026-10-03 00:10:59 -0600
+
+    docs: trim README, AGENTS and DEPLOYMENT to essentials
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ba08115..dfe3630 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,8 +1,7 @@
+ # Agent notes
+ 
+-- Deploy only through the `just` recipes (see DEPLOYMENT.md). OrbStack is not a deployment backend.
+-- Do not evaluate `nixosConfigurations.matt-desktop.config` on macOS, because it uses many GB of RAM. Build it on `matt-desktop` instead.
+-- Report `just deploy-desktop`'s reboot warning. When it advises a reboot, you may reboot the desktop yourself with `tailscale ssh [email] sudo reboot`.
+-- Use Jujutsu (`jj`) for version control. Keep all configuration work on the single `main` bookmark; do not create side branches or stashes unless requested.
+-- Review `jj status` and `jj diff`, then use `jj commit -m '<description>'` and `jj bookmark set main -r @-`. Run `nix develop -c just sync` to push and update the other workstation. The recipe refuses to overwrite unpublished work.
+-- After syncing, verify the `main` commit ID and clean working copies on both hosts. The colocated Git repository remains available for Nix, GitHub, and tools that require it.
++- Deploy only through the `just` recipes in DEPLOYMENT.md. OrbStack is not a deployment backend.
++- Never evaluate `nixosConfigurations.matt-desktop.config` on macOS (many GB of RAM); build it on `matt-desktop`.
++- Report `just deploy-desktop`'s reboot warning. If it advises a reboot, you may run `tailscale ssh [email] sudo reboot`.
++- Use `jj` on the single `main` bookmark; no side branches or stashes unless asked. After reviewing `jj status`/`jj diff`: `jj commit -m '…'`, `jj bookmark set main -r @-`, `nix develop -c just sync`, then confirm both hosts report the same `main` and clean working copies.
++- Keep Markdown short: DEPLOYMENT.md holds only bootstrap, deploy, and recovery steps. Put rationale in code comments, not docs.
+
+commit db5ed41f1cf4a86f4f50caf6ca75852a40607f98
+Merge: 0fb9c5e 60d050f
+Author: Author 1 [d570ca]
+Date:   2026-09-29 15:31:12 -0600
+
+    chore(workflow): consolidate configuration and adopt Jujutsu
+
+commit 570eddbf8510874c272fbbda0648ac26a18f77f2
+Author: Author 1 [d570ca]
+Date:   2026-09-29 14:52:33 -0600
+
+    refactor(config): sync shared host and home modules
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ddc5e49..65accf5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,8 +1,6 @@
+ # Agent notes
+ 
+-## Evaluation and deployment
+-
+-- After pushing, pull `~/.config/nix-config` on `matt-desktop` over Tailscale SSH so both checkouts stay in sync; verify with `git log --oneline -1` on each side.
+-- Do not evaluate `nixosConfigurations.matt-desktop.config` on macOS; full desktop evaluation can consume many GB of RAM. Use small flake attributes or `.options`, or inspect/build on `matt-desktop` over SSH.
+-- Deploy through the `just` recipes. Oracle builds use Determinate's native Linux builder; desktop builds run on `matt-desktop` through deploy-rs. OrbStack is not a deployment backend.
+-- `just deploy-desktop` activates live and checks whether a reboot is advisable. Report its warning to the user. A kernel change or failed `nvidia-smi` indicates reboot; NVIDIA mismatches affect GPU consumers, while Tailscale/SSH should remain available. The deploying agent is authorized to reboot matt-desktop itself (`tailscale ssh [email] sudo reboot`) when the check advises it.
++- Deploy only through the `just` recipes (see DEPLOYMENT.md). OrbStack is not a deployment backend.
++- Do not evaluate `nixosConfigurations.matt-desktop.config` on macOS, because it uses many GB of RAM. Build it on `matt-desktop` instead.
++- Report `just deploy-desktop`'s reboot warning. When it advises a reboot, you may reboot the desktop yourself with `tailscale ssh [email] sudo reboot`.
++- After pushing, pull `~/.config/nix-config` on the other workstation and compare `git log --oneline -1` on both.
+
+commit ae623042842d2f5f2649f67f6fc65c77c1e8170c
+Author: Author 1 [d570ca]
+Date:   2026-09-24 20:24:29 -0600
+
+    docs(agents): keep desktop checkout in sync after pushes
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d40d894..ddc5e49 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -2,6 +2,7 @@
+ 
+ ## Evaluation and deployment
+ 
++- After pushing, pull `~/.config/nix-config` on `matt-desktop` over Tailscale SSH so both checkouts stay in sync; verify with `git log --oneline -1` on each side.
+ - Do not evaluate `nixosConfigurations.matt-desktop.config` on macOS; full desktop evaluation can consume many GB of RAM. Use small flake attributes or `.options`, or inspect/build on `matt-desktop` over SSH.
+ - Deploy through the `just` recipes. Oracle builds use Determinate's native Linux builder; desktop builds run on `matt-desktop` through deploy-rs. OrbStack is not a deployment backend.
+ - `just deploy-desktop` activates live and checks whether a reboot is advisable. Report its warning to the user. A kernel change or failed `nvidia-smi` indicates reboot; NVIDIA mismatches affect GPU consumers, while Tailscale/SSH should remain available. The deploying agent is authorized to reboot matt-desktop itself (`tailscale ssh [email] sudo reboot`) when the check advises it.
+
+commit d9d0e7bc6f3342238bd8d31471f718cba2e3cd38
+Author: Author 1 [d570ca]
+Date:   2026-09-21 16:33:39 -0600
+
+    feat(workstations): configure managed OpenCode access and desktop tools
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 1209297..d40d894 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,4 +4,4 @@
+ 
+ - Do not evaluate `nixosConfigurations.matt-desktop.config` on macOS; full desktop evaluation can consume many GB of RAM. Use small flake attributes or `.options`, or inspect/build on `matt-desktop` over SSH.
+ - Deploy through the `just` recipes. Oracle builds use Determinate's native Linux builder; desktop builds run on `matt-desktop` through deploy-rs. OrbStack is not a deployment backend.
+-- `just deploy-desktop` activates live and checks whether a reboot is advisable. Report its warning to the user. A kernel change or failed `nvidia-smi` indicates reboot; NVIDIA mismatches affect GPU consumers, while Tailscale/SSH should remain available. The deploying agent is authorized to reboot matt-desktop itself (`ssh [email] sudo reboot`) when the check advises it.
++- `just deploy-desktop` activates live and checks whether a reboot is advisable. Report its warning to the user. A kernel change or failed `nvidia-smi` indicates reboot; NVIDIA mismatches affect GPU consumers, while Tailscale/SSH should remain available. The deploying agent is authorized to reboot matt-desktop itself (`tailscale ssh [email] sudo reboot`) when the check advises it.
+
+commit 4a0afc0a8c7c83f6826fc40d3e73afbae82d9e95
+Author: Author 1 [d570ca]
+Date:   2026-09-04 20:59:31 -0600
+
+    chore: checkpoint working tree before codex-router work
+    
+    Uncommitted cleanup/refactor pass across flake, hosts, modules,
+    templates, and docs. Committing as a rollback point before
+    Codex Desktop + codex-router + OpenCode Go integration.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index ff2af8d..1209297 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4,4 +4,4 @@
+ 
+ - Do not evaluate `nixosConfigurations.matt-desktop.config` on macOS; full desktop evaluation can consume many GB of RAM. Use small flake attributes or `.options`, or inspect/build on `matt-desktop` over SSH.
+ - Deploy through the `just` recipes. Oracle builds use Determinate's native Linux builder; desktop builds run on `matt-desktop` through deploy-rs. OrbStack is not a deployment backend.
+-- `just deploy-desktop` activates live and checks whether a reboot is advisable. Report its warning to the user. A kernel change or failed `nvidia-smi` indicates reboot; NVIDIA mismatches affect GPU consumers, while Tailscale/SSH should remain available.
++- `just deploy-desktop` activates live and checks whether a reboot is advisable. Report its warning to the user. A kernel change or failed `nvidia-smi` indicates reboot; NVIDIA mismatches affect GPU consumers, while Tailscale/SSH should remain available. The deploying agent is authorized to reboot matt-desktop itself (`ssh [email] sudo reboot`) when the check advises it.
+
+commit 098c1778fe4049375686e720704473ed8e12830c
+Author: Author 1 [d570ca]
+Date:   2026-08-02 13:58:18 -0600
+
+    docs: streamline agent deployment guidance
+
+diff --git a/AGENTS.md b/AGENTS.md
+index b01ca92..ff2af8d 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -1,37 +1,7 @@
+-# nix-config — notes for AI / editor tooling
++# Agent notes
+ 
+-## Do not evaluate full NixOS `config` on macOS
++## Evaluation and deployment
+ 
+-Commands like:
+-
+-```bash
+-nix eval '.#nixosConfigurations.matt-desktop.config.home-manager.extraSpecialArgs'
+-nix eval '.#nixosConfigurations.matt-desktop.config....'
+-```
+-
+-force a **full** instantiation of the Linux desktop system (modules, HM, etc.) and can consume **many GB of RAM** and CPU for a long time on an Apple Silicon Mac. This is not a daemon leak — it is the cost of evaluating `config`.
+-
+-**Prefer instead:**
+-
+-- **Option metadata (lighter):** `nix eval '.#nixosConfigurations.matt-desktop.options...'` or use `nix repl` / `nixos-option` on the target host.
+-- **Inspect on the machine:** SSH to `matt-desktop` and run `nixos-rebuild dry-build`, `nix eval` there, or read the deployed closure.
+-- **Small attributes:** avoid drilling into `config` unless necessary; prefer flake `checks`, `packages`, or module `options` for tooling.
+-
+-The workspace [`.vscode/settings.json`](.vscode/settings.json) points **nixd** at **`.options`** and flake **nixpkgs** so the language server does not need `config` for completions.
+-
+-## OpenCode (shared Home Manager module)
+-
+-`modules/home/opencode-core.nix` is imported by both **macbook-pro-m2** and **matt-desktop** home configs with `modules.home.opencodeCore.enable = true` only — there are no per-host overrides for plugins or models, so behavior matches.
+-
+-Plugins are **npm version pins** in [`modules/home/opencode-plugins.json`](modules/home/opencode-plugins.json), rendered as `name@version` in `programs.opencode.settings.plugin` (Home Manager writes `~/.config/opencode/opencode.json`). That is the reproducible Nix-side pattern; OpenCode still fetches plugin packages into its cache at runtime.
+-
+-**Auth for Cursor models:** after deploy, run `opencode auth login --provider cursor` ([opencode-cursor-oauth](https://github.com/ephraimduncan/opencode-cursor)).
+-
+-**Bun vs Node:** this module puts **Bun** on PATH. The Cursor plugin still **spawns a child `node` process** for `h2-bridge.mjs` (hardcoded upstream because `node:http2` was unreliable under Bun). Both **macbook** and **matt-desktop** home configs install `pkgs.nodejs` so `node` is on PATH for that bridge (and `#!/usr/bin/env node` scripts).
+-
+-**Replacing oh-my-opencode:** the old stack bundled many **named agents**, **categories**, **hooks**, and optional **MCP** wiring. Native OpenCode + Home Manager now covers:
+-
+-- **Agents / skills / commands:** `programs.opencode.{agents,skills,commands}` in `opencode-core.nix` or per-host `home.nix` (see `home-manager` `programs.opencode` options).
+-- **MCP:** `opencode-core.nix` registers [Exa](https://exa.ai/docs/reference/exa-mcp) (`mcp.exa` remote); `tools` disables Exa globally and the **explore** agent re-enables `exa_*` only. Add `?exaApiKey=…` to the URL if you need higher rate limits.
+-
+-If you relied on a specific OMO agent (e.g. Sisyphus-style presets), port those into `opencode/agent/*.md` or `programs.opencode.agents` with the models you want (e.g. Cursor via the plugin, or other providers).
++- Do not evaluate `nixosConfigurations.matt-desktop.config` on macOS; full desktop evaluation can consume many GB of RAM. Use small flake attributes or `.options`, or inspect/build on `matt-desktop` over SSH.
++- Deploy through the `just` recipes. Oracle builds use Determinate's native Linux builder; desktop builds run on `matt-desktop` through deploy-rs. OrbStack is not a deployment backend.
++- `just deploy-desktop` activates live and checks whether a reboot is advisable. Report its warning to the user. A kernel change or failed `nvidia-smi` indicates reboot; NVIDIA mismatches affect GPU consumers, while Tailscale/SSH should remain available.
+
+commit 6ebe89d6f3f7eff90907c04f47c303a26b72757d
+Author: Author 1 [d570ca]
+Date:   2026-03-20 22:08:28 -0600
+
+    feat(nix): complete Determinate migration and deployment fixes
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..b01ca92
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,37 @@
++# nix-config — notes for AI / editor tooling
++
++## Do not evaluate full NixOS `config` on macOS
++
++Commands like:
++
++```bash
++nix eval '.#nixosConfigurations.matt-desktop.config.home-manager.extraSpecialArgs'
++nix eval '.#nixosConfigurations.matt-desktop.config....'
++```
++
++force a **full** instantiation of the Linux desktop system (modules, HM, etc.) and can consume **many GB of RAM** and CPU for a long time on an Apple Silicon Mac. This is not a daemon leak — it is the cost of evaluating `config`.
++
++**Prefer instead:**
++
++- **Option metadata (lighter):** `nix eval '.#nixosConfigurations.matt-desktop.options...'` or use `nix repl` / `nixos-option` on the target host.
++- **Inspect on the machine:** SSH to `matt-desktop` and run `nixos-rebuild dry-build`, `nix eval` there, or read the deployed closure.
++- **Small attributes:** avoid drilling into `config` unless necessary; prefer flake `checks`, `packages`, or module `options` for tooling.
++
++The workspace [`.vscode/settings.json`](.vscode/settings.json) points **nixd** at **`.options`** and flake **nixpkgs** so the language server does not need `config` for completions.
++
++## OpenCode (shared Home Manager module)
++
++`modules/home/opencode-core.nix` is imported by both **macbook-pro-m2** and **matt-desktop** home configs with `modules.home.opencodeCore.enable = true` only — there are no per-host overrides for plugins or models, so behavior matches.
++
++Plugins are **npm version pins** in [`modules/home/opencode-plugins.json`](modules/home/opencode-plugins.json), rendered as `name@version` in `programs.opencode.settings.plugin` (Home Manager writes `~/.config/opencode/opencode.json`). That is the reproducible Nix-side pattern; OpenCode still fetches plugin packages into its cache at runtime.
++
++**Auth for Cursor models:** after deploy, run `opencode auth login --provider cursor` ([opencode-cursor-oauth](https://github.com/ephraimduncan/opencode-cursor)).
++
++**Bun vs Node:** this module puts **Bun** on PATH. The Cursor plugin still **spawns a child `node` process** for `h2-bridge.mjs` (hardcoded upstream because `node:http2` was unreliable under Bun). Both **macbook** and **matt-desktop** home configs install `pkgs.nodejs` so `node` is on PATH for that bridge (and `#!/usr/bin/env node` scripts).
++
++**Replacing oh-my-opencode:** the old stack bundled many **named agents**, **categories**, **hooks**, and optional **MCP** wiring. Native OpenCode + Home Manager now covers:
++
++- **Agents / skills / commands:** `programs.opencode.{agents,skills,commands}` in `opencode-core.nix` or per-host `home.nix` (see `home-manager` `programs.opencode` options).
++- **MCP:** `opencode-core.nix` registers [Exa](https://exa.ai/docs/reference/exa-mcp) (`mcp.exa` remote); `tools` disables Exa globally and the **explore** agent re-enables `exa_*` only. Add `?exaApiKey=…` to the URL if you need higher rate limits.
++
++If you relied on a specific OMO agent (e.g. Sisyphus-style presets), port those into `opencode/agent/*.md` or `programs.opencode.agents` with the models you want (e.g. Cursor via the plugin, or other providers).
+
+commit f2572fb1b9de2281c9042c5377f73e9d7e58db5b
+Author: Author 1 [d570ca]
+Date:   2026-03-15 20:13:52 -0600
+
+    chore: drop agent metadata from main
+    
+    Keep the config and infrastructure changes from the cursor branch on main while removing AGENTS.md and the Sisyphus planning artifacts so main only retains the intended source changes.
+
+diff --git a/AGENTS.md b/AGENTS.md
+deleted file mode 100644
+index 75c7751..0000000
+--- a/AGENTS.md
++++ /dev/null
+@@ -1,47 +0,0 @@
+-# AGENTS.md
+-
+-## Overview
+-
+-Personal Nix infrastructure-as-code repository managing three machines:
+-- **macbook-pro-m2** (aarch64-darwin) — nix-darwin + home-manager
+-- **matt-desktop** (x86_64-linux) — NixOS + Hyprland
+-- **oracle-0** (aarch64-linux) — NixOS cloud VPS hosting services (chess app, Vaultwarden, monitoring)
+-
+-See `README.md` for structure and `DEPLOYMENT.md` for deployment procedures.
+-
+-## Cursor Cloud specific instructions
+-
+-### Nix daemon
+-
+-The cloud VM runs without systemd, so the nix-daemon must be started manually. The update script handles this, but if the daemon dies mid-session, restart it with:
+-
+-```bash
+-sudo /nix/var/nix/profiles/default/bin/nix-daemon &>/dev/null &
+-sleep 2
+-```
+-
+-### Dev shell
+-
+-Enter the development shell (provides `deploy-rs`, `just`, `git`, `ssh-to-age`) with:
+-
+-```bash
+-nix develop
+-```
+-
+-Or run a single command inside the dev shell:
+-
+-```bash
+-nix develop --command just --list
+-```
+-
+-### Validation commands
+-
+-- **Lint/check the flake:** `nix flake check` — validates templates, devShells, deploy-rs checks, and NixOS configurations.
+-- **Evaluate a specific config value:** `nix eval .#nixosConfigurations.matt-desktop.config.networking.hostName`
+-- **List just recipes:** `nix develop --command just --list`
+-
+-### Known limitations in cloud VM
+-
+-- **`repertoire-builder` input:** This is a private repository (`git+ssh://[email]/mcernohorsky/repertoire-builder`). Without the owner's SSH key, `oracle-0` NixOS configuration and deploy-rs checks that depend on it will fail to evaluate. The `matt-desktop` configuration, dev shell, templates, and apps all evaluate independently.
+-- **No remote deployment:** `just deploy-*` commands require Tailscale connectivity and SSH keys to the target machines, which are not available in the cloud VM.
+-- **Binary caches:** The flake defines extra substituters (nix-community, hyprland, deploy-rs). These are configured in `/etc/nix/nix.conf` by the update script.
+
+commit 0a343099b432c0df1aa7ad5527a97222948917a9
+Author: Cursor Agent
+Date:   2026-03-14 23:16:07 +0000
+
+    Add AGENTS.md with Cursor Cloud development instructions
+    
+    Co-authored-by: Author 1 [d570ca]
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..75c7751
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,47 @@
++# AGENTS.md
++
++## Overview
++
++Personal Nix infrastructure-as-code repository managing three machines:
++- **macbook-pro-m2** (aarch64-darwin) — nix-darwin + home-manager
++- **matt-desktop** (x86_64-linux) — NixOS + Hyprland
++- **oracle-0** (aarch64-linux) — NixOS cloud VPS hosting services (chess app, Vaultwarden, monitoring)
++
++See `README.md` for structure and `DEPLOYMENT.md` for deployment procedures.
++
++## Cursor Cloud specific instructions
++
++### Nix daemon
++
++The cloud VM runs without systemd, so the nix-daemon must be started manually. The update script handles this, but if the daemon dies mid-session, restart it with:
++
++```bash
++sudo /nix/var/nix/profiles/default/bin/nix-daemon &>/dev/null &
++sleep 2
++```
++
++### Dev shell
++
++Enter the development shell (provides `deploy-rs`, `just`, `git`, `ssh-to-age`) with:
++
++```bash
++nix develop
++```
++
++Or run a single command inside the dev shell:
++
++```bash
++nix develop --command just --list
++```
++
++### Validation commands
++
++- **Lint/check the flake:** `nix flake check` — validates templates, devShells, deploy-rs checks, and NixOS configurations.
++- **Evaluate a specific config value:** `nix eval .#nixosConfigurations.matt-desktop.config.networking.hostName`
++- **List just recipes:** `nix develop --command just --list`
++
++### Known limitations in cloud VM
++
++- **`repertoire-builder` input:** This is a private repository (`git+ssh://[email]/mcernohorsky/repertoire-builder`). Without the owner's SSH key, `oracle-0` NixOS configuration and deploy-rs checks that depend on it will fail to evaluate. The `matt-desktop` configuration, dev shell, templates, and apps all evaluate independently.
++- **No remote deployment:** `just deploy-*` commands require Tailscale connectivity and SSH keys to the target machines, which are not available in the cloud VM.
++- **Binary caches:** The flake defines extra substituters (nix-community, hyprland, deploy-rs). These are configured in `/etc/nix/nix.conf` by the update script.

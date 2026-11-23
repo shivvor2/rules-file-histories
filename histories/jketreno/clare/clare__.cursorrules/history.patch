@@ -1,0 +1,277 @@
+commit 63e9e61f6620c8873ec1119ce398cf8f55af44ae
+Author: Author 1 [b79c1d]
+Date:   2026-07-15 20:03:09 -0700
+
+    feat: support Roo and Zoo Code
+
+diff --git a/.cursorrules b/.cursorrules
+index 8001c35..b03d899 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -11,6 +11,7 @@ When CLARE agent configuration changes, update all supported agent environments
+ - Claude: `CLAUDE.md` and `install/root/CLAUDE.md`
+ - Codex: `AGENTS.md` and `install/root/AGENTS.md`
+ - Cursor: `.cursorrules` and `install/root/.cursorrules`
++- Roo/Zoo Code: `.roo/rules/clare.md` and `install/.roo/rules/clare.md`
+ 
+ ## Before Any File Change
+ Check `clare/autonomy.yml` for the file path:
+
+commit 8f9d730730e11f80e0c0d9eefbe0dc9c05ab47ac
+Author: Author 1 [b79c1d]
+Date:   2026-06-10 21:07:48 -0700
+
+    docs(clare2): document setup and corpus operations
+
+diff --git a/.cursorrules b/.cursorrules
+index 312a3cd..8001c35 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -35,3 +35,9 @@ When the CLARE₂ pipeline container is running:
+ See `.cursor/rules/` for detailed MDC rule files.
+ See `clare/principles.md` for the principle reference card.
+ See `CLAUDE.md` for the complete workflow specification.
++
++## CLARE₂ Temper Routing
++
++Use `clare_temper_route(project, task_kind, capabilities)` for an opaque route
++ID and send `X-CLARE-Route-ID` to the policy proxy. Never select/load adapters,
++provide adapter paths, call raw vLLM management endpoints, or access Docker.
+
+commit 369c9ae4dc55a68bb90e189b3ca174920bf7cdf1
+Author: Author 1 [b79c1d]
+Date:   2026-06-08 23:02:21 -0700
+
+    feat(clare2): add CLARE₂ learning substrate
+    
+    Implements the full CLARE₂ end-to-end system: session capture, nightly
+    distillation/summarization/corpus assembly, QLoRA training via Unsloth+TRL,
+    vLLM adapter hot-swap, and post-training evaluation.
+    
+    Key additions:
+    - ai-vllm: redis, clare2-pipeline, clare2-infer, clare2-train compose services
+    - ai-vllm/clare2/pipeline/: FastAPI control plane with APScheduler crons,
+      distiller, summarizer, corpus assembler, evaluator, lifecycle manager,
+      Prometheus metrics
+    - ai-vllm/clare2/train/: Unsloth+TRL SFTTrainer container (nightly, one-shot)
+    - ai-vllm/clare2/scripts/: session-start and rollback utilities
+    - ai-vllm/corpus/: scaffolded corpus directory layout
+    - clare/verify-ci.sh: §1.7 CI event emission hooks gated on CLARE2_SESSION_FILE
+    - .claude/commands/: /project:clare2-capture and /project:distill slash commands
+    - Cross-agent sync: CLAUDE.md, AGENTS.md, copilot-instructions.md, .cursorrules
+    - CLARE2.md, WHY-CLARE2.md, README-CLARE2.md: design and operational docs
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/.cursorrules b/.cursorrules
+index 6a61bcb..312a3cd 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -25,6 +25,12 @@ Check `clare/autonomy.yml` for the file path:
+ - [R] Reality-Aligned: one source of truth per domain concept
+ - [E] Ephemeral: regenerate generated code, never patch it
+ 
++## CLARE₂ Commands
++
++When the CLARE₂ pipeline container is running:
++- `/project:clare2-capture start` — begin session JSONL capture
++- `/project:distill` — trigger on-demand distillation pass
++
+ ## Full Rules
+ See `.cursor/rules/` for detailed MDC rule files.
+ See `clare/principles.md` for the principle reference card.
+
+commit 990ab3799a8a752599308e53265b7a995d98abfe
+Author: Author 1 [b79c1d]
+Date:   2026-06-03 22:58:39 -0700
+
+    docs(agents): make verify-ci instructions robust for smaller models
+    
+    Smaller models (e.g. gpt-oss-120b) over-triggered verify-ci.sh: they ran
+    the gate with zero edits, in plan mode, in a repeat-until loop. The wording
+    preserved the action ("run verify-ci, MUST, non-negotiable") but dropped the
+    conditional guard ("after a file edit"), and the workflow diagram read as a
+    loop without a salient exit condition.
+    
+    Apply targeted wording fixes across all four supported assistants (Claude,
+    Codex, Copilot, Cursor) plus their install/ mirrors and the codex doc:
+    
+    - Lead with the precondition and state the negative case explicitly: run
+      only in a turn that edited a file; not in plan-mode/research/read-only.
+    - Replace "repeat/Loop until passing" with a terminating 3-step sequence.
+    - Decouple reporting from running ("no edits this turn — verify-ci.sh not run").
+    - Reduce stacked MUST/NON-NEGOTIABLE/OVERRIDE emphasis to a single marker.
+    
+    Wording-only; no behavior change for frontier models. verify-ci.sh passes,
+    including the Agent Environment Parity check.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/.cursorrules b/.cursorrules
+index 59a2ec9..6a61bcb 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -3,7 +3,7 @@
+ This project uses the CLARE framework. Detailed rules are in `.cursor/rules/`.
+ 
+ ## Core Rule
+-Always run `./clare/verify-ci.sh` before marking work complete.
++After editing a file, run `./clare/verify-ci.sh` before marking work complete. Run it only in a turn where you edited a file — not in plan-mode, research, or read-only turns. See `.cursor/rules/clare-workflow.mdc` for the full procedure.
+ 
+ ## Cross-Agent Sync Rule
+ When CLARE agent configuration changes, update all supported agent environments in the same change:
+
+commit 60acfedb2dc699a826cbdd4b2e76edab05bbac1c
+Author: Author 1 [b79c1d]
+Date:   2026-05-11 12:10:20 -0700
+
+    fix(installer): enforce agent parity and migrate legacy lizard config
+
+diff --git a/.cursorrules b/.cursorrules
+index d5ae337..59a2ec9 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -5,6 +5,13 @@ This project uses the CLARE framework. Detailed rules are in `.cursor/rules/`.
+ ## Core Rule
+ Always run `./clare/verify-ci.sh` before marking work complete.
+ 
++## Cross-Agent Sync Rule
++When CLARE agent configuration changes, update all supported agent environments in the same change:
++- Copilot: `.github/copilot-instructions.md` and `install/.github/copilot-instructions.md`
++- Claude: `CLAUDE.md` and `install/root/CLAUDE.md`
++- Codex: `AGENTS.md` and `install/root/AGENTS.md`
++- Cursor: `.cursorrules` and `install/root/.cursorrules`
++
+ ## Before Any File Change
+ Check `clare/autonomy.yml` for the file path:
+ - `full-autonomy` → proceed
+
+commit e9b4ed0f295b782e54f2ec278508cf4e802a75e4
+Author: Author 1 [b79c1d]
+Date:   2026-05-07 16:47:24 -0700
+
+    Rename framework namespace to CLARE
+
+diff --git a/.cursorrules b/.cursorrules
+index 83d9f17..d5ae337 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -1,12 +1,12 @@
+-# CLEAR Framework Rules
++# CLARE Framework Rules
+ 
+-This project uses the CLEAR framework. Detailed rules are in `.cursor/rules/`.
++This project uses the CLARE framework. Detailed rules are in `.cursor/rules/`.
+ 
+ ## Core Rule
+-Always run `./clear/verify-ci.sh` before marking work complete.
++Always run `./clare/verify-ci.sh` before marking work complete.
+ 
+ ## Before Any File Change
+-Check `clear/autonomy.yml` for the file path:
++Check `clare/autonomy.yml` for the file path:
+ - `full-autonomy` → proceed
+ - `supervised` → generate + add "⚠ Human review required"
+ - `humans-only` → STOP, notify user, do not generate code
+@@ -14,11 +14,11 @@ Check `clear/autonomy.yml` for the file path:
+ ## Five Principles
+ - [C] Constrained: rules exist in tests/linters, not comments
+ - [L] Limited: autonomy.yml defines where AI can work alone
+-- [E] Ephemeral: regenerate generated code, never patch it
+ - [A] Assertive: tests enforce invariants, not implementations
+ - [R] Reality-Aligned: one source of truth per domain concept
++- [E] Ephemeral: regenerate generated code, never patch it
+ 
+ ## Full Rules
+ See `.cursor/rules/` for detailed MDC rule files.
+-See `clear/principles.md` for the principle reference card.
++See `clare/principles.md` for the principle reference card.
+ See `CLAUDE.md` for the complete workflow specification.
+
+commit b88dbf480de6fd3e8a9a8531a4c6d2316859e633
+Author: Author 1 [b79c1d]
+Date:   2026-04-21 22:15:00 -0700
+
+    Move verify scripts to clear/ and eliminate install duplicate
+    
+    Move verify-ci.sh and verify-local.sh from scripts/ to clear/ so the
+    CLEAR repo dogfoods the same directory layout as installed targets.
+    scripts/ now contains only build/release tooling.
+    
+    Remove install/clear/verify-ci.sh — the installer and build-release
+    script now source from clear/verify-ci.sh directly, eliminating drift
+    risk between two copies.
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/.cursorrules b/.cursorrules
+index 3e43ed3..83d9f17 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -3,7 +3,7 @@
+ This project uses the CLEAR framework. Detailed rules are in `.cursor/rules/`.
+ 
+ ## Core Rule
+-Always run `./scripts/verify-ci.sh` before marking work complete.
++Always run `./clear/verify-ci.sh` before marking work complete.
+ 
+ ## Before Any File Change
+ Check `clear/autonomy.yml` for the file path:
+
+commit 302ef9fa8f67addae8e3ecfc197cf300261417c1
+Author: Author 1 [b79c1d]
+Date:   2026-04-01 16:32:18 -0700
+
+    Initial CLEAR seed project
+    
+    - README.md: TL;DR with Mermaid architecture diagram, quick-start prompts, and assets/clear.png
+    - ORIGIN.md: original LinkedIn article (founding philosophy)
+    - scripts/verify-ci.sh: CI enforcement script (auto-detects Node/Python/Go/Rust)
+    - scripts/setup-clear.sh: interactive setup wizard
+    - scripts/bootstrap-project.sh: copy CLEAR into an existing project
+    - clear/autonomy.yml: module boundary config (full-autonomy/supervised/humans-only)
+    - clear/principles.md: AI quick-reference card
+    - templates/agent-configs/: AI tool configs bootstrapped into user projects
+      - .github/copilot-instructions.md (with session-start status block)
+      - .cursor/rules/*.mdc (6 rules, alwaysApply)
+      - .claude/commands/*.md (verify, check-autonomy, update-autonomy)
+      - .vscode/ tasks, settings, extensions
+      - CLAUDE.md, .cursorrules, .gitignore
+    - .github/, .cursor/, .claude/, .vscode/, CLAUDE.md: configs for CLEAR repo itself
+      (with session-start CLEAR status block in all three tools)
+    - templates/architecture-tests/: api-rules, type-compatibility, module-boundaries, autonomy-guard
+    - templates/skills/: type-sync, proto-visualization, api-endpoint, reality-test
+    - templates/linting/: eslint.config.js (flat) + eslint-legacy.js
+    - templates/github-actions/ci.yml
+    - docs/: getting-started + 5 principle docs + 3 AI tool docs
+
+diff --git a/.cursorrules b/.cursorrules
+new file mode 100644
+index 0000000..3e43ed3
+--- /dev/null
++++ b/.cursorrules
+@@ -0,0 +1,24 @@
++# CLEAR Framework Rules
++
++This project uses the CLEAR framework. Detailed rules are in `.cursor/rules/`.
++
++## Core Rule
++Always run `./scripts/verify-ci.sh` before marking work complete.
++
++## Before Any File Change
++Check `clear/autonomy.yml` for the file path:
++- `full-autonomy` → proceed
++- `supervised` → generate + add "⚠ Human review required"
++- `humans-only` → STOP, notify user, do not generate code
++
++## Five Principles
++- [C] Constrained: rules exist in tests/linters, not comments
++- [L] Limited: autonomy.yml defines where AI can work alone
++- [E] Ephemeral: regenerate generated code, never patch it
++- [A] Assertive: tests enforce invariants, not implementations
++- [R] Reality-Aligned: one source of truth per domain concept
++
++## Full Rules
++See `.cursor/rules/` for detailed MDC rule files.
++See `clear/principles.md` for the principle reference card.
++See `CLAUDE.md` for the complete workflow specification.

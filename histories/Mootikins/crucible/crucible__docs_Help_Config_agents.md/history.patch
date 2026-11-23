@@ -1,0 +1,1129 @@
+commit 171e161643e96a729aeabab13a2551bc91744897
+Author: Author 1 [2fd5f2]
+Date:   2026-09-22 13:54:20 -0500
+
+    refactor(core)!: remove ACP profile inheritance
+    
+    An `[acp.agents.<name>]` profile no longer inherits from another profile.
+    The name decides what it means: the name of a built-in overlays that built-in,
+    and any other name must define `command`.
+    
+    One function in `acp::discovery` now answers "what is the profile of this
+    name": `profile(name, config)`. The launcher, discovery, the agent list and
+    both permission lookups call it. It replaces `resolve_profiles`, `resolve_chain`,
+    `launchable`, `resolve_configured_profile`, `profile_permissions`,
+    `overlay_profile`, `merge_profiles`, `builtin_command` and
+    `default_agent_profiles`, which disagreed about what a profile means.
+    
+    One error policy: a caller that names a profile gets an error for that
+    profile. `profiles()` sweeps every name and skips a failing one with a
+    warning, so one broken entry cannot hide every other agent. The launcher
+    refuses an unknown name instead of running the name as a command, so a typo
+    no longer starts a missing binary.
+    
+    `extends` is removed but not dropped in silence: `AgentProfile` captures the
+    old key and the resolver turns it into an error that names it and says what
+    to write instead.
+    
+    The profile environment had two homes. `SessionAgent::from_profile` copied it
+    onto the session and the launcher merged it again, and the second merge put
+    the config value back over a `session.create` override. The config keeps it
+    now, and the launcher reads it there under the session's own overrides.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index 73edd85ac..27b72f116 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -87,22 +87,27 @@ error; the values are ignored. See [[Help/Config/acp]].
+ 
+ ### Custom ACP Agent Profiles
+ 
+-Extend a built-in agent profile with additional environment or arguments under `acp.agents.<name>`:
++Add environment or arguments to a built-in under `acp.agents.<name>`. The name of a
++built-in overlays that built-in; any other name must define its own `command`:
+ 
+ ```lua
+ cru.config.set({
+     acp = {
+         agents = {
+-            ["my-claude"] = {
+-                extends = "claude",
++            claude = {
+                 env = { ANTHROPIC_BASE_URL = "http://localhost:4000" },
+             },
++            ["my-agent"] = {
++                command = "/usr/local/bin/my-agent",
++                args = { "--mode", "acp" },
++            },
+         },
+     },
+ })
+ ```
+ 
+-The extended name is then selectable via `cru chat --acp my-claude`.
++The name is then selectable via `cru chat --acp my-agent`. Profiles do not inherit from
++each other; the removed `extends` key is an error.
+ 
+ See [[Help/Config/acp]] for every field on `acp` and `acp.agents.<name>`, including
+ delegation and per-agent permissions.
+
+commit ec17a0c007495f14355b92f5d5a5a45629371dea
+Author: Author 1 [2fd5f2]
+Date:   2026-09-22 13:00:45 -0500
+
+    feat(daemon): add the antigravity built-in ACP agent
+    
+    The ACP registry entry `antigravity-acp` launches `agy_acp_server.par` on
+    Linux and macOS, and `agy_acp_server.exe` on Windows. Crucible now passes the
+    registry arguments unchanged, as Zed and acpx do.
+    
+    On Linux the argument `--uid=` carries an empty value on purpose. Without the
+    argument the binary's InitGoogle start-up code defaults to `--uid=nobody`,
+    which aborts on Debian and Ubuntu (registry issue #607).
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index e6e08a58f..73edd85ac 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -73,7 +73,7 @@ Applied when you run `cru chat --acp <name>` or bring up the agent picker.
+ cru.config.set({
+     acp = {
+         -- Default ACP agent to use when --acp is omitted (optional)
+-        default_agent = "opencode",  -- or "claude", "gemini", "codex", "cursor", "hermes"
++        default_agent = "opencode",  -- or "claude", "gemini", "codex", "cursor", "hermes", "antigravity"
+ 
+         -- Streaming response timeout in minutes
+         streaming_timeout_minutes = 15,
+
+commit 28e2302a429fb94eb9b448695087dc21e1fd1fb0
+Author: Author 1 [2fd5f2]
+Date:   2026-09-08 14:03:37 -0500
+
+    feat(config)!: one store, two authors — Lua for humans, settings.json for the UI
+    
+    Config was one store with three doors, but the daemon never read it: RpcContext
+    held a snapshot bound once at startup, so `config.set` changed nothing at all —
+    not after a restart, but immediately. This makes the store live and gives
+    machine-written config a persisted layer with full web parity, then deletes
+    config.toml so Lua is the only config language a human writes.
+    
+    The layer order, lowest first:
+    
+        Default < PluginDefault < Settings < Toml < Lua < Registered
+                < Discovered < Cli < Rpc
+    
+    It lives in exactly one place, `SourceTag::rank`, and `ConfigStore::merge`
+    enforces it per leaf. A write whose rank is below the rank already held at or
+    under the path is dropped whole: no value, no provenance row, no pin. Equal
+    rank still writes, so a later line in one file wins.
+    
+    A plugin's setup() runs while init.lua evaluates, so it writes AFTER
+    settings.json. Without the rank gate a plugin default silently replaced what
+    the user saved. The layer now follows the CALLER, not the load phase:
+    `lua_call_site` reads the full chunk path from `DebugSource::source` (mlua's
+    `inspect_stack`, not Luau `debug.info`), and a write from under a plugin root
+    declares a default while a write from the config root pins.
+    
+    Two verbs, because one cannot be both a scratch knob and a durable preference:
+    `config.set` stays in memory and refuses nothing, so `:set` can raise a pinned
+    value for one turn; `config.save` persists and refuses a Lua-pinned key,
+    naming the file and line. The web renders such a key locked with a jump to its
+    pin — Grafana, GNOME dconf and VS Code policy settings all refuse the write,
+    and all three tell the user how to change it.
+    
+    Also in this change:
+    
+    - `settings.json`: whole-file, sorted, atomic rename, accepted delta only.
+      Persisting the whole store would write Lua leaves back as Settings leaves
+      and bypass the refusal permanently at the next boot.
+    - Web: GET /api/config serves effective config, provenance and a control tree;
+      POST /api/config saves. Secrets are redacted before they leave the daemon.
+    - Plugin install from a git URL, with the declared options tree appearing
+      without a restart, and authorship re-registered on install so a plugin
+      installed at runtime is not mistaken for the human layer.
+    - Permissions: "always allow" no longer writes a file nothing reads, and a
+      bash grant no longer expands `<cmd> *` to the whole command name.
+    - config.toml is deleted, one warning release ahead of the reader going. The
+      init.lua failure rule keeps the whole-state rollback from b6631b793; only
+      the fatal decision moved, and a syntax error in an included file is fatal
+      too. The docs gate now walks `lua` fences over the roots the TOML gate had.
+    
+    Every gate here was red-proofed: broken, watched to fail, restored.
+    
+    Known and deliberate, each needing its own decision: stale `<cmd> *` bash
+    rules already written to disk are still accepted on load, and this change
+    makes them wider than they were; `config.reset` does not exist, so
+    `:set key&` and `:set key^` refuse an app-config key rather than lie;
+    `config.effective` over the RPC still returns unredacted keys; and after a
+    `:set`, a `config.save` of the same key writes the file but does not change
+    the live value until the next boot.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01X6vckZdLFNNJQznd6Ju1k6
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index 6c53027b5..e6e08a58f 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -11,63 +11,74 @@ tags:
+ 
+ Crucible runs AI agents through two complementary systems:
+ 
+-1. **Chat agents** (`[chat]`) — Crucible's own REPL agent backed by one of the configured LLM providers.
+-2. **ACP agents** (`[acp]`) — external agents (Claude Code, OpenCode, Gemini, etc.) hosted via the [[Help/Concepts/Agent Client Protocol|Agent Client Protocol]].
++1. **Chat agents** (`chat`) — Crucible's own REPL agent backed by one of the configured LLM providers.
++2. **ACP agents** (`acp`) — external agents (Claude Code, OpenCode, Gemini, etc.) hosted via the [[Help/Concepts/Agent Client Protocol|Agent Client Protocol]].
+ 
+ LLM provider credentials and endpoints live in [[Help/Config/llm|[llm]]]; this page covers the two agent-selection sections.
+ 
+ ## Configuration Location
+ 
+-Agent settings live in `~/.config/crucible/config.toml`, or in whatever file you point
++Agent settings live in `~/.config/crucible/init.lua`, or in whatever file you point
+ `-C` / `$CRUCIBLE_CONFIG` at. A kiln's `.crucible/` directory holds `kiln.toml`, which
+-carries only the kiln's display name — `[chat]` and `[acp]` are not read from there.
++carries only the kiln's display name — `chat` and `acp` are not read from there.
+ 
+-## `[chat]` — Chat Defaults
++## `chat` — Chat Defaults
+ 
+ Applied when you run `cru chat` without `--acp` or `--provider`.
+ 
+-```toml
+-[chat]
+-# Override the default model (otherwise inherited from the default provider)
+-model = "llama3.2"
++```lua
++cru.config.set({
++    chat = {
++        -- Override the default model (otherwise inherited from the default provider)
++        model = "llama3.2",
+ 
+-# Prefer external ACP agents or Crucible's built-in agent
+-# Values: "acp" or "crucible" (default)
+-agent_preference = "crucible"
++        -- Prefer external ACP agents or Crucible's built-in agent
++        -- Values: "acp" or "crucible" (default)
++        agent_preference = "crucible",
+ 
+-# Override provider endpoint for Ollama/compatible
+-# endpoint = "http://localhost:11434"
++        -- Override provider endpoint for Ollama/compatible
++        -- endpoint = "http://localhost:11434"
+ 
+-# Generation controls (optional)
++        -- Generation controls (optional)
+ 
+-# Stream thinking/reasoning tokens below the spinner
+-show_thinking = false
++        -- Stream thinking/reasoning tokens below the spinner
++        show_thinking = false,
++    },
++})
+ ```
+ 
+-The actual **provider** default lives under `[llm]`:
+-
+-```toml
+-[llm]
+-default = "ollama"          # key from [llm.providers.*]
+-
+-[llm.providers.ollama]
+-type = "ollama"
+-default_model = "llama3.2"
++The actual **provider** default lives under `llm`:
++
++```lua
++cru.config.set({
++    llm = {
++        default = "ollama",  -- key from [llm.providers.*]
++        providers = {
++            ollama = {
++                type = "ollama",
++                default_model = "llama3.2",
++            },
++        },
++    },
++})
+ ```
+ 
+ See [[Help/Config/llm|[llm]]] for the full provider reference.
+ 
+-## `[acp]` — ACP Agent Defaults
++## `acp` — ACP Agent Defaults
+ 
+ Applied when you run `cru chat --acp <name>` or bring up the agent picker.
+ 
+-```toml
+-[acp]
+-# Default ACP agent to use when --acp is omitted (optional)
+-default_agent = "opencode"  # or "claude", "gemini", "codex", "cursor", "hermes"
++```lua
++cru.config.set({
++    acp = {
++        -- Default ACP agent to use when --acp is omitted (optional)
++        default_agent = "opencode",  -- or "claude", "gemini", "codex", "cursor", "hermes"
+ 
+-# Streaming response timeout in minutes
+-streaming_timeout_minutes = 15
++        -- Streaming response timeout in minutes
++        streaming_timeout_minutes = 15,
++    },
++})
+ ```
+ 
+ The removed fields `lazy_agent_selection`, `enable_discovery`,
+@@ -76,23 +87,30 @@ error; the values are ignored. See [[Help/Config/acp]].
+ 
+ ### Custom ACP Agent Profiles
+ 
+-Extend a built-in agent profile with additional environment or arguments under `[acp.agents.<name>]`:
+-
+-```toml
+-[acp.agents.my-claude]
+-extends = "claude"
+-env = { ANTHROPIC_BASE_URL = "http://localhost:4000" }
++Extend a built-in agent profile with additional environment or arguments under `acp.agents.<name>`:
++
++```lua
++cru.config.set({
++    acp = {
++        agents = {
++            ["my-claude"] = {
++                extends = "claude",
++                env = { ANTHROPIC_BASE_URL = "http://localhost:4000" },
++            },
++        },
++    },
++})
+ ```
+ 
+ The extended name is then selectable via `cru chat --acp my-claude`.
+ 
+-See [[Help/Config/acp]] for every field on `[acp]` and `[acp.agents.<name>]`, including
++See [[Help/Config/acp]] for every field on `acp` and `acp.agents.<name>`, including
+ delegation and per-agent permissions.
+ 
+ ## See Also
+ 
+ - [[Help/CLI/chat]] — `cru chat` reference
+-- [[Help/Config/acp]] — full `[acp]` field reference
++- [[Help/Config/acp]] — full `acp` field reference
+ - [[Help/Config/llm]] — LLM provider configuration
+ - [[Help/Extending/Agent Cards]] — authoring agent cards
+ - [[Help/Concepts/Agent Client Protocol]] — ACP architecture
+
+commit 5954b10274cb960cb68d94c53832a160db3c4c28
+Author: Author 1 [2fd5f2]
+Date:   2026-09-06 23:50:08 -0500
+
+    refactor!: remove temperature and max_tokens entirely
+    
+    Both are per-model inference settings. Crucible carried them as global
+    config, so a value chosen once for a whole provider table reached every
+    model that provider serves.
+    
+    Removed from `[llm.providers.*]`, `[chat]`, agent-card frontmatter,
+    `cru.defaults`, `session.x`, `SessionAgent`, `AgentCard`, the
+    `SettingsChanged` events, and `ChatOptions`. genai now picks the default for
+    the model actually being called.
+    
+    This fixes a live defect rather than only deleting a knob.
+    `DEFAULT_PROVIDER_MAX_TOKENS = 4096` reached `SessionAgent` for every user
+    with an `[llm.providers.*]` table and capped every reply there. genai's own
+    fallback for claude-sonnet, claude-haiku, claude-3-7-sonnet and
+    claude-opus-4-5 is 64000 (`genai-0.6.5/src/adapter/adapters/anthropic/
+    adapter_shared.rs:31,44-49`). Anthropic replies were being truncated at a
+    sixteenth of what the model allowed, by a default nobody chose.
+    
+    Behaviour change for existing configs: requests carried `temperature: 0.7`
+    and `max_tokens: 4096`; they now carry neither. `cru.defaults.temperature`
+    and `session.temperature` raise "unknown default" / "unknown property".
+    
+    `the_request_leaves_sampling_to_the_provider` replaces
+    `generation_settings_reach_the_outgoing_chat_options` and asserts on
+    `ChatOptions`, which is what genai puts on the wire — the same place the
+    old test asserted, for the opposite property.
+    
+    Deleted `crates/crucible-cli/tests/lua_hook_integration.rs`: with its one
+    `#[ignore]`d temperature test gone, all that remained was a test asserting a
+    string literal contains a substring of itself.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01SizzyS7yMv9W63hYxtM16p
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index eced56746..6c53027b5 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -39,8 +39,6 @@ agent_preference = "crucible"
+ # endpoint = "http://localhost:11434"
+ 
+ # Generation controls (optional)
+-# temperature = 0.7
+-# max_tokens = 4096
+ 
+ # Stream thinking/reasoning tokens below the spinner
+ show_thinking = false
+
+commit 65c89dca9ea79b41b84ebeec9b5bb9483a8b4e86
+Author: Author 1 [2fd5f2]
+Date:   2026-08-24 03:33:31 -0500
+
+    docs(config,product): align the config docs with the removed fields
+    
+    Update docs/Config.toml, the Help/Config pages, the example configs
+    and the guides for every field the previous commits removed. State
+    the compatibility rule in each place: an old config that still sets a
+    removed key loads, and the value is ignored.
+    
+    Fix two stale Product.md claims: VertexAI is not a chat backend —
+    backend_to_adapter maps it to None and its supports_chat is false.
+    Mark the Burn config variant as deleted, so type = "burn" fails at
+    load.
+    
+    Remove the dead [storage] section from the config template that
+    cru init writes.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_019iJD4dbzXjSM9M8qRL6GVK
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index 918772a8e..eced56746 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -31,9 +31,6 @@ Applied when you run `cru chat` without `--acp` or `--provider`.
+ # Override the default model (otherwise inherited from the default provider)
+ model = "llama3.2"
+ 
+-# Render markdown in responses (default true)
+-enable_markdown = true
+-
+ # Prefer external ACP agents or Crucible's built-in agent
+ # Values: "acp" or "crucible" (default)
+ agent_preference = "crucible"
+@@ -44,7 +41,6 @@ agent_preference = "crucible"
+ # Generation controls (optional)
+ # temperature = 0.7
+ # max_tokens = 4096
+-# timeout_secs = 120
+ 
+ # Stream thinking/reasoning tokens below the spinner
+ show_thinking = false
+@@ -76,9 +72,9 @@ default_agent = "opencode"  # or "claude", "gemini", "codex", "cursor", "hermes"
+ streaming_timeout_minutes = 15
+ ```
+ 
+-`[acp]` also parses `lazy_agent_selection`, `enable_discovery`,
+-`session_timeout_minutes`, and `max_message_size_mb`, but those four fields are
+-**currently unread** — no code path acts on them. See [[Help/Config/acp]].
++The removed fields `lazy_agent_selection`, `enable_discovery`,
++`session_timeout_minutes` and `max_message_size_mb` still load without an
++error; the values are ignored. See [[Help/Config/acp]].
+ 
+ ### Custom ACP Agent Profiles
+ 
+
+commit d022ba3da66ba1631bae70aa6809b11907b040d7
+Author: Author 1 [2fd5f2]
+Date:   2026-08-23 15:41:17 -0500
+
+    docs(acp): record the hermes profile and its wire quirks (acp W8)
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_019iJD4dbzXjSM9M8qRL6GVK
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index 47301241e..918772a8e 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -70,7 +70,7 @@ Applied when you run `cru chat --acp <name>` or bring up the agent picker.
+ ```toml
+ [acp]
+ # Default ACP agent to use when --acp is omitted (optional)
+-default_agent = "opencode"  # or "claude", "gemini", "codex", "cursor"
++default_agent = "opencode"  # or "claude", "gemini", "codex", "cursor", "hermes"
+ 
+ # Streaming response timeout in minutes
+ streaming_timeout_minutes = 15
+
+commit 5c8773419fa31ec04abd4149e51c472a22c053d8
+Author: Author 1 [2fd5f2]
+Date:   2026-08-15 07:39:00 -0500
+
+    docs(kiln): make every claim match the implementation; document what shipped
+    
+    Full docs-kiln reconciliation against the code, adversarially verified
+    per page: ~75 false or stale feature claims corrected (block references,
+    transclusion, plan files, mouse/keybindings, :session commands, storage
+    maintenance, cru semantic, ACP permission model, MCP transport/count,
+    query system, statusline anchors, Luau claim, agent-card schema, and the
+    rest of the audit's findings); wholesale-stale pages now carry explicit
+    rejected/not-implemented status. Previously undocumented shipped
+    features got pages or sections: Review Ledger, Session Compaction,
+    Footnotes, CLI pages for acp/lua/setup/session, permission-chain
+    internals, tool output filtering, autolink, webhook signing, the
+    remaining Lua API surface, and web stories for Canvas/Skills/Plugins/
+    Search/SCM/auth plus image zoom (WS-231). Product.md gains workflow
+    roadmap entries (fan/ralph/typed outputs/verify/budgets), the reconciled
+    status of removed subsystems, and the ACP discovery PATH false-negative
+    bug with reproduction and fix directions. Search docs follow the
+    consolidation (grep_notes, implicit-AND, SQLite-only semantic).
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01LXUFAzUBiitDgVHqNMmMMo
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index e94fe606b..47301241e 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -72,19 +72,13 @@ Applied when you run `cru chat --acp <name>` or bring up the agent picker.
+ # Default ACP agent to use when --acp is omitted (optional)
+ default_agent = "opencode"  # or "claude", "gemini", "codex", "cursor"
+ 
+-# Show splash picker in `cru chat` when no agent is chosen.
+-# true (default): interactive picker with j/k navigation.
+-# false: use default_agent immediately, skip picker.
+-lazy_agent_selection = true
+-
+-# Session timeout in minutes
+-session_timeout_minutes = 30
+-
+ # Streaming response timeout in minutes
+ streaming_timeout_minutes = 15
+ ```
+ 
+-The `--acp` CLI flag always bypasses the picker regardless of `lazy_agent_selection`.
++`[acp]` also parses `lazy_agent_selection`, `enable_discovery`,
++`session_timeout_minutes`, and `max_message_size_mb`, but those four fields are
++**currently unread** — no code path acts on them. See [[Help/Config/acp]].
+ 
+ ### Custom ACP Agent Profiles
+ 
+
+commit 64e2abe30add8ab6de316376bc49f50d2ed1cf7c
+Author: Author 1 [2fd5f2]
+Date:   2026-08-14 14:23:11 -0500
+
+    refactor(cli): --agent names a card, --acp names a subprocess
+    
+    `cru agents list` shows agent cards. `cru session create --agent` took an
+    ACP profile. The flag named the one thing the command did not, and
+    `--card`, added an hour ago, papered over that with a noun that appears
+    nowhere else in the CLI.
+    
+    So `--agent` is the card now, matching `cru agents`, and the external
+    subprocess moves to `--acp`, matching `cru acp`. Both nouns agree with a
+    command that already exists.
+    
+    Kept as two flags rather than one that resolves both. ACP is not an
+    implementation detail of "which agent": an ACP agent is a subprocess that
+    forces TrustLevel::Cloud, runs its own tools instead of Crucible's, and
+    is refused outright when a plugin has claimed isolation. Which one you
+    picked decides who executes tools and where the prompt goes. And the
+    built-in profiles always exist, so a lookup order would make a card named
+    after one unreachable — `cru agents show "Claude Code"` is the documented
+    example of exactly such a card.
+    
+    `--agent <profile>` is in people's shells, so it says what to do: the CLI
+    asks the daemon whether the name really is a profile and, only then,
+    names `--acp`. Asked rather than hardcoded, because profiles are also
+    user-defined in `[acp.agents.*]` — a baked-in list would answer "no" for
+    precisely the custom profile someone configured. A genuine typo still
+    gets the daemon's own message, which lists the cards that do exist.
+    
+    `cru chat` keeps `--agent` as an alias for `--acp` instead of flipping
+    with it. It cannot take a card at all: it resolves its agent client-side
+    rather than through the daemon's create, so a card there would need a
+    fourth discovery site rooted at the CLI's cwd. Flipping the flag would
+    have pointed at a path that does not exist. Documented on the flag.
+    
+    `cru agents list` now shows both, in sections, with a column for whether
+    the profile's binary is actually installed — the daemon has probed that
+    for a while with no CLI surface. Best-effort: cards are read off disk, so
+    listing them must not start depending on a daemon.
+    
+    Two corrections found by running it rather than reading it: the built-in
+    profiles are `claude`/`gemini`/`codex`, not `claude-code`/`gemini-cli`,
+    which the chat docs have had wrong for some time and which I copied into
+    the new help; and `cru chat --agent Researcher` appears twice in the docs
+    as the way to use a card, which has never worked.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Q1DB5cMrbiVd8UGzEsfNWm
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index 13111865c..e94fe606b 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -24,7 +24,7 @@ carries only the kiln's display name — `[chat]` and `[acp]` are not read from
+ 
+ ## `[chat]` — Chat Defaults
+ 
+-Applied when you run `cru chat` without `--agent` or `--provider`.
++Applied when you run `cru chat` without `--acp` or `--provider`.
+ 
+ ```toml
+ [chat]
+@@ -65,11 +65,11 @@ See [[Help/Config/llm|[llm]]] for the full provider reference.
+ 
+ ## `[acp]` — ACP Agent Defaults
+ 
+-Applied when you run `cru chat --agent <name>` or bring up the agent picker.
++Applied when you run `cru chat --acp <name>` or bring up the agent picker.
+ 
+ ```toml
+ [acp]
+-# Default ACP agent to use when --agent is omitted (optional)
++# Default ACP agent to use when --acp is omitted (optional)
+ default_agent = "opencode"  # or "claude", "gemini", "codex", "cursor"
+ 
+ # Show splash picker in `cru chat` when no agent is chosen.
+@@ -84,7 +84,7 @@ session_timeout_minutes = 30
+ streaming_timeout_minutes = 15
+ ```
+ 
+-The `--agent` CLI flag always bypasses the picker regardless of `lazy_agent_selection`.
++The `--acp` CLI flag always bypasses the picker regardless of `lazy_agent_selection`.
+ 
+ ### Custom ACP Agent Profiles
+ 
+@@ -96,7 +96,7 @@ extends = "claude"
+ env = { ANTHROPIC_BASE_URL = "http://localhost:4000" }
+ ```
+ 
+-The extended name is then selectable via `cru chat --agent my-claude`.
++The extended name is then selectable via `cru chat --acp my-claude`.
+ 
+ See [[Help/Config/acp]] for every field on `[acp]` and `[acp.agents.<name>]`, including
+ delegation and per-agent permissions.
+
+commit 0ecc23424115985e2c146fd4e6c014ea38b287f7
+Author: Author 1 [2fd5f2]
+Date:   2026-08-07 20:41:55 -0500
+
+    docs: correct the kiln against the code it describes
+    
+    A quarter of the config the documentation taught was rejected by the
+    loader: 31 of 125 TOML blocks under docs/Help and docs/Guides failed
+    `CliAppConfig::load`. All now parse, and a test keeps them parsing.
+    
+    Other corrections: `kiln.db` is `crucible-sqlite.db`; the doctor check
+    count was wrong and is now unstated; `.crucible/config.toml` is
+    `.crucible/kiln.toml`; a Homebrew uninstall was documented for a tap that
+    does not exist; opencode's upstream was wrong. Thirteen further pages told
+    readers to edit `crucible.toml`, which the loader never reads.
+    
+    `[chat] max_tokens` had been "corrected" from 2048 to 4096 during this
+    pass — 4096 is the provider default, a different constant, with a test
+    pinning the real value. Restored.
+    
+    Fills or removes the six placeholder notes whose entire body was a
+    link-target stub; five of them published as empty pages. Adds config
+    reference pages for `[acp]` and `[web]`, and deletes the duplicate `[acp]`
+    table and Windows env-var table that had already drifted from their
+    canonical copies.
+    
+    Deletes root Journal/ (three daily-note test artifacts) and scrubs the
+    personal path and agent-harness directive from the one tracked plan.
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index 5916bd057..13111865c 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -18,7 +18,9 @@ LLM provider credentials and endpoints live in [[Help/Config/llm|[llm]]]; this p
+ 
+ ## Configuration Location
+ 
+-Agent settings live in `~/.config/crucible/config.toml` (global) or in a kiln's `.crucible/config.toml` (scoped).
++Agent settings live in `~/.config/crucible/config.toml`, or in whatever file you point
++`-C` / `$CRUCIBLE_CONFIG` at. A kiln's `.crucible/` directory holds `kiln.toml`, which
++carries only the kiln's display name — `[chat]` and `[acp]` are not read from there.
+ 
+ ## `[chat]` — Chat Defaults
+ 
+@@ -96,9 +98,13 @@ env = { ANTHROPIC_BASE_URL = "http://localhost:4000" }
+ 
+ The extended name is then selectable via `cru chat --agent my-claude`.
+ 
++See [[Help/Config/acp]] for every field on `[acp]` and `[acp.agents.<name>]`, including
++delegation and per-agent permissions.
++
+ ## See Also
+ 
+ - [[Help/CLI/chat]] — `cru chat` reference
++- [[Help/Config/acp]] — full `[acp]` field reference
+ - [[Help/Config/llm]] — LLM provider configuration
+ - [[Help/Extending/Agent Cards]] — authoring agent cards
+ - [[Help/Concepts/Agent Client Protocol]] — ACP architecture
+
+commit e150dd70d438a9d9f26355bac3ef9066ea8ddb78
+Author: Author 1 [2fd5f2]
+Date:   2026-07-26 02:22:26 -0500
+
+    refactor(docs-site): read the kiln directly, delete the generated copy
+    
+    The site was built from a second copy of the docs: convert-docs.mjs rm -rf'd
+    docs-site/src/content/docs/{help,guides}, rewrote 80 files into it, and that copy
+    was committed. CI regenerated it before every build.
+    
+    A generated tree you can hand-edit gets hand-edited. Over this branch alone it
+    caused: fixes landing in the copy and being wiped by the next build, a page for
+    a deleted feature staying published for two commits after its source was
+    removed, and a stub colliding with a real page at the same URL with one silently
+    overwriting the other. Every one of those is unreachable now, because there is
+    nothing to drift from.
+    
+    Starlight's docs collection now loads docs/Help and docs/Guides in place:
+    
+    - src/lib/kiln-loader.mjs — glob loader based at the repo root, so one glob
+      covers the kiln and the site's own MDX. Chaining two loaders is not an option:
+      glob deletes every entry it did not touch, so the second evicts the first.
+      docsLoader() can't be reused, it hardcodes its base to src/content/docs.
+    - src/lib/kiln-links.mjs — wikilink resolution, shared by the renderer and the
+      doc graph so an edge is always a link a reader can follow.
+    - src/plugins/remark-kiln-wikilinks.mjs — [[Wikilinks]] to site links. Emits
+      ROOT-ABSOLUTE urls, which is the actual fix for the 240 broken links: the old
+      script emitted file-relative ones that resolved a level too deep. Works on the
+      mdast, so code blocks are skipped structurally rather than by tracking fence
+      state across lines.
+    - src/plugins/remark-strip-title-heading.mjs — drops each note's leading H1,
+      which Starlight already renders from frontmatter.
+    
+    Deleted: scripts/convert-docs.mjs (281 lines), rehype-resolve-doc-links.mjs and
+    its file-relative resolver (now redundant), the 80 committed copies, and the CI
+    conversion step.
+    
+    Two regressions caught while migrating, both now fixed at the source:
+    
+    - The doc graph parsed entry.body for markdown links, but bodies are raw kiln
+      source and therefore wikilinks. The graph came back empty and the neighbourhood
+      widget vanished from every page — visible only as a link count dropping from
+      1261 to 506, since an empty widget still "passes" a link check.
+    - Titles came from frontmatter, which disagreed with the H1 on 22 of 80 pages
+      and always lost: frontmatter carries terse wikilink identifiers (`llm`,
+      `chat`, `embedding`) where the H1 carries the actual title ("LLM
+      Configuration", "cru chat"). Rather than patch this in the loader — where
+      DataStore.set no-ops on a matching digest and warns on a mismatched one —
+      the 22 notes now carry their real titles. Filenames drive wikilinks, so
+      nothing that resolves links is affected.
+    
+    Also adds the link check to CI: a green build proves nothing about whether its
+    links work, which is how 240 of them 404'd unnoticed in the first place.
+    
+    83 pages, zero warnings, all 1292 internal links resolve.
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index 1cb39160c..5916bd057 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -1,5 +1,5 @@
+ ---
+-title: agents
++title: "Agent Configuration"
+ description: Configuration reference for AI agents in Crucible
+ tags:
+   - help
+
+commit 44c97bc3faf587c2702a3ba48bbcddff98208ddb
+Author: Author 1 [2fd5f2]
+Date:   2026-04-22 22:20:30 -0500
+
+    docs: sync plugin / config / agent reference against current code
+    
+    Major drift fixes across the documentation kiln:
+    
+    - Event Hooks: replace `@handler` annotation DSL with real
+      `crucible.on(event, opts?, handler)` API; document lifecycle hooks
+      (on_session_start / on_tools_registered / on_session_end) and the
+      permission callback; drop fictional event names (tool:after, note:*,
+      mcp:attached).
+    - Lua Runtime API: add missing `cru.shell.exec` / `cru.shell.which`
+      section (used by OCI plugin; previously undocumented).
+    - Oil concept: expand stub into a real overview — layout primitives,
+      relationship to `crucible-oil` crate, and plugin entry points.
+    - Agent cards: add gallery index clarifying `docs/Agents/` templates
+      are NOT loaded at runtime — copy to one of the real load paths
+      (`~/.config/crucible/agents/`, kiln `.crucible/agents/`, or kiln
+      `agents/`).
+    - Config/agents.md: replace non-existent `[agents]` section with the
+      actual `[chat]` + `[acp]` + `[llm]` structure.
+    - Config/embedding.md: rewrite against the real `[enrichment.provider]`
+      schema; flat `[embedding]` is rejected by current config loader.
+    - Config/workspaces.md: replace fictional `[[workspaces]]` with the
+      real `[projects.<name>]` registry bound to `[kilns.<name>]`.
+    - Guides: drop legacy `kiln_path = "..."` and `CRUCIBLE_KILN_PATH`
+      examples in favour of the `[kilns]` registry; update stale slash
+      commands.
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index bc8cea767..1cb39160c 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -9,58 +9,70 @@ tags:
+ 
+ # Agent Configuration
+ 
+-Configure AI agent behavior and provider settings.
++Crucible runs AI agents through two complementary systems:
++
++1. **Chat agents** (`[chat]`) — Crucible's own REPL agent backed by one of the configured LLM providers.
++2. **ACP agents** (`[acp]`) — external agents (Claude Code, OpenCode, Gemini, etc.) hosted via the [[Help/Concepts/Agent Client Protocol|Agent Client Protocol]].
++
++LLM provider credentials and endpoints live in [[Help/Config/llm|[llm]]]; this page covers the two agent-selection sections.
+ 
+ ## Configuration Location
+ 
+-Agent settings are defined in your kiln's `Config.toml` or globally in `~/.config/crucible/config.toml`.
++Agent settings live in `~/.config/crucible/config.toml` (global) or in a kiln's `.crucible/config.toml` (scoped).
+ 
+-## Options
++## `[chat]` — Chat Defaults
+ 
+-```toml
+-[agents]
+-# Default provider for chat agents
+-provider = "ollama"  # or "openai"
++Applied when you run `cru chat` without `--agent` or `--provider`.
+ 
+-# Default model
++```toml
++[chat]
++# Override the default model (otherwise inherited from the default provider)
+ model = "llama3.2"
+ 
+-# Request timeout in seconds
+-timeout = 60
++# Render markdown in responses (default true)
++enable_markdown = true
+ 
+-# Maximum context tokens
+-max_context = 8000
+-```
++# Prefer external ACP agents or Crucible's built-in agent
++# Values: "acp" or "crucible" (default)
++agent_preference = "crucible"
+ 
+-## Provider-Specific Settings
++# Override provider endpoint for Ollama/compatible
++# endpoint = "http://localhost:11434"
+ 
+-### Ollama
++# Generation controls (optional)
++# temperature = 0.7
++# max_tokens = 4096
++# timeout_secs = 120
+ 
+-```toml
+-[agents.ollama]
+-endpoint = "http://localhost:11434"
++# Stream thinking/reasoning tokens below the spinner
++show_thinking = false
+ ```
+ 
+-### OpenAI
++The actual **provider** default lives under `[llm]`:
+ 
+ ```toml
+-[agents.openai]
+-# API key from environment: OPENAI_API_KEY
+-model = "gpt-4"
++[llm]
++default = "ollama"          # key from [llm.providers.*]
++
++[llm.providers.ollama]
++type = "ollama"
++default_model = "llama3.2"
+ ```
+ 
+-## ACP Agent Configuration
++See [[Help/Config/llm|[llm]]] for the full provider reference.
++
++## `[acp]` — ACP Agent Defaults
+ 
+-Configure ACP (Agent Context Protocol) agent behavior:
++Applied when you run `cru chat --agent <name>` or bring up the agent picker.
+ 
+ ```toml
+ [acp]
+-# Default ACP agent to use (optional)
+-default_agent = "opencode"  # or "claude", "gemini", etc.
++# Default ACP agent to use when --agent is omitted (optional)
++default_agent = "opencode"  # or "claude", "gemini", "codex", "cursor"
+ 
+-# Enable lazy agent selection (show splash screen to select agent)
+-# When true (default): Show splash screen to select agent interactively
+-# When false: Use default agent immediately, skip splash screen
++# Show splash picker in `cru chat` when no agent is chosen.
++# true (default): interactive picker with j/k navigation.
++# false: use default_agent immediately, skip picker.
+ lazy_agent_selection = true
+ 
+ # Session timeout in minutes
+@@ -70,24 +82,23 @@ session_timeout_minutes = 30
+ streaming_timeout_minutes = 15
+ ```
+ 
+-### Agent Selection Behavior
++The `--agent` CLI flag always bypasses the picker regardless of `lazy_agent_selection`.
+ 
+-The `lazy_agent_selection` option controls when and how agents are selected:
++### Custom ACP Agent Profiles
+ 
+-**When `lazy_agent_selection = true` (default):**
+-- Interactive `cru chat` shows a splash screen with available agents
+-- You can select an agent using vim keys (j/k navigate, Enter confirm)
+-- Useful when you want to choose different agents for different tasks
++Extend a built-in agent profile with additional environment or arguments under `[acp.agents.<name>]`:
+ 
+-**When `lazy_agent_selection = false`:**
+-- Crucible immediately uses the default agent (or first available)
+-- Splash screen is skipped
+-- Useful for automation or when you always use the same agent
++```toml
++[acp.agents.my-claude]
++extends = "claude"
++env = { ANTHROPIC_BASE_URL = "http://localhost:4000" }
++```
+ 
+-**Note:** The `--agent` CLI flag always skips the splash screen regardless of this setting.
++The extended name is then selectable via `cru chat --agent my-claude`.
+ 
+ ## See Also
+ 
+-- [[Help/CLI/chat]] - Chat command reference
+-- [[Help/Config/llm]] - LLM configuration
+-- [[Help/Extending/Agent Cards]] - Creating agent definitions
++- [[Help/CLI/chat]] — `cru chat` reference
++- [[Help/Config/llm]] — LLM provider configuration
++- [[Help/Extending/Agent Cards]] — authoring agent cards
++- [[Help/Concepts/Agent Client Protocol]] — ACP architecture
+
+commit 88e60a14d25085deb07e69e20625b24f606a8a5b
+Author: Author 1 [2fd5f2]
+Date:   2026-02-24 21:20:13 -0600
+
+    docs: add frontmatter title field to documentation files
+    
+    Add missing title field to ~150 docs/ markdown files to satisfy
+    dev_kiln_frontmatter_has_required_fields validation. Titles derived
+    from filenames.
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index 03cd6fb54..bc8cea767 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -1,4 +1,5 @@
+ ---
++title: agents
+ description: Configuration reference for AI agents in Crucible
+ tags:
+   - help
+
+commit 4ebc84c95a6582dfb73ef48deadacf886d93102f
+Author: Author 1 [2fd5f2]
+Date:   2025-12-23 20:03:06 -0600
+
+    feat(tui): lazy agent selection with standalone picker
+    
+    - Add standalone agent_picker that runs BEFORE session starts
+    - Add lazy_agent_selection config option (default: true)
+    - Fix double responses by removing duplicate message push
+    - Improve streaming responsiveness with per-line text emission
+    - Add append_or_create_prose() for text consolidation
+    - Require confirmed availability before agent selection
+    - Add probe error handling with logging
+    - Extract PICKER_POLL_INTERVAL_MS constant
+    
+    Separates agent selection UX from session domain logic.
+    When lazy_agent_selection=true and no --agent flag, shows picker
+    before creating agent. Session no longer knows about splash/picker.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index 11d35306f..03cd6fb54 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -48,6 +48,43 @@ endpoint = "http://localhost:11434"
+ model = "gpt-4"
+ ```
+ 
++## ACP Agent Configuration
++
++Configure ACP (Agent Context Protocol) agent behavior:
++
++```toml
++[acp]
++# Default ACP agent to use (optional)
++default_agent = "opencode"  # or "claude", "gemini", etc.
++
++# Enable lazy agent selection (show splash screen to select agent)
++# When true (default): Show splash screen to select agent interactively
++# When false: Use default agent immediately, skip splash screen
++lazy_agent_selection = true
++
++# Session timeout in minutes
++session_timeout_minutes = 30
++
++# Streaming response timeout in minutes
++streaming_timeout_minutes = 15
++```
++
++### Agent Selection Behavior
++
++The `lazy_agent_selection` option controls when and how agents are selected:
++
++**When `lazy_agent_selection = true` (default):**
++- Interactive `cru chat` shows a splash screen with available agents
++- You can select an agent using vim keys (j/k navigate, Enter confirm)
++- Useful when you want to choose different agents for different tasks
++
++**When `lazy_agent_selection = false`:**
++- Crucible immediately uses the default agent (or first available)
++- Splash screen is skipped
++- Useful for automation or when you always use the same agent
++
++**Note:** The `--agent` CLI flag always skips the splash screen regardless of this setting.
++
+ ## See Also
+ 
+ - [[Help/CLI/chat]] - Chat command reference
+
+commit 8613e3b71f0f343b220b54440aa83094a3270b84
+Author: Author 1 [2fd5f2]
+Date:   2025-12-21 14:59:16 -0600
+
+    refactor(docs): remove title from frontmatter
+    
+    Filenames serve as default titles; aliases provide alternatives.
+    This removes redundant title: fields from 49 documentation files.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/docs/Help/Config/agents.md b/docs/Help/Config/agents.md
+index 1a4bd396c..11d35306f 100644
+--- a/docs/Help/Config/agents.md
++++ b/docs/Help/Config/agents.md
+@@ -1,5 +1,4 @@
+ ---
+-title: Agent Configuration
+ description: Configuration reference for AI agents in Crucible
+ tags:
+   - help
+
+commit 3d4a8cfb04b2b80ab0c07c0f7b7b90e36e054e5d
+Author: Author 1 [2fd5f2]
+Date:   2025-12-21 14:01:49 -0600
+
+    docs: canonicalize dev-kiln as docs/
+    
+    Move examples/dev-kiln/ to docs/ as the canonical documentation.
+    The kiln serves as:
+    1. Primary: User documentation (guides, help, references)
+    2. Secondary: Test fixture for integration tests
+    
+    Tests and code references will be updated in follow-up commits.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/examples/dev-kiln/Help/Config/agents.md b/docs/Help/Config/agents.md
+similarity index 100%
+rename from examples/dev-kiln/Help/Config/agents.md
+rename to docs/Help/Config/agents.md
+
+commit 6e62d691c16453347ab10471ec278614b7df0434
+Author: Author 1 [2fd5f2]
+Date:   2025-12-12 20:07:59 -0600
+
+    test(core): add dev-kiln dogfooding tests and example vault
+    
+    Add development kiln for testing parser against real documentation:
+    
+    Dev-kiln example vault (examples/dev-kiln/):
+    - Help documentation with CLI commands
+    - Architecture documentation
+    - Recipes and tutorials
+    - Properly formatted frontmatter
+    
+    Dev-kiln tests (5 tests):
+    - All files have valid frontmatter
+    - Wikilinks resolve to existing files
+    - Code references point to valid paths
+    - Config file is valid TOML
+    - Tag consistency across documents
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+diff --git a/examples/dev-kiln/Help/Config/agents.md b/examples/dev-kiln/Help/Config/agents.md
+new file mode 100644
+index 000000000..1a4bd396c
+--- /dev/null
++++ b/examples/dev-kiln/Help/Config/agents.md
+@@ -0,0 +1,56 @@
++---
++title: Agent Configuration
++description: Configuration reference for AI agents in Crucible
++tags:
++  - help
++  - config
++  - agents
++---
++
++# Agent Configuration
++
++Configure AI agent behavior and provider settings.
++
++## Configuration Location
++
++Agent settings are defined in your kiln's `Config.toml` or globally in `~/.config/crucible/config.toml`.
++
++## Options
++
++```toml
++[agents]
++# Default provider for chat agents
++provider = "ollama"  # or "openai"
++
++# Default model
++model = "llama3.2"
++
++# Request timeout in seconds
++timeout = 60
++
++# Maximum context tokens
++max_context = 8000
++```
++
++## Provider-Specific Settings
++
++### Ollama
++
++```toml
++[agents.ollama]
++endpoint = "http://localhost:11434"
++```
++
++### OpenAI
++
++```toml
++[agents.openai]
++# API key from environment: OPENAI_API_KEY
++model = "gpt-4"
++```
++
++## See Also
++
++- [[Help/CLI/chat]] - Chat command reference
++- [[Help/Config/llm]] - LLM configuration
++- [[Help/Extending/Agent Cards]] - Creating agent definitions

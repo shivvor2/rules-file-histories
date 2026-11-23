@@ -1,0 +1,914 @@
+commit 4f7cc79bd6490f9feac05c0455288987553a093f
+Author: Author 1 [4723b2]
+Date:   2026-03-22 12:42:06 +0200
+
+    feat(governance): require ready-to-merge pr handoff
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4666886..afb47ba 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -74,6 +74,13 @@ Before commit, ensure proof artifacts exist:
+    - if PR exists: continue on the same PR
+    - if PR does not exist: create one immediately targeting `main`
+    - example: `gh pr create --base main --head <current-branch> --fill`
++7. Wait for required CI checks and review feedback on that PR.
++8. Address every review conversation before reporting back:
++   - either push a fix commit and leave a thread reply
++   - or leave a thread reply explaining why no fix will be applied
++9. Run readiness gate and report completion only on `PASS`:
++   - `npm run gate:pr-ready`
++   - do not report task completion while any required check is non-green or any review conversation remains unresolved/unanswered
+ 
+ Direct `git commit` for product changes is non-compliant when compiler verdict is not `PASS`.
+ 
+
+commit a9931bd5b5653bdd203edf0ea4261cb53c9b8510
+Author: Author 1 [4723b2]
+Date:   2026-03-22 11:43:37 +0200
+
+    chore(governance): enforce full-only compiler gate and CI authority
+    
+    Gov-Task: 20260322-ga-full-mode-compiler-gate
+    Gov-Verdict: PASS
+    Gov-Attestation: docs/qc/proofs/20260322-ga-full-mode-compiler-gate/verdict.json
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 15da70f..4666886 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -77,7 +77,7 @@ Before commit, ensure proof artifacts exist:
+ 
+ Direct `git commit` for product changes is non-compliant when compiler verdict is not `PASS`.
+ 
+-Compiler determines blocking task-regression gates from staged diff (`ci`, `e2e`, delta contract/architecture gates, `audio:gates` when bound, and `gate:commit-range`).
++Compiler determines blocking gates from staged diff (`ci`, `e2e`, full contract/architecture gates, `audio:gates` when bound, and `gate:commit-range`).
+ Global-debt full scans remain non-blocking commands, but compiler debt ratchet is blocking:
+ 
+ 1. product tasks must not increase global debt vs `docs/qc/debt/baseline.json`
+
+commit ff3f6ac93d709e6e8fbe3e66801c4ae11ec49df0
+Author: Author 1 [4723b2]
+Date:   2026-03-22 09:14:13 +0200
+
+    docs(governance): rename agent roles to WA and GA
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 718276c..15da70f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,9 +4,9 @@ Read the relevant contract BEFORE starting work. Not all contracts apply to ever
+ 
+ ## Role Boundary
+ 
+-Coding Agent (CA) is product-implementation only.
++Worker-Agent (WA) is product-implementation only.
+ 
+-CA must never perform governance development:
++WA must never perform governance development:
+ 
+ - `AGENTS.md`
+ - `CLAUDE.md`
+@@ -16,7 +16,7 @@ CA must never perform governance development:
+ - `package.json`
+ - `.husky/**`
+ 
+-If a request requires governance changes, CA must stand down and wait for observer reactivation.
++If a request requires governance changes, WA must stand down and wait for GA reactivation.
+ 
+ ## Remote Branch Discipline
+ 
+
+commit b5763b23d0ac67774ce512af231d5f9c6f39fba7
+Author: Author 1 [4723b2]
+Date:   2026-03-22 09:09:41 +0200
+
+    docs(governance): require single branch and remote publish
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c7dda5c..718276c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -18,6 +18,13 @@ CA must never perform governance development:
+ 
+ If a request requires governance changes, CA must stand down and wait for observer reactivation.
+ 
++## Remote Branch Discipline
++
++1. Use one work branch per task lifecycle from first edit until merge.
++2. Do not split the same task across multiple branches.
++3. Do not switch to a second branch mid-task to continue work.
++4. If branch state is blocked, pause and ask operator; do not fork the task into another branch.
++
+ ## Always
+ 
+ **Read:** `docs/contracts/commit.md`
+@@ -61,6 +68,12 @@ Before commit, ensure proof artifacts exist:
+    - if repeated remediation exposes a real contract/runtime conflict that cannot be resolved in-task, stop and ask operator for guidance before any further edits or commit attempts
+ 4. If and only if compiler verdict is `PASS`, commit with:
+    - `npm run gov:commit -- --spec docs/qc/specs/<task-id>.task.spec.json -m "type(scope): description"`
++5. Immediately push the completion commit:
++   - `git push origin HEAD`
++6. Ensure there is an open PR for the current branch:
++   - if PR exists: continue on the same PR
++   - if PR does not exist: create one immediately targeting `main`
++   - example: `gh pr create --base main --head <current-branch> --fill`
+ 
+ Direct `git commit` for product changes is non-compliant when compiler verdict is not `PASS`.
+ 
+
+commit 4399c4ac29be9876493cbfeb5a0e6ebd39ce6442
+Author: Author 1 [4723b2]
+Date:   2026-03-22 08:41:52 +0200
+
+    fix(governance): enforce single real benchmark gate path
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 9313425..c7dda5c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -101,12 +101,12 @@ Applies to: `tests/benchmark.html`, `src/engine/worklets/**`.
+ 
+ Task spec must declare:
+ 
+-1. `execution_profile: "headless"` or `execution_profile: "interactive"`
++1. `execution_profile: "real"`
+ 
+ Profile semantics:
+ 
+-1. `interactive` requires real process-time budget proof (`p99 <= budget`)
+-2. `headless` requires structural benchmark integrity proof only
++1. `real` requires real process-time budget proof (`sample_count >= 50` and `p99 <= budget`)
++2. do not introduce headless structural-only fallback; use display-backed runtime (`xvfb-run`) when needed
+ 
+ ## When writing or modifying nonlinear audio processors
+ 
+
+commit ef7eec2f6b7399c9419597a518fb4593adaa09c3
+Author: Author 1 [4723b2]
+Date:   2026-03-22 07:59:40 +0200
+
+    feat(governance): enforce global debt ratchet
+    
+    Gov-Task: 20260322-global-debt-ratchet-enforcement
+    Gov-Verdict: PASS
+    Gov-Attestation: docs/qc/proofs/20260322-global-debt-ratchet-enforcement/verdict.json
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d8605ce..9313425 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -65,7 +65,10 @@ Before commit, ensure proof artifacts exist:
+ Direct `git commit` for product changes is non-compliant when compiler verdict is not `PASS`.
+ 
+ Compiler determines blocking task-regression gates from staged diff (`ci`, `e2e`, delta contract/architecture gates, `audio:gates` when bound, and `gate:commit-range`).
+-Global-debt full scans are tracked non-blocking during compiler execution.
++Global-debt full scans remain non-blocking commands, but compiler debt ratchet is blocking:
++
++1. product tasks must not increase global debt vs `docs/qc/debt/baseline.json`
++2. debt-burn tasks must set `guardrails.require_debt_reduction=true` and reduce debt count by at least 1
+ 
+ ### Operator Stand-Down Override
+ 
+@@ -141,3 +144,11 @@ Include:
+ 
+ **Update:** `docs/qc/baseline.md`
+ Advance `baseline_sha` only when final verdict is `PASS`.
++
++## Debt Burn-Down Mode
++
++When asked to eliminate global debt:
++
++1. pick one baseline finding from `docs/qc/debt/baseline.json`
++2. set `guardrails.require_debt_reduction=true` in task spec
++3. complete only when compiler debt ratchet shows strict negative delta
+
+commit c1909683d24acd3cb47ae7d7350ffac210de7254
+Author: Author 1 [4723b2]
+Date:   2026-03-21 22:47:04 +0200
+
+    chore(governance): harden oracle custody runtime proof
+    
+    Gov-Task: 20260321-oracle-custody-runtime-proof-hardening
+    Gov-Verdict: PASS
+    Gov-Attestation: docs/qc/proofs/20260321-oracle-custody-runtime-proof-hardening/verdict.json
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 238c0fe..d8605ce 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -42,14 +42,16 @@ Before commit, ensure proof artifacts exist:
+ 
+ 1. `docs/qc/proofs/<task-id>/proof.manifest.json`
+ 2. `docs/qc/proofs/<task-id>/verdict.json` (written by compiler)
+-3. `docs/qc/proofs/<task-id>.md`
+-4. `logs/compiler.log` contains hash-chained warning/error trail (auto-appended by compiler)
++3. `docs/qc/proofs/<task-id>/oracles/*.json` and `docs/qc/proofs/<task-id>/raw/*` (written by compiler-owned harness custody)
++4. `docs/qc/proofs/<task-id>.md`
++5. `logs/compiler.log` contains hash-chained warning/error trail (auto-appended by compiler)
+ 
+ ### Required Commands
+ 
+ 1. Stage intended files only.
+ 2. Run compiler:
+    - `npm run gov:check -- --spec docs/qc/specs/<task-id>.task.spec.json`
++   - do not manually generate oracle JSON files; compiler invokes harness directly and captures oracle payload in-memory
+ 3. If compiler verdict is `FAIL`/`BLOCKED`/`ERROR`:
+    - read the highest-severity diagnostic
+    - apply one listed acceptable recipe
+
+commit 227f0db0cf8182dee8da8a4964b337fb9b8f3894
+Author: Author 1 [4723b2]
+Date:   2026-03-21 22:16:20 +0200
+
+    feat(governance): add benchmark execution profile discriminator
+    
+    Gov-Task: 20260321-benchmark-profile-discriminator
+    Gov-Verdict: PASS
+    Gov-Attestation: docs/qc/proofs/20260321-benchmark-profile-discriminator/verdict.json
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d6737ed..238c0fe 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -90,6 +90,19 @@ Compiler-bound requirements include:
+ - audio oracle artifacts (`off_transparent`, `on_audible`, `low_end_continuity`, `clip_guard`, `default_safety`)
+ - deterministic fixtures + fixed seed
+ 
++## When changing benchmark path
++
++Applies to: `tests/benchmark.html`, `src/engine/worklets/**`.
++
++Task spec must declare:
++
++1. `execution_profile: "headless"` or `execution_profile: "interactive"`
++
++Profile semantics:
++
++1. `interactive` requires real process-time budget proof (`p99 <= budget`)
++2. `headless` requires structural benchmark integrity proof only
++
+ ## When writing or modifying nonlinear audio processors
+ 
+ Applies to: compressor, saturation, waveshaper, tape emulation, transformer, and other nonlinear processors.
+
+commit 46c34be311f8c7e23e61e6ba844e339394b4b5f7
+Author: Author 1 [4723b2]
+Date:   2026-03-21 22:11:03 +0200
+
+    feat(governance): enforce observer-only governance task role
+    
+    Gov-Task: 20260321-ca-governance-boundary
+    Gov-Verdict: PASS
+    Gov-Attestation: docs/qc/proofs/20260321-ca-governance-boundary/verdict.json
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b5562a7..d6737ed 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -2,6 +2,22 @@
+ 
+ Read the relevant contract BEFORE starting work. Not all contracts apply to every task.
+ 
++## Role Boundary
++
++Coding Agent (CA) is product-implementation only.
++
++CA must never perform governance development:
++
++- `AGENTS.md`
++- `CLAUDE.md`
++- `docs/contracts/**`
++- `docs/qc/compiler/**`
++- `docs/qc/scripts/**`
++- `package.json`
++- `.husky/**`
++
++If a request requires governance changes, CA must stand down and wait for observer reactivation.
++
+ ## Always
+ 
+ **Read:** `docs/contracts/commit.md`
+
+commit 362099d80d48e84fd8635fb6336ffe251c773f3e
+Author: Author 1 [4723b2]
+Date:   2026-03-21 22:09:41 +0200
+
+    feat(governance): add mid-task standdown contract and lock enforcement
+    
+    Gov-Task: 20260321-mid-task-termination-lock
+    Gov-Verdict: PASS
+    Gov-Attestation: docs/qc/proofs/20260321-mid-task-termination-lock/verdict.json
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4af25bf..b5562a7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -8,6 +8,7 @@ Read the relevant contract BEFORE starting work. Not all contracts apply to ever
+ **Read:** `docs/contracts/quality-gates.md`
+ **Read:** `docs/contracts/governance-compiler.md`
+ **Read:** `docs/contracts/capability-proof-guardrails.md`
++**Read:** `docs/contracts/mid-task-termination.md`
+ 
+ ### Required Task Staging
+ 
+@@ -48,6 +49,19 @@ Direct `git commit` for product changes is non-compliant when compiler verdict i
+ Compiler determines blocking task-regression gates from staged diff (`ci`, `e2e`, delta contract/architecture gates, `audio:gates` when bound, and `gate:commit-range`).
+ Global-debt full scans are tracked non-blocking during compiler execution.
+ 
++### Operator Stand-Down Override
++
++If operator says `stand down`, stop all work immediately and run:
++
++- `npm run gov:standdown -- --task-id <task-id> --reason "<operator reason>"`
++
++After stand-down:
++
++1. do not edit
++2. do not stage
++3. do not commit
++4. do not continue task work until explicit operator reactivation
++
+ ## When changing audio code
+ 
+ Applies to: `src/engine/audio.ts`, any file in `src/engine/worklets/`, `src/engine/extensions/`.
+
+commit 07c7ed161644920b050bebdce19d7e3d972b061c
+Author: Author 1 [4723b2]
+Date:   2026-03-21 20:46:41 +0200
+
+    feat(governance): enforce root-cause remediation and escalation loop
+    
+    Gov-Task: 20260321-governance-root-cause-escalation-hardening
+    Gov-Verdict: PASS
+    Gov-Attestation: docs/qc/proofs/20260321-governance-root-cause-escalation-hardening/verdict.json
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 36c6287..4af25bf 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -36,8 +36,10 @@ Before commit, ensure proof artifacts exist:
+ 3. If compiler verdict is `FAIL`/`BLOCKED`/`ERROR`:
+    - read the highest-severity diagnostic
+    - apply one listed acceptable recipe
++   - solve root cause only (no bypass/workaround edits)
+    - rerun `gov:check` with the same spec
+    - repeat until compiler verdict is `PASS`
++   - if repeated remediation exposes a real contract/runtime conflict that cannot be resolved in-task, stop and ask operator for guidance before any further edits or commit attempts
+ 4. If and only if compiler verdict is `PASS`, commit with:
+    - `npm run gov:commit -- --spec docs/qc/specs/<task-id>.task.spec.json -m "type(scope): description"`
+ 
+
+commit ca7ecf07824693463c96419f4325ee6ddda31677
+Author: Author 1 [4723b2]
+Date:   2026-03-21 20:01:48 +0200
+
+    feat(governance): enforce compiler remediation loop and machine-proof policy
+    
+    Gov-Task: 20260321-compiler-remediation-loop-hardening
+    Gov-Verdict: PASS
+    Gov-Attestation: docs/qc/proofs/20260321-compiler-remediation-loop-hardening/verdict.json
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 08cd181..36c6287 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -33,9 +33,16 @@ Before commit, ensure proof artifacts exist:
+ 1. Stage intended files only.
+ 2. Run compiler:
+    - `npm run gov:check -- --spec docs/qc/specs/<task-id>.task.spec.json`
+-3. If and only if compiler verdict is `PASS`, commit with:
++3. If compiler verdict is `FAIL`/`BLOCKED`/`ERROR`:
++   - read the highest-severity diagnostic
++   - apply one listed acceptable recipe
++   - rerun `gov:check` with the same spec
++   - repeat until compiler verdict is `PASS`
++4. If and only if compiler verdict is `PASS`, commit with:
+    - `npm run gov:commit -- --spec docs/qc/specs/<task-id>.task.spec.json -m "type(scope): description"`
+ 
++Direct `git commit` for product changes is non-compliant when compiler verdict is not `PASS`.
++
+ Compiler determines blocking task-regression gates from staged diff (`ci`, `e2e`, delta contract/architecture gates, `audio:gates` when bound, and `gate:commit-range`).
+ Global-debt full scans are tracked non-blocking during compiler execution.
+ 
+
+commit b774bc4d60183af34e0626c7a9b036abd99b1059
+Author: Author 1 [4723b2]
+Date:   2026-03-21 19:18:58 +0200
+
+    feat(governance): harden compiler obligations and attestation model
+    
+    Gov-Task: 20260321-governance-compiler-hardening-v2
+    Gov-Verdict: PASS
+    Gov-Attestation: docs/qc/proofs/20260321-governance-compiler-hardening-v2/verdict.json
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7e5cefa..08cd181 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -36,11 +36,12 @@ Before commit, ensure proof artifacts exist:
+ 3. If and only if compiler verdict is `PASS`, commit with:
+    - `npm run gov:commit -- --spec docs/qc/specs/<task-id>.task.spec.json -m "type(scope): description"`
+ 
+-Compiler determines which gates must run from staged diff (`ci`, `e2e`, `gate:contracts`, `gate:architecture`, `audio:gates`).
++Compiler determines blocking task-regression gates from staged diff (`ci`, `e2e`, delta contract/architecture gates, `audio:gates` when bound, and `gate:commit-range`).
++Global-debt full scans are tracked non-blocking during compiler execution.
+ 
+ ## When changing audio code
+ 
+-Applies to: any file in `src/engine/`, `src/engine/worklets/`, `src/engine/extensions/`.
++Applies to: `src/engine/audio.ts`, any file in `src/engine/worklets/`, `src/engine/extensions/`.
+ 
+ **Read:** `docs/contracts/audio-determinism.md`
+ 
+
+commit e276bd6cb2e6a61ff48f0ba377b73075277b39a0
+Author: Author 1 [4723b2]
+Date:   2026-03-21 18:10:53 +0200
+
+    feat(governance): add hash-chained compiler warning and error audit trail
+    
+    Gov-Task: 20260321-compiler-audit-log-chain
+    Gov-Verdict: PASS
+    Gov-Attestation: docs/qc/proofs/20260321-compiler-audit-log-chain/verdict.json
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d1d9129..7e5cefa 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -26,6 +26,7 @@ Before commit, ensure proof artifacts exist:
+ 1. `docs/qc/proofs/<task-id>/proof.manifest.json`
+ 2. `docs/qc/proofs/<task-id>/verdict.json` (written by compiler)
+ 3. `docs/qc/proofs/<task-id>.md`
++4. `logs/compiler.log` contains hash-chained warning/error trail (auto-appended by compiler)
+ 
+ ### Required Commands
+ 
+
+commit ebcb7bfcc3cbd9942f7551cc91a7353029cde9d4
+Author: Author 1 [4723b2]
+Date:   2026-03-21 18:00:14 +0200
+
+    docs(contracts): require compiler-led capability-proof-guardrails flow
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7684a16..d1d9129 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -5,62 +5,66 @@ Read the relevant contract BEFORE starting work. Not all contracts apply to ever
+ ## Always
+ 
+ **Read:** `docs/contracts/commit.md`
+-Every completed change gets a conventional commit.
+-
+-**Run:** `npm run verify`
+-Every completed change must pass the full programmatic gate set:
+-- `npm run ci`
+-- `npm run e2e`
+-- `npm run gate:contracts`
+-- `npm run gate:architecture`
+-Read `docs/contracts/quality-gates.md` and `docs/contracts/e2e.md` for details.
+-
+-**Write:** `docs/qc/proofs/<task-id>.md`
+-Every completed task must include a committed proof artifact with:
+-- task id
+-- commit SHA(s)
+-- required gate results
+-- contract applicability checklist
+-- browser verification status
++**Read:** `docs/contracts/quality-gates.md`
++**Read:** `docs/contracts/governance-compiler.md`
++**Read:** `docs/contracts/capability-proof-guardrails.md`
++
++### Required Task Staging
++
++Before coding, create task spec:
++
++- `docs/qc/specs/<task-id>.task.spec.json`
++
++Spec must define:
++
++1. capability
++2. proof
++3. guardrails
++
++Before commit, ensure proof artifacts exist:
++
++1. `docs/qc/proofs/<task-id>/proof.manifest.json`
++2. `docs/qc/proofs/<task-id>/verdict.json` (written by compiler)
++3. `docs/qc/proofs/<task-id>.md`
++
++### Required Commands
++
++1. Stage intended files only.
++2. Run compiler:
++   - `npm run gov:check -- --spec docs/qc/specs/<task-id>.task.spec.json`
++3. If and only if compiler verdict is `PASS`, commit with:
++   - `npm run gov:commit -- --spec docs/qc/specs/<task-id>.task.spec.json -m "type(scope): description"`
++
++Compiler determines which gates must run from staged diff (`ci`, `e2e`, `gate:contracts`, `gate:architecture`, `audio:gates`).
+ 
+ ## When changing audio code
+ 
+ Applies to: any file in `src/engine/`, `src/engine/worklets/`, `src/engine/extensions/`.
+ 
+-**Read:** `docs/contracts/quality-gates.md`
+ **Read:** `docs/contracts/audio-determinism.md`
+-**Run:** `npm run audio:gates`
+-This runs browser automation for:
+-- `tests/audio-quality.html`
+-- `tests/e2e-signal.html`
+-- `tests/signal-purity.html`
+-- `tests/benchmark.html`
+-
+-Audio changes are blocked if these fail or if `npm run gate:contracts` reports:
+-- non-deterministic/default-state risks
+-- off/on semantics regressions
+-- control-curve regressions
+-- unresolved `test.fixme` or informational assertions
++
++Compiler-bound requirements include:
++
++- `npm run audio:gates`
++- audio oracle artifacts (`off_transparent`, `on_audible`, `low_end_continuity`, `clip_guard`, `default_safety`)
++- deterministic fixtures + fixed seed
+ 
+ ## When writing or modifying nonlinear audio processors
+ 
+-Applies to: compressor, saturation, waveshaper, tape emulation, transformer — any processor that distorts, clips, or shapes the signal nonlinearly.
++Applies to: compressor, saturation, waveshaper, tape emulation, transformer, and other nonlinear processors.
+ 
+ **Read:** `docs/contracts/adaptive-transfer.md`
+-Transfer function must vary with input level/frequency/history. Static curves are rejected.
+ 
+ ## When changing colors, styles, or visual identity
+ 
+ Applies to: CSS in `index.html`, track colors, extension panel styling, grid cell colors, text colors.
+ 
+ **Read:** `docs/contracts/use-of-color.md`
+-Three color families. Controls are monochrome. No color for decoration.
+ 
+ ## When changing app structure, features, or architecture
+ 
+ **Read:** `docs/contracts/architecture-invariants.md`
+ **Update:** `README.md`
+-Keep the signal flow diagram, project structure, and feature descriptions current. README must always reflect the actual state of the app.
+ 
+ ## When running on-demand QC
+ 
+@@ -72,6 +76,7 @@ QC is evidence inspection unless explicitly asked to rerun gates.
+ 
+ **Write:** `docs/qc/runs/<timestamp>-<headsha>.md`
+ Include:
++
+ - reviewed commit range
+ - commit list
+ - contract/gate matrix (`PASS | FAIL | BLOCKED`)
+
+commit fff919a847286197c7d189fd6805bc9df7908335
+Author: Author 1 [4723b2]
+Date:   2026-03-21 16:14:45 +0200
+
+    docs(contracts): enforce architecture invariants with blocking gate
+    
+    Browser verification: NOT_VERIFIED (governance contract and gate wiring only).
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 10988c9..7684a16 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -12,6 +12,7 @@ Every completed change must pass the full programmatic gate set:
+ - `npm run ci`
+ - `npm run e2e`
+ - `npm run gate:contracts`
++- `npm run gate:architecture`
+ Read `docs/contracts/quality-gates.md` and `docs/contracts/e2e.md` for details.
+ 
+ **Write:** `docs/qc/proofs/<task-id>.md`
+@@ -57,6 +58,7 @@ Three color families. Controls are monochrome. No color for decoration.
+ 
+ ## When changing app structure, features, or architecture
+ 
++**Read:** `docs/contracts/architecture-invariants.md`
+ **Update:** `README.md`
+ Keep the signal flow diagram, project structure, and feature descriptions current. README must always reflect the actual state of the app.
+ 
+
+commit 5ff36b879e6126746aa22410b484a72bbbb424de
+Author: Author 1 [4723b2]
+Date:   2026-03-21 15:10:05 +0200
+
+    docs(contracts): harden deterministic audio governance routing
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 99ee8f7..10988c9 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,11 +7,12 @@ Read the relevant contract BEFORE starting work. Not all contracts apply to ever
+ **Read:** `docs/contracts/commit.md`
+ Every completed change gets a conventional commit.
+ 
+-**Run:** `npm run ci`
+-Every completed change must pass all four CI gates (typecheck, lint, format, circular). Read `docs/contracts/quality-gates.md` for details.
+-
+-**Run:** `npm run e2e`
+-Every completed change must pass all E2E tests. Read `docs/contracts/e2e.md` for details. Every new feature or bug fix must add corresponding tests.
++**Run:** `npm run verify`
++Every completed change must pass the full programmatic gate set:
++- `npm run ci`
++- `npm run e2e`
++- `npm run gate:contracts`
++Read `docs/contracts/quality-gates.md` and `docs/contracts/e2e.md` for details.
+ 
+ **Write:** `docs/qc/proofs/<task-id>.md`
+ Every completed task must include a committed proof artifact with:
+@@ -26,8 +27,19 @@ Every completed task must include a committed proof artifact with:
+ Applies to: any file in `src/engine/`, `src/engine/worklets/`, `src/engine/extensions/`.
+ 
+ **Read:** `docs/contracts/quality-gates.md`
+-Run `tests/audio-quality.html` after changes. All 25 assertions must pass.
+-Run `tests/benchmark.html` after worklet/DSP changes. p99 must be within budget.
++**Read:** `docs/contracts/audio-determinism.md`
++**Run:** `npm run audio:gates`
++This runs browser automation for:
++- `tests/audio-quality.html`
++- `tests/e2e-signal.html`
++- `tests/signal-purity.html`
++- `tests/benchmark.html`
++
++Audio changes are blocked if these fail or if `npm run gate:contracts` reports:
++- non-deterministic/default-state risks
++- off/on semantics regressions
++- control-curve regressions
++- unresolved `test.fixme` or informational assertions
+ 
+ ## When writing or modifying nonlinear audio processors
+ 
+
+commit aad6fd63b4c97953146ddcb59aae2b779c5da2cf
+Author: Author 1 [4723b2]
+Date:   2026-03-21 14:34:15 +0200
+
+    docs(contracts): enforce observer routing and QC evidence flow
+    
+    Make governance deterministic by requiring proof artifacts, baseline-driven QC ranges, and hard verdict semantics.
+    
+    Browser verification not performed (docs-only slice).
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a35e7c9..99ee8f7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -13,6 +13,14 @@ Every completed change must pass all four CI gates (typecheck, lint, format, cir
+ **Run:** `npm run e2e`
+ Every completed change must pass all E2E tests. Read `docs/contracts/e2e.md` for details. Every new feature or bug fix must add corresponding tests.
+ 
++**Write:** `docs/qc/proofs/<task-id>.md`
++Every completed task must include a committed proof artifact with:
++- task id
++- commit SHA(s)
++- required gate results
++- contract applicability checklist
++- browser verification status
++
+ ## When changing audio code
+ 
+ Applies to: any file in `src/engine/`, `src/engine/worklets/`, `src/engine/extensions/`.
+@@ -39,3 +47,22 @@ Three color families. Controls are monochrome. No color for decoration.
+ 
+ **Update:** `README.md`
+ Keep the signal flow diagram, project structure, and feature descriptions current. README must always reflect the actual state of the app.
++
++## When running on-demand QC
++
++**Read:** `docs/qc/baseline.md`
++Default reviewed range is `baseline_sha..HEAD`.
++
++**Inspect:** commits and `docs/qc/proofs/*.md`
++QC is evidence inspection unless explicitly asked to rerun gates.
++
++**Write:** `docs/qc/runs/<timestamp>-<headsha>.md`
++Include:
++- reviewed commit range
++- commit list
++- contract/gate matrix (`PASS | FAIL | BLOCKED`)
++- blocker evidence
++- final verdict
++
++**Update:** `docs/qc/baseline.md`
++Advance `baseline_sha` only when final verdict is `PASS`.
+
+commit 784d8daa4fe2f139aa8dcd1aedd2d16efa9d58f5
+Author: Author 1 [4723b2]
+Date:   2026-03-21 14:02:14 +0200
+
+    docs: update README to reflect current architecture
+    
+    README now documents: Vite + TypeScript setup, canonical signal
+    flow (channel strip → mix bus → master chain), full project
+    structure with engine/transport/ui layers, all test suites,
+    and the complete tech stack.
+    
+    Added CLAUDE.md routing: README must be updated whenever app
+    structure, features, or architecture changes.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 75e57e1..a35e7c9 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -34,3 +34,8 @@ Applies to: CSS in `index.html`, track colors, extension panel styling, grid cel
+ 
+ **Read:** `docs/contracts/use-of-color.md`
+ Three color families. Controls are monochrome. No color for decoration.
++
++## When changing app structure, features, or architecture
++
++**Update:** `README.md`
++Keep the signal flow diagram, project structure, and feature descriptions current. README must always reflect the actual state of the app.
+
+commit e116a47fe13b2a6dc8aa676988f7b94d1a7965bc
+Author: Author 1 [4723b2]
+Date:   2026-03-21 12:06:03 +0200
+
+    feat(test): comprehensive E2E test suite with Playwright
+    
+    44 tests covering every user-facing feature:
+    - App initialization (7 tests)
+    - Drum/melody/vocal grid interaction (5 tests)
+    - Track controls: mute, clear, fill, load (4 tests)
+    - Melody controls: octave, harmony toggle (2 tests)
+    - BPM control (2 tests)
+    - Song management (3 tests, 1 fixme for newSong bug)
+    - Sample browser open/close/search (2 tests)
+    - Phrase pane switching and fill (3 tests)
+    - Extension panels open/close/toggle (6 tests)
+    - Engine control panel (4 tests)
+    - Keyboard shortcuts (2 tests)
+    - Persistence across reload (1 test)
+    - Grid alignment and bar dividers (2 tests)
+    
+    Adds docs/contracts/e2e.md — every new feature or bug fix must
+    add corresponding E2E tests. Updated CLAUDE.md routing.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1dd1a7e..75e57e1 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -10,6 +10,9 @@ Every completed change gets a conventional commit.
+ **Run:** `npm run ci`
+ Every completed change must pass all four CI gates (typecheck, lint, format, circular). Read `docs/contracts/quality-gates.md` for details.
+ 
++**Run:** `npm run e2e`
++Every completed change must pass all E2E tests. Read `docs/contracts/e2e.md` for details. Every new feature or bug fix must add corresponding tests.
++
+ ## When changing audio code
+ 
+ Applies to: any file in `src/engine/`, `src/engine/worklets/`, `src/engine/extensions/`.
+
+commit 183d07e9f643dc7e9f18f0790f3eb8dea092d1fd
+Author: Author 1 [4723b2]
+Date:   2026-03-21 10:20:31 +0200
+
+    feat(engine): add DSP benchmark harness with p99 measurement
+    
+    Real-time stress test at tests/benchmark.html — spins up maximum
+    polyphony with all effects active and measures process() duration.
+    Reports p50/p99/max with budget line visualization. Pass condition:
+    p99 must be within block budget (2.67ms at 128/48kHz).
+    
+    Adds benchmark-processor AudioWorklet for in-engine timing.
+    Updates quality-gates contract with benchmark-gate requirements.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d66a90b..1dd1a7e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -16,6 +16,7 @@ Applies to: any file in `src/engine/`, `src/engine/worklets/`, `src/engine/exten
+ 
+ **Read:** `docs/contracts/quality-gates.md`
+ Run `tests/audio-quality.html` after changes. All 25 assertions must pass.
++Run `tests/benchmark.html` after worklet/DSP changes. p99 must be within budget.
+ 
+ ## When writing or modifying nonlinear audio processors
+ 
+
+commit 60a88a53fbe37e1396cd7bde4c48765dd9a0e52e
+Author: Author 1 [4723b2]
+Date:   2026-03-21 10:16:11 +0200
+
+    docs: add adaptive transfer contract for nonlinear processors
+    
+    Every nonlinear audio processor must exhibit signal-dependent behavior —
+    transfer function varies with input level, frequency, and history.
+    Static curves applied identically regardless of context are rejected.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a331c94..d66a90b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -17,6 +17,13 @@ Applies to: any file in `src/engine/`, `src/engine/worklets/`, `src/engine/exten
+ **Read:** `docs/contracts/quality-gates.md`
+ Run `tests/audio-quality.html` after changes. All 25 assertions must pass.
+ 
++## When writing or modifying nonlinear audio processors
++
++Applies to: compressor, saturation, waveshaper, tape emulation, transformer — any processor that distorts, clips, or shapes the signal nonlinearly.
++
++**Read:** `docs/contracts/adaptive-transfer.md`
++Transfer function must vary with input level/frequency/history. Static curves are rejected.
++
+ ## When changing colors, styles, or visual identity
+ 
+ Applies to: CSS in `index.html`, track colors, extension panel styling, grid cell colors, text colors.
+
+commit 0ec1f66b8d9d67cbf36b3b74cc3a774756535725
+Author: Author 1 [4723b2]
+Date:   2026-03-21 10:13:37 +0200
+
+    chore: add ESLint strict + Prettier + CI pipeline
+    
+    - ESLint with typescript-eslint strict-type-checked presets
+    - DSP worklet files get extra no-allocation rules (no template literals,
+      no spread, no console/setTimeout/fetch in audio thread)
+    - Prettier formatting enforced via lint-staged pre-commit hook
+    - madge circular dependency check
+    - npm run ci runs all four gates: typecheck → lint → format → circular
+    - Updated CLAUDE.md routing and quality-gates contract
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1f72ba9..a331c94 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,16 +7,19 @@ Read the relevant contract BEFORE starting work. Not all contracts apply to ever
+ **Read:** `docs/contracts/commit.md`
+ Every completed change gets a conventional commit.
+ 
++**Run:** `npm run ci`
++Every completed change must pass all four CI gates (typecheck, lint, format, circular). Read `docs/contracts/quality-gates.md` for details.
++
+ ## When changing audio code
+ 
+-Applies to: `sequencer.html` (scheduler, playSample, initAudio, gain nodes), any file in `extensions/`.
++Applies to: any file in `src/engine/`, `src/engine/worklets/`, `src/engine/extensions/`.
+ 
+ **Read:** `docs/contracts/quality-gates.md`
+-Run `tests/audio-quality.html` after changes. All assertions must pass.
++Run `tests/audio-quality.html` after changes. All 25 assertions must pass.
+ 
+ ## When changing colors, styles, or visual identity
+ 
+-Applies to: CSS changes, track colors, extension panel styling, grid cell colors, text colors.
++Applies to: CSS in `index.html`, track colors, extension panel styling, grid cell colors, text colors.
+ 
+ **Read:** `docs/contracts/use-of-color.md`
+ Three color families. Controls are monochrome. No color for decoration.
+
+commit 30bb5e97ecd06d1e2e7b497afafeef91d6e60f8f
+Author: Author 1 [4723b2]
+Date:   2026-03-21 08:12:21 +0200
+
+    docs: add CLAUDE.md routing, commit contract, and README
+    
+    Contract routing ensures the right contract is read at the right time.
+    Commit contract mandates conventional commits for every change.
+    
+    Co-Authored-By: Claude Opus 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..1f72ba9
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,22 @@
++# Contract Routing
++
++Read the relevant contract BEFORE starting work. Not all contracts apply to every task.
++
++## Always
++
++**Read:** `docs/contracts/commit.md`
++Every completed change gets a conventional commit.
++
++## When changing audio code
++
++Applies to: `sequencer.html` (scheduler, playSample, initAudio, gain nodes), any file in `extensions/`.
++
++**Read:** `docs/contracts/quality-gates.md`
++Run `tests/audio-quality.html` after changes. All assertions must pass.
++
++## When changing colors, styles, or visual identity
++
++Applies to: CSS changes, track colors, extension panel styling, grid cell colors, text colors.
++
++**Read:** `docs/contracts/use-of-color.md`
++Three color families. Controls are monochrome. No color for decoration.

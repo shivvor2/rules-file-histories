@@ -1,0 +1,305 @@
+commit e8ed82c5ec55f79d90fade27c75ac7068f29ad53
+Author: Author 1 [738762]
+Date:   2026-10-19 02:15:51 -0400
+
+    Pay on other chains via LayerZero, cover every live anchor, and add a funded main trial (#10)
+    
+    * Agent trials: a funded main trial that sends and swaps real KTA with a dedicated account
+    
+    Runs only when the KEETA_MAIN_TRIAL_SEED secret is set, caps a run's cost at 0.1 KTA,
+    and serializes the trials job so runs never share the account at once.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Fv8YTJ1RQGs6Q2umaeM74i
+    
+    * main-value trial: the send round trip must return everything less two network fees
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Fv8YTJ1RQGs6Q2umaeM74i
+    
+    * Agent trials: a read-only inventory of every provider each network lists
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Fv8YTJ1RQGs6Q2umaeM74i
+    
+    * main-value trial: swap the whole USDC balance back so leftovers from a failed run are recovered
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Fv8YTJ1RQGs6Q2umaeM74i
+    
+    * Add pay-on-other-chains (LayerZero via chaining), HopNow payouts, FX proxy steps and username resolution
+    
+    - pay-on-other-chains: pay a recipient's address on Arbitrum, Ethereum, Solana and the other LayerZero
+      chains from a Keeta balance through the Keeta EVM anchor and LayerZero; quote-only until confirmed.
+    - pay-out and anchors.md: HopNow pays US banks from test USDC (business KYB, 10 USDC minimum).
+    - convert-via-anchors: the asset-movement FX proxy as a plan step, with no automatic refund.
+    - bridge-crypto: missing chain names, KTA-on-Base swaps and the forwarding minimum.
+    - Usernames: both networks now list a username provider; resolve and confirm instead of asking.
+    - Version 0.4.0.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Fv8YTJ1RQGs6Q2umaeM74i
+    
+    * facts: count username providers by key (lookups are objects, so the old count was always 0); dedupe listed routes
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Fv8YTJ1RQGs6Q2umaeM74i
+    
+    ---------
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1afe406..bb8cabe 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -14,7 +14,7 @@ This repository is the Keeta agent skills, served at https://keeta-md.pages.dev
+ - Follow the Agent Skills specification (https://agentskills.io/specification). Frontmatter: `name` (equal to the folder, lowercase-hyphenated, at most 64 characters) and `description` (1 to 1024 characters, saying what it does and when to use it); optional `license`, `compatibility`, `metadata`, `allowed-tools`. Quote a value that contains `: ` or ` #`.
+ - Task skills need the sections `## When to use`, `## SDK steps`, `## Confirmations`, `## Failures` and `## Related skills`. The main `keeta` skill keeps its own sections (what you can do, rules, quickstart, task map, networks, reference files).
+ - Keep each `SKILL.md` under 500 lines; move detail to `references/`, and link every reference file from its `SKILL.md`. Relative links must resolve inside the skills tree.
+-- Code blocks: every ```ts block is typechecked in CI (`tests/snippets/`). A block may use the shared names declared in `tests/snippets/globals.d.ts` (`client`, `account`, `amount`…) without defining them; names one page shares between its blocks go in `tests/snippets/context/<page>.d.ts`. Start a self-contained block with `// live-test: <name>` and add its expected output per network to `tests/snippets/live.mjs` to run it on test and main. Live blocks read `KEETA_NETWORK` and must not move value or create anything on main. When you bump an SDK version, change `tests/snippets/package.json` and the versions in README.md together.
++- Code blocks: every ```ts block is typechecked in CI (`tests/snippets/`). A block may use the shared names declared in `tests/snippets/globals.d.ts` (`client`, `account`, `amount`…) without defining them; names one page shares between its blocks go in `tests/snippets/context/<page>.d.ts`. Start a self-contained block with `// live-test: <name>` and add its expected output per network to `tests/snippets/live.mjs` to run it on test and main. Live blocks read `KEETA_NETWORK` and must not move value or create anything on main. Agent trials (`tests/snippets/trials/`) follow the same rule, except those whose header names `main-funded`: they run on main with the dedicated trial account from the `KEETA_MAIN_TRIAL_SEED` secret, must cap what a run can cost, and are skipped when the secret is absent. When you bump an SDK version, change `tests/snippets/package.json` and the versions in README.md together.
+ - Accuracy policy (README.md): code typechecks against the published `@keetanetwork/*` and `@x402/*` versions named there; providers, corridors and token addresses are discovered at run time, never hard-coded as available; amounts are integer base units with decimals read from token metadata; partner endpoints are never guessed; every value-moving workflow asks for confirmation first.
+ - Never publish fee schedules, internal hostnames, credentials, account allowlists, or a real seed or private key. Examples use the test network unless the text is explicitly about the main network.
+ 
+
+commit 877fc98bd7622d4118478ed081fd0437ce94bf00
+Author: Author 1 [738762]
+Date:   2026-10-18 03:54:57 -0400
+
+    Add wallet recipes, fix KYC sharing, and run live tests on test and main (#6)
+    
+    * Add wallet recipes: balances, history, pay a username, swap any pair
+    
+    - multi-asset-balances: a self-contained script that lists every token
+      with ticker, name, decimals (decodeTokenMetadata), formatted amount
+      and whether it is in the network's token list; works read-only for
+      any address. A history recipe with UserHistory.
+    - send-receive-tokens: resolve a username across providers before
+      paying, and get token addresses by ticker; import KeetaNet.
+    - convert-via-anchors: one script that plans any pair through anchor
+      chaining, prints every plan with amounts and fees, and executes only
+      the confirmed plan.
+    - keeta: route these requests from the common wallet requests table.
+    - Live tests for balances, history and swap quotes; facts.ts folds
+      network history and checks unknown usernames resolve to null.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Fv8YTJ1RQGs6Q2umaeM74i
+    
+    * Pick a certificate the provider trusts, and cover KYC cost, resume and region errors
+    
+    - identity reference: on KYCShareNeeded, choose the certificate whose
+      chain matches acceptedIssuers, validate neededAttributes with
+      assertCertificateAttributeName, stop when no attributes are named,
+      then share and retry.
+    - complete-kyc: show expectedCost, reissue a lost link with
+      getVerificationURL, and explain KeetaAnchorUserValidationError fields
+      and unaccepted issuers.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Fv8YTJ1RQGs6Q2umaeM74i
+    
+    * Bound the facts checks, and list what a token converts into
+    
+    The live run timed out in facts.ts after the network-wide UserHistory
+    fold was added, so that check is dropped (the history live test covers
+    the API) and the username lookups fail with a name after 60 s instead
+    of stalling. The swap script found no KTA -> USDC route on test, so it
+    now prints which tokens the source converts into on the network.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Fv8YTJ1RQGs6Q2umaeM74i
+    
+    * Run every live recipe on main as well as test
+    
+    - live.mjs runs each live-test block on test and on main with a new
+      wallet and per-network expectations. Nothing moves value; on main the
+      deposit-address script runs with KEETA_LIST_ONLY so CI creates no
+      production addresses.
+    - The quickstart reads KEETA_NETWORK and prints the matching explorer.
+    - bridge-crypto: show the main (Base) and test (Base Sepolia) commands,
+      and add KEETA_LIST_ONLY to list depositable tokens.
+    - convert-via-anchors: name the tokens a source converts into.
+    - send-receive-tokens: neither network lists a username provider today,
+      so stop early and ask for the address; facts.ts tracks the count.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Fv8YTJ1RQGs6Q2umaeM74i
+    
+    * Check that main quotes KTA -> USDC, and say test has no such route
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Fv8YTJ1RQGs6Q2umaeM74i
+    
+    * Don't depend on the order of convertible tokens
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Fv8YTJ1RQGs6Q2umaeM74i
+    
+    ---------
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index fd16f14..1afe406 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -14,7 +14,7 @@ This repository is the Keeta agent skills, served at https://keeta-md.pages.dev
+ - Follow the Agent Skills specification (https://agentskills.io/specification). Frontmatter: `name` (equal to the folder, lowercase-hyphenated, at most 64 characters) and `description` (1 to 1024 characters, saying what it does and when to use it); optional `license`, `compatibility`, `metadata`, `allowed-tools`. Quote a value that contains `: ` or ` #`.
+ - Task skills need the sections `## When to use`, `## SDK steps`, `## Confirmations`, `## Failures` and `## Related skills`. The main `keeta` skill keeps its own sections (what you can do, rules, quickstart, task map, networks, reference files).
+ - Keep each `SKILL.md` under 500 lines; move detail to `references/`, and link every reference file from its `SKILL.md`. Relative links must resolve inside the skills tree.
+-- Code blocks: every ```ts block is typechecked in CI (`tests/snippets/`). A block may use the shared names declared in `tests/snippets/globals.d.ts` (`client`, `account`, `amount`…) without defining them; names one page shares between its blocks go in `tests/snippets/context/<page>.d.ts`. Start a self-contained block with `// live-test: <name>` and add its expected output to `tests/snippets/live.mjs` to run it on the test network. When you bump an SDK version, change `tests/snippets/package.json` and the versions in README.md together.
++- Code blocks: every ```ts block is typechecked in CI (`tests/snippets/`). A block may use the shared names declared in `tests/snippets/globals.d.ts` (`client`, `account`, `amount`…) without defining them; names one page shares between its blocks go in `tests/snippets/context/<page>.d.ts`. Start a self-contained block with `// live-test: <name>` and add its expected output per network to `tests/snippets/live.mjs` to run it on test and main. Live blocks read `KEETA_NETWORK` and must not move value or create anything on main. When you bump an SDK version, change `tests/snippets/package.json` and the versions in README.md together.
+ - Accuracy policy (README.md): code typechecks against the published `@keetanetwork/*` and `@x402/*` versions named there; providers, corridors and token addresses are discovered at run time, never hard-coded as available; amounts are integer base units with decimals read from token metadata; partner endpoints are never guessed; every value-moving workflow asks for confirmation first.
+ - Never publish fee schedules, internal hostnames, credentials, account allowlists, or a real seed or private key. Examples use the test network unless the text is explicitly about the main network.
+ 
+@@ -32,7 +32,7 @@ This repository is the Keeta agent skills, served at https://keeta-md.pages.dev
+ ```bash
+ python3 .github/scripts/validate-skills.py
+ (cd tests/snippets && npm ci && npm run typecheck)   # every ```ts block, against the pinned SDKs
+-(cd tests/snippets && npm run live)                  # `// live-test:` blocks on the test network
++(cd tests/snippets && npm run live)                  # `// live-test:` blocks on test and main
+ python3 .github/scripts/build-site.py
+ npx [email] pages dev _site          # http://localhost:8788 serves _site/ the way Pages does
+ npx skills add http://localhost:8788 --list    # every skill must be listed
+
+commit 831105041e684562b62d45e4da665deb8e9d66a2
+Author: Claude
+Date:   2026-10-18 07:08:45 +0000
+
+    Answer "what's my Base deposit address" in one step, and test every code block
+    
+    The bridge-crypto skill now starts with a self-contained script that prints a
+    wallet's deposit address on Base (or any other chain) the way Keeta Personal
+    finds it: anchor chaining over forwarding-only routes, with a resolver that
+    signs metadata requests. It needs only the wallet seed, no token address.
+    The keeta skill gains a table of common wallet requests that routes there.
+    
+    CI now typechecks all TypeScript blocks against the pinned SDKs (anchor
+    0.0.104, keetanet-client 0.18.8) and runs blocks marked `// live-test:`
+    against the test network with a fresh wallet.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01Fv8YTJ1RQGs6Q2umaeM74i
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6cc2808..fd16f14 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -14,6 +14,7 @@ This repository is the Keeta agent skills, served at https://keeta-md.pages.dev
+ - Follow the Agent Skills specification (https://agentskills.io/specification). Frontmatter: `name` (equal to the folder, lowercase-hyphenated, at most 64 characters) and `description` (1 to 1024 characters, saying what it does and when to use it); optional `license`, `compatibility`, `metadata`, `allowed-tools`. Quote a value that contains `: ` or ` #`.
+ - Task skills need the sections `## When to use`, `## SDK steps`, `## Confirmations`, `## Failures` and `## Related skills`. The main `keeta` skill keeps its own sections (what you can do, rules, quickstart, task map, networks, reference files).
+ - Keep each `SKILL.md` under 500 lines; move detail to `references/`, and link every reference file from its `SKILL.md`. Relative links must resolve inside the skills tree.
++- Code blocks: every ```ts block is typechecked in CI (`tests/snippets/`). A block may use the shared names declared in `tests/snippets/globals.d.ts` (`client`, `account`, `amount`…) without defining them; names one page shares between its blocks go in `tests/snippets/context/<page>.d.ts`. Start a self-contained block with `// live-test: <name>` and add its expected output to `tests/snippets/live.mjs` to run it on the test network. When you bump an SDK version, change `tests/snippets/package.json` and the versions in README.md together.
+ - Accuracy policy (README.md): code typechecks against the published `@keetanetwork/*` and `@x402/*` versions named there; providers, corridors and token addresses are discovered at run time, never hard-coded as available; amounts are integer base units with decimals read from token metadata; partner endpoints are never guessed; every value-moving workflow asks for confirmation first.
+ - Never publish fee schedules, internal hostnames, credentials, account allowlists, or a real seed or private key. Examples use the test network unless the text is explicitly about the main network.
+ 
+@@ -30,6 +31,8 @@ This repository is the Keeta agent skills, served at https://keeta-md.pages.dev
+ 
+ ```bash
+ python3 .github/scripts/validate-skills.py
++(cd tests/snippets && npm ci && npm run typecheck)   # every ```ts block, against the pinned SDKs
++(cd tests/snippets && npm run live)                  # `// live-test:` blocks on the test network
+ python3 .github/scripts/build-site.py
+ npx [email] pages dev _site          # http://localhost:8788 serves _site/ the way Pages does
+ npx skills add http://localhost:8788 --list    # every skill must be listed
+
+commit b7b90b767f5191956946bb37822cca570dc1429c
+Author: Claude
+Date:   2026-10-17 07:08:54 +0000
+
+    Point links at keeta-md.pages.dev until the keeta.md domain is ready
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_0165Q2Xu4iSbQnxbTkvdhpzo
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 88a69b4..6cc2808 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,6 +1,6 @@
+ # keeta.md
+ 
+-This repository is the Keeta agent skills, served at https://keeta.md as plain files for agents (see README.md, "What keeta.md serves"). Its job is to keep every skill accurate and to add skills as Keeta ships features.
++This repository is the Keeta agent skills, served at https://keeta-md.pages.dev as plain files for agents (see README.md, "What keeta.md serves"). Its job is to keep every skill accurate and to add skills as Keeta ships features.
+ 
+ ## Layout
+ 
+@@ -39,4 +39,4 @@ CI runs the same checks on every pull request.
+ 
+ ## Shipping
+ 
+-Work on a branch and open a pull request. Cloudflare Pages builds every push: pull requests get a preview URL, and merging to `main` deploys https://keeta.md. Never deploy by hand, and never change the Pages project, DNS or repository settings.
++Work on a branch and open a pull request. Cloudflare Pages builds every push: pull requests get a preview URL, and merging to `main` deploys https://keeta-md.pages.dev. Never deploy by hand, and never change the Pages project, DNS or repository settings.
+
+commit 94c799ddffeed3181281df9b3df0ea110e94af05
+Author: Claude
+Date:   2026-10-17 06:42:22 +0000
+
+    Move the Keeta agent skills here from agent-skills
+    
+    The 14 Keeta skills, the Claude Code plugin and marketplace, and the
+    validator move from KeetaNetwork/agent-skills (as of 4779a4a), unchanged
+    apart from the manifests now naming keeta.md (plugin 0.3.0).
+    
+    keeta.md serves them as plain files for agents, with no website:
+    llms.txt (also at /), llms-full.txt, /SKILL.md, /skills/<name>/... and
+    the skill discovery indexes, built by .github/scripts/build-site.py for
+    Cloudflare Pages (project keeta-md, output _site). CI validates the
+    skills, serves the build with wrangler pages dev, checks the root,
+    headers and 404, and installs every skill with the skills CLI.
+    
+    CLAUDE.md says how to maintain and add skills.
+    
+    Co-Authored-By: Claude Opus 5.5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01HhHLm7oPhkWzRx94AvdhBU
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..88a69b4
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,42 @@
++# keeta.md
++
++This repository is the Keeta agent skills, served at https://keeta.md as plain files for agents (see README.md, "What keeta.md serves"). Its job is to keep every skill accurate and to add skills as Keeta ships features.
++
++## Layout
++
++- `plugins/keeta/skills/<name>/SKILL.md`: one folder per skill, plus optional `references/*.md`. This is the only place a `SKILL.md` may live; one anywhere else hides the pack from `npx skills add KeetaNetwork/keeta.md`.
++- `plugins/keeta/.claude-plugin/plugin.json` and `.claude-plugin/marketplace.json`: the Claude Code plugin and marketplace.
++- `.github/scripts/validate-skills.py`: the checks CI runs. `.github/scripts/build-site.py`: builds `_site/` (llms.txt, llms-full.txt, /SKILL.md, /skills/, discovery indexes). Generated files are never committed.
++- `site/`: Cloudflare Pages `_headers`, `_redirects` (`/` serves `llms.txt`) and `404.html`. No HTML pages beyond that: keeta.md is not a website.
++
++## Rules for every skill
++
++- Follow the Agent Skills specification (https://agentskills.io/specification). Frontmatter: `name` (equal to the folder, lowercase-hyphenated, at most 64 characters) and `description` (1 to 1024 characters, saying what it does and when to use it); optional `license`, `compatibility`, `metadata`, `allowed-tools`. Quote a value that contains `: ` or ` #`.
++- Task skills need the sections `## When to use`, `## SDK steps`, `## Confirmations`, `## Failures` and `## Related skills`. The main `keeta` skill keeps its own sections (what you can do, rules, quickstart, task map, networks, reference files).
++- Keep each `SKILL.md` under 500 lines; move detail to `references/`, and link every reference file from its `SKILL.md`. Relative links must resolve inside the skills tree.
++- Accuracy policy (README.md): code typechecks against the published `@keetanetwork/*` and `@x402/*` versions named there; providers, corridors and token addresses are discovered at run time, never hard-coded as available; amounts are integer base units with decimals read from token metadata; partner endpoints are never guessed; every value-moving workflow asks for confirmation first.
++- Never publish fee schedules, internal hostnames, credentials, account allowlists, or a real seed or private key. Examples use the test network unless the text is explicitly about the main network.
++
++## Adding a skill
++
++1. Create `plugins/keeta/skills/<name>/SKILL.md` following the rules above.
++2. Add `<name>` to `EXPECTED_SKILLS` in `.github/scripts/validate-skills.py`.
++3. Add a row to the Skills table in README.md linking `plugins/keeta/skills/<name>/SKILL.md` (the validator checks for it), and link the new skill from the `keeta` skill's task map and from related skills where it fits.
++4. Bump `version` in `plugins/keeta/.claude-plugin/plugin.json` and the matching entry in `.claude-plugin/marketplace.json` (they must be equal). Bump the minor version for a new skill, the patch version for fixes.
++
++`llms.txt`, `llms-full.txt` and the discovery indexes are generated from the skill folders, so a new skill appears in them without further edits.
++
++## Checking a change
++
++```bash
++python3 .github/scripts/validate-skills.py
++python3 .github/scripts/build-site.py
++npx [email] pages dev _site          # http://localhost:8788 serves _site/ the way Pages does
++npx skills add http://localhost:8788 --list    # every skill must be listed
++```
++
++CI runs the same checks on every pull request.
++
++## Shipping
++
++Work on a branch and open a pull request. Cloudflare Pages builds every push: pull requests get a preview URL, and merging to `main` deploys https://keeta.md. Never deploy by hand, and never change the Pages project, DNS or repository settings.

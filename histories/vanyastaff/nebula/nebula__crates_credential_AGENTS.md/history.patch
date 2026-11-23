@@ -1,0 +1,1062 @@
+commit bc9802694f84a44cc70688b16964027563417596
+Author: Author 1 [e5d5b9]
+Date:   2026-09-26 06:09:10 -0700
+
+    feat(storage)!: record the credential use revision and keep material out of status writes (#1097)
+    
+    ## Summary
+    
+    Adds the contract's **use revision** to the credential aggregate and
+    makes "status writes carry no material" a port invariant. Consumer
+    wiring (observer, engine activation, fan-out) follows in A4b.
+    
+    - **`admission_epoch`** (migration **0061**, SQLite + PostgreSQL;
+    backfilled to 1): advanced in the same transaction as every write that
+    **closes use** — any advancing replacement (new material, reauth
+    decision), a `reauth_required` flip, a won revoke claim, the
+    provider-egress sentinel, and threshold escalation. Display edits and
+    retry-gate writes preserve it; no admission bump moves the row
+    `version`, so refresh write-back rebasing is unaffected.
+    Why close edges, not reopen edges: two reopen edges have no write at all
+    (an abandoned sentinel-free revoke claim reopens by the clock; a late
+    pre-sweep release), while every denial interval starts with a write
+    (review ADM-D4; TARGET-DESIGN operation table). Invariant I-A: two
+    `Open` observations at equal admission epochs saw the same material
+    epoch and reauth state with no denying observation between them — so
+    "old use revision does not admit" (CONTRACT §4 Block→recover) is
+    checkable.
+    - **Carrier:** `CredentialOperationStatus::Open { admission_epoch, .. }`
+    only (not the cached live record);
+    `CredentialGuardMetadata::admission_epoch()` is taken from the same
+    snapshot as the material.
+    - **`MaterialUpdate::{Unchanged, Replace(CredentialMaterial)}`**:
+    `Preserve` and `Advance { Unchanged }` carry no bytes, so a display or
+    status write can no longer re-seal or restore stale material (review
+    ADM-D5). Lazy key rotation now happens only on a real material
+    replacement.
+    - New `CredentialAdmissionEpoch`,
+    `CredentialPersistenceError::AdmissionEpochExhausted`,
+    `RefreshClaimError::AdmissionEpochExhausted` (overflow fails closed,
+    nothing committed).
+    
+    ### Breaking
+    - `nebula-storage-port`: `CredentialOperationStatus::Open` gains a
+    field; `CredentialReplacement::new` / material accessors and
+    `CredentialMaterialTransition::advance` reshaped; new
+    `CredentialPersistenceError` variant. Workspace advanced to **0.21.0**
+    in lockstep.
+    - **Operations:** stop old credential writers before applying 0061
+    (PostgreSQL inserts from old writers fail closed; SQLite ones get epoch
+    1).
+    - The in-memory claim repository cannot bump on claim transitions; I-A
+    holds on SQLite and PostgreSQL (documented).
+    
+    ## Test plan
+    - [x] `cargo nextest run -p nebula-storage --features
+    sqlite,postgres,credential-in-memory --profile agent` against PostgreSQL
+    17 (`NEBULA_REQUIRE_POSTGRES=1`) — 1073 passed, incl. migration/schema
+    admission, refresh-claim conformance with the 8 admission-epoch cases,
+    and the CONTRACT §4 acceptance test (revoke claim abandoned → same
+    material epoch, admission +1)
+    - [x] `cargo nextest run -p nebula-storage-port -p nebula-credential -p
+    nebula-resource -p nebula-engine -p nebula-api -p nebula-server -p
+    nebula-worker -p nebula-sdk --all-features` — 3183 passed
+    - [x] `cargo clippy --workspace --all-targets --all-features -- -D
+    warnings`
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/crates/credential/AGENTS.md b/crates/credential/AGENTS.md
+index 6590fb89..4b879450 100644
+--- a/crates/credential/AGENTS.md
++++ b/crates/credential/AGENTS.md
+@@ -60,6 +60,7 @@
+ - **Crypto lives in `nebula-crypto`** (ADR-0088): import AES-256-GCM/`EncryptedData`/`encrypt_with_aad` from there, NOT this crate. AAD-free `encrypt` is deliberately unexposed (SEC-11). The object-safe persistence contract and port-local rows live in `nebula-storage-port`; the sole backend/decorator implementations live in `nebula-storage`. On the supported authenticated HTTP management path, `CredentialController` derives mandatory owner-bound selectors only after authority allows the command. Technical runtime/service paths still accept `TenantScope`; making the controller plus operation ledger the sole semantic writer is K3 debt.
+ - **Capabilities are sub-trait membership, never const flags** — duplicate-KEY `register` is fatal in debug AND release; a declared-but-unimplemented capability is a compile error. Don't reintroduce capability bools or per-trait `*_schema` (schema = `Properties: HasSchema`, read via `schema_of`).
+ - `CredentialState` requires `ZeroizeOnDrop`; `Debug` redacts secrets; `SchemeGuard` is `!Clone` and drop-zeroizes.
++- Use authority is the backend-authored admission epoch in `CredentialOperationStatus::Open`: a projection is admitted at the epoch read with its material (`CredentialGuardMetadata::admission_epoch`), and a consumer must not keep using it once the credential reports another. Display edits and retry-gate writes send `Preserve` (no bytes); the durable reauthentication decision sends `Advance { Unchanged }`; only resolved material sends `Advance { Replace }`.
+ - Refresh authority is the backend-authored material epoch, not serialized-byte equality or the general row version. Display/gate transitions preserve it; explicit material/reconnect, every durable reauthentication decision, and every successful refresh advance it even for byte-identical data and clear the old gate. Exact local finalization failures remain distinct from `OutcomeUnknown` for both winners and payload-free L1 waiters, and both retain the claim fail-closed.
+ - First-party management/refresh wiring belongs in `apps/server`; worker wiring is limited to `CredentialProjectionRuntime` and must not construct refresh, lease, reclaim, or management authority. `nebula-api::ports::credential_service_factory` is an unsupported `test-util` fixture and must never acquire production or provider policy.
+ - Supported authenticated HTTP management calls enter through `CredentialController`: one injected `CredentialTenantAuthority` decision, then one privately minted owner-bound command. Port-local owner/selector constructors and `CredentialPersistence` are public technical data/contracts, not authority and not supported SDK/API surfaces. Never add `None == admin`, expose those handles to handlers/integrations, or describe K1 as the K3 sole-writer/ledger closure.
+
+commit f868affa724f11e617e3cf311cba217bdd9cb0a0
+Author: Author 1 [e5d5b9]
+Date:   2026-09-23 17:07:31 -0700
+
+    feat(credential): reauthorize existing credentials (#1077)
+    
+    A credential in `ReauthRequired` had no supported way to complete a new
+    interactive authorization while preserving its ID and existing resource
+    bindings. The universal resolve flow always created a second credential
+    even though the storage fence needed for safe replacement already
+    existed.
+    
+    This adds `POST
+    /orgs/{org}/workspaces/{ws}/credentials/{cred}/reauthorize` and SDK v1
+    wire types. The server derives owner, credential key, version, and
+    material epoch from the existing aggregate; durable pending state
+    carries that intent across continuation. Before provider egress the
+    service revalidates the bound intent, and completion applies an atomic
+    replacement fence while preserving ID, owner, key, and display metadata.
+    Stale updates, deletion, wrong sessions, replay, and create/reauthorize
+    token substitution fail closed.
+    
+    Validation:
+    - `cargo nextest run -p nebula-credential --locked` (574/574)
+    - credential doctests (37/37)
+    - credential Clippy default and `--no-default-features`, `-D warnings`
+    - API HTTP/OpenAPI focused suite (34/34; 5 new E2E)
+    - server credential runtime tests (18/18)
+    - SDK credential tests (6/6) and external perimeter (2/2)
+    - strict all-target Clippy for API/SDK/server
+    - fmt and `git diff --check`
+
+diff --git a/crates/credential/AGENTS.md b/crates/credential/AGENTS.md
+index 52aa2cfe..6590fb89 100644
+--- a/crates/credential/AGENTS.md
++++ b/crates/credential/AGENTS.md
+@@ -63,7 +63,7 @@
+ - Refresh authority is the backend-authored material epoch, not serialized-byte equality or the general row version. Display/gate transitions preserve it; explicit material/reconnect, every durable reauthentication decision, and every successful refresh advance it even for byte-identical data and clear the old gate. Exact local finalization failures remain distinct from `OutcomeUnknown` for both winners and payload-free L1 waiters, and both retain the claim fail-closed.
+ - First-party management/refresh wiring belongs in `apps/server`; worker wiring is limited to `CredentialProjectionRuntime` and must not construct refresh, lease, reclaim, or management authority. `nebula-api::ports::credential_service_factory` is an unsupported `test-util` fixture and must never acquire production or provider policy.
+ - Supported authenticated HTTP management calls enter through `CredentialController`: one injected `CredentialTenantAuthority` decision, then one privately minted owner-bound command. Port-local owner/selector constructors and `CredentialPersistence` are public technical data/contracts, not authority and not supported SDK/API surfaces. Never add `None == admin`, expose those handles to handlers/integrations, or describe K1 as the K3 sole-writer/ledger closure.
+-- Service management operations (`create`, `update`, `delete`, `test`, `refresh`, `revoke`, `resolve`, `continue_resolve`) are crate-private. External callers submit `CredentialCommand` through `CredentialController`; do not reopen direct service operations for fixtures. Public technical reads, binding validation, and slot projection remain available. The low-level resolver's `scheme_factory`/`resolve_with_refresh` remain technical APIs; they are not production slot-refresh wiring or proof of K3 closure.
++- Service management operations (`create`, `update`, `delete`, `test`, `refresh`, `revoke`, `resolve`, `reauthorize`, `continue_resolve`) are crate-private. External callers submit `CredentialCommand` through `CredentialController`; do not reopen direct service operations for fixtures. Public technical reads, binding validation, and slot projection remain available. The low-level resolver's `scheme_factory`/`resolve_with_refresh` remain technical APIs; they are not production slot-refresh wiring or proof of K3 closure.
+ 
+ ## Change checks
+ 
+
+commit bbd568f9ce65c123e340681513a849e18ebdf4eb
+Author: Author 1 [e5d5b9]
+Date:   2026-09-22 20:20:10 -0700
+
+    refactor(credential)!: separate projection and require controller-managed mutations (#1045)
+    
+    ## Summary CredentialService exposed direct management mutations
+    alongside the authority-bound controller, and read-only worker
+    projection lived under the management module. Separate projection
+    ownership and require external service callers to submit management
+    commands through CredentialController. ## Linked issue No linked issue;
+    requested credential hygiene and beta preparation. ## Type of change -
+    [x] refactor — module ownership and technical API boundary - [x] fix —
+    Windows compilation of Unix-only xtask test fixtures ## Affected crates
+    / areas nebula-credential, nebula-api test utilities/tests, apps/server
+    tests, engine documentation, xtask tests. ## Changes - Move shared slot
+    projection and worker composition to runtime/projection; move tenant
+    scope and material-source selection to their shared ownership locations.
+    - Make eight service management methods crate-private and remove the
+    unused service scheme_factory wrapper. Preserve low-level resolver
+    technical APIs. - Add compile-fail coverage for the removed external
+    entry points and migrate API/server fixtures through controller commands
+    without weakening cancellation, concurrency, secrecy, or tenant
+    assertions. - Update public rustdoc and migration documentation;
+    explicitly retain unfinished operation-ledger/global sole-writer work. -
+    Gate two pre-push fixture helpers with the same Unix configuration as
+    their existing callers. ## Test plan Passed focused checks: 547
+    credential tests, 37 credential doctests, 26 API
+    lifecycle/factory/write-validation/credential tests, and 4 server
+    webhook resolver tests. Credential Clippy passed with default and
+    no-default features; API/server all-targets Clippy, SDK check, and
+    strict credential rustdoc passed. ### Local verification - [x] cargo fmt
+    --all -- --check - [x] cargo clippy --workspace --all-targets -- -D
+    warnings — passed - [ ] cargo nextest run --workspace — Windows runner
+    stalled while listing test binaries; targeted suites passed and CI
+    matrix is authoritative - [x] cargo test --workspace --doc — passed -
+    [x] cargo deny check — passed with existing duplicate/configuration
+    warnings ## Breaking changes Direct technical callers of
+    CredentialService::{create,update,delete,test,refresh,revoke,resolve,continue_resolve}
+    must use CredentialController::execute with CredentialCommand and an
+    actor. CredentialService::scheme_factory is removed. Public
+    reads/binding validation/slot projection and crate-root projection
+    exports remain. The lockstep workspace version advances from 0.13.0 to
+    0.14.0, including exact-version SDK fixtures. These implementation APIs
+    are not separately supported SDK surfaces. ## Docs checklist - [x] Crate
+    README, design notes, module/rustdoc paths and migration guidance
+    updated. - [x] Dependency direction preserved; no new dependencies or
+    persistence backend. - [x] Global sole-writer/ledger completion is
+    explicitly not claimed. ## Safety / security impact No new library
+    panic/unwrap/unsafe paths. Existing secret handling and provider
+    semantics are preserved. Compile-fail tests pin API visibility; they do
+    not establish an isolation boundary against trusted in-process code. ##
+    Notes for reviewers All CI gates pass on the final revision. Local hooks
+    are not installed in this checkout; verification was run explicitly.
+    Tenant bootstrap, durable interactive acquisition across replicas, and
+    execution refresh orchestration remain follow-up work.
+
+diff --git a/crates/credential/AGENTS.md b/crates/credential/AGENTS.md
+index 4b980fa4..52aa2cfe 100644
+--- a/crates/credential/AGENTS.md
++++ b/crates/credential/AGENTS.md
+@@ -16,7 +16,7 @@
+ ## Commands
+ 
+ - Feature flags: `rotation` (gated, evolving)
+-- `tests/compile_fail_*.rs` encode capability, sensitivity, guard, and slot invariants. For a timeout, reproduce the affected target with `cargo test -p nebula-credential --test <target>` to distinguish compilation cost from a hang, then rerun the required nextest check. Never accept a timeout as passing evidence.
++- `tests/compile_fail_*.rs` encode capability, sensitivity, guard, slot, and service-management visibility invariants. For a timeout, reproduce the affected target with `cargo test -p nebula-credential --test <target>` to distinguish compilation cost from a hang, then rerun the required nextest check. Never accept a timeout as passing evidence.
+ 
+ ## Key files
+ 
+@@ -25,7 +25,9 @@
+ - `src/scheme/` — `AuthScheme` base + `SensitiveScheme`/`PublicScheme` dichotomy (§15.5) + 9 built-in scheme types.
+ - `src/secrets/` — `SecretString`, `CredentialGuard`, `SchemeGuard`/`SchemeFactory` refresh surface, PKCE helpers (AES-GCM crypto moved out, see below).
+ - `src/runtime/resolver/mod.rs` — `CredentialResolver` (cached handles, `scheme_factory`, `resolve_with_refresh`).
+-- `src/service/facade.rs` — `CredentialService` (`resolve_for_slot`, `scheme_factory` for §15.7 resource pools).
++- `src/service/facade.rs` — `CredentialService` construction; public technical reads and slot projection, crate-private management operations.
++- `src/runtime/projection/` — shared read-only slot projection and worker composition; service adapters delegate here.
++- `src/scope.rs` — shared tenant identity/authentication binding; `src/runtime/state_source.rs` — configured material source.
+ - `src/service/controller.rs` — one-decision authority boundary; `src/service/crud.rs` — semantic mutations and property validation.
+ - `src/lifecycle.rs` — capabilities-as-data (`CredentialPolicy`/`RefreshStrategy`/`RevokeStrategy`, ADR-0088 D2).
+ - `src/provider/` — `ExternalProvider` chain for Vault/AWS/GCP/Azure secret managers (ADR-0051); error-discriminated fallback (only `NotFound` falls through).
+@@ -61,6 +63,7 @@
+ - Refresh authority is the backend-authored material epoch, not serialized-byte equality or the general row version. Display/gate transitions preserve it; explicit material/reconnect, every durable reauthentication decision, and every successful refresh advance it even for byte-identical data and clear the old gate. Exact local finalization failures remain distinct from `OutcomeUnknown` for both winners and payload-free L1 waiters, and both retain the claim fail-closed.
+ - First-party management/refresh wiring belongs in `apps/server`; worker wiring is limited to `CredentialProjectionRuntime` and must not construct refresh, lease, reclaim, or management authority. `nebula-api::ports::credential_service_factory` is an unsupported `test-util` fixture and must never acquire production or provider policy.
+ - Supported authenticated HTTP management calls enter through `CredentialController`: one injected `CredentialTenantAuthority` decision, then one privately minted owner-bound command. Port-local owner/selector constructors and `CredentialPersistence` are public technical data/contracts, not authority and not supported SDK/API surfaces. Never add `None == admin`, expose those handles to handlers/integrations, or describe K1 as the K3 sole-writer/ledger closure.
++- Service management operations (`create`, `update`, `delete`, `test`, `refresh`, `revoke`, `resolve`, `continue_resolve`) are crate-private. External callers submit `CredentialCommand` through `CredentialController`; do not reopen direct service operations for fixtures. Public technical reads, binding validation, and slot projection remain available. The low-level resolver's `scheme_factory`/`resolve_with_refresh` remain technical APIs; they are not production slot-refresh wiring or proof of K3 closure.
+ 
+ ## Change checks
+ 
+@@ -69,6 +72,7 @@
+ | Validation and secrecy | [properties_pipeline](tests/properties_pipeline.rs), [redaction](tests/redaction.rs), [serde_redaction](tests/serde_redaction.rs). |
+ | Capability registration | [registry_capabilities_iter](tests/registry_capabilities_iter.rs), [runtime_duplicate_key_fatal](tests/runtime_duplicate_key_fatal.rs), and the affected compile-fail suite. |
+ | Refresh and persistence boundary | [refresh_routing_architecture](tests/refresh_routing_architecture.rs), plus the affected storage refresh/lifecycle tests; local runtime tests alone do not prove backend atomicity. |
++| Service management visibility | [compile_fail_service_mutations_private](tests/compile_fail_service_mutations_private.rs); controller tests separately cover authority and dispatch. Visibility alone does not prove operation-ledger idempotency or a global sole-writer boundary. |
+ 
+ ## See also
+ 
+
+commit d3ffa3f1d116fd2a490b1f885d9da4c29575519a
+Author: Author 1 [e5d5b9]
+Date:   2026-09-17 12:16:40 -0500
+
+    docs: repoint prose to the directory-module test layout
+    
+    Update the path references that named the five files that became
+    directory modules (eval, compat, lint, runtime/runtime, resolver):
+    crate AGENTS.md and DESIGN.md prose, docs/pitfalls.md, the tree in the
+    expression README, the in-source comments that cite a sibling file
+    (loader.rs, alias.rs, array.rs, resolve_error.rs, coordinator.rs), the
+    moved compat test comment citing lint.rs, and the module_inception
+    comment/reason strings in engine's runtime/mod.rs.
+    
+    Also covers four in-source prose sites the plan's enumeration missed
+    (array.rs, resolve_error.rs, coordinator.rs, compat/tests.rs), same
+    comment-only class as the enumerated loader.rs/alias.rs edits.
+    
+    Co-Authored-By: Claude Code <noreply@anthropic.com>
+
+diff --git a/crates/credential/AGENTS.md b/crates/credential/AGENTS.md
+index 5cc73297..4b980fa4 100644
+--- a/crates/credential/AGENTS.md
++++ b/crates/credential/AGENTS.md
+@@ -24,7 +24,7 @@
+ - `src/contract/` — `Credential` base trait + capability sub-traits (`Interactive`/`Refreshable`/`Revocable`/`Testable`/`Dynamic`), `CredentialRegistry`, resolve types.
+ - `src/scheme/` — `AuthScheme` base + `SensitiveScheme`/`PublicScheme` dichotomy (§15.5) + 9 built-in scheme types.
+ - `src/secrets/` — `SecretString`, `CredentialGuard`, `SchemeGuard`/`SchemeFactory` refresh surface, PKCE helpers (AES-GCM crypto moved out, see below).
+-- `src/runtime/resolver.rs` — `CredentialResolver` (cached handles, `scheme_factory`, `resolve_with_refresh`).
++- `src/runtime/resolver/mod.rs` — `CredentialResolver` (cached handles, `scheme_factory`, `resolve_with_refresh`).
+ - `src/service/facade.rs` — `CredentialService` (`resolve_for_slot`, `scheme_factory` for §15.7 resource pools).
+ - `src/service/controller.rs` — one-decision authority boundary; `src/service/crud.rs` — semantic mutations and property validation.
+ - `src/lifecycle.rs` — capabilities-as-data (`CredentialPolicy`/`RefreshStrategy`/`RevokeStrategy`, ADR-0088 D2).
+
+commit 035ea8e5b70cea5c6498ab57682bc6abd29e74fe
+Author: Author 1 [e5d5b9]
+Date:   2026-09-13 19:03:48 -0500
+
+    feat(engine): wire credential slot bind population
+
+diff --git a/crates/credential/AGENTS.md b/crates/credential/AGENTS.md
+index bb2f25fd..5cc73297 100644
+--- a/crates/credential/AGENTS.md
++++ b/crates/credential/AGENTS.md
+@@ -2,7 +2,7 @@
+ > Local guide for `crates/credential/`. Read [root AGENTS.md](../../AGENTS.md) first;
+ > this guide adds crate-specific rules. Design and status: [README.md](README.md).
+ 
+-**Purpose:** The typed Credential Contract — declares the split between stored `State` (encrypted at rest) and projected auth `Scheme` (what action code receives). Runtime resolve/refresh/rotation **orchestration** lives in `src/runtime/` and `CredentialService` (ADR-0092). `apps/server` is the first-party composition root and owns production key, storage, catalog, refresh, and authority adapters. `nebula-api` retains only unsupported `test-util` fixtures; `nebula-engine` consumes typed runtime seams, and neither duplicates resolver logic.
++**Purpose:** The typed Credential Contract — declares the split between stored `State` (encrypted at rest) and projected auth `Scheme` (what action code receives). Runtime resolve/refresh/rotation **orchestration** lives in `src/runtime/` and `CredentialService` (ADR-0092). `apps/server` owns production management, key, catalog, refresh, lease, and authority adapters; worker composition may build the read/project-only `CredentialProjectionRuntime` over the same secure persistence boundary. `nebula-api` retains only unsupported `test-util` fixtures; `nebula-engine` consumes typed runtime seams, and neither duplicates resolver logic.
+ **Layer:** Shared-infra (credential contract) — importable by Exec/API/Business per the `deny.toml` `[bans].deny` `wrappers` allowlist; depends only on Core + cross-cutting (root AGENTS.md → Layered Dependency Map).
+ 
+ ## Common Tasks
+@@ -59,7 +59,7 @@
+ - **Capabilities are sub-trait membership, never const flags** — duplicate-KEY `register` is fatal in debug AND release; a declared-but-unimplemented capability is a compile error. Don't reintroduce capability bools or per-trait `*_schema` (schema = `Properties: HasSchema`, read via `schema_of`).
+ - `CredentialState` requires `ZeroizeOnDrop`; `Debug` redacts secrets; `SchemeGuard` is `!Clone` and drop-zeroizes.
+ - Refresh authority is the backend-authored material epoch, not serialized-byte equality or the general row version. Display/gate transitions preserve it; explicit material/reconnect, every durable reauthentication decision, and every successful refresh advance it even for byte-identical data and clear the old gate. Exact local finalization failures remain distinct from `OutcomeUnknown` for both winners and payload-free L1 waiters, and both retain the claim fail-closed.
+-- First-party deployment wiring belongs in `apps/server`; `nebula-api::ports::credential_service_factory` is an unsupported `test-util` fixture and must never acquire production or provider policy.
++- First-party management/refresh wiring belongs in `apps/server`; worker wiring is limited to `CredentialProjectionRuntime` and must not construct refresh, lease, reclaim, or management authority. `nebula-api::ports::credential_service_factory` is an unsupported `test-util` fixture and must never acquire production or provider policy.
+ - Supported authenticated HTTP management calls enter through `CredentialController`: one injected `CredentialTenantAuthority` decision, then one privately minted owner-bound command. Port-local owner/selector constructors and `CredentialPersistence` are public technical data/contracts, not authority and not supported SDK/API surfaces. Never add `None == admin`, expose those handles to handlers/integrations, or describe K1 as the K3 sole-writer/ledger closure.
+ 
+ ## Change checks
+
+commit 095e52eb46eecb06660efa78ac53fbbb8b386f84
+Author: Author 1 [e5d5b9]
+Date:   2026-09-11 14:19:27 -0500
+
+    refactor(schema): harden data foundation contracts
+    
+    Merge data foundation hardening across metadata, schema, expression, validator, SDK, credential-adjacent seams, and CI evidence gates.
+
+diff --git a/crates/credential/AGENTS.md b/crates/credential/AGENTS.md
+index 1d6a1625..bb2f25fd 100644
+--- a/crates/credential/AGENTS.md
++++ b/crates/credential/AGENTS.md
+@@ -32,7 +32,29 @@
+ 
+ ## Conventions & never-do
+ 
+-- **No expressions in credential property values** — property JSON validates then `serde_json::from_value::<C::Properties>` directly; never run `ValidValues::resolve`. Secrets must not depend on runtime workflow state (seam: `tests/properties_pipeline.rs`).
++- **No expression execution for credential properties.** Decode property JSON as
++  literal `AuthoredValue` under the declared `C::Properties` schema, consume it
++  through `validate` and `resolve_data`, decode `C::Properties` once at the trusted
++  secret-aware boundary, and pass `&C::Properties` to provider resolve. Never run
++  `ValidValues::resolve` against workflow context. Template-like data stays literal;
++  executable nodes are rejected. Secret values cannot depend on runtime workflow
++  state (seam: `tests/properties_pipeline.rs`).
++- **Properties are declarations, not proofs.** `Properties` is the schema-bearing
++  type; unknown test doubles use `serde_json::Value`, never `ResolvedValues`.
++  Fixtures construct proof through `schema_of::<C::Properties>()`, literal
++  ingestion, consuming validation, and `resolve_data`; no fake `Any` proof for
++  a concrete credential. Assert required-field and type rejections at the schema
++  boundary, including canonical paths and codes, before a provider can be called.
++- **Declared secrets are already protected at dispatch.** Built-in secret fields use
++  zeroizing `SecretString`. Typed decoding uses the separately named
++  `into_typed_exposing_secrets` boundary once; ordinary `into_typed` refuses secrets.
++  Keep decoder causes and public reports redacted, and never repeat transforms on
++  prepared values.
++- **Catalog construction is checked.** `Credential::metadata` returns a
++  schema-free `CredentialMetadataDraft`; registry admission derives the one
++  canonical schema from `C::Properties` through fallible `schema_of`. Propagate
++  admission failures before registration or dispatch; do not panic or
++  substitute an empty schema.
+ - **Crypto lives in `nebula-crypto`** (ADR-0088): import AES-256-GCM/`EncryptedData`/`encrypt_with_aad` from there, NOT this crate. AAD-free `encrypt` is deliberately unexposed (SEC-11). The object-safe persistence contract and port-local rows live in `nebula-storage-port`; the sole backend/decorator implementations live in `nebula-storage`. On the supported authenticated HTTP management path, `CredentialController` derives mandatory owner-bound selectors only after authority allows the command. Technical runtime/service paths still accept `TenantScope`; making the controller plus operation ledger the sole semantic writer is K3 debt.
+ - **Capabilities are sub-trait membership, never const flags** — duplicate-KEY `register` is fatal in debug AND release; a declared-but-unimplemented capability is a compile error. Don't reintroduce capability bools or per-trait `*_schema` (schema = `Properties: HasSchema`, read via `schema_of`).
+ - `CredentialState` requires `ZeroizeOnDrop`; `Debug` redacts secrets; `SchemeGuard` is `!Clone` and drop-zeroizes.
+
+commit 15a875deacc727c02aa12d9c8bd2e429cfc3bb40
+Author: Author 1 [e5d5b9]
+Date:   2026-09-09 16:03:51 -0500
+
+    docs(agents): refresh workspace and crate agent guides (#1022)
+    
+    Updates root agent instructions, adds workflow and handoff templates,
+    and refreshes all 25 existing crate guides with corrected paths, runtime
+    descriptions, backend prerequisites, and change-to-test maps.
+    Documentation only: 29 files; existing user configuration changes are
+    excluded. Validation passed: diff check, typos, 205 local links, 32
+    Cargo commands, workspace fmt and clippy, doctests, and cargo-deny. Full
+    nextest verification is not green: initial runs hit local disk quota
+    exhaustion; a subsequent run observed an assertion failure in the engine
+    effect_protocol SQLite provider_fault_matrix test. PostgreSQL runtime
+    coverage is not claimed. Remaining investigation is deferred; this PR is
+    draft.
+
+diff --git a/crates/credential/AGENTS.md b/crates/credential/AGENTS.md
+index 17ef2c0c..1d6a1625 100644
+--- a/crates/credential/AGENTS.md
++++ b/crates/credential/AGENTS.md
+@@ -1,5 +1,6 @@
+ # nebula-credential — Agent orientation
+-> Agent quick-map for `crates/credential/`. Full design: `README.md`. Repo-wide rules: root `AGENTS.md`.
++> Local guide for `crates/credential/`. Read [root AGENTS.md](../../AGENTS.md) first;
++> this guide adds crate-specific rules. Design and status: [README.md](README.md).
+ 
+ **Purpose:** The typed Credential Contract — declares the split between stored `State` (encrypted at rest) and projected auth `Scheme` (what action code receives). Runtime resolve/refresh/rotation **orchestration** lives in `src/runtime/` and `CredentialService` (ADR-0092). `apps/server` is the first-party composition root and owns production key, storage, catalog, refresh, and authority adapters. `nebula-api` retains only unsupported `test-util` fixtures; `nebula-engine` consumes typed runtime seams, and neither duplicates resolver logic.
+ **Layer:** Shared-infra (credential contract) — importable by Exec/API/Business per the `deny.toml` `[bans].deny` `wrappers` allowlist; depends only on Core + cross-cutting (root AGENTS.md → Layered Dependency Map).
+@@ -8,27 +9,29 @@
+ 
+ | Task | Steps |
+ |------|-------|
+-| Add a new credential scheme | 1. Define scheme in `src/scheme/` implementing `AuthScheme` 2. Register in `CredentialRegistry` |
++| Add a credential or scheme | Implement the scheme's `AuthScheme`/sensitivity contract; define a `Credential` whose `Scheme` projects it. `CredentialRegistry::register` registers credential instances, not bare schemes. |
+ | Add a new capability | Add sub-trait in `src/contract/` — capabilities are sub-trait membership, never const flags. Duplicate-KEY `register` is fatal. |
+ | Add external secret provider | Extend `ExternalProvider` chain in `src/provider/` (ADR-0051). Error-discriminated fallback: only `NotFound` falls through. |
+-| Understand crypto | Crypto lives in `nebula-crypto` (ADR-0088). Import AES-256-GCM from there. AAD-free `encrypt` is deliberately unexposed (SEC-11). |
+-| Test credential properties | Compile-fail tests in `compile_fail_*.rs` encode load-bearing invariants. Read these first when changes feel risky. |
+ 
+ ## Commands
++
+ - Feature flags: `rotation` (gated, evolving)
+-- `compile_fail_*.rs` (trybuild) encode the load-bearing invariants — read these first when a change feels risky; may false-TIMEOUT on cold cache under nextest (warm + plain `cargo test`).
++- `tests/compile_fail_*.rs` encode capability, sensitivity, guard, and slot invariants. For a timeout, reproduce the affected target with `cargo test -p nebula-credential --test <target>` to distinguish compilation cost from a hang, then rerun the required nextest check. Never accept a timeout as passing evidence.
+ 
+ ## Key files
++
+ - `src/lib.rs` — flat root re-exports are the canonical surface (`use nebula_credential::SecretString`); submodules are escape hatches only.
+ - `src/contract/` — `Credential` base trait + capability sub-traits (`Interactive`/`Refreshable`/`Revocable`/`Testable`/`Dynamic`), `CredentialRegistry`, resolve types.
+ - `src/scheme/` — `AuthScheme` base + `SensitiveScheme`/`PublicScheme` dichotomy (§15.5) + 9 built-in scheme types.
+ - `src/secrets/` — `SecretString`, `CredentialGuard`, `SchemeGuard`/`SchemeFactory` refresh surface, PKCE helpers (AES-GCM crypto moved out, see below).
+ - `src/runtime/resolver.rs` — `CredentialResolver` (cached handles, `scheme_factory`, `resolve_with_refresh`).
+ - `src/service/facade.rs` — `CredentialService` (`resolve_for_slot`, `scheme_factory` for §15.7 resource pools).
++- `src/service/controller.rs` — one-decision authority boundary; `src/service/crud.rs` — semantic mutations and property validation.
+ - `src/lifecycle.rs` — capabilities-as-data (`CredentialPolicy`/`RefreshStrategy`/`RevokeStrategy`, ADR-0088 D2).
+ - `src/provider/` — `ExternalProvider` chain for Vault/AWS/GCP/Azure secret managers (ADR-0051); error-discriminated fallback (only `NotFound` falls through).
+ 
+ ## Conventions & never-do
++
+ - **No expressions in credential property values** — property JSON validates then `serde_json::from_value::<C::Properties>` directly; never run `ValidValues::resolve`. Secrets must not depend on runtime workflow state (seam: `tests/properties_pipeline.rs`).
+ - **Crypto lives in `nebula-crypto`** (ADR-0088): import AES-256-GCM/`EncryptedData`/`encrypt_with_aad` from there, NOT this crate. AAD-free `encrypt` is deliberately unexposed (SEC-11). The object-safe persistence contract and port-local rows live in `nebula-storage-port`; the sole backend/decorator implementations live in `nebula-storage`. On the supported authenticated HTTP management path, `CredentialController` derives mandatory owner-bound selectors only after authority allows the command. Technical runtime/service paths still accept `TenantScope`; making the controller plus operation ledger the sole semantic writer is K3 debt.
+ - **Capabilities are sub-trait membership, never const flags** — duplicate-KEY `register` is fatal in debug AND release; a declared-but-unimplemented capability is a compile error. Don't reintroduce capability bools or per-trait `*_schema` (schema = `Properties: HasSchema`, read via `schema_of`).
+@@ -36,9 +39,17 @@
+ - Refresh authority is the backend-authored material epoch, not serialized-byte equality or the general row version. Display/gate transitions preserve it; explicit material/reconnect, every durable reauthentication decision, and every successful refresh advance it even for byte-identical data and clear the old gate. Exact local finalization failures remain distinct from `OutcomeUnknown` for both winners and payload-free L1 waiters, and both retain the claim fail-closed.
+ - First-party deployment wiring belongs in `apps/server`; `nebula-api::ports::credential_service_factory` is an unsupported `test-util` fixture and must never acquire production or provider policy.
+ - Supported authenticated HTTP management calls enter through `CredentialController`: one injected `CredentialTenantAuthority` decision, then one privately minted owner-bound command. Port-local owner/selector constructors and `CredentialPersistence` are public technical data/contracts, not authority and not supported SDK/API surfaces. Never add `None == admin`, expose those handles to handlers/integrations, or describe K1 as the K3 sole-writer/ledger closure.
+-- The crate is `#![forbid(unsafe_code)]` — keep it that way.
++
++## Change checks
++
++| Change | Relevant evidence |
++|--------|-------------------|
++| Validation and secrecy | [properties_pipeline](tests/properties_pipeline.rs), [redaction](tests/redaction.rs), [serde_redaction](tests/serde_redaction.rs). |
++| Capability registration | [registry_capabilities_iter](tests/registry_capabilities_iter.rs), [runtime_duplicate_key_fatal](tests/runtime_duplicate_key_fatal.rs), and the affected compile-fail suite. |
++| Refresh and persistence boundary | [refresh_routing_architecture](tests/refresh_routing_architecture.rs), plus the affected storage refresh/lifecycle tests; local runtime tests alone do not prove backend atomicity. |
+ 
+ ## See also
++
+ - `docs/DESIGN.md` — current K1 authority and K2 persistence boundary plus explicit K3/K4
+   follow-up work
+ - `README.md` — current shipped design (v4 / Phase 5 trait shape, §15.4–15.8, migration recipe)
+
+commit 3a394101e5a81595d7c5e571e978e3ddf40adaa1
+Author: Author 1 [e5d5b9]
+Date:   2026-07-28 01:25:40 -0500
+
+    feat(storage): make ordered migrations authoritative (#970)
+    
+    Task 14A: Make ordered migrations authoritative.
+    
+    - Enforce exact migration catalog head at preflight/postflight.
+    - Require canonical prefix only; partial/future catalogs now fail with
+    explicit unavailable/unrecongized state.
+    - Tighten SQLite/PostgreSQL setup flow to verify migration-head
+    equivalence.
+    - Keep schema-related updates and evidence in docs/tests/migrations.
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/crates/credential/AGENTS.md b/crates/credential/AGENTS.md
+index 00d02394..17ef2c0c 100644
+--- a/crates/credential/AGENTS.md
++++ b/crates/credential/AGENTS.md
+@@ -15,8 +15,6 @@
+ | Test credential properties | Compile-fail tests in `compile_fail_*.rs` encode load-bearing invariants. Read these first when changes feel risky. |
+ 
+ ## Commands
+-- `cargo check -p nebula-credential`
+-- `cargo nextest run -p nebula-credential`  ·  doctests: `cargo test -p nebula-credential --doc`
+ - Feature flags: `rotation` (gated, evolving)
+ - `compile_fail_*.rs` (trybuild) encode the load-bearing invariants — read these first when a change feels risky; may false-TIMEOUT on cold cache under nextest (warm + plain `cargo test`).
+ 
+@@ -36,10 +34,9 @@
+ - **Capabilities are sub-trait membership, never const flags** — duplicate-KEY `register` is fatal in debug AND release; a declared-but-unimplemented capability is a compile error. Don't reintroduce capability bools or per-trait `*_schema` (schema = `Properties: HasSchema`, read via `schema_of`).
+ - `CredentialState` requires `ZeroizeOnDrop`; `Debug` redacts secrets; `SchemeGuard` is `!Clone` and drop-zeroizes.
+ - Refresh authority is the backend-authored material epoch, not serialized-byte equality or the general row version. Display/gate transitions preserve it; explicit material/reconnect, every durable reauthentication decision, and every successful refresh advance it even for byte-identical data and clear the old gate. Exact local finalization failures remain distinct from `OutcomeUnknown` for both winners and payload-free L1 waiters, and both retain the claim fail-closed.
+-- Direct downward domain/port dependencies follow the root layer map; durable cross-crate commands/facts use persisted state or explicit outbox/inbox ports; nebula-eventbus carries only lossy observation and wake hints.
+ - First-party deployment wiring belongs in `apps/server`; `nebula-api::ports::credential_service_factory` is an unsupported `test-util` fixture and must never acquire production or provider policy.
+ - Supported authenticated HTTP management calls enter through `CredentialController`: one injected `CredentialTenantAuthority` decision, then one privately minted owner-bound command. Port-local owner/selector constructors and `CredentialPersistence` are public technical data/contracts, not authority and not supported SDK/API surfaces. Never add `None == admin`, expose those handles to handlers/integrations, or describe K1 as the K3 sole-writer/ledger closure.
+-- Library code uses typed `thiserror`/`NebulaError`; no panicking unwrap/expect/panic in lib code (`#![forbid(unsafe_code)]`).
++- The crate is `#![forbid(unsafe_code)]` — keep it that way.
+ 
+ ## See also
+ - `docs/DESIGN.md` — current K1 authority and K2 persistence boundary plus explicit K3/K4
+
+commit 54a7f159a07a09ea975993bc113ec13ce71fdff5
+Author: Author 1 [e5d5b9]
+Date:   2026-07-24 04:58:54 -0500
+
+    feat(credential): consolidate phase-safe durable runtime (#963)
+    
+    ## Summary
+    
+    Consolidates the reviewed Nebula platform work onto one branch and
+    closes the final
+    credential-runtime, public-API, and integration-contract gaps.
+    
+    The result has one authenticated command path, one owner-qualified
+    persistence
+    port, cancel-safe refresh execution, durable retry suppression,
+    material-generation
+    fencing, operation-specific reconciliation outcomes, and a curated
+    one-dependency
+    SDK surface.
+    
+    ## Architecture
+    
+    - Authenticated principal → apps-owned gateway → credential-owned
+    controller is
+      the only credential-management path.
+    - `CredentialActor` is a typed, non-exhaustive authority enum; commands
+    carry
+    `CredentialId` and `CredentialKey`, so untrusted strings are parsed once
+    at the
+      server/API boundary.
+    - `nebula-storage-port::CredentialPersistence` remains the object-safe
+    persistence
+      seam; SQLite and PostgreSQL are deployment adapters.
+    - Credential writes are owner-qualified and version-fenced.
+    Material-changing
+    transitions advance `CredentialMaterialEpoch` and clear stale retry
+    gates.
+    - Refresh implementations receive a move-only `RefreshAttempt`; provider
+    dispatch
+      consumes the linear witness.
+    - Exact local finalization failures are `RetryUnsafe`; lost
+    acknowledgement is
+    `OutcomeUnknown`. Both retain durable L2 poison and forbid blind replay.
+    - Retry phase/kind/delay/diagnostic vocabulary has one owner:
+    `nebula-storage-port`; credential exposes branded aliases without
+    duplicate
+      validation logic.
+    - EventBus remains observation/wake-only. Durable commands, facts, retry
+    decisions,
+      and material generations stay in aggregate persistence.
+    
+    ## User and integration contract
+    
+    - Refresh and revoke finalization failures have distinct secret-free RFC
+    9457
+      outcomes.
+    - The HTTP idempotency middleware is explicitly a completed-response
+    cache, not an
+    at-most-once execution mechanism. Product mutations are excluded until
+    they have
+    a durable pending/terminal operation ledger; only dedicated test
+    fixtures remain
+      in the replay allowlist.
+    - Malformed credential identifiers remain flat `404`; malformed
+    credential keys
+      produce value-free structured validation errors.
+    - Default server composition mounts the credential command gateway only
+    when both
+      membership and workspace authority ports are wired.
+    - `nebula-sdk` is the sole branded Rust surface. Its prelude derives
+    work for an
+    SDK-only consumer, a renamed SDK dependency, and explicitly renamed leaf
+    dependencies across Action, Credential, Plugin, Resource, Schema, and
+    Validator.
+    - The hidden macro ABI is exact-allowlisted and does not expose
+    authority, raw
+      persistence, admission, or runtime-constructor capabilities.
+    - Incomplete worker-flavor and execution-revision surfaces are absent
+    from the
+      default API and available only through explicit `unstable-*` features.
+    
+    ## Breaking changes
+    
+    Intentional and reviewed as a pre-1.0 perimeter correction:
+    
+    - `nebula-credential`: removes raw store/runtime entry points and
+    replay-ambiguous
+      vocabulary in favor of typed authority and phase-safe contracts.
+    - `nebula-storage-port`: replaces generic mutation with typed aggregate
+    transitions
+      and owns durable retry/material-generation primitives.
+    - `nebula-api`: uses the authenticated command gateway and no longer
+    claims replay
+      safety for product mutations.
+    - `nebula-sdk`: removes broad `nebula_sdk::nebula_*`
+    implementation-crate
+      re-exports in favor of curated persona modules and a narrow macro ABI.
+    
+    `cargo semver-checks` confirms intentional MAJOR-class changes in
+    technical crates.
+    The coordinated pre-1.0 release recommendation is `0.2.0`; versioning
+    and publish
+    dry-runs remain a separate RELEASE-GATE before publication, not a merge
+    blocker.
+    
+    ## Verification
+    
+    Local final-tree evidence:
+    
+    - `cargo fmt --all -- --check`
+    - `cargo clippy --workspace --all-targets --all-features -- -D warnings`
+    - no-default Clippy for feature-matrix crates, including
+    core/plugin/execution
+    - `cargo nextest run --workspace` — **6458/6458 passed**, 3 configured
+    skips
+    - `cargo test --workspace --doc`
+    - `cargo doc --workspace --no-deps`
+    - `cargo deny check` — advisories, bans/layers, licenses, and sources
+    pass
+    - `cargo semver-checks check-release --workspace --baseline-rev
+    origin/main`
+    - external SDK compile contracts and negative public-perimeter probes
+    - independent credential/concurrency, HTTP/security, SDK, and API/semver
+    reviews
+      — **COMPLETE**
+    
+    CI is required to re-run the digest-pinned PostgreSQL conformance job
+    for the final
+    commit.
+    
+    ## Suggested review order
+    
+    1. Typed credential command/authority boundary
+    2. Fail-closed refresh and durable retry vocabulary
+    3. HTTP idempotency contract and OpenAPI
+    4. SDK macro path resolution and perimeter tests
+    5. Unstable feature gates and server composition
+    
+    Design records and the selective-salvage ledger live under
+    `projects/nebula/` in
+    the maintainers' private memory vault.
+
+diff --git a/crates/credential/AGENTS.md b/crates/credential/AGENTS.md
+index 2d620f6b..00d02394 100644
+--- a/crates/credential/AGENTS.md
++++ b/crates/credential/AGENTS.md
+@@ -1,7 +1,7 @@
+ # nebula-credential — Agent orientation
+ > Agent quick-map for `crates/credential/`. Full design: `README.md`. Repo-wide rules: root `AGENTS.md`.
+ 
+-**Purpose:** The typed Credential Contract — declares the split between stored `State` (encrypted at rest) and projected auth `Scheme` (what action code receives). Runtime resolve/refresh/rotation **orchestration** lives in `src/runtime/` and `CredentialService` (ADR-0092); `nebula-engine` and `nebula-api` are composition roots that wire transport, store layers, and tenant scope — they do not duplicate resolver logic.
++**Purpose:** The typed Credential Contract — declares the split between stored `State` (encrypted at rest) and projected auth `Scheme` (what action code receives). Runtime resolve/refresh/rotation **orchestration** lives in `src/runtime/` and `CredentialService` (ADR-0092). `apps/server` is the first-party composition root and owns production key, storage, catalog, refresh, and authority adapters. `nebula-api` retains only unsupported `test-util` fixtures; `nebula-engine` consumes typed runtime seams, and neither duplicates resolver logic.
+ **Layer:** Shared-infra (credential contract) — importable by Exec/API/Business per the `deny.toml` `[bans].deny` `wrappers` allowlist; depends only on Core + cross-cutting (root AGENTS.md → Layered Dependency Map).
+ 
+ ## Common Tasks
+@@ -17,7 +17,7 @@
+ ## Commands
+ - `cargo check -p nebula-credential`
+ - `cargo nextest run -p nebula-credential`  ·  doctests: `cargo test -p nebula-credential --doc`
+-- Feature flags: `rotation` (gated, evolving), `test-util` (test-only ctors; `nextest run -p nebula-credential --features test-util` for sibling integration seams)
++- Feature flags: `rotation` (gated, evolving)
+ - `compile_fail_*.rs` (trybuild) encode the load-bearing invariants — read these first when a change feels risky; may false-TIMEOUT on cold cache under nextest (warm + plain `cargo test`).
+ 
+ ## Key files
+@@ -32,13 +32,17 @@
+ 
+ ## Conventions & never-do
+ - **No expressions in credential property values** — property JSON validates then `serde_json::from_value::<C::Properties>` directly; never run `ValidValues::resolve`. Secrets must not depend on runtime workflow state (seam: `tests/properties_pipeline.rs`).
+-- **Crypto lives in `nebula-crypto`** (ADR-0088): import AES-256-GCM/`EncryptedData`/`encrypt_with_aad` from there, NOT this crate. AAD-free `encrypt` is deliberately unexposed (SEC-11). This crate is not a secret-manager/storage backend (`CredentialStore` impls live in `nebula_storage::credential`; scope layer in `nebula_tenancy`).
++- **Crypto lives in `nebula-crypto`** (ADR-0088): import AES-256-GCM/`EncryptedData`/`encrypt_with_aad` from there, NOT this crate. AAD-free `encrypt` is deliberately unexposed (SEC-11). The object-safe persistence contract and port-local rows live in `nebula-storage-port`; the sole backend/decorator implementations live in `nebula-storage`. On the supported authenticated HTTP management path, `CredentialController` derives mandatory owner-bound selectors only after authority allows the command. Technical runtime/service paths still accept `TenantScope`; making the controller plus operation ledger the sole semantic writer is K3 debt.
+ - **Capabilities are sub-trait membership, never const flags** — duplicate-KEY `register` is fatal in debug AND release; a declared-but-unimplemented capability is a compile error. Don't reintroduce capability bools or per-trait `*_schema` (schema = `Properties: HasSchema`, read via `schema_of`).
+ - `CredentialState` requires `ZeroizeOnDrop`; `Debug` redacts secrets; `SchemeGuard` is `!Clone` and drop-zeroizes.
+-- Cross-crate calls go through `nebula-eventbus`, not direct sibling imports.
++- Refresh authority is the backend-authored material epoch, not serialized-byte equality or the general row version. Display/gate transitions preserve it; explicit material/reconnect, every durable reauthentication decision, and every successful refresh advance it even for byte-identical data and clear the old gate. Exact local finalization failures remain distinct from `OutcomeUnknown` for both winners and payload-free L1 waiters, and both retain the claim fail-closed.
++- Direct downward domain/port dependencies follow the root layer map; durable cross-crate commands/facts use persisted state or explicit outbox/inbox ports; nebula-eventbus carries only lossy observation and wake hints.
++- First-party deployment wiring belongs in `apps/server`; `nebula-api::ports::credential_service_factory` is an unsupported `test-util` fixture and must never acquire production or provider policy.
++- Supported authenticated HTTP management calls enter through `CredentialController`: one injected `CredentialTenantAuthority` decision, then one privately minted owner-bound command. Port-local owner/selector constructors and `CredentialPersistence` are public technical data/contracts, not authority and not supported SDK/API surfaces. Never add `None == admin`, expose those handles to handlers/integrations, or describe K1 as the K3 sole-writer/ledger closure.
+ - Library code uses typed `thiserror`/`NebulaError`; no panicking unwrap/expect/panic in lib code (`#![forbid(unsafe_code)]`).
+ 
+ ## See also
+-- `docs/DESIGN.md` — **spec-first subsystem redesign** (ADR-0092 completion, cross-crate Action/Resource/schema); approve before runtime refactor
++- `docs/DESIGN.md` — current K1 authority and K2 persistence boundary plus explicit K3/K4
++  follow-up work
+ - `README.md` — current shipped design (v4 / Phase 5 trait shape, §15.4–15.8, migration recipe)
+ - Canon §3.5 / §12.5 / §13.2; ADR-0081; ADR-0088 (crypto split), ADR-0051 (external providers), ADR-0033 (Plane B, in `HISTORICAL.md`)
+
+commit 25862e1bcdc15a5fe41b175b019c0192f79f5073
+Author: Author 1 [e5d5b9]
+Date:   2026-06-14 22:21:45 -0500
+
+    chore!: public-repo scrub, design records → private vault, drop plugin sandbox/isolation (#805)
+    
+    ## What
+    
+    Three interwoven cleanups (single commit — the file sets overlap
+    heavily, e.g. `PRODUCT_CANON.md` and several `.rs` files are touched by
+    more than one group):
+    
+    ### 1. Public-repo & config hygiene
+    - Remove personal absolute paths (`C:\Users\vanya\memory\...`) from
+    `.gitignore` → `$OBSIDIAN_VAULT_PATH`.
+    - De-stale `.gitignore`: drop dead committed-exemptions for removed
+    assistant tooling
+    (`.pi`/`.cursor`/`.agents`/`.codex`/mimocode/compound-engineering);
+    defensive deny block kept.
+    - Consolidate duplicate GitHub issue templates → one coherent set
+    (`01`–`06` + `config`); removed duplicated Bug/Feature, renumbered
+    rfc/security.
+    
+    ### 2. Design records → private maintainers' vault (tail of #800)
+    - Move research/deliberation/planning artifacts out of the public tree:
+    crate fact-sheets, credential design conference + transcripts, `PHASE1`
+    plan, action architecture review, axum research guides, openapi callsite
+    audit, stale/draft crate docs, `STRATEGY.md`, `HANDOFF.md`.
+    - Strip Obsidian frontmatter from the one kept guide (`Action Types`).
+    - Fix **every** dangling reference left by this and prior cleanups: dead
+    `docs/adr|plans|audits|ROADMAP|ARCHIVE` links + inline path mentions →
+    textual `ADR-NNNN` ids / "private design vault" pointers; rewire
+    `STRATEGY`/`HANDOFF` refs in README/VISION/INTEGRATION_MODEL/AGENTS;
+    align canon with ADRs living in the private vault.
+    
+    ### 3. Drop plugin sandbox / process isolation (ADR-0091)
+    - Out-of-process execution, OS-hardening, and WASM/WASI isolation are
+    **abandoned non-goals**; plugins/actions run in-process as trusted code
+    with in-process capability checks (least-privilege aid, not a security
+    boundary).
+    - Rewrite `PRODUCT_CANON §12.6` + `INTEGRATION_MODEL` to the in-process
+    trust model; remove the retired isolation roadmap and `crates/sandbox`
+    references.
+    - Rename the misnamed dispatch abstraction:
+    `SandboxRunner`→`ActionRunner`, `InProcessSandbox`→`InProcessRunner`,
+    `SandboxedContext`→`ActionRunContext`,
+    `SandboxViolation`→`CapabilityViolation`,
+    `sandbox_runner.rs`→`runner.rs`.
+    - Remove `IsolationLevel::Isolated` (a §4.5 false capability: claimed
+    process/OS/microVM isolation but routed through the same in-process
+    path); keep `None` + `CapabilityGated`.
+    
+    ## Notes
+    - **No public-API break**: only `nebula-sdk` is public; the
+    renamed/removed symbols live in internal crates. Historical changelog /
+    "Prior:" entries left intact.
+    - 149 files changed (+342 / −10625). The bulk of deletions = artifacts
+    relocated to the private vault.
+    
+    ## Verification
+    - pre-commit + pre-push gates green (typos, cargo-deny, taplo,
+    fmt-check, clippy `-D warnings`).
+    - `cargo check` + `clippy -D warnings` green across affected crates;
+    `nebula-action` (253) and `nebula-engine` (217) lib tests pass.
+    - Zero residual old sandbox identifiers in code or docs; zero dangling
+    design-doc references.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    <!-- This is an auto-generated comment: release notes by coderabbit.ai
+    -->
+    
+    ## Summary by CodeRabbit
+    
+    * **Bug Fixes**
+    * Updated error classification: `CapabilityViolation` now correctly maps
+    to authorization errors.
+    
+    * **Documentation**
+    * Updated internal terminology and references to reflect runtime
+    architecture changes.
+    * Reorganized design vault references; moved several design documents to
+    maintainers' private vault.
+    
+    * **Refactor**
+    * Renamed core runtime abstractions for consistency (`InProcessSandbox`
+    → `InProcessRunner`, `SandboxRunner` → `ActionRunner`).
+    * Updated error variants to use capability-based terminology instead of
+    sandbox-specific language.
+    
+    <!-- end of auto-generated comment: release notes by coderabbit.ai -->
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/crates/credential/AGENTS.md b/crates/credential/AGENTS.md
+index 2fce3878..2d620f6b 100644
+--- a/crates/credential/AGENTS.md
++++ b/crates/credential/AGENTS.md
+@@ -41,4 +41,4 @@
+ ## See also
+ - `docs/DESIGN.md` — **spec-first subsystem redesign** (ADR-0092 completion, cross-crate Action/Resource/schema); approve before runtime refactor
+ - `README.md` — current shipped design (v4 / Phase 5 trait shape, §15.4–15.8, migration recipe)
+-- Canon §3.5 / §12.5 / §13.2; `docs/adr/0081-m6-resource-credential-integration.md`; ADR-0088 (crypto split), ADR-0051 (external providers), ADR-0033 (Plane B, in `HISTORICAL.md`)
++- Canon §3.5 / §12.5 / §13.2; ADR-0081; ADR-0088 (crypto split), ADR-0051 (external providers), ADR-0033 (Plane B, in `HISTORICAL.md`)
+
+commit 017c8fae903b1a6f6cacada23bbb4faf9fa98986
+Author: Author 1 [e5d5b9]
+Date:   2026-06-14 20:10:22 -0500
+
+    chore: design records → private vault + remove other-agent tooling (#800)
+    
+    ## What
+    
+    Cleans the public repo so it carries code + product canon — not churny
+    planning artifacts or configs for assistants we don't use.
+    
+    - **Design records → private vault.** ADRs, roadmap, plans, specs,
+    research, and brainstorms move out of the repo into the maintainers'
+    private Obsidian design vault. `docs/` now holds only the product canon
+    (`PRODUCT_CANON`, `INTEGRATION_MODEL`, `MATURITY`, `VISION`,
+    `OBSERVABILITY`, `QUALITY_GATES`, `pitfalls`, `README`).
+    - **Other-agent tooling removed.** The repo standardizes on Claude Code
+    / rust-studio; configs for Cursor, GitHub Copilot, CodeRabbit, MiMo,
+    pi/Doctor, and compound-engineering are deleted, and `.gitignore` keeps
+    them out. The stale `memory` MCP server (it pointed at the removed MiMo
+    store) is dropped.
+    
+    ## Notes
+    
+    - Textual `ADR-NNNN` ids in code and docs are **kept** (stable
+    references); only dead path-links and "author an ADR here" instructions
+    were rewritten.
+    - **No source (`.rs`) changes** — docs/config only. `clippy-full` +
+    crate-diff-gate pass on push.
+    
+    ## Commits
+    
+    1. `chore(docs): move design records to the private design vault; clean
+    public repo`
+    2. `chore: remove other-agent tooling; standardize on Claude Code /
+    rust-studio`
+    3. `chore: drop .compound-engineering config and the dead memory MCP
+    server`
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    <!-- This is an auto-generated comment: release notes by coderabbit.ai
+    -->
+    
+    ## Summary by CodeRabbit
+    
+    * **Documentation**
+    * Archived design records and roadmap planning documents to a private
+    maintainers' vault.
+    * Updated public documentation to clarify that architectural decisions
+    are maintained privately.
+    * Simplified navigation by consolidating agent and workflow guidance
+    into primary documentation files.
+    
+    * **Chores**
+    * Removed local development tool configurations and AI assistant guides.
+      * Updated ignore patterns and code ownership rules.
+    
+    <!-- end of auto-generated comment: release notes by coderabbit.ai -->
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/crates/credential/AGENTS.md b/crates/credential/AGENTS.md
+index 1e341502..2fce3878 100644
+--- a/crates/credential/AGENTS.md
++++ b/crates/credential/AGENTS.md
+@@ -8,7 +8,7 @@
+ 
+ | Task | Steps |
+ |------|-------|
+-| Add a new credential scheme | 1. Define scheme in `src/scheme/` implementing `AuthScheme` 2. Register in `CredentialRegistry` 3. See `.agents/skills/nebula-credential-lifecycle/SKILL.md` |
++| Add a new credential scheme | 1. Define scheme in `src/scheme/` implementing `AuthScheme` 2. Register in `CredentialRegistry` |
+ | Add a new capability | Add sub-trait in `src/contract/` — capabilities are sub-trait membership, never const flags. Duplicate-KEY `register` is fatal. |
+ | Add external secret provider | Extend `ExternalProvider` chain in `src/provider/` (ADR-0051). Error-discriminated fallback: only `NotFound` falls through. |
+ | Understand crypto | Crypto lives in `nebula-crypto` (ADR-0088). Import AES-256-GCM from there. AAD-free `encrypt` is deliberately unexposed (SEC-11). |
+
+commit 2847efe4d4b2badf35587b231b55139b04ffe339
+Author: Author 1 [e5d5b9]
+Date:   2026-06-12 15:23:17 -0500
+
+    docs(credential): add spec-first subsystem DESIGN.md and link it from AGENTS.md
+    
+    Capture the ADR-0092 completion spec (single runtime pipeline, OAuth
+    Plane Law, protocol+provider model, cross-crate authoring symmetry)
+    as crates/credential/docs/DESIGN.md. Status: draft under review.
+    
+    Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+
+diff --git a/crates/credential/AGENTS.md b/crates/credential/AGENTS.md
+index 1e055035..1e341502 100644
+--- a/crates/credential/AGENTS.md
++++ b/crates/credential/AGENTS.md
+@@ -39,5 +39,6 @@
+ - Library code uses typed `thiserror`/`NebulaError`; no panicking unwrap/expect/panic in lib code (`#![forbid(unsafe_code)]`).
+ 
+ ## See also
+-- `README.md` — full design (v4 / Phase 5 trait shape, П1 §15.4–15.8, migration recipe)
++- `docs/DESIGN.md` — **spec-first subsystem redesign** (ADR-0092 completion, cross-crate Action/Resource/schema); approve before runtime refactor
++- `README.md` — current shipped design (v4 / Phase 5 trait shape, §15.4–15.8, migration recipe)
+ - Canon §3.5 / §12.5 / §13.2; `docs/adr/0081-m6-resource-credential-integration.md`; ADR-0088 (crypto split), ADR-0051 (external providers), ADR-0033 (Plane B, in `HISTORICAL.md`)
+
+commit f35e6e35ca3fec49ec3169870dbed47a161188fa
+Author: Author 1 [e5d5b9]
+Date:   2026-06-12 13:37:23 -0500
+
+    feat(credential): hot-swap handles and wire SchemeFactory for pools
+    
+    Cache CredentialHandles in the resolver so refresh updates auth material in place instead of minting disconnected handles. Share the live scheme cell across Clone and expose CredentialService::scheme_factory for per-request re-acquire in long-lived resources (§15.7).
+    
+    Resource side: add prelude module, align README with Provider API, remove redundant acquire_at_scope paths, and add a minimal pooled HTTP prelude example.
+    
+    Co-authored-by: Cursor
+
+diff --git a/crates/credential/AGENTS.md b/crates/credential/AGENTS.md
+index 58ec50c5..1e055035 100644
+--- a/crates/credential/AGENTS.md
++++ b/crates/credential/AGENTS.md
+@@ -1,7 +1,7 @@
+ # nebula-credential — Agent orientation
+ > Agent quick-map for `crates/credential/`. Full design: `README.md`. Repo-wide rules: root `AGENTS.md`.
+ 
+-**Purpose:** The typed Credential Contract — declares the split between stored `State` (encrypted at rest) and projected auth `Scheme` (what action code receives); runtime resolve/refresh/rotation orchestration lives in `nebula-engine::credential`, not here.
++**Purpose:** The typed Credential Contract — declares the split between stored `State` (encrypted at rest) and projected auth `Scheme` (what action code receives). Runtime resolve/refresh/rotation **orchestration** lives in `src/runtime/` and `CredentialService` (ADR-0092); `nebula-engine` and `nebula-api` are composition roots that wire transport, store layers, and tenant scope — they do not duplicate resolver logic.
+ **Layer:** Shared-infra (credential contract) — importable by Exec/API/Business per the `deny.toml` `[bans].deny` `wrappers` allowlist; depends only on Core + cross-cutting (root AGENTS.md → Layered Dependency Map).
+ 
+ ## Common Tasks
+@@ -25,6 +25,8 @@
+ - `src/contract/` — `Credential` base trait + capability sub-traits (`Interactive`/`Refreshable`/`Revocable`/`Testable`/`Dynamic`), `CredentialRegistry`, resolve types.
+ - `src/scheme/` — `AuthScheme` base + `SensitiveScheme`/`PublicScheme` dichotomy (§15.5) + 9 built-in scheme types.
+ - `src/secrets/` — `SecretString`, `CredentialGuard`, `SchemeGuard`/`SchemeFactory` refresh surface, PKCE helpers (AES-GCM crypto moved out, see below).
++- `src/runtime/resolver.rs` — `CredentialResolver` (cached handles, `scheme_factory`, `resolve_with_refresh`).
++- `src/service/facade.rs` — `CredentialService` (`resolve_for_slot`, `scheme_factory` for §15.7 resource pools).
+ - `src/lifecycle.rs` — capabilities-as-data (`CredentialPolicy`/`RefreshStrategy`/`RevokeStrategy`, ADR-0088 D2).
+ - `src/provider/` — `ExternalProvider` chain for Vault/AWS/GCP/Azure secret managers (ADR-0051); error-discriminated fallback (only `NotFound` falls through).
+ 
+
+commit 1679c75b985ebbe1658dec251d78a75b4fcd1500
+Author: Author 1 [e5d5b9]
+Date:   2026-06-12 10:54:45 -0500
+
+    chore: restructure agent config — AGENTS.md canonical, MCP servers, nextest, clean hooks
+    
+    - AGENTS.md becomes canonical source of truth (was CLAUDE.md pointer)
+    - CLAUDE.md becomes thin pointer to AGENTS.md
+    - Per-crate CLAUDE.md renamed to AGENTS.md (25 files) with Common Tasks sections
+    - Skills moved from .claude/skills/ to .agents/skills/ (6 project-specific)
+    - Removed rust-intel skill (generic, not project-specific)
+    - Removed rust-intel slash commands (/rust-cc-plan, /rust-cc-audit, /rust-cc-fix)
+    - MCP servers configured: serena, filesystem, memory (in .mcp.json)
+    - Removed all Claude Code guard hooks (edit-guard, stop-gate, etc.)
+    - Kept only Serena lifecycle hooks (activate/cleanup)
+    - Lefthook pre-push: clippy-full skips when no .rs files changed
+    - task test switched to nextest (fail-fast=false by default)
+    - .gitignore: .mimocode/, .pi/extensions cleanup
+
+diff --git a/crates/credential/CLAUDE.md b/crates/credential/AGENTS.md
+similarity index 77%
+rename from crates/credential/CLAUDE.md
+rename to crates/credential/AGENTS.md
+index 69405810..58ec50c5 100644
+--- a/crates/credential/CLAUDE.md
++++ b/crates/credential/AGENTS.md
+@@ -1,8 +1,18 @@
+-# nebula-credential — Claude Code orientation
+-> Agent quick-map for `crates/credential/`. Full design: `README.md`. Repo-wide rules: root `CLAUDE.md`.
++# nebula-credential — Agent orientation
++> Agent quick-map for `crates/credential/`. Full design: `README.md`. Repo-wide rules: root `AGENTS.md`.
+ 
+ **Purpose:** The typed Credential Contract — declares the split between stored `State` (encrypted at rest) and projected auth `Scheme` (what action code receives); runtime resolve/refresh/rotation orchestration lives in `nebula-engine::credential`, not here.
+-**Layer:** Shared-infra (credential contract) — importable by Exec/API/Business per the `deny.toml` `[bans].deny` `wrappers` allowlist; depends only on Core + cross-cutting (root CLAUDE.md → Layered Dependency Map).
++**Layer:** Shared-infra (credential contract) — importable by Exec/API/Business per the `deny.toml` `[bans].deny` `wrappers` allowlist; depends only on Core + cross-cutting (root AGENTS.md → Layered Dependency Map).
++
++## Common Tasks
++
++| Task | Steps |
++|------|-------|
++| Add a new credential scheme | 1. Define scheme in `src/scheme/` implementing `AuthScheme` 2. Register in `CredentialRegistry` 3. See `.agents/skills/nebula-credential-lifecycle/SKILL.md` |
++| Add a new capability | Add sub-trait in `src/contract/` — capabilities are sub-trait membership, never const flags. Duplicate-KEY `register` is fatal. |
++| Add external secret provider | Extend `ExternalProvider` chain in `src/provider/` (ADR-0051). Error-discriminated fallback: only `NotFound` falls through. |
++| Understand crypto | Crypto lives in `nebula-crypto` (ADR-0088). Import AES-256-GCM from there. AAD-free `encrypt` is deliberately unexposed (SEC-11). |
++| Test credential properties | Compile-fail tests in `compile_fail_*.rs` encode load-bearing invariants. Read these first when changes feel risky. |
+ 
+ ## Commands
+ - `cargo check -p nebula-credential`
+
+commit ae2ec1de2ff7be39ddf69365bd6c479e11e4f35d
+Author: Author 1 [e5d5b9]
+Date:   2026-06-03 19:53:20 -0500
+
+    chore(docs): per-crate CLAUDE.md, native skills, HANDOFF, settings deny for AI discoverability (#773)
+    
+    ## What
+    
+    Applies the [large-codebases discoverability
+    practices](https://code.claude.com/docs/en/large-codebases) to the
+    Nebula workspace so AI agents and new collaborators orient fast.
+    
+    - **Per-crate `crates/<x>/CLAUDE.md` (31 crates)** — short agent
+    quick-map per crate: purpose, layer, exact `-p <package>` commands, key
+    files, crate-specific invariants / never-do. Defers full design to the
+    existing README (no duplication).
+    - **6 native discoverable skills** (`.claude/skills/nebula-*`) with
+    keyword-first, load-on-demand descriptions: `layer-boundaries`,
+    `credential-lifecycle`, `storage-port-adapter`, `error-and-validation`,
+    `observability-dod`, `worktree-pr-workflow`.
+    - **`.claude/settings.json` hardening** — `permissions.deny` Read-rules
+    for `target/` build output + the sibling-worktree pool (stale duplicate
+    crate trees). `allow` + `hooks` preserved verbatim.
+    - **`HANDOFF.md`** — onboarding/handoff doc for a new human or AI
+    collaborator (state on `main`).
+    - **Root `CLAUDE.md`** — registers the per-crate convention, the skills,
+    and `HANDOFF.md` in Workspace Layout / AI Context Files / Documentation
+    Index.
+    
+    ## Why
+    
+    A single root `CLAUDE.md` over 31 crates either bloats context or stays
+    too generic. Per-directory maps load only for the code you touch; native
+    skills load only when their trigger matches. This is the doc's "Keep
+    skills discoverable" guidance.
+    
+    ## How it was built
+    
+    A multi-agent workflow audited each crate (README + Cargo.toml + lib.rs)
+    and wrote its quick-map, then a skill architect proposed the
+    discoverable set, then a verify pass (structural + quality +
+    completeness critic) checked the output. Quality findings were triaged
+    and fixed (stale `tests/rotation.rs` ref, drift-prone byte-count,
+    deny-rule tightening).
+    
+    ## Verification
+    
+    - 31/31 crates have a `CLAUDE.md`; 6/6 skills present; `settings.json`
+    valid JSON (allow + deny + hooks intact); `HANDOFF.md` 233 lines.
+    - Docs/config only — **no `.rs` changes**. Pre-push gate green locally:
+    `clippy-full` + `crate-diff-gate` (4861 tests passed).
+    
+    ## Deferred (needs a decision)
+    
+    A `SessionStart` area/skill recommender hook
+    (`.claude/hooks/session-start.sh`) — the doc's *active* discovery
+    surface — is **not** in this PR (auto-mode classifier flagged a new
+    auto-executing hook as unauthorized persistence). It's the highest-value
+    remaining discovery lever; can be a follow-up once explicitly approved.
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    <!-- This is an auto-generated comment: release notes by coderabbit.ai
+    -->
+    
+    ## Summary by CodeRabbit
+    
+    * **Documentation**
+      * Added comprehensive onboarding and contributor handoff guide
+    * Added skill guides documenting development practices covering
+    credential lifecycle, error handling, architectural layers,
+    observability standards, storage patterns, and contribution workflow
+      * Added orientation guides for all project crates
+    
+    <!-- end of auto-generated comment: release notes by coderabbit.ai -->
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+
+diff --git a/crates/credential/CLAUDE.md b/crates/credential/CLAUDE.md
+new file mode 100644
+index 00000000..69405810
+--- /dev/null
++++ b/crates/credential/CLAUDE.md
+@@ -0,0 +1,31 @@
++# nebula-credential — Claude Code orientation
++> Agent quick-map for `crates/credential/`. Full design: `README.md`. Repo-wide rules: root `CLAUDE.md`.
++
++**Purpose:** The typed Credential Contract — declares the split between stored `State` (encrypted at rest) and projected auth `Scheme` (what action code receives); runtime resolve/refresh/rotation orchestration lives in `nebula-engine::credential`, not here.
++**Layer:** Shared-infra (credential contract) — importable by Exec/API/Business per the `deny.toml` `[bans].deny` `wrappers` allowlist; depends only on Core + cross-cutting (root CLAUDE.md → Layered Dependency Map).
++
++## Commands
++- `cargo check -p nebula-credential`
++- `cargo nextest run -p nebula-credential`  ·  doctests: `cargo test -p nebula-credential --doc`
++- Feature flags: `rotation` (gated, evolving), `test-util` (test-only ctors; `nextest run -p nebula-credential --features test-util` for sibling integration seams)
++- `compile_fail_*.rs` (trybuild) encode the load-bearing invariants — read these first when a change feels risky; may false-TIMEOUT on cold cache under nextest (warm + plain `cargo test`).
++
++## Key files
++- `src/lib.rs` — flat root re-exports are the canonical surface (`use nebula_credential::SecretString`); submodules are escape hatches only.
++- `src/contract/` — `Credential` base trait + capability sub-traits (`Interactive`/`Refreshable`/`Revocable`/`Testable`/`Dynamic`), `CredentialRegistry`, resolve types.
++- `src/scheme/` — `AuthScheme` base + `SensitiveScheme`/`PublicScheme` dichotomy (§15.5) + 9 built-in scheme types.
++- `src/secrets/` — `SecretString`, `CredentialGuard`, `SchemeGuard`/`SchemeFactory` refresh surface, PKCE helpers (AES-GCM crypto moved out, see below).
++- `src/lifecycle.rs` — capabilities-as-data (`CredentialPolicy`/`RefreshStrategy`/`RevokeStrategy`, ADR-0088 D2).
++- `src/provider/` — `ExternalProvider` chain for Vault/AWS/GCP/Azure secret managers (ADR-0051); error-discriminated fallback (only `NotFound` falls through).
++
++## Conventions & never-do
++- **No expressions in credential property values** — property JSON validates then `serde_json::from_value::<C::Properties>` directly; never run `ValidValues::resolve`. Secrets must not depend on runtime workflow state (seam: `tests/properties_pipeline.rs`).
++- **Crypto lives in `nebula-crypto`** (ADR-0088): import AES-256-GCM/`EncryptedData`/`encrypt_with_aad` from there, NOT this crate. AAD-free `encrypt` is deliberately unexposed (SEC-11). This crate is not a secret-manager/storage backend (`CredentialStore` impls live in `nebula_storage::credential`; scope layer in `nebula_tenancy`).
++- **Capabilities are sub-trait membership, never const flags** — duplicate-KEY `register` is fatal in debug AND release; a declared-but-unimplemented capability is a compile error. Don't reintroduce capability bools or per-trait `*_schema` (schema = `Properties: HasSchema`, read via `schema_of`).
++- `CredentialState` requires `ZeroizeOnDrop`; `Debug` redacts secrets; `SchemeGuard` is `!Clone` and drop-zeroizes.
++- Cross-crate calls go through `nebula-eventbus`, not direct sibling imports.
++- Library code uses typed `thiserror`/`NebulaError`; no panicking unwrap/expect/panic in lib code (`#![forbid(unsafe_code)]`).
++
++## See also
++- `README.md` — full design (v4 / Phase 5 trait shape, П1 §15.4–15.8, migration recipe)
++- Canon §3.5 / §12.5 / §13.2; `docs/adr/0081-m6-resource-credential-integration.md`; ADR-0088 (crypto split), ADR-0051 (external providers), ADR-0033 (Plane B, in `HISTORICAL.md`)

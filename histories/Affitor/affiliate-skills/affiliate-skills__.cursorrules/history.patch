@@ -1,0 +1,205 @@
+commit b528c160fccf97115f1f2b11dded372dc7c1d0e7
+Author: Author 1 [d2fe8e]
+Date:   2026-06-13 18:57:47 -0700
+
+    chore: repoint affiliate-skills from retired list.affitor.com to openaffiliate.dev (#24)
+    
+    * chore: repoint affiliate-skills from retired list.affitor.com to openaffiliate.dev
+    
+    list.affitor.com is being retired, so affiliate-skills (the affiliate-check CLI
+    + agent skills) is moved onto its successor, the public openaffiliate.dev API.
+    
+    Code (tools/src):
+    - api.ts: API_BASE -> https://openaffiliate.dev/api (no /v1); adapter maps
+      openaffiliate's camelCase/nested shape (programs[], commission.rate, cookieDays,
+      stars) into the existing normalized Program interface, so formatting + skills
+      are unchanged. fetchProgram now uses GET /api/programs/{slug}. reward_type /
+      tags / min_cookie_days are filtered client-side (openaffiliate has no such
+      server filters). API key plumbing removed — openaffiliate is fully public.
+    - server.ts/format.ts/cli.ts: drop free-tier notice + API-key text.
+    
+    Docs (40 files, incl. registry.json regenerated):
+    - All list.affitor.com program-API references -> openaffiliate.dev/api/programs.
+    - Removed API-key / free-tier / settings language (API is open).
+    - Removed the dead skills-directory references (list.affitor.com/skills): skills
+      are distributed via this repo + 'npx skills add Affitor/affiliate-skills'.
+    - API.md, list-affitor-api.md, sample-api-response.json rewritten to the
+      openaffiliate.dev contract (raw camelCase shape + adapter normalization table).
+    
+    Verified: bun adapter test (live data), CLI e2e (search/info/compare), build
+    --compile, test:registry + test:docs all pass.
+    
+    Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+    
+    * chore: rename stale list-affitor names + fix cross-repo test
+    
+    Follow-up to the openaffiliate.dev repoint — clean up names that still encoded
+    the retired list.affitor.com directory (content was already repointed):
+    
+    - references/list-affitor-api.md -> openaffiliate-api.md (+ all 9 referencing lines)
+    - skills/research/list-affitor-program -> submit-program (now: research + submit a
+      program listing via GitHub PR to the openaffiliate registry)
+    - skills/meta/list-affitor-skill -> create-skill (now: turn a prompt into a
+      shareable skill in the GitHub repo)
+    - frontmatter name + chain skill_slug + cross-skill suggested_next updated; registry regenerated.
+    
+    - tests/test-doc-contracts.ts Test 3 no longer checks the retired affiliate-list
+      repo; it now validates the api.ts adapter contract (openaffiliate raw fields ->
+      normalized skill fields) locally.
+    
+    Verified: test:registry + test:docs pass, bun build --compile ok.
+    
+    Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+
+diff --git a/.cursorrules b/.cursorrules
+index 495def3..78182a5 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -22,14 +22,18 @@ shared/
+ ```
+ 
+ ## Affitor API
+-- Base URL: `https://list.affitor.com/api/v1`
+-- Programs endpoint: `GET /programs`
+-- Key fields per program:
+-  - `reward_value` — commission amount or percentage
+-  - `reward_type` — "cps_recurring" | "cps_one_time" | "cps_lifetime" | "cpl" | "cpc"
+-  - `cookie_days` — attribution window in days
+-  - `stars_count` — community star count (popularity signal)
+-  - `slug`, `name`, `tags[]`, `url`, `description`
++- Base URL: `https://openaffiliate.dev/api`
++- Programs endpoint: `GET /programs?q=<text>&sort=<relevance|trending|new|top>&limit=<n>`
++- Single program: `GET /programs/<slug>`
++- Public, no API key or auth required
++- Raw API fields (camelCase, nested): `slug`, `name`, `url`, `logo`, `category`,
++  `commission.type`, `commission.rate`, `commission.duration`, `cookieDays`,
++  `payout.*`, `description`, `shortDescription`, `tags[]`, `stars`, `verified`
++- CLI-normalized skill-facing fields (used in skill outputs):
++  - `reward_value` — from commission.rate
++  - `reward_type` — from commission.type
++  - `cookie_days` — from cookieDays
++  - `stars_count` — from stars
+ - Always fetch real data from the API. Never fabricate program details.
+ 
+ ## Key Rules
+
+commit b0ac492f6c944869714c342c85a3ef0655178c7e
+Author: Author 1 [d2fe8e]
+Date:   2026-03-17 15:09:48 -0700
+
+    feat: v2 — 45 skills, flywheel connections, offer/SEO/positioning layer
+    
+    Add 13 new skills across 6 stages:
+    - S1: monopoly-niche-finder, purple-cow-audit
+    - S2: content-pillar-atomizer
+    - S3: keyword-cluster-architect, content-moat-calculator, content-decay-detector
+    - S4: grand-slam-offer, bonus-stack-builder, guarantee-generator, value-ladder-architect
+    - S6: internal-linking-optimizer
+    - S7: proprietary-data-generator
+    - S8: category-designer
+    
+    10x upgrade all 45 skills with:
+    - Flywheel Connections (45/45) — closed-loop S6→S1 feedback
+    - Quality Gate (26 content-producing skills)
+    - Volume Mode (5 S2 skills)
+    - chain_metadata with suggested_next for agent auto-chaining
+    
+    New shared references: flywheel-connections.md, offer-frameworks.md, seo-strategy.md
+    Frameworks: Hormozi (offers), Godin (Purple Cow), Thiel (monopoly), Patel (SEO)
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/.cursorrules b/.cursorrules
+index 5f390df..495def3 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -1,7 +1,7 @@
+ # Affitor Affiliate Skills — Cursor Rules
+ 
+ ## What This Repo Is
+-32 AI-powered skills for affiliate marketers. Each skill automates a specific workflow
++45 AI-powered skills for affiliate marketers. Each skill automates a specific workflow
+ (content creation, program research, SEO, outreach, analytics, etc.) using live data
+ from the Affitor API.
+ 
+@@ -14,7 +14,7 @@ from the Affitor API.
+ ## Directory Layout
+ ```
+ skills/          # Skills grouped by stage (research, content, blog, landing, distribution, analytics, automation, meta)
+-registry.json    # Master index of all 32 skills with metadata
++registry.json    # Master index of all 45 skills with metadata
+ API.md           # Full Affitor API reference
+ prompts/         # Bootstrap prompt for any AI
+ shared/
+
+commit 2e3fce5a930845779e5c6cb19e2e4ab4f591c960
+Author: Author 1 [d2fe8e]
+Date:   2026-03-16 12:06:59 -0700
+
+    feat: universal AI compatibility — works with any AI agent, not just Claude Code
+    
+    Reposition from Claude Code plugin to universal AI affiliate marketing system.
+    Add platform guides (ChatGPT, Cursor, Gemini, OpenClaw), bootstrap prompt,
+    standalone API docs, .cursorrules, and multi-platform setup script.
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/.cursorrules b/.cursorrules
+new file mode 100644
+index 0000000..5f390df
+--- /dev/null
++++ b/.cursorrules
+@@ -0,0 +1,49 @@
++# Affitor Affiliate Skills — Cursor Rules
++
++## What This Repo Is
++32 AI-powered skills for affiliate marketers. Each skill automates a specific workflow
++(content creation, program research, SEO, outreach, analytics, etc.) using live data
++from the Affitor API.
++
++## How Skills Work
++- Each skill lives in `skills/<stage>/<skill-name>/SKILL.md`
++- `SKILL.md` is a self-contained instruction file: it defines inputs, workflow steps, and expected outputs
++- Skills are designed to be chained — the output of one skill feeds the next
++- Run a skill by reading its `SKILL.md` and executing the documented workflow
++
++## Directory Layout
++```
++skills/          # Skills grouped by stage (research, content, blog, landing, distribution, analytics, automation, meta)
++registry.json    # Master index of all 32 skills with metadata
++API.md           # Full Affitor API reference
++prompts/         # Bootstrap prompt for any AI
++shared/
++  references/    # Cross-skill reference docs (FTC rules, glossary, branding)
++```
++
++## Affitor API
++- Base URL: `https://list.affitor.com/api/v1`
++- Programs endpoint: `GET /programs`
++- Key fields per program:
++  - `reward_value` — commission amount or percentage
++  - `reward_type` — "cps_recurring" | "cps_one_time" | "cps_lifetime" | "cpl" | "cpc"
++  - `cookie_days` — attribution window in days
++  - `stars_count` — community star count (popularity signal)
++  - `slug`, `name`, `tags[]`, `url`, `description`
++- Always fetch real data from the API. Never fabricate program details.
++
++## Key Rules
++1. **FTC disclosure required** — any content that promotes an affiliate program must include
++   a clear disclosure ("I may earn a commission..."). See `shared/references/ftc-compliance.md`.
++2. **Data from API, not guesses** — commission rates, cookie windows, and program names
++   must come from live API responses.
++3. **Portable output** — skill outputs must work standalone (markdown, plain text, CSV).
++   No platform-specific formatting unless the skill explicitly targets one.
++4. **Follow the SKILL.md workflow exactly** — each step is intentional. Don't skip steps.
++5. **Chain outputs** — skills are composable. Pass structured output from one skill as
++   input to the next when building multi-step workflows.
++
++## Adding or Editing Skills
++- Register new skills in `registry.json` (stage, name, description, inputs, outputs)
++- Keep `SKILL.md` under 150 lines — concise instruction, not documentation
++- Use frontmatter at the top of `SKILL.md` for metadata (stage, version, inputs, outputs)

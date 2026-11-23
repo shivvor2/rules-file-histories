@@ -1,0 +1,287 @@
+commit 508d8f43251ef94a43dc5d764ee72de42194f087
+Author: Author 1 [e56000]
+Date:   2026-09-25 16:24:12 +0800
+
+    docs(suite): document the canonical provider trio in setup instructions
+    
+    make e2e, SETUP.md, TESTS.md and the SLA still asked for MiniMax/Baidu/OpenAI
+    keys and described a local.yaml that the shipped default config no longer uses,
+    so a new operator configured the retired pool. Restate the canonical trio, point
+    the walkthrough at config/default.yaml plus .env, and correct the editor rules
+    tool counts (9/21/7) and scenario count.
+    
+    Signed-off-by: Author 1 [e56000]
+
+diff --git a/.cursorrules b/.cursorrules
+index 49eef26..9cabea6 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -35,9 +35,9 @@ Configure in your tool's MCP settings. **Note:** naming is not uniform —
+ `opp-mcp-server` and `orf-mcp-server` use the `-server` suffix, but `ol-mcp`
+ does NOT.
+ 
+-- `opp-mcp-server` — **7 tools**: `extract_document`, `batch_extract`, `detect_format_tool`, `generate_markdown`, `generate_xliff`, `save_skeleton`, `ping`
+-- `ol-mcp` (no `-server` suffix) — **8 tools**: `translate_md_text`, `translate_xliff`, `judge_text`, `load_glossary`, `get_relevant_terms`, `search_tm`, `batch_translate_texts`, `ping`
+-- `orf-mcp-server` — **6 tools** (not 7): `apply_md`, `apply_xliff`, `batch_convert`, `detect_format`, `info`, `ping`
++- `opp-mcp-server` — **9 tools**: `extract_document`, `batch_extract`, `detect_format_tool`, `generate_xliff`, `generate_markdown`, `save_skeleton`, `validate_xliff`, `ping`, `get_capabilities`
++- `ol-mcp` (no `-server` suffix) — **21 tools**: `translate_md_text`, `translate_xliff`, `translate_file`, `batch_translate_texts`, `judge_text`, `load_glossary`, `get_relevant_terms`, `search_tm`, `add_tm_entries`, `verify_terms`, `extract_terms`, `shield_md_text`, `unshield_md_text`, `disambiguate`, `profile_doc`, `extract_warnings`, `generate_report`, `inspect_config`, `get_translation_status`, `ping`, `get_capabilities`
++- `orf-mcp-server` — **7 tools**: `apply_md`, `apply_xliff`, `batch_convert`, `detect_format`, `info`, `ping`, `get_capabilities`
+ 
+ ## MCP Path Allowlists
+ 
+@@ -85,7 +85,7 @@ make clean           # Clean artifacts
+ 
+ ## How to validate
+ 
+-Run the agent-testing validation engine (83 scenarios; no mocks, no
++Run the agent-testing validation engine (119 scenarios; no mocks, no
+ FAKE_LLM as evidence — tier-1 runs are hermetic). All commands from the
+ suite root with `.venv_ol`:
+ 
+@@ -103,7 +103,7 @@ python scripts/validation/run_validation.py --check
+ ```
+ 
+ Only these scripts exist — do not invent other commands:
+-`scripts/validation/{run_validation.py, coverage_audit.py, validation_report.py, validation_diff.py}`.
++`scripts/validation/{run_validation.py, coverage_audit.py, validation_report.py, validation_diff.py, artifact_matrix.py, artifact_diff.py}`.
+ 
+ **Reading results**: `validation-runs/latest.txt` points at the newest
+ run (`validation-runs/<ts>/scenarios.json`). Generate the director
+
+commit 0ad7786b1ddca077a5a171ff39fe85e60e4d3da7
+Author: Author 1 [e56000]
+Date:   2026-08-14 22:07:02 +0800
+
+    feat(validation): per-agent adapters (Hermes/opencode/Claude/Cursor/Codex/generic)
+
+diff --git a/.cursorrules b/.cursorrules
+index 470478a..49eef26 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -82,3 +82,45 @@ make smoke           # Contract smoke test
+ make lint            # Pre-commit on all files
+ make clean           # Clean artifacts
+ ```
++
++## How to validate
++
++Run the agent-testing validation engine (83 scenarios; no mocks, no
++FAKE_LLM as evidence — tier-1 runs are hermetic). All commands from the
++suite root with `.venv_ol`:
++
++```bash
++source .venv_ol/bin/activate
++
++# Enumerate the library — no execution
++python scripts/validation/run_validation.py --list
++
++# Run one hermetic scenario (tier 1 = no LLM keys needed)
++python scripts/validation/run_validation.py --scenario <name> --tier 1
++
++# Contract-lint the library itself
++python scripts/validation/run_validation.py --check
++```
++
++Only these scripts exist — do not invent other commands:
++`scripts/validation/{run_validation.py, coverage_audit.py, validation_report.py, validation_diff.py}`.
++
++**Reading results**: `validation-runs/latest.txt` points at the newest
++run (`validation-runs/<ts>/scenarios.json`). Generate the director
++report with
++`python scripts/validation/validation_report.py validation-runs/<ts>/scenarios.json`
++→ `report.md` in the same dir, with TWO verdict families side by side:
++**agent-user conformance** (tool-* scenarios + AGENT-SURFACE standards:
++contract, JSON shape, error clarity, path security, exit codes) and
++**human-quality conformance** (pipeline-* scenarios + HUMAN-QUALITY
++standards: LQA ≥ 4.0/5, paragraph ratio ±5%, CJK density < 5%, zero
++foreign punctuation, drawing count, opens in python-docx). `unconfigured`
++(missing env, e.g. no LLM keys) is never a pass and never a silent skip.
++
++**Standards**: `scenarios/STANDARDS.md` — the single citable bar, two
++families, exact anchors per step (`standard: STANDARDS.md#<anchor>`).
++Read it before judging a verdict.
++
++**Director checklist**: a human director completes the 10-minute loop
++per run — see `docs/dev/validation-director-loop.md` (agent validator +
++human director roles, per-run standards conformance pass).
+
+commit ae2e3e6dd4da56a4c5cc81653e59be0e74e9c49b
+Author: Author 1 [e56000]
+Date:   2026-07-03 17:46:26 +0800
+
+    feat(suite#P2-T1): document MCP_ALLOWED_DIRECTORIES as unified env var
+    
+    - Add MCP_ALLOWED_DIRECTORIES to .env.example as preferred unified var
+    - Update .cursorrules: unified var preferred, fix OL_MCP_ALLOWED_DIRS -> OL_ALLOWED_DIRECTORIES
+    - Add MCP_ALLOWED_DIRECTORIES to omni_suite/cli.py _OPTIONAL_VARS
+    - Fix broken OL_MCP_ALLOWED_DIRS reference (real var is OL_ALLOWED_DIRECTORIES)
+    - Add MCP_ALLOWED_DIRECTORIES to SKILL.md env cheatsheet
+    - Add tests/test_phase2_root_env_vars.py (6 tests, TDD RED->GREEN)
+    
+    Ultraworked with [Sisyphus](https://github.com/code-yeongyu/oh-my-openagent)
+    
+    Co-authored-by: Sisyphus
+
+diff --git a/.cursorrules b/.cursorrules
+index 20860fb..470478a 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -39,12 +39,13 @@ does NOT.
+ - `ol-mcp` (no `-server` suffix) — **8 tools**: `translate_md_text`, `translate_xliff`, `judge_text`, `load_glossary`, `get_relevant_terms`, `search_tm`, `batch_translate_texts`, `ping`
+ - `orf-mcp-server` — **6 tools** (not 7): `apply_md`, `apply_xliff`, `batch_convert`, `detect_format`, `info`, `ping`
+ 
+-## MCP Path Allowlists (different per server!)
++## MCP Path Allowlists
+ 
+-Each MCP server has its OWN env var for the path allowlist — do not conflate:
++**Preferred**: Set `MCP_ALLOWED_DIRECTORIES` once — it is read by all 3 MCP servers (OPP, OL, ORF).
+ 
++Per-module overrides (checked first, fall back to `MCP_ALLOWED_DIRECTORIES`):
+ - OPP: `OPP_MCP_ALLOWED_DIRS` (e.g. `/docs:/tmp/out`). **NOT** `OPP_ALLOWED_DIRECTORIES` (CLI-only).
+-- OL: `OL_MCP_ALLOWED_DIRS` (or configured in `ol_mcp/config.py`).
++- OL: `OL_ALLOWED_DIRECTORIES` (or configured in `ol_mcp/config.py`).
+ - ORF: `ORF_MCP_ALLOWED_DIRS` (defaults to `[Path.cwd()]` if unset — **production should always set it explicitly**).
+ 
+ OPP is fail-closed (`ValueError: allowed_directories cannot be empty` if unset).
+
+commit 7d97885649ccda1206cffb3a8fdda29ee85e0f70
+Author: Author 1 [e56000]
+Date:   2026-06-29 17:50:42 +0800
+
+    docs(suite): refresh agent bootstrap docs (SKILL.md, .cursorrules, PROJECT_STATUS.md)
+    
+    SKILL.md was stale by 0.1-0.3 majors (said opp 0.6.3 / ol 0.4.5 / orf 0.4.4 / suite 0.2.2; actual: 0.9.1 / 0.5.9 / 0.4.16 / 0.4.0). Restructured to 258 lines / 14 sections covering: 30-second bootstrap, env var cheatsheet, MCP-vs-CLI guidance, test matrix status (131/64/0), common errors, MCP tool quick reference (21 tools), recent fixes since 2026-06-01, and canonical-docs pointers.
+    
+    .cursorrules had WRONG MCP tool names (claimed 7/7/7 with invented names like get_supported_formats, list_tools, validate_output). Fixed to actual 7/8/6 names per server. Also added: MCP path allowlist section (3 different env vars: OPP_MCP_ALLOWED_DIRS / OL_MCP_ALLOWED_DIRS / ORF_MCP_ALLOWED_DIRS), FastMCP 3.4.2 stdio workaround callout pointing to scripts/mcp_bridge.py, and CLI framework divergence note (argparse/typer/click).
+    
+    PROJECT_STATUS.md is new: 1-2 page "first file to read" snapshot for new agent conversations. Includes current versions (all 4 components), test matrix health (131 PASS / 64 SKIP / 0 FAIL across 195 cells), recent critical fixes (last 14 days including OPP#28 PDF position fix and the matrix false-positive fix), open work (top 3 gaps), bootstrap commands, and pointer to 12 canonical docs.
+    
+    All 3 changes form one atomic unit: splitting would create intermediate broken states (e.g. .cursorrules with corrected MCP names but SKILL.md still claiming wrong versions, or PROJECT_STATUS.md referencing the skill file that hasn't been refreshed yet). Together they save ~10K tokens per new conversation by eliminating exploration of stale docs and broken tool references.
+
+diff --git a/.cursorrules b/.cursorrules
+index 0ac11cc..20860fb 100644
+--- a/.cursorrules
++++ b/.cursorrules
+@@ -31,10 +31,37 @@ Omni_Suite/
+ 
+ ## MCP Server Names
+ 
+-Configure in your tool's MCP settings:
+-- `opp-mcp-server` — 7 tools: extract_document, batch_extract, get_supported_formats, list_tools, check_dependencies, validate_config, get_pipeline_info
+-- `ol-mcp` — 8 tools: translate_md_text, translate_xliff_text, judge_text, batch_translate_md, batch_translate_xliff, get_supported_languages, check_translation_quality, get_server_info
+-- `orf-mcp-server` — 7 tools: apply_md, apply_xliff, batch_apply, get_supported_formats, validate_output, check_dependencies, list_tools
++Configure in your tool's MCP settings. **Note:** naming is not uniform —
++`opp-mcp-server` and `orf-mcp-server` use the `-server` suffix, but `ol-mcp`
++does NOT.
++
++- `opp-mcp-server` — **7 tools**: `extract_document`, `batch_extract`, `detect_format_tool`, `generate_markdown`, `generate_xliff`, `save_skeleton`, `ping`
++- `ol-mcp` (no `-server` suffix) — **8 tools**: `translate_md_text`, `translate_xliff`, `judge_text`, `load_glossary`, `get_relevant_terms`, `search_tm`, `batch_translate_texts`, `ping`
++- `orf-mcp-server` — **6 tools** (not 7): `apply_md`, `apply_xliff`, `batch_convert`, `detect_format`, `info`, `ping`
++
++## MCP Path Allowlists (different per server!)
++
++Each MCP server has its OWN env var for the path allowlist — do not conflate:
++
++- OPP: `OPP_MCP_ALLOWED_DIRS` (e.g. `/docs:/tmp/out`). **NOT** `OPP_ALLOWED_DIRECTORIES` (CLI-only).
++- OL: `OL_MCP_ALLOWED_DIRS` (or configured in `ol_mcp/config.py`).
++- ORF: `ORF_MCP_ALLOWED_DIRS` (defaults to `[Path.cwd()]` if unset — **production should always set it explicitly**).
++
++OPP is fail-closed (`ValueError: allowed_directories cannot be empty` if unset).
++ORF is fail-open (defaults to CWD). OL configures via file, not env.
++
++## MCP stdio workaround (FastMCP 3.4.2 bug)
++
++If MCP servers fail to respond to stdio JSON-RPC, use `scripts/mcp_bridge.py`
++(raw JSON-RPC over stdin/stdout, no `mcp` library). See `../ACCEPTED_GAPS.md` line 18.
++
++## CLI frameworks differ
++
++- OPP: argparse (`opp`)
++- OL: typer (`ol`)
++- ORF: click (`orf`)
++
++Flag names are uniform (`--kebab-case`). Help-text styles differ. See `../docs/DECISIONS.md` ADR 0001.
+ 
+ ## Testing Conventions
+ 
+
+commit a38eb41006a7317a909c33ce633b058a43081825
+Author: Author 1 [e56000]
+Date:   2026-06-20 15:47:13 +0800
+
+    chore: Phase 2-6 completion - version alignment, onboarding, infrastructure, docs, polish
+    
+    Phase 2: fix ORF pyproject.toml (py310->py312), sync COMPATIBILITY/CHANGELOG/VERSION to 0.2.0
+    
+    Phase 3: create ORF SKILL.md, AGENTS.md now 475 lines with 80 MCP references
+    
+    Phase 4: Makefile, pre-commit installed, CI workflow, .cursorrules
+    
+    Phase 5: CONTRIBUTING.md, CLAUDE.md, PRODUCTION_READINESS.md
+    
+    Phase 6: smoke test 9/9, readiness checker 723 lines, benchmarks
+    
+    Bug fixes: omni_suite/__init__.py remove problematic import; omni_suite/cli.py add __main__ guard
+
+diff --git a/.cursorrules b/.cursorrules
+new file mode 100644
+index 0000000..0ac11cc
+--- /dev/null
++++ b/.cursorrules
+@@ -0,0 +1,56 @@
++You are working on the Omni Suite — a 3-stage document localization pipeline: OPP (extract) → OL (translate) → ORF (backfill).
++
++## Project Structure
++
++```
++Omni_Suite/
++├── Omni_Pre_Processor/      # OPP — Document extraction (MD + XLIFF + skeleton)
++│   └── src/opp/             # Source: detectors, extractors, pipeline
++├── Omni_Localizer/          # OL — Translation (MD / XLIFF)
++│   └── src/ol/              # Source: MD bus, XLIFF bus, repair layers
++├── Omni_Re_Formatter/       # ORF — Backfill to target format
++│   └── src/orf/             # Source: channels, converters, agents
++├── tests/                   # Suite-level E2E tests (30+ files)
++├── scripts/                 # setup_dev.sh, sync_shallow.sh, install_md2pptx.sh
++├── .venv_ol/                # Unified venv (Python 3.13)
++├── pyproject.toml           # Root workspace
++├── .pre-commit-config.yaml  # Pre-commit hooks
++├── Makefile                 # Dev targets (test, lint, clean, setup)
++├── AGENTS.md                # Agent guidance (this file)
++├── CLAUDE.md                # Claude Code architecture context
++└── .cursorrules             # Cursor agent context (this file)
++```
++
++## Module Details
++
++| Module | Path | CLI | MCP Server | Test Dir |
++|--------|------|-----|------------|----------|
++| OPP | `Omni_Pre_Processor/` | `opp` | `opp-mcp-server` | `Omni_Pre_Processor/tests/` |
++| OL | `Omni_Localizer/` | `ol` | `ol-mcp` | `Omni_Localizer/tests/` |
++| ORF | `Omni_Re_Formatter/` | `orf` | `orf-mcp-server` | `Omni_Re_Formatter/tests/` |
++
++## MCP Server Names
++
++Configure in your tool's MCP settings:
++- `opp-mcp-server` — 7 tools: extract_document, batch_extract, get_supported_formats, list_tools, check_dependencies, validate_config, get_pipeline_info
++- `ol-mcp` — 8 tools: translate_md_text, translate_xliff_text, judge_text, batch_translate_md, batch_translate_xliff, get_supported_languages, check_translation_quality, get_server_info
++- `orf-mcp-server` — 7 tools: apply_md, apply_xliff, batch_apply, get_supported_formats, validate_output, check_dependencies, list_tools
++
++## Testing Conventions
++
++- Always set `OMNI_TEST_FAKE_LLM=1` and `OMNI_TEST_FAKE_PANDOC=1` for offline test runs
++- Python 3.13 via `.venv_ol/bin/python`
++- Test markers: `nightly` (real LLM, skipped by default), `slow`, `e2e`, `requires_opp`, `requires_ol`, `requires_orf`
++- Run `pytest tests/ -m "not nightly"` for quick suite checks
++- Pre-commit hooks: `gitleaks`, `check-added-large-files`, `check-merge-conflict`, `detect-private-key`, `end-of-file-fixer`, `trailing-whitespace`, `omni-contract-smoke`
++
++## Key Commands
++
++```bash
++source .venv_ol/bin/activate
++make test-quick      # Quick suite check
++make test            # Full CI-mode test run
++make smoke           # Contract smoke test
++make lint            # Pre-commit on all files
++make clean           # Clean artifacts
++```

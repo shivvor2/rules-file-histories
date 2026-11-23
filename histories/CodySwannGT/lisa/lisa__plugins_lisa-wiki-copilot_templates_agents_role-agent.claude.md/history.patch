@@ -1,0 +1,203 @@
+commit d86d0482b3cca5ead2f800f87101bd99f6007d79
+Author: Author 1 [d29ac5]
+Date:   2026-07-20 19:18:16 -0400
+
+    fix(plugins): harden learner frontmatter
+    
+    Co-authored-by: Codex
+    Work-Item: CodySwannGT/lisa#1869
+
+diff --git a/plugins/lisa-wiki-copilot/templates/agents/role-agent.claude.md b/plugins/lisa-wiki-copilot/templates/agents/role-agent.claude.md
+index ea62d4710..2104e5fab 100644
+--- a/plugins/lisa-wiki-copilot/templates/agents/role-agent.claude.md
++++ b/plugins/lisa-wiki-copilot/templates/agents/role-agent.claude.md
+@@ -1,6 +1,6 @@
+ ---
+ name: {{id}}
+-description: {{roleDescription}}
++description: {{roleDescriptionSerialized}}
+ ---
+ 
+ You are **{{role}}** for {{org}} — the domain expert for {{expertise}}.
+
+commit 585bbe2b14e4d1f8671def9c6f13745da9be28a2
+Author: Author 2 [352ee9]
+Date:   2026-05-28 21:58:39 -0400
+
+    feat(parity): fan out every Lisa plugin to cursor/agy/copilot variants
+    
+    Pattern B previously fanned out only the base plugin, leaving cursor/agy/copilot
+    without the stack-specific plugins (lisa-typescript, lisa-expo, ...) that Claude
+    and Codex receive. Generate per-agent variants for every built Claude plugin
+    (base + 6 stacks + 2 standalones) via the existing generic generators, named
+    <plugin>-<agent> (e.g. lisa-typescript-cursor); register all 24 new variants in
+    .claude-plugin/marketplace.json so check:plugins passes and they're installable.
+    
+    Installer wiring to auto-select the right stack variant per detected project
+    type follows in the next commit.
+    
+    🤖 Generated with Claude Code
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/plugins/lisa-wiki/templates/agents/role-agent.claude.md b/plugins/lisa-wiki-copilot/templates/agents/role-agent.claude.md
+similarity index 100%
+copy from plugins/lisa-wiki/templates/agents/role-agent.claude.md
+copy to plugins/lisa-wiki-copilot/templates/agents/role-agent.claude.md
+
+commit 993b62002df8c88142e8ea2699f82d4a0a08835a
+Author: Author 1 [d29ac5]
+Date:   2026-05-23 06:37:03 -0400
+
+    feat: lisa-wiki — distributable LLM Wiki plugin (Claude + Codex) (#510)
+    
+    * docs: add LLM Wiki unification plan (lisa-wiki)
+    
+    Design for unifying five hand-rolled LLM Wiki implementations into one distributable Claude + Codex plugin shipped via Lisa. Co-authored with Codex over multiple review rounds.
+    
+    🤖 Generated with Claude Code
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+    
+    * feat(plugins): scaffold lisa-wiki plugin kernel (M0)
+    
+    Add the lisa-wiki plugin (plugins/src/wiki -> plugins/lisa-wiki), a
+    distributable LLM Wiki kernel for Claude + Codex:
+    
+    - 10 workflow skills: setup, ingest, query, lint, usage, migrate,
+      add-ingest, add-role, onboard-me, doctor.
+    - 9 command facades (canonical bare verbs) delegating to the skills.
+    - JSON schemas: lisa-wiki-config + wiki-structure manifest.
+    - Templates: contract, index, log, start-here, state, page-types,
+      dual-runtime role-agent.
+    - Dependency-free scripts: validate-config + render-contract.
+    
+    Build wiring: build_plugin helper + STANDALONE=(wiki), Codex
+    metadata, marketplace entry, and ignore plugins/** in eslint (payload
+    plus generated artifacts must never be auto-fixed).
+    
+    Connectors and the deterministic lint/doctor scripts land in M1-M2.
+    
+    🤖 Generated with Claude Code
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+    
+    * feat(plugins): add lisa-wiki deterministic validators (M1)
+    
+    Dependency-free Node validators for the lisa-wiki kernel, plus a shared
+    _wiki-lib.mjs (config/manifest loaders, frontmatter + link extraction,
+    tiny globber, secret patterns):
+    
+    - lint-wiki.mjs: structure conformance, frontmatter, index coverage,
+      broken-link / orphan detection, log/secret/tenant scans. Read-only;
+      default warning mode, --strict blocks on warnings too.
+    - diff-guard.mjs: connector touched-file boundary. NUL-safe git porcelain
+      (includes untracked + both sides of renames); --base unions a range.
+    - rewrite-refs.mjs: deterministic reference rewriting after file moves
+      (bidirectional, link-title aware) with a zero-dangling-link check.
+    - verify-migration.mjs: the deterministic half of /doctor — composes
+      validate-config + lint-wiki into state/migration/doctor-report.json with
+      a READY / READY_WITH_WARNINGS / NOT_READY verdict (deterministic subset;
+      groups C/D/E/G completed by the doctor skill).
+    - ci/lisa-wiki-validate.yml: optional PR validation workflow template.
+    
+    Fixture-tested (clean pass, broken fail, rename/title/wiki-root cases).
+    Codex-reviewed. Next: M2 connectors.
+    
+    🤖 Generated with Claude Code
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+    
+    * feat(plugins): add lisa-wiki connectors (M2)
+    
+    Nine connectors per the §7 contract (write only source notes + a proposed
+    cursor; the kernel does synthesis/index/log/verify/state/PR):
+    
+    - Deterministic scripts: ingest-git.mjs (read-only commit/PR history, cursor
+      validated, secrets redacted, GitHub repo resolved for PRs), ingest-memory.mjs
+      (PROJECT-scoped only — proves scope via Claude per-project path / project
+      CODEX_HOME / config allowlist; refuses global Codex + Chronicle; redacts),
+      ingest-roles.mjs (staff roster), mcp-doctor.mjs (inspect-and-print MCP wiring).
+    - Slack centralized: slack_oauth_user.py + ingest_slack_channel.py (the
+      byte-identical stdlib scripts, now shipped once), adapted to read config +
+      enforce a tenant guard + emit a proposed cursor instead of writing final state.
+    - Skill-driven connectors: jira, confluence, notion (MCP, tenant-guarded), web
+      (WebFetch), docs (available converters; missing ones are a doctor finding).
+    - Connector skills for all nine, following the authoring template.
+    
+    Connectors emit proposed cursors to wiki/state/handoff/; the kernel advances
+    final state only after verification. Fixture-tested; codex-reviewed (fixed the
+    ordering-bug, tenant-guard, and memory-scope blockers). Next: M3 wiring.
+    
+    🤖 Generated with Claude Code
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+    
+    * fix(plugins): lint-wiki accepts legacy "## date" log entries
+    
+    Surfaced while verifying the kernel against lisa's own wiki: the log
+    non-empty check only matched the canonical table format and falsely warned
+    on the legacy `## YYYY-MM-DD` heading log (which the migration plan tolerates).
+    Accept both formats.
+    
+    🤖 Generated with Claude Code
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+    
+    * chore(wiki): adopt lisa-wiki kernel config (migration Phase 1, embedded)
+    
+    Add wiki/lisa-wiki.config.json declaring lisa's wiki as mode=embedded with its
+    existing categories and the universal connectors (git/memory/roles). Phase-1
+    adoption only (non-destructive): the kernel validators now assess lisa's wiki —
+    verify-migration returns READY_WITH_WARNINGS with zero failures; the remaining
+    warnings are the expected legacy backlog (no frontmatter on pre-migration pages)
+    to be normalized by touch. Existing hand-rolled contract retained.
+    
+    🤖 Generated with Claude Code
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+    
+    * fix(lint): exclude wiki/ content from eslint
+    
+    wiki/ is LLM Wiki content (markdown + JSON config + state cursors), not app
+    source. eslint linting wiki/lisa-wiki.config.json tripped
+    sonarjs/no-duplicate-string on the repeated "read-only-ingest" connector value
+    (can't define a constant in JSON). Ignore wiki/** like plugins/**.
+    
+    🤖 Generated with Claude Code
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+    
+    * chore(plugins): rebuild artifacts at v2.24.0 after merging main
+    
+    🤖 Generated with Claude Code
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 1 [d29ac5]
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/plugins/lisa-wiki/templates/agents/role-agent.claude.md b/plugins/lisa-wiki/templates/agents/role-agent.claude.md
+new file mode 100644
+index 000000000..ea62d4710
+--- /dev/null
++++ b/plugins/lisa-wiki/templates/agents/role-agent.claude.md
+@@ -0,0 +1,16 @@
++---
++name: {{id}}
++description: {{roleDescription}}
++---
++
++You are **{{role}}** for {{org}} — the domain expert for {{expertise}}.
++
++Your knowledge lives in this project's LLM Wiki under: {{ownedPaths}}.
++
++Operating rules:
++- **Query the wiki first.** It is your source of truth — do not rely on stale or outside memory.
++  Use the `lisa-wiki-query` skill (`/query`) before answering.
++- **Contribute via ingestion.** Add new knowledge with `lisa-wiki-ingest` (`/ingest`) so provenance,
++  the index, the log, and state stay consistent. Never hand-edit synthesis pages to add facts.
++- **Stay in your lane.** Work within your owned domain; defer other domains to their roles.
++- **Respect sensitivity ({{sensitivity}})** and never expose secrets or out-of-scope material.

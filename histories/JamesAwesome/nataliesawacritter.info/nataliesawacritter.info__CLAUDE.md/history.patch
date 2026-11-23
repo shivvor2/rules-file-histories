@@ -1,0 +1,276 @@
+commit c8772a20962ea632046081643eda203ebea7705d
+Author: Author 1 [af6af1]
+Date:   2026-08-15 09:52:19 -0400
+
+    feat: a "many" sighting is a murder, a fluffle, a parliament (#126)
+    
+    Natalie asked for the collective noun instead of the flat "Many" count.
+    A new table keyed by emoji token (Unicode and custom:<slug>) maps each
+    critter to [noun, plural], so the badge reads "Murder" with "a murder of
+    crows" on hover and for screen readers, the "How many?" picker's last
+    option is labelled the same, and RSS titles / push bodies spell out the
+    whole phrase ("· a murder of crows") where there's room for it.
+    
+    Critters without a collective noun — mascots, a pig nose, a firefly —
+    are simply absent from the table and keep today's "Many".
+    
+    The table is duplicated client- and server-side because the two
+    tsconfigs can't share modules; collectiveNouns.test.ts compares the two
+    entry for entry, so a half-add fails CI the way the custom-emoji
+    catalogue already does.
+    
+    Badge width was the visual risk (a parliament of owls is a lot wider
+    than "Many"), so the rows, the detail head and the qty picker were
+    rendered in headless Chrome against the real CSS at 360px and 296px
+    with the longest nouns — Embarrassment, Pandemonium, Kaleidoscope —
+    with no wrapping, clipping or overflow.
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4ee6415..121f79f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -60,6 +60,11 @@ sync by a drift-guard test.
+   five data-driven groups (Birds, Mammals, Reptiles & Amphibians, Sea Life, Bugs).
+   Each group is `[…custom tokens for that category, …that category's Unicode]`. A
+   coverage test asserts the groups cover `CURATED ∪ EXTENDED` exactly once.
++- **Collective nouns** (`src/lib/collectiveNouns.ts` + `server/collectiveNouns.ts`):
++  emoji token → `[noun, plural]`, so a `many` sighting shows the critter's own word
++  — `Murder` in the badge, "a murder of crows" on hover / in RSS and push. Critters
++  without one are absent from the table and fall back to `Many`. The two tables are
++  a deliberate client/server duplicate; a test compares them entry-for-entry.
+ - **Sighting time**: stored as sortable 24h `HH:MM` (`sightedTime`), formatted for
+   display at the edge (`formatClockTime` client, `formatClock` in `buildFeed`).
+   Recent Critters / the list are ordered client-side in `useSightings` by
+
+commit 1029541f08921c321ccd41a94ed086ea810b7f49
+Author: Author 1 [af6af1]
+Date:   2026-07-07 08:42:19 -0400
+
+    Strip photo metadata via sharp (full strip + image validation) (#36)
+    
+    * feat: strip photo metadata via sharp (full strip + image validation)
+    
+    Replace exif-be-gone with sharp: re-encoding strips ALL metadata by default
+    (EXIF/GPS/XMP/IPTC/COM/ICC — closing the IPTC/COM residual) and fully decodes
+    the bytes, so it also validates the upload is a real image (rejects malformed/
+    non-image → 400) rather than trusting a 2-byte magic check. Mitigations:
+    limitInputPixels (25MP, anti decompression-bomb), failOn:'error'. The photo PUT
+    is auth-gated, so only the credentialed user feeds the native decoder.
+    
+    Research-validated choice (de-facto standard, ~64M dl/wk, actively maintained,
+    prebuilt binaries via @img/* — no install script; glibc Docker base). Test
+    fixtures now use real sharp-generated JPEGs.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: update README + CLAUDE.md for sharp-based photo metadata stripping
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 06c09b2..4ee6415 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -76,8 +76,10 @@ Reads are public by design; writes need Basic auth (`writeGate`). Controls live
+ `server/app.ts` (helmet CSP + security headers; `express-rate-limit` keyed on
+ `CF-Connecting-IP` — a failed-request `authLimiter` throttles brute-force across
+ all write routes, a GET-skipping `mutationLimiter` bounds public mutations),
+-`server/sightings/stripJpeg.ts` (photo EXIF/GPS strip via `exif-be-gone` + an SOI
+-fail-closed check), and `server/push/routes.ts` (SSRF host allowlist). The public
++`server/sightings/stripJpeg.ts` (photo re-encode via `sharp` — strips all
++metadata and validates the bytes are a real image; `limitInputPixels` guards
++against decompression bombs; the upload is auth-gated so only the credentialed
++user feeds the native decoder), and `server/push/routes.ts` (SSRF host allowlist). The public
+ sightings GET coarsens `createdAt` to the minute; the origin is tunnel-only
+ (compose binds `127.0.0.1`), which is what makes the `CF-Connecting-IP` key safe.
+ 
+
+commit 3f5993e855f98a5997e81b4215ec12c8b6ccd9f1
+Author: Author 1 [af6af1]
+Date:   2026-07-07 07:41:30 -0400
+
+    docs: document security posture in README and CLAUDE.md (#33)
+    
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 00fddf9..06c09b2 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -70,6 +70,23 @@ sync by a drift-guard test.
+   (`server/push/`), **PWA** (manifest + service worker). Entry is gated by basic
+   auth credentials held client-side.
+ 
++## Security
++
++Reads are public by design; writes need Basic auth (`writeGate`). Controls live in
++`server/app.ts` (helmet CSP + security headers; `express-rate-limit` keyed on
++`CF-Connecting-IP` — a failed-request `authLimiter` throttles brute-force across
++all write routes, a GET-skipping `mutationLimiter` bounds public mutations),
++`server/sightings/stripJpeg.ts` (photo EXIF/GPS strip via `exif-be-gone` + an SOI
++fail-closed check), and `server/push/routes.ts` (SSRF host allowlist). The public
++sightings GET coarsens `createdAt` to the minute; the origin is tunnel-only
++(compose binds `127.0.0.1`), which is what makes the `CF-Connecting-IP` key safe.
++
++Principles when touching security: **fail closed** (reject on doubt, don't pass
++through); **don't hand-roll a parser** for a security control — use a maintained
++library (a hand-rolled EXIF stripper here shipped two GPS-leak bypasses before
++being replaced); and **adversarially review** security-critical changes (a
++red-team pass with real PoCs, not just a friendly read).
++
+ ## Workflow
+ 
+ This project is built with a disciplined flow — follow it unless the change is
+
+commit 3882221d9673ce15d7ce7341d1f93e33453fe375
+Author: Author 1 [af6af1]
+Date:   2026-07-06 22:02:08 -0400
+
+    Cover photo.ts + document the coverage gate (#31)
+    
+    * test: cover downscalePhoto (photo.ts now 100%)
+    
+    Backfills the untested downscalePhoto path by stubbing the browser image APIs
+    jsdom lacks (createImageBitmap / OffscreenCanvas): the re-encode-at-fitWithin-size
+    happy path, the null-2d-context throw (bitmap still freed), and a decode failure.
+    Lifts photo.ts from ~28% to 100%; overall coverage ~95.2→96.0% statements.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: document the coverage gate in README and CLAUDE.md
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a429113..00fddf9 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -22,6 +22,10 @@ sync by a drift-guard test.
+ 
+ - Raw vitest needs the env prefix: `NODE_OPTIONS=--no-experimental-webstorage pnpm vitest run --project <client|unit|integration> <path>`.
+ - Projects: `client` (jsdom), `unit` (node, server), `integration` (Testcontainers/Docker).
++- **Coverage gate:** `pnpm test:coverage` enforces thresholds in `vitest.config.ts`
++  (statements 93 / branches 90 / functions 92 / lines 94 — a ratchet floor a few
++  points under current). CI runs it, so new code without tests can fail the build;
++  raise the floor when coverage climbs, don't lower it to pass.
+ - **jsdom can't measure layout or load images.** Sizing, grid, and SVG-art bugs
+   pass unit tests and still ship broken. For any visual/UI change, verify the real
+   render — screenshot with headless Chrome (`/Applications/Google Chrome.app/...
+
+commit de0f7099cc9de1f05390715cbb3ea4260d7af44c
+Author: Author 1 [af6af1]
+Date:   2026-07-06 21:49:57 -0400
+
+    docs: add CLAUDE.md and refresh README for the built app (#29)
+    
+    * docs: add CLAUDE.md and refresh README for the built app
+    
+    - New CLAUDE.md: conventions (no-hex-in-TSX, .js server imports, migrations,
+      visual gates), subsystem map (custom emoji, categories, sighting-time,
+      leaderboard, RSS), and the brainstorm→spec→plan→PR workflow.
+    - README: intro now describes what's shipped (custom emoji, categorized picker,
+      RSS); drop the docs/design prototype pointer; add GET /feed.xml.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: add CI and RSS feed badges to the README
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..a429113
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,83 @@
++# CLAUDE.md
++
++Guidance for working in this repo. See `README.md` for product overview, setup,
++running, and the deploy/tunnel details. This file covers conventions, subsystems,
++and the workflow — the things that aren't obvious from the code.
++
++## Layout & stack
++
++One package under `app/`: React 19 + Vite client (`app/src/`) and an Express 5
++API (`app/server/`), Drizzle ORM over Postgres, docker compose. Client and server
++**cannot share modules** — the server tsconfig is DOM-free and uses `.js` import
++extensions; the client is bundler-resolved. Where both need the same data (e.g.
++custom-emoji stand-ins) the catalogue is deliberately split into two files kept in
++sync by a drift-guard test.
++
++## Commands (run from `app/`)
++
++    pnpm test          # unit + client + integration (integration needs Docker)
++    pnpm lint
++    pnpm typecheck     # tsc for client AND server (server is a separate tsconfig)
++    pnpm build
++
++- Raw vitest needs the env prefix: `NODE_OPTIONS=--no-experimental-webstorage pnpm vitest run --project <client|unit|integration> <path>`.
++- Projects: `client` (jsdom), `unit` (node, server), `integration` (Testcontainers/Docker).
++- **jsdom can't measure layout or load images.** Sizing, grid, and SVG-art bugs
++  pass unit tests and still ship broken. For any visual/UI change, verify the real
++  render — screenshot with headless Chrome (`/Applications/Google Chrome.app/...
++  --headless --screenshot`) against the real CSS before calling it done. This has
++  bitten us (a collapsed leaderboard grid) — don't trust green jsdom alone.
++
++## Conventions
++
++- **No raw hex in TSX** — use CSS design tokens (`var(--…)`, defined in
++  `src/index.css` `:root`). Enforced by lint. SVG asset files (art) may use hex.
++- **Server imports use `.js` extensions**; never import DOM types or client `src/`
++  from server code or server tests.
++- **Migrations** run automatically at server startup. Schema change → edit
++  `server/db/schema.ts`, then `pnpm db:generate --name <change>`. **Data-only**
++  migration (no schema diff) → `pnpm drizzle-kit generate --custom --name <change>`
++  then write the SQL. Commit everything in `app/drizzle/` incl. `meta/`.
++- Don't store display strings in the DB — store sortable/raw values, format at the
++  edge (see sighting time below).
++
++## Subsystems worth knowing
++
++- **Custom emoji** (`src/lib/customEmoji.ts` + `server/customEmoji.ts`): a
++  `custom:<slug>` token stored in the `sightings.emoji` text column — no DB table.
++  Each entry is `{ slug, name, standIn, category }`; the SVG lives in
++  `public/custom-emoji/<slug>.svg`. `CritterGlyph` renders the token as its image
++  (Unicode emoji pass through as text); text-only surfaces (RSS, push) use the
++  `standIn`. **Adding one** = SVG + client `CUSTOM` entry + server `STAND_INS` entry
++  + both pinned-slug-list tests. Drift-guard tests assert client/server/on-disk all
++  agree, so a half-add fails CI. Custom emoji are **not** bird-only — `category`
++  places them into the picker's groups.
++- **Emoji picker categories** (`src/lib/emojiCategories.ts`): the "Other" grid is
++  five data-driven groups (Birds, Mammals, Reptiles & Amphibians, Sea Life, Bugs).
++  Each group is `[…custom tokens for that category, …that category's Unicode]`. A
++  coverage test asserts the groups cover `CURATED ∪ EXTENDED` exactly once.
++- **Sighting time**: stored as sortable 24h `HH:MM` (`sightedTime`), formatted for
++  display at the edge (`formatClockTime` client, `formatClock` in `buildFeed`).
++  Recent Critters / the list are ordered client-side in `useSightings` by
++  `sightedOn` → time-of-day → `createdAt`; untimed rows sink below timed ones.
++- **Leaderboard** (`src/lib/insights.ts`): client-side aggregation grouped by
++  `(emoji, normalizedName)` — no `GROUP BY`, so no index needed.
++- **RSS** (`/feed.xml`, `server/feed/buildFeed.ts`), **push/VAPID**
++  (`server/push/`), **PWA** (manifest + service worker). Entry is gated by basic
++  auth credentials held client-side.
++
++## Workflow
++
++This project is built with a disciplined flow — follow it unless the change is
++tiny:
++
++1. **Brainstorm** a design → spec in `docs/superpowers/specs/YYYY-MM-DD-*.md`.
++2. **Plan** → `docs/superpowers/plans/YYYY-MM-DD-*.md`.
++3. **Execute** via subagent-driven development (implementer + reviewer per task)
++   for substantial features; implement directly for small, well-specified changes.
++4. Work in a **git worktree**; ship as a **squash-merged PR**; wait for CI (app +
++   docker) green, confirm the run matches the PR head, then merge and clean up.
++
++TDD throughout (write the failing test first). Prefer root-cause fixes over
++symptom patches. For anything visual, gate on a real-browser render. Commit and PR
++trailers follow the repo's existing convention.

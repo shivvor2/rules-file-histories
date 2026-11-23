@@ -1,0 +1,243 @@
+commit 601339a67191a182ddfa189af3ea7b8c6dd02d53
+Author: Author 1 [5831eb]
+Date:   2026-10-02 03:35:39 -0400
+
+    Dark mode: generated variant of the greyscale house style
+    
+    - skills/lib/make-dark.mjs: converts house-style sources to dark mode by remapping
+      every greyscale token to its dark partner (ink <-> paper), keeping sphere
+      shading direction, and swapping kit links to *.dark.css
+    - kits/mono.dark.css + kits/folk-motion.dark.css: generated dark kits (light grain
+      that screens onto the dark stage; SVG default fill set to ink)
+    - house-style.md §2b dark token table and workflow; AGENTS.md and skills point to it
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 4ee87e6..472fa0c 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -15,7 +15,7 @@ A workspace for creating content **agentically**: infographics, short videos, In
+ 5. **No kicker or subtitle above the headline.** Don't stack a subheader, headline, subtext, big text, and small text. Keep the type **simple, clear, and clean**: one headline, then the main content, plus at most one short supporting sentence if it is truly needed. Use about two text sizes per piece. (Labels inside a diagram are fine when they name things.)
+ 6. **The main content is what matters:** a beautiful Fictive Kin-style illustration and nicely designed diagrams or flowcharts. Use the space for the illustration and for air.
+ 7. Separate sections with **space or a surface colour** (a card or panel), never with a line.
+-8. **Monochrome, on white.** Use a white background and greyscale only, with no accent colour. Show emphasis through ink vs. light grey and filled vs. outlined.
++8. **Monochrome, on white.** Use a white background and greyscale only, with no accent colour. Show emphasis through ink vs. light grey and filled vs. outlined. A **dark-mode variant** is made on request by generating it, not redesigning it: `skills/lib/make-dark.mjs` (see `house-style.md` §2b).
+ 9. **No italic or coloured emphasis** in headlines (e.g. a green italic phrase, or a greyed-out line). A headline is one colour and one weight.
+ 10. **Icons come from Lucide** (`node_modules/lucide`), at stroke 1.5.
+ 11. **Generous negative space.** When in doubt, remove something.
+
+commit f0325ea4577d9286334427fd51ed1a04efb9febd
+Author: Author 1 [5831eb]
+Date:   2026-10-02 01:59:49 -0400
+
+    Quality gate: content must fit the format; strict fit check in both renderers
+    
+    - AGENTS.md: always check content sits inside the format's borders
+    - skills/lib/fit-check.mjs: flags OVERFLOW, CLIPPED and MARGIN problems per element
+      (not just canvas scroll size), so absolutely-positioned or clipped content is caught
+    - infographic renderer exits non-zero on failures; video renderer checks the
+      whole timeline every 0.5s before encoding
+    - animated-video skill: renderer gotchas (will-change, Lucide sizing, fill modes)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index db216bd..4ee87e6 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -48,6 +48,13 @@ output/<project>/
+    - Animated video (reels, LinkedIn video) → [`skills/animated-video/SKILL.md`](skills/animated-video/SKILL.md)
+ 4. **Look at your output** (open the PNG or still frames) and iterate. Never ship a render you have not looked at.
+ 
++## Quality gate: content must fit the format (always)
++Before calling anything done, **check that all content sits inside the borders of the format** (1080×1350, 2160×2700, 1080×1440…). Nothing may be cut off at the bottom or sides, crammed against an edge, or hidden inside a clipped box. This is the most common failure: a dense cheat sheet quietly running off the bottom.
++- Both renderers run an automatic fit check (`skills/lib/fit-check.mjs`) and print `⚠ OVERFLOW`, `⚠ CLIPPED` (content hidden inside a box), or `⚠ MARGIN` (content in the outer half of the margin). They exit with an error when anything fails. The video renderer checks the whole timeline before it encodes.
++- **A piece is not done until the renderer prints `✓`** *and* you have looked at the image yourself, especially the bottom edge and the last line of every card.
++- If it doesn't fit, cut content or simplify. Don't shrink type below the minimums or squeeze the margins.
++- Only an element deliberately designed to bleed off the edge may opt out, with `data-bleed="true"`.
++
+ ## Content rules
+ - Use only facts you have verified; put them in the brief with their sources. Do not invent numbers.
+ - Default audience is beginners: grade-5 vocabulary, short sentences, concrete examples over theory.
+
+commit f7c853955a61fa517ebe79367d4054ae3c697ce7
+Author: Author 1 [5831eb]
+Date:   2026-10-02 01:51:09 -0400
+
+    House rules: headlines are one colour, one weight (no grey ghosting)
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 0ed9a08..db216bd 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -16,7 +16,7 @@ A workspace for creating content **agentically**: infographics, short videos, In
+ 6. **The main content is what matters:** a beautiful Fictive Kin-style illustration and nicely designed diagrams or flowcharts. Use the space for the illustration and for air.
+ 7. Separate sections with **space or a surface colour** (a card or panel), never with a line.
+ 8. **Monochrome, on white.** Use a white background and greyscale only, with no accent colour. Show emphasis through ink vs. light grey and filled vs. outlined.
+-9. **No italic or coloured emphasis** in headlines (e.g. a green italic phrase). That trend is over.
++9. **No italic or coloured emphasis** in headlines (e.g. a green italic phrase, or a greyed-out line). A headline is one colour and one weight.
+ 10. **Icons come from Lucide** (`node_modules/lucide`), at stroke 1.5.
+ 11. **Generous negative space.** When in doubt, remove something.
+ 12. **Formats:** author every design as **HTML** (the editable source). Export stills to **PNG** and animations to **MP4**; those are the files that get posted.
+
+commit 17f7afc077b738ecb19b27234d94c382209be0c6
+Author: Author 1 [5831eb]
+Date:   2026-10-02 01:45:38 -0400
+
+    Monochrome Editorial house style: white, greyscale, Palantir-led, Lucide icons
+    
+    - design-languages/house-style.md: the style agents build with, distilled from
+      a second, desktop-width study of Palantir, Oregon Symphony and Modal
+    - palantir.md rewritten as primary influence; oregon-symphony.md gains Neulis Neue,
+      gesture-line and light-palette findings and retires dark/green/italic accents
+    - kits/mono.css replaces symphony.css (Hanken Grotesk + DM Mono, greyscale tokens,
+      2160x2700 poster canvas); folk-motion.css spheres/grain made monochrome
+    - ordinary-folk.md: blend with house style + interactive-looking diagram recipes
+    - AGENTS.md: house rules for monochrome, white, no italic/coloured emphasis, Lucide
+    - add lucide + lucide-static dev dependencies
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 41476c0..0ed9a08 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -15,7 +15,11 @@ A workspace for creating content **agentically**: infographics, short videos, In
+ 5. **No kicker or subtitle above the headline.** Don't stack a subheader, headline, subtext, big text, and small text. Keep the type **simple, clear, and clean**: one headline, then the main content, plus at most one short supporting sentence if it is truly needed. Use about two text sizes per piece. (Labels inside a diagram are fine when they name things.)
+ 6. **The main content is what matters:** a beautiful Fictive Kin-style illustration and nicely designed diagrams or flowcharts. Use the space for the illustration and for air.
+ 7. Separate sections with **space or a surface colour** (a card or panel), never with a line.
+-8. **Formats:** author every design as **HTML** (the editable source). Export stills to **PNG** and animations to **MP4**; those are the files that get posted.
++8. **Monochrome, on white.** Use a white background and greyscale only, with no accent colour. Show emphasis through ink vs. light grey and filled vs. outlined.
++9. **No italic or coloured emphasis** in headlines (e.g. a green italic phrase). That trend is over.
++10. **Icons come from Lucide** (`node_modules/lucide`), at stroke 1.5.
++11. **Generous negative space.** When in doubt, remove something.
++12. **Formats:** author every design as **HTML** (the editable source). Export stills to **PNG** and animations to **MP4**; those are the files that get posted.
+ 
+ ## Where things go
+ | Path | What | In git? |
+@@ -38,7 +42,7 @@ output/<project>/
+ 
+ ## How to make things
+ 1. Read `output/<project>/brief.md`. If it does not exist, write one with the human first.
+-2. Pick a design language from `design-languages/`. **Stills default: `oregon-symphony.md`** (the house favourite). **Video default: `animations/ordinary-folk.md`** for motion, with Oregon Symphony as the visual influence (palette, type, dark stage).
++2. Follow **`design-languages/house-style.md`** (Monochrome Editorial, distilled from Palantir, Oregon Symphony, and Modal) for everything. For video, add **`design-languages/animations/ordinary-folk.md`** for motion. The individual reference guides explain where each rule comes from.
+ 3. Follow the matching skill:
+    - Static graphics (infographics, posts, posters) → [`skills/infographic/SKILL.md`](skills/infographic/SKILL.md)
+    - Animated video (reels, LinkedIn video) → [`skills/animated-video/SKILL.md`](skills/animated-video/SKILL.md)
+
+commit fa70e7e6c4a6dc85bf90bca241b0a70a48d70c80
+Author: Author 1 [5831eb]
+Date:   2026-10-02 01:28:16 -0400
+
+    Add house rules, Ordinary Folk animation language, and folk-motion kit
+    
+    - AGENTS.md: non-negotiable house rules (less is more: no metadata, numbering,
+      dividers, slashes, decorative marks, or kicker above the headline; HTML source -> PNG/MP4)
+    - design-languages/animations/ordinary-folk.md: detailed motion language studied
+      from Ordinary Folk's reel, Equilibrium, Praxis, and CryptoCubes, blended with Oregon Symphony
+    - kits/folk-motion.css: easing tokens, gradient spheres, aura, grain, keyframes
+    - symphony.css: remove header/footer bars, dividers, HUD ticks, pill dots
+    - animated-video renderer: ignore infinite animations when computing duration
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+index eff37e1..41476c0 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -5,6 +5,18 @@ Instructions for AI agents working in this repo. (Work in progress; more to come
+ ## What this repo is
+ A workspace for creating content **agentically**: infographics, short videos, Instagram Reels, social posts, posters, and more. Agents do the design and production. Humans give direction and taste.
+ 
++## House rules (non-negotiable, apply to every graphic and every video)
++**Less is more.** The piece is the content, nothing else. These rules override any design language, reference site, or example in this repo.
++
++1. **No metadata on the graphic.** No series name ("Jev for beginners"), no topic or category tags, no source or credit footers, no dates, no header or footer bars.
++2. **No numbering.** Every piece stands alone. It is not a carousel or a chapter: no "06 / 15", "Part 1 of 5", "Video 2", scene counters, or numbered section labels ("01 —").
++3. **No slashes or dividers.** No hairline rules, separator lines, progress lines, "/" or "·" used as separators, "—" used as decoration, or "↳" arrows.
++4. **No random decorative elements.** No corner ticks, crosshair marks, stray dots, or construction marks that do not explain anything. If an element does not carry meaning, delete it.
++5. **No kicker or subtitle above the headline.** Don't stack a subheader, headline, subtext, big text, and small text. Keep the type **simple, clear, and clean**: one headline, then the main content, plus at most one short supporting sentence if it is truly needed. Use about two text sizes per piece. (Labels inside a diagram are fine when they name things.)
++6. **The main content is what matters:** a beautiful Fictive Kin-style illustration and nicely designed diagrams or flowcharts. Use the space for the illustration and for air.
++7. Separate sections with **space or a surface colour** (a card or panel), never with a line.
++8. **Formats:** author every design as **HTML** (the editable source). Export stills to **PNG** and animations to **MP4**; those are the files that get posted.
++
+ ## Where things go
+ | Path | What | In git? |
+ |---|---|---|
+@@ -26,7 +38,7 @@ output/<project>/
+ 
+ ## How to make things
+ 1. Read `output/<project>/brief.md`. If it does not exist, write one with the human first.
+-2. Pick a design language from `design-languages/`. **Default: `oregon-symphony.md`** (the house favourite).
++2. Pick a design language from `design-languages/`. **Stills default: `oregon-symphony.md`** (the house favourite). **Video default: `animations/ordinary-folk.md`** for motion, with Oregon Symphony as the visual influence (palette, type, dark stage).
+ 3. Follow the matching skill:
+    - Static graphics (infographics, posts, posters) → [`skills/infographic/SKILL.md`](skills/infographic/SKILL.md)
+    - Animated video (reels, LinkedIn video) → [`skills/animated-video/SKILL.md`](skills/animated-video/SKILL.md)
+
+commit 20367316f65c1920f6d58c37af7e4df02ea66076
+Author: Author 1 [5831eb]
+Date:   2026-10-02 01:11:18 -0400
+
+    Initial scaffold: agents guide, design languages, infographic + video skills
+    
+    - AGENTS.md: where content goes (output/, gitignored) and how to make it
+    - design-languages/: detailed guides for Oregon Symphony (house style), Palantir, Modal + symphony.css kit
+    - skills/infographic: HTML/SVG -> PNG renderer (headless Chrome)
+    - skills/animated-video: deterministic CSS-animation -> MP4 renderer (ffmpeg)
+    - MIT license
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..eff37e1
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,44 @@
++# AGENTS.md
++
++Instructions for AI agents working in this repo. (Work in progress; more to come.)
++
++## What this repo is
++A workspace for creating content **agentically**: infographics, short videos, Instagram Reels, social posts, posters, and more. Agents do the design and production. Humans give direction and taste.
++
++## Where things go
++| Path | What | In git? |
++|---|---|---|
++| `output/` | **All generated content.** One folder per project, e.g. `output/jev-explainers/`. | **No** (gitignored) |
++| `output/<project>/brief.md` | The project's brief: audience, verified facts, deliverables. Read it first. | No |
++| `design-languages/` | Written style guides studied from reference sites, plus CSS kits that implement them | Yes |
++| `skills/` | Reusable how-tos and tools for each content type | Yes |
++
++**Always write generated files (HTML sources, PNGs, MP4s, stills, scratch) inside `output/<project>/`.** Never put generated content anywhere else in the repo.
++
++Suggested project layout:
++```
++output/<project>/
++  brief.md
++  infographics/src/NN-slug.html   → infographics/NN-slug.png
++  videos/src/slug.html            → videos/slug.mp4
++  videos/stills/                  (frame checks)
++```
++
++## How to make things
++1. Read `output/<project>/brief.md`. If it does not exist, write one with the human first.
++2. Pick a design language from `design-languages/`. **Default: `oregon-symphony.md`** (the house favourite).
++3. Follow the matching skill:
++   - Static graphics (infographics, posts, posters) → [`skills/infographic/SKILL.md`](skills/infographic/SKILL.md)
++   - Animated video (reels, LinkedIn video) → [`skills/animated-video/SKILL.md`](skills/animated-video/SKILL.md)
++4. **Look at your output** (open the PNG or still frames) and iterate. Never ship a render you have not looked at.
++
++## Content rules
++- Use only facts you have verified; put them in the brief with their sources. Do not invent numbers.
++- Default audience is beginners: grade-5 vocabulary, short sentences, concrete examples over theory.
++- Social formats: LinkedIn/IG portrait still = **1080×1350** (4:5); portrait video = **1080×1440** (3:4), or 1080×1920 (9:16) for Reels/Shorts.
++
++## Setup
++```bash
++npm install          # playwright; uses your local Google Chrome
++brew install ffmpeg  # for video
++```

@@ -1,0 +1,489 @@
+commit 978781e47f3510e29fa132ae68dedc6752bdc8ae
+Author: Author 1 [d12acc]
+Date:   2026-08-18 20:30:19 +0800
+
+    :construction_worker: tier the test suite so PRs run fast tests and releases run integration suites (#4801)
+    
+    * :construction_worker: tier the test suite so PRs run fast tests and releases run integration suites
+    
+    * :memo: document test tier assignment rules for new test suites
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 680bab81..d30ca94b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -12,10 +12,13 @@ CrossPaste is a Kotlin Multiplatform application using Gradle. Key commands:
+ 
+ - **Run the application**: `./gradlew app:run`
+ - **Build**: `./gradlew build`
+-- **Run tests**: `./gradlew test`
++- **Run tests (fast tier)**: `./gradlew app:desktopTest` — the default; suites annotated `@IntegrationTest` (real processes, full pairing handshakes, wall-clock timing) are excluded
++- **Run all tests including integration tier**: `./gradlew app:desktopTest -PintegrationTests` — release/beta CI builds run this; PR CI runs only the fast tier
+ - **Code formatting**: `./gradlew ktlintFormat`
+ - **Code style check**: `./gradlew ktlintCheck`
+-- **Run single test**: `./gradlew test --tests "ClassName.testMethodName"`
++- **Run single test**: `./gradlew test --tests "ClassName.testMethodName"` (add `-PintegrationTests` if the class is `@IntegrationTest`-tagged)
++
++When adding a test suite that spawns processes, performs real pairing/sync handshakes, or sleeps on wall-clock time (roughly: anything adding multiple seconds), tag the class with `@com.crosspaste.test.IntegrationTest` so it lands in the integration tier instead of slowing every PR.
+ 
+ First startup downloads JBR (JetBrains Runtime) and gradle dependencies automatically.
+ 
+@@ -81,6 +84,22 @@ SQLDelight manages database schema in `.sq` files:
+ - Platform-specific test utilities in `desktopTest/`
+ - System property `appEnv=TEST` is set automatically during test runs
+ 
++#### Test Tiers
++
++The desktop suite is split into two tiers via the JUnit 5 tag `integration`. Every new test class MUST be assigned to the correct tier:
++
++- **Fast tier (default, untagged)** — runs on every PR (`./gradlew app:desktopTest`) and must stay fast. A fast-tier test uses mocks/fakes, in-memory SQLite (`TestDriverFactory`), and virtual time (`runTest`); a whole class should finish in well under a second.
++- **Integration tier (`@com.crosspaste.test.IntegrationTest` on the class)** — excluded from PRs; runs with `-PintegrationTests`, which the release and beta build workflows pass, so published artifacts are always gated by the full suite.
++
++Tag a class `@IntegrationTest` if it does ANY of the following:
++- spawns real child processes (e.g. headless daemon launch tests)
++- performs full cryptographic pairing/sync handshakes end to end
++- opens real sockets/servers and exchanges real network traffic beyond a trivial request
++- sleeps or waits on wall-clock time (real `delay`/timeouts not under `runTest` virtual time)
++- takes more than ~1 second for the class in total
++
++Everything else stays untagged in the fast tier. Do not "fix" a slow test by tagging it if it could instead be rewritten against virtual time or mocks — tagging is for tests whose value comes from exercising the real thing. Never delete or weaken a test to make the fast tier faster; move it to the integration tier instead.
++
+ ## Code Style and Conventions
+ 
+ - **Commit messages**: Use emoji prefixes (see `doc/en/CommitMessage.md`)
+
+commit 1d5bb22531e65b075bec4c2bc934684936d993b6
+Author: Author 1 [d12acc]
+Date:   2026-07-14 13:05:29 +0800
+
+    :memo: document Windows cmd.exe/PowerShell interop pitfalls from #4633 in CLAUDE.md
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c7afa62c..680bab81 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -100,6 +100,15 @@ SQLDelight manages database schema in `.sq` files:
+ - **Storage**: Local-only architecture with no cloud dependencies
+ - **Performance**: Coroutines for async operations, caching for clipboard history
+ 
++## Windows cmd.exe / PowerShell Interop Pitfalls
++
++Lessons from #4633 (native messaging bridge never launched). They apply to any generated script, manifest, or config that Windows will execute:
++
++- **Never normalize Windows paths to forward slashes when the path will be executed by cmd.exe** (`.bat`/`.cmd` hosts, `cmd /c` invocations — e.g. Chromium launches non-`.exe` native messaging hosts via `cmd /d /s /c "<path>"`). cmd.exe cannot execute a forward-slash path. In JSON, keep backslashes and escape them (`\\`) instead of converting to `/`. Forward-slash paths appearing to work in manual tests (PowerShell `Start-Process`, Win32 APIs) proves nothing about cmd.exe.
++- **Never embed literal non-ASCII paths in generated `.bat` files.** The files are written as UTF-8 but cmd.exe reads them in the OEM code page (e.g. GBK), garbling non-ASCII (e.g. Chinese user profile) paths. Derive paths at run time instead (`%~dp0` for script-relative files); cmd expands it in Unicode.
++- **Target Windows PowerShell 5.1 semantics in generated PowerShell**, not PowerShell 7. Known trap: `[System.Threading.Tasks.Task]::Run({ ScriptBlock })` fails overload resolution on 5.1 (`MethodCountCouldNotFindBest`) — and even when converted, ScriptBlocks can't run on non-runspace threads. Prefer pure .NET calls (e.g. `$stream.CopyToAsync(...)`).
++- Reference implementation for all three rules: `NativeMessagingHostService` and its test.
++
+ ## Code Formatting
+ 
+ Before attempting to compile or build the project, always run `./gradlew ktlintFormat` first. If the command fails with errors, investigate and fix the issues. If it succeeds and modifies files, understand that the changes are purely stylistic and semantically equivalent to the original code — do not treat reformatted code as something that needs review or further modification.
+
+commit 4d8012e978a407b789f7390c3271b182c75ba721
+Author: Author 1 [d12acc]
+Date:   2026-06-17 19:34:58 +0800
+
+    :hammer: group Koin module declarations by sub-domain with regions (#4573)
+    
+    Reorganize desktop Koin module declarations for readability: group
+    bindings by functional sub-domain via // region markers, sorted
+    alphabetically by bound type within each group. Declaration order is
+    irrelevant at runtime (lazy single{}, resolved by type, no eager
+    createdAtStart singletons), so this is a pure readability change with
+    no behavior impact.
+    
+    - DesktopAppModule: App / Config / Image & Coil / Module / Path / Infra
+    - DesktopNetworkModule: MCP / Network core / HTTP client & API / Server / WebSocket / Sync
+    - DesktopUiModule: App & window / Input & listeners / UI screens / Misc
+    - DesktopPasteComponentModule: Pasteboard / Menu / Import-Export / Data / Pull / Tasks / Misc
+    - DesktopModule: alphabetize Database/DriverFactory in sqlDelightModule
+    - Document the convention in CLAUDE.md Code Style
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d3a5da59..c7afa62c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -91,6 +91,7 @@ SQLDelight manages database schema in `.sq` files:
+ - **UI sizing**: When adding size/dimension constants in UI code, prefer using values defined in `com.crosspaste.ui.theme.AppUISize` instead of inline literal `dp`/`sp` values.
+ - **Thread-safe collections**: In `commonMain` code, prefer thread-safe Map/Set from `io.ktor.util.collections` (e.g., `ConcurrentMap`, `ConcurrentSet`) over platform-specific concurrent collections.
+ - **Coroutine `delay`**: Always pass a `Duration` to `kotlinx.coroutines.delay`, never a raw number. Write `delay(280L.milliseconds)` / `delay(2.seconds)`, not `delay(280L)` or `delay(2000)`. Add `import kotlin.time.Duration.Companion.milliseconds` (or `.seconds`) as needed. This applies to both production code and tests.
++- **Koin module declaration order**: Inside a Koin `module { }`, declaration order is irrelevant at runtime (`single { }` is lazy and resolved by type — confirmed no `createdAtStart` eager singletons), so order serves readability only. Group bindings by functional sub-domain with `// region <Name>` / `// endregion` markers, and sort alphabetically by bound type within each group. Do not order the whole module strictly alphabetically (it scatters related bindings). Modules that are already cohesive single-responsibility functions need no extra regions.
+ 
+ ## Key Technical Details
+ 
+
+commit c85a0fc7ff7d5a9ac743f1fcc3d6270e2f422624
+Author: Author 1 [d12acc]
+Date:   2026-06-05 19:57:17 +0800
+
+    :memo: default to Chinese for developer interaction in CLAUDE.md (#4512)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 47b753bf..d3a5da59 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -2,6 +2,10 @@
+ 
+ This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+ 
++## Interaction Language
++
++Default to communicating with developers in Chinese (中文), unless explicitly asked to use another language. Note that this applies only to conversational interaction; code, commit messages, and GitHub issue/PR content still follow their respective conventions documented below (which require English).
++
+ ## Build Commands
+ 
+ CrossPaste is a Kotlin Multiplatform application using Gradle. Key commands:
+
+commit 06e560c9f5d7b5ad7f85a014d8ff45d2f2742926
+Author: Author 1 [d12acc]
+Date:   2026-05-21 14:48:41 +0800
+
+    :memo: require English for GitHub issue and PR content
+    
+    Even when chatting with the user in another language, all GitHub
+    issue and pull request titles and bodies must be written in English
+    so the project's public record stays consistent and searchable.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2c9d7c95..47b753bf 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -122,4 +122,8 @@ Examples from this project:
+ - :hammer: extract SwipeableDeviceRow component
+ - :construction_worker: bump kotlin to 2.0.0
+ 
+-Language: English for commit messages
+\ No newline at end of file
++Language: English for commit messages
++
++## Issue and Pull Request Language
++
++All GitHub issue titles/bodies and pull request titles/bodies (including summaries, descriptions, and notes) MUST be written in English. Do not use Chinese or any other language in issue/PR content, even when the conversation with the user is in another language. If translating existing non-English text, preserve the technical detail and intent exactly.
+\ No newline at end of file
+
+commit bf920e531a738c2932ca255061a523c4147567b5
+Author: Author 1 [d12acc]
+Date:   2026-05-07 22:27:54 +0800
+
+    :hammer: use Duration form for kotlinx.coroutines.delay calls (#4340)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4a9a9f00..2c9d7c95 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -86,6 +86,7 @@ SQLDelight manages database schema in `.sq` files:
+ - **Utility usage**: Always check `com.crosspaste.utils` and prefer existing utility classes (e.g., FileUtils, DateUtils, StringUtils) instead of implementing new ones.
+ - **UI sizing**: When adding size/dimension constants in UI code, prefer using values defined in `com.crosspaste.ui.theme.AppUISize` instead of inline literal `dp`/`sp` values.
+ - **Thread-safe collections**: In `commonMain` code, prefer thread-safe Map/Set from `io.ktor.util.collections` (e.g., `ConcurrentMap`, `ConcurrentSet`) over platform-specific concurrent collections.
++- **Coroutine `delay`**: Always pass a `Duration` to `kotlinx.coroutines.delay`, never a raw number. Write `delay(280L.milliseconds)` / `delay(2.seconds)`, not `delay(280L)` or `delay(2000)`. Add `import kotlin.time.Duration.Companion.milliseconds` (or `.seconds`) as needed. This applies to both production code and tests.
+ 
+ ## Key Technical Details
+ 
+
+commit 6628babe6ad123437574bb9f6ef6d91a7d02d4a3
+Author: Author 1 [d12acc]
+Date:   2026-04-09 13:30:50 +0800
+
+    :memo: Document thread-safe collection guidelines for commonMain (#4141)
+    
+    * :memo: Document thread-safe collection guidelines for commonMain (#4140)
+    
+    * :hammer: Use ConcurrentMap in CrossPasteWebService for thread-safe locale path storage (#4140)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0887cad0..4a9a9f00 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -85,6 +85,7 @@ SQLDelight manages database schema in `.sq` files:
+ - **Platform files**: Use `.desktop.kt` suffix for platform-specific implementations
+ - **Utility usage**: Always check `com.crosspaste.utils` and prefer existing utility classes (e.g., FileUtils, DateUtils, StringUtils) instead of implementing new ones.
+ - **UI sizing**: When adding size/dimension constants in UI code, prefer using values defined in `com.crosspaste.ui.theme.AppUISize` instead of inline literal `dp`/`sp` values.
++- **Thread-safe collections**: In `commonMain` code, prefer thread-safe Map/Set from `io.ktor.util.collections` (e.g., `ConcurrentMap`, `ConcurrentSet`) over platform-specific concurrent collections.
+ 
+ ## Key Technical Details
+ 
+
+commit 6387a3befb101e5d3d1a512c60513875ed1602ea
+Author: Author 1 [d12acc]
+Date:   2026-04-08 17:04:51 +0800
+
+    :bug: Deprioritize virtual network interfaces in auto-selection (#4137) (#4138)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2abf1e0e..0887cad0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -84,6 +84,7 @@ SQLDelight manages database schema in `.sq` files:
+ - **Package structure**: Organized by feature domain under `com.crosspaste`
+ - **Platform files**: Use `.desktop.kt` suffix for platform-specific implementations
+ - **Utility usage**: Always check `com.crosspaste.utils` and prefer existing utility classes (e.g., FileUtils, DateUtils, StringUtils) instead of implementing new ones.
++- **UI sizing**: When adding size/dimension constants in UI code, prefer using values defined in `com.crosspaste.ui.theme.AppUISize` instead of inline literal `dp`/`sp` values.
+ 
+ ## Key Technical Details
+ 
+
+commit d37b6f05c93700f295d4b91e9a22f97e6235a23e
+Author: Author 1 [d12acc]
+Date:   2026-02-07 13:05:07 +0800
+
+    :bug: Harden pasteboard service: fix race conditions, NPE risks, and channel redesign (#3742)
+    
+    * :hammer: Harden pasteboard service with bug fixes and channel redesign
+    
+    Fix race conditions, NPE risks, and improve reliability across all three
+    platform pasteboard implementations. Redesign remote pasteboard channel
+    from UNLIMITED to CONFLATED for preemptive task semantics.
+    
+    Fixes #3741
+    
+    Generated with [Claude Code](https://claude.ai/code)
+    via [Happy](https://happy.engineering)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+    Co-Authored-By: Author 2 [4fcbae]
+    
+    * :hammer: Simplify remote pasteboard listener by removing unnecessary retry logic
+    
+    The exponential backoff retry was unreachable in practice — channel
+    iteration only fails on CancellationException (already handled) or
+    channel close. Simplify to a direct for-loop for zero-delay task
+    processing on this core functionality path.
+    
+    Generated with [Claude Code](https://claude.ai/code)
+    via [Happy](https://happy.engineering)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+    Co-Authored-By: Author 2 [4fcbae]
+    
+    * :bug: Respect enablePasteboardListening for remote paste tasks
+    
+    Remote pasteboard listener starts at init (before enablePasteboardListening
+    is checked), so remote paste tasks could write to clipboard even when the
+    user has disabled pasteboard listening. Add the config check before
+    executing each task.
+    
+    Generated with [Claude Code](https://claude.ai/code)
+    via [Happy](https://happy.engineering)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+    Co-Authored-By: Author 2 [4fcbae]
+    
+    ---------
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+    Co-authored-by: Author 2 [4fcbae]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d0826f85..2abf1e0e 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -24,8 +24,11 @@ First startup downloads JBR (JetBrains Runtime) and gradle dependencies automati
+ - **UI**: Compose Multiplatform with Material 3 design
+ - **DI**: Koin for dependency injection across modules
+ 
++### Multi-Platform Strategy
++CrossPaste is a cross-platform product covering Desktop (this repo) and Mobile (Android/iOS, separate private repos). The `commonMain` code is designed to be shared across both Desktop and Mobile platforms — it gets copied to the mobile projects. When modifying `commonMain` code, always consider mobile compatibility: avoid desktop-only APIs, keep interfaces platform-agnostic, and ensure changes won't break mobile consumers.
++
+ ### Key Source Directories
+-- `app/src/commonMain/kotlin/`: Shared business logic across platforms
++- `app/src/commonMain/kotlin/`: Shared business logic across Desktop and Mobile platforms
+ - `app/src/desktopMain/kotlin/`: Desktop-specific implementations
+ - `app/src/desktopTest/kotlin/`: Desktop platform tests
+ - `app/src/commonMain/sqldelight/`: Database schema definitions
+
+commit 73b29ffcd37a89068c310b7c8a49c31c8cbfadbb
+Author: Author 1 [d12acc]
+Date:   2026-02-03 16:02:31 +0800
+
+    :memo: Add Code Formatting for CLAUDE.md (#3732)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c28fa8a3..d0826f85 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -89,6 +89,10 @@ SQLDelight manages database schema in `.sq` files:
+ - **Storage**: Local-only architecture with no cloud dependencies
+ - **Performance**: Coroutines for async operations, caching for clipboard history
+ 
++## Code Formatting
++
++Before attempting to compile or build the project, always run `./gradlew ktlintFormat` first. If the command fails with errors, investigate and fix the issues. If it succeeds and modifies files, understand that the changes are purely stylistic and semantically equivalent to the original code — do not treat reformatted code as something that needs review or further modification.
++
+ ## Commit Message Convention
+ Format: `<emoji code> <description>`
+ 
+
+commit 035911cdb43c118f971a5500e6d1a2fc5b911034
+Author: Author 1 [d12acc]
+Date:   2026-01-28 17:11:42 +0800
+
+    :memo: Add commit message convention to CLAUDE.md (#3707)
+    
+    Co-authored-by: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 308b4c1a..c28fa8a3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -87,4 +87,29 @@ SQLDelight manages database schema in `.sq` files:
+ - **Encryption**: Asymmetric encryption for secure device-to-device communication
+ - **Discovery**: mDNS/Bonjour for local network device discovery
+ - **Storage**: Local-only architecture with no cloud dependencies
+-- **Performance**: Coroutines for async operations, caching for clipboard history
+\ No newline at end of file
++- **Performance**: Coroutines for async operations, caching for clipboard history
++
++## Commit Message Convention
++Format: `<emoji code> <description>`
++
++Types:
++- :sparkles: new feature
++- :bug: Bug fix
++- :hammer: Refactoring
++- :memo: docs
++- :art: code style
++- :zap: performance
++- :white_check_mark: test
++- :construction_worker: build/ci
++- :heavy_plus_sign: add dependency
++- :heavy_minus_sign: remove dependency
++- :arrow_up: dependency upgrade
++- :arrow_down: dependency downgrade
++
++Examples from this project:
++- :sparkles: add OCR support for images
++- :bug: resolve navigation crash on back press
++- :hammer: extract SwipeableDeviceRow component
++- :construction_worker: bump kotlin to 2.0.0
++
++Language: English for commit messages
+\ No newline at end of file
+
+commit dc27ba4b31459c5824d16fcd1ca47e6ed4ba9b57
+Author: Author 1 [d12acc]
+Date:   2026-01-25 15:40:41 +0800
+
+    :memo: add utility usage guideline to CLAUDE.md (#3696)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e157b946..308b4c1a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -80,6 +80,7 @@ SQLDelight manages database schema in `.sq` files:
+ - **Code formatting**: Enforced via ktlint with exclusions for generated code
+ - **Package structure**: Organized by feature domain under `com.crosspaste`
+ - **Platform files**: Use `.desktop.kt` suffix for platform-specific implementations
++- **Utility usage**: Always check `com.crosspaste.utils` and prefer existing utility classes (e.g., FileUtils, DateUtils, StringUtils) instead of implementing new ones.
+ 
+ ## Key Technical Details
+ 
+
+commit 43552f5b529f31ab7f09b85283fc74ba046d5db5
+Author: Author 1 [d12acc]
+Date:   2025-07-01 10:12:10 +0800
+
+    :memo: Add CLAUDE.md file for AI assistant development guidance (#2908)
+    
+    Add comprehensive documentation for Claude Code to understand the
+    codebase architecture, build commands, and development conventions.
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-authored-by: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 00000000..e157b946
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,89 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Build Commands
++
++CrossPaste is a Kotlin Multiplatform application using Gradle. Key commands:
++
++- **Run the application**: `./gradlew app:run`
++- **Build**: `./gradlew build`
++- **Run tests**: `./gradlew test`
++- **Code formatting**: `./gradlew ktlintFormat`
++- **Code style check**: `./gradlew ktlintCheck`
++- **Run single test**: `./gradlew test --tests "ClassName.testMethodName"`
++
++First startup downloads JBR (JetBrains Runtime) and gradle dependencies automatically.
++
++## Code Architecture
++
++### High-Level Structure
++- **Desktop multiplatform app**: Built with Compose Multiplatform and Kotlin
++- **Database**: SQLite with SQLDelight for type-safe queries
++- **Networking**: Ktor for client/server communication with custom encryption
++- **UI**: Compose Multiplatform with Material 3 design
++- **DI**: Koin for dependency injection across modules
++
++### Key Source Directories
++- `app/src/commonMain/kotlin/`: Shared business logic across platforms
++- `app/src/desktopMain/kotlin/`: Desktop-specific implementations
++- `app/src/desktopTest/kotlin/`: Desktop platform tests
++- `app/src/commonMain/sqldelight/`: Database schema definitions
++
++### Core Module Organization
++The application follows a modular architecture defined in `CrossPasteModule.kt`:
++
++- **appModule()**: Core application services and managers
++- **sqlDelightModule()**: Database layer and DAOs
++- **networkModule()**: Client/server networking with encryption
++- **securityModule()**: Cryptographic services and secure storage
++- **pasteTypePluginModule()**: Handlers for different clipboard data types
++- **pasteComponentModule()**: Clipboard monitoring and processing
++- **uiModule()**: UI components and screen providers
++- **viewModelModule()**: ViewModels for UI state management
++
++### Key Architectural Patterns
++- **Dependency Injection**: Koin modules organize services by domain
++- **Repository Pattern**: DAOs abstract database operations
++- **Plugin Architecture**: Extensible paste type handlers (text, images, files, etc.)
++- **Platform Abstraction**: Common interfaces with platform-specific implementations
++- **Secure Communication**: End-to-end encryption for cross-device sync
++
++### Database Schema
++SQLDelight manages database schema in `.sq` files:
++- `PasteDatabase.sq`: Main paste item storage
++- `PasteTaskDatabase.sq`: Background task management
++- `SecureDatabase.sq`: Encrypted data storage
++- `SyncRuntimeInfoDatabase.sq`: Device synchronization state
++
++### Native Platform Integration
++- **macOS**: Swift integration via `MacosApi.swift` compiled to dylib
++- **Windows/Linux**: JNA for native API access
++- **Global shortcuts**: Platform-specific keyboard listeners
++- **System tray**: Cross-platform tray implementation
++
++## Development Environment
++
++### Platform-Specific Setup
++- **macOS**: Xcode tools required for Swift compilation
++- **All platforms**: JBR is automatically downloaded to `jbr/` directory
++- **Proxy configuration**: Available in `gradle.properties` for restricted networks
++
++### Testing
++- Tests use MockK for mocking
++- Platform-specific test utilities in `desktopTest/`
++- System property `appEnv=TEST` is set automatically during test runs
++
++## Code Style and Conventions
++
++- **Commit messages**: Use emoji prefixes (see `doc/en/CommitMessage.md`)
++- **Code formatting**: Enforced via ktlint with exclusions for generated code
++- **Package structure**: Organized by feature domain under `com.crosspaste`
++- **Platform files**: Use `.desktop.kt` suffix for platform-specific implementations
++
++## Key Technical Details
++
++- **Encryption**: Asymmetric encryption for secure device-to-device communication
++- **Discovery**: mDNS/Bonjour for local network device discovery
++- **Storage**: Local-only architecture with no cloud dependencies
++- **Performance**: Coroutines for async operations, caching for clipboard history
+\ No newline at end of file

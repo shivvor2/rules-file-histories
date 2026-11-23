@@ -1,0 +1,1563 @@
+commit 4e8f72e4e2a40cb92d42b29d6d91977b4ed11398
+Author: Author 1 [baff7b]
+Date:   2026-10-10 20:32:18 -0700
+
+    docs: require Orca for every worktree in this repo (#391)
+    
+    Agents were creating git and Claude worktrees that Orca never tracked,
+    leaving merged checkouts and branches behind. CLAUDE.md and AGENTS.md now
+    require Orca to create the checkout and remove it after the PR is open.
+
+diff --git a/CLAUDE.md b/AGENTS.md
+similarity index 67%
+copy from CLAUDE.md
+copy to AGENTS.md
+index 9899d69..7622f48 100644
+--- a/CLAUDE.md
++++ b/AGENTS.md
+@@ -79,3 +79,41 @@ Editing rules that prevent past deploy failures:
+ - Never hardcode secrets
+ - No `console.log` in production code
+ - Separate concerns with clean architecture
++
++## Worktrees — Orca only
++
++Orca is the only owner of checkouts for this repo. Do not create, move, or
++remove a worktree any other way.
++
++Never:
++
++- `git worktree add|remove|prune`, `wt`, `.claude/worktrees`, or EnterWorktree
++- a session or subagent with `isolation: "worktree"`
++- a feature branch checked out in this directory (this checkout stays on main)
++
++If Orca is not running, stop and tell the human. Do not fall back to git.
++
++Start (related to the current task):
++
++```bash
++orca worktree create --name <task> --parent-worktree active --base-branch main --json
++```
++
++Unrelated work: add `--no-parent` and omit `--base-branch`.
++
++Do all commits and the `gh pr create` inside that checkout. Push the branch
++before opening the PR.
++
++Finish, in this order, and do not stop between steps:
++
++1. Working tree clean, branch pushed, PR open. No local-only commits.
++2. `cd` back to the main checkout.
++3. `orca worktree rm --worktree path:<that-checkout> --json`
++4. Confirm with `git worktree list` that only the main checkout remains,
++   plus any checkout whose PR is still open.
++
++`--force` only for generated dirt (`frontend/node_modules`, `.ctk/ledger.json`).
++Never force-delete a checkout with unpushed commits or an untracked file you
++did not generate. If `orca worktree rm` fails, leave the checkout in place and
++report the error. A half-removed worktree is the mixed state this rule exists
++to prevent.
+
+commit 2fa87bf4b5bf1bfbfec3d774061f137c2a3b5d76
+Author: Author 1 [baff7b]
+Date:   2026-07-31 22:48:14 -0700
+
+    chore(deploy): finish Render/Vercel cleanup for GCP-only prod
+    
+    Retarget runtime defaults, smoke checks, and docs to Firebase + Cloud Run,
+    delete obsolete Render/Vercel scaffolding and the old booking-service, and
+    drop Playwright/Chromium from the API image now that booking lives on
+    wgp-booking.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d99fda6..9899d69 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -30,7 +30,7 @@ cd frontend && npm run typecheck
+ 
+ ## Definition of done — REQUIRED before every push
+ 
+-Pushing to main auto-deploys (Vercel + Render). The local gate must mirror CI
++Pushing to main auto-deploys to GCP when `GCP_AUTO_DEPLOY=true`. The local gate must mirror CI
+ **exactly** — a subset is not a gate. Run ALL of these and check real exit
+ codes (don't pipe away failures):
+ 
+
+commit 79eef48f6568a50fd9bd2aa07a8354d9a0b2bea8
+Author: Author 1 [baff7b]
+Date:   2026-07-29 10:29:06 -0700
+
+    chore(ci): drop legacy Render/Vercel Deploy to Production workflow
+    
+    Production is GCP (deploy-gcp.yml). The old deploy.yml kept POSTing a
+    stale Render deploy hook (HTTP 409) on every main push and painting false
+    red on otherwise healthy merges.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 82deba2..d99fda6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,8 +4,8 @@ Golf wagering app with FastAPI backend and React frontend.
+ 
+ ## Stack
+ 
+-- **Backend**: FastAPI + SQLAlchemy + PostgreSQL (deployed on Render)
+-- **Frontend**: React with hooks, JavaScript/JSX (deployed on Vercel)
++- **Backend**: FastAPI + SQLAlchemy + PostgreSQL (Cloud Run + Cloud SQL on GCP)
++- **Frontend**: React with hooks, JavaScript/JSX (Firebase Hosting on GCP)
+ - **Auth**: Auth0
+ - **Testing**: Jest (frontend), pytest (backend)
+ 
+@@ -56,11 +56,14 @@ Editing rules that prevent past deploy failures:
+ 
+ ## Deployment
+ 
+-- Backend deploys to Render via `render.yaml` — but the live service does NOT
+-  sync env vars from render.yaml; set those in the Render dashboard
+-- Frontend deploys to Vercel via `vercel.json`
++- Production is GCP: FastAPI → Cloud Run, SPA → Firebase Hosting, booking
++  agent → Cloud Run (`wgp-booking`). Auto-deploys via `.github/workflows/deploy-gcp.yml`
++  when `GCP_AUTO_DEPLOY=true` (see `deploy/gcp/README.md`).
++- Vercel + Render are decommissioned leftovers — do not re-enable
++  (`deploy/gcp/DECOMMISSION.md`).
+ - Local Docker setup via `docker-compose.yml`
+-- After backend deploys, verify: `curl https://wolf-goat-pig.onrender.com/health`
++- After backend deploys, verify:
++  `curl https://wolf-goat-pig-api-i5v2shrpoa-uc.a.run.app/health`
+   (`environment` must be `production`; junk Bearer token to `/players/me`
+   should return 401, not 500)
+ 
+
+commit 69b5557ca0f76eaeb587d69b62c7c072afbfe4f5
+Author: Author 1 [baff7b]
+Date:   2026-07-29 09:40:16 -0700
+
+    fix(api): resync OpenAPI contract and stop silent schema drift
+    
+    Regenerate openapi.json/schema.d.ts for current FastAPI/Starlette output,
+    pin starlette, and gate Backend CI + local DoD on export --check so the
+    contract cannot fall out of sync again.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 91dddd3..82deba2 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -42,7 +42,9 @@ cd frontend && npm run typecheck && npx vitest run && npm run build
+ 
+ # Backend changes (mirrors .github/workflows/backend-ci.yml):
+ cd backend && ruff check app/ tests/ && ruff format --check app/ tests/ \
++  && python scripts/export_openapi.py --check \
+   && pytest tests/ --ignore=tests/manual --ignore=tests/_diagnostic
++# If OpenAPI --check fails: ./scripts/sync_openapi.sh then commit both artifacts.
+ ```
+ 
+ Editing rules that prevent past deploy failures:
+
+commit 965d2c42722a0c89a9fd8c949ba95c77925eabbe
+Author: Author 1 [baff7b]
+Date:   2026-06-14 19:55:29 -0700
+
+    docs: document the single backend venv setup
+    
+    One venv (backend/venv, not backend/.venv); install prod + testing
+    requirements for the full local gate.
+    
+    Co-authored-by: Author 2 [65614f]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f0d81a0..91dddd3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -16,6 +16,10 @@ Golf wagering app with FastAPI backend and React frontend.
+ cd frontend && npm run build
+ cd frontend && npx vitest run
+ 
++# Backend env (one venv — `backend/venv`; do NOT use backend/.venv):
++cd backend && python -m venv venv && source venv/bin/activate
++pip install -r requirements.txt -r requirements-testing.txt
++
+ # Backend
+ cd backend && pytest
+ 
+
+commit ee32df0264c136f9ea10f616bdf7b2d657920aea
+Author: Author 1 [baff7b]
+Date:   2026-06-12 11:49:44 -0700
+
+    docs: add pre-push definition-of-done mirroring CI, deploy verification steps
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b1b5d7b..f0d81a0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -14,21 +14,49 @@ Golf wagering app with FastAPI backend and React frontend.
+ ```bash
+ # Frontend
+ cd frontend && npm run build
+-cd frontend && npm test -- --watchAll=false
++cd frontend && npx vitest run
+ 
+ # Backend
+ cd backend && pytest
+ 
+ # Type checking
+-cd backend && mypy app
++cd backend && mypy app          # advisory only (pre-existing errors)
+ cd frontend && npm run typecheck
+ ```
+ 
++## Definition of done — REQUIRED before every push
++
++Pushing to main auto-deploys (Vercel + Render). The local gate must mirror CI
++**exactly** — a subset is not a gate. Run ALL of these and check real exit
++codes (don't pipe away failures):
++
++```bash
++# Frontend changes (mirrors .github/workflows/frontend-ci.yml):
++cd frontend && npm run typecheck && npx vitest run && npm run build
++# ⚠️ typecheck is NOT optional — esbuild/vite tolerate syntax tsc rejects,
++#    so "build passed" alone has shipped broken code before.
++
++# Backend changes (mirrors .github/workflows/backend-ci.yml):
++cd backend && ruff check app/ tests/ && ruff format --check app/ tests/ \
++  && pytest tests/ --ignore=tests/manual --ignore=tests/_diagnostic
++```
++
++Editing rules that prevent past deploy failures:
++- NEVER edit source files via shell heredocs/perl when the code contains `!`
++  — zsh mangles it to `\!` silently. Use the Edit/Write tools, or a Python
++  script written to a file first.
++- After any sed/perl/python bulk edit, grep the file for the literal `\!`
++  and re-run typecheck.
++
+ ## Deployment
+ 
+-- Backend deploys to Render via `render.yaml`
++- Backend deploys to Render via `render.yaml` — but the live service does NOT
++  sync env vars from render.yaml; set those in the Render dashboard
+ - Frontend deploys to Vercel via `vercel.json`
+ - Local Docker setup via `docker-compose.yml`
++- After backend deploys, verify: `curl https://wolf-goat-pig.onrender.com/health`
++  (`environment` must be `production`; junk Bearer token to `/players/me`
++  should return 401, not 500)
+ 
+ ## File Organization
+ 
+
+commit 26bffcda6df88a064bfc1b98bb372676b44f9af8
+Author: Author 1 [baff7b]
+Date:   2026-03-16 11:41:05 -0700
+
+    refactor: strip CLAUDE.md and .claude/ config down to project essentials
+    
+    - Replace 453-line SPARC/claude-flow CLAUDE.md with concise project config
+    - Remove claude-flow hooks, env vars, and MCP refs from settings.json
+    - Clean up settings.local.json (remove deleted MCP/playwright refs)
+    - Delete stale .claude/ boilerplate (PRD templates, deployment docs, type guide)
+    - Fix package.json: remove dead scripts and unnecessary claude-code dependency
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ea3b0bc..b1b5d7b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,453 +1,44 @@
+-# Claude Code Configuration - SPARC Development Environment
++# Wolf Goat Pig
+ 
+-## 🚨 CRITICAL: CONCURRENT EXECUTION & FILE MANAGEMENT
++Golf wagering app with FastAPI backend and React frontend.
+ 
+-**ABSOLUTE RULES**:
+-1. ALL operations MUST be concurrent/parallel in a single message
+-2. **NEVER save working files, text/mds and tests to the root folder**
+-3. ALWAYS organize files in appropriate subdirectories
+-4. **USE CLAUDE CODE'S TASK TOOL** for spawning agents concurrently, not just MCP
++## Stack
+ 
+-### ⚡ GOLDEN RULE: "1 MESSAGE = ALL RELATED OPERATIONS"
++- **Backend**: FastAPI + SQLAlchemy + PostgreSQL (deployed on Render)
++- **Frontend**: React with hooks, JavaScript/JSX (deployed on Vercel)
++- **Auth**: Auth0
++- **Testing**: Jest (frontend), pytest (backend)
+ 
+-**MANDATORY PATTERNS:**
+-- **TodoWrite**: ALWAYS batch ALL todos in ONE call (5-10+ todos minimum)
+-- **Task tool (Claude Code)**: ALWAYS spawn ALL agents in ONE message with full instructions
+-- **File operations**: ALWAYS batch ALL reads/writes/edits in ONE message
+-- **Bash commands**: ALWAYS batch ALL terminal operations in ONE message
+-- **Memory operations**: ALWAYS batch ALL memory store/retrieve in ONE message
+-
+-### 🎯 CRITICAL: Claude Code Task Tool for Agent Execution
+-
+-**Claude Code's Task tool is the PRIMARY way to spawn agents:**
+-```javascript
+-// ✅ CORRECT: Use Claude Code's Task tool for parallel agent execution
+-[Single Message]:
+-  Task("Research agent", "Analyze requirements and patterns...", "researcher")
+-  Task("Coder agent", "Implement core features...", "coder")
+-  Task("Tester agent", "Create comprehensive tests...", "tester")
+-  Task("Reviewer agent", "Review code quality...", "reviewer")
+-  Task("Architect agent", "Design system architecture...", "system-architect")
+-```
+-
+-**MCP tools are ONLY for coordination setup:**
+-- `mcp__claude-flow__swarm_init` - Initialize coordination topology
+-- `mcp__claude-flow__agent_spawn` - Define agent types for coordination
+-- `mcp__claude-flow__task_orchestrate` - Orchestrate high-level workflows
+-
+-### 📁 File Organization Rules
+-
+-**NEVER save to root folder. Use these directories:**
+-- `/src` - Source code files
+-- `/tests` - Test files
+-- `/docs` - Documentation and markdown files
+-- `/config` - Configuration files
+-- `/scripts` - Utility scripts
+-- `/examples` - Example code
+-
+-## Project Overview
+-
+-This project uses SPARC (Specification, Pseudocode, Architecture, Refinement, Completion) methodology with Claude-Flow orchestration for systematic Test-Driven Development.
+-
+-## SPARC Commands
+-
+-### Core Commands
+-- `npx claude-flow sparc modes` - List available modes
+-- `npx claude-flow sparc run <mode> "<task>"` - Execute specific mode
+-- `npx claude-flow sparc tdd "<feature>"` - Run complete TDD workflow
+-- `npx claude-flow sparc info <mode>` - Get mode details
+-
+-### Batchtools Commands
+-- `npx claude-flow sparc batch <modes> "<task>"` - Parallel execution
+-- `npx claude-flow sparc pipeline "<task>"` - Full pipeline processing
+-- `npx claude-flow sparc concurrent <mode> "<tasks-file>"` - Multi-task processing
+-
+-### Build Commands
+-- `npm run build` - Build project
+-- `npm run test` - Run tests
+-- `npm run lint` - Linting
+-- `npm run typecheck` - Type checking
+-
+-## SPARC Workflow Phases
+-
+-1. **Specification** - Requirements analysis (`sparc run spec-pseudocode`)
+-2. **Pseudocode** - Algorithm design (`sparc run spec-pseudocode`)
+-3. **Architecture** - System design (`sparc run architect`)
+-4. **Refinement** - TDD implementation (`sparc tdd`)
+-5. **Completion** - Integration (`sparc run integration`)
+-
+-## Code Style & Best Practices
+-
+-- **Modular Design**: Files under 500 lines
+-- **Environment Safety**: Never hardcode secrets
+-- **Test-First**: Write tests before implementation
+-- **Clean Architecture**: Separate concerns
+-- **Documentation**: Keep updated
+-
+-## 🚀 Available Agents (54 Total)
+-
+-### Core Development
+-`coder`, `reviewer`, `tester`, `planner`, `researcher`
+-
+-### Swarm Coordination
+-`hierarchical-coordinator`, `mesh-coordinator`, `adaptive-coordinator`, `collective-intelligence-coordinator`, `swarm-memory-manager`
+-
+-### Consensus & Distributed
+-`byzantine-coordinator`, `raft-manager`, `gossip-coordinator`, `consensus-builder`, `crdt-synchronizer`, `quorum-manager`, `security-manager`
+-
+-### Performance & Optimization
+-`perf-analyzer`, `performance-benchmarker`, `task-orchestrator`, `memory-coordinator`, `smart-agent`
+-
+-### GitHub & Repository
+-`github-modes`, `pr-manager`, `code-review-swarm`, `issue-tracker`, `release-manager`, `workflow-automation`, `project-board-sync`, `repo-architect`, `multi-repo-swarm`
+-
+-### SPARC Methodology
+-`sparc-coord`, `sparc-coder`, `specification`, `pseudocode`, `architecture`, `refinement`
+-
+-### Specialized Development
+-`backend-dev`, `mobile-dev`, `ml-developer`, `cicd-engineer`, `api-docs`, `system-architect`, `code-analyzer`, `base-template-generator`
+-
+-### Testing & Validation
+-`tdd-london-swarm`, `production-validator`
+-
+-### Migration & Planning
+-`migration-planner`, `swarm-init`
+-
+-## 🎯 Claude Code vs MCP Tools
+-
+-### Claude Code Handles ALL EXECUTION:
+-- **Task tool**: Spawn and run agents concurrently for actual work
+-- File operations (Read, Write, Edit, MultiEdit, Glob, Grep)
+-- Code generation and programming
+-- Bash commands and system operations
+-- Implementation work
+-- Project navigation and analysis
+-- TodoWrite and task management
+-- Git operations
+-- Package management
+-- Testing and debugging
+-
+-### MCP Tools ONLY COORDINATE:
+-- Swarm initialization (topology setup)
+-- Agent type definitions (coordination patterns)
+-- Task orchestration (high-level planning)
+-- Memory management
+-- Neural features
+-- Performance tracking
+-- GitHub integration
+-
+-**KEY**: MCP coordinates the strategy, Claude Code's Task tool executes with real agents.
+-
+-## 🚀 Quick Setup
++## Build & Test
+ 
+ ```bash
+-# Add MCP servers (Claude Flow required, others optional)
+-claude mcp add claude-flow npx claude-flow@alpha mcp start
+-claude mcp add ruv-swarm npx ruv-swarm mcp start  # Optional: Enhanced coordination
+-claude mcp add flow-nexus npx flow-nexus@latest mcp start  # Optional: Cloud features
+-```
+-
+-## MCP Tool Categories
+-
+-### Coordination
+-`swarm_init`, `agent_spawn`, `task_orchestrate`
+-
+-### Monitoring
+-`swarm_status`, `agent_list`, `agent_metrics`, `task_status`, `task_results`
+-
+-### Memory & Neural
+-`memory_usage`, `neural_status`, `neural_train`, `neural_patterns`
+-
+-### GitHub Integration
+-`github_swarm`, `repo_analyze`, `pr_enhance`, `issue_triage`, `code_review`
+-
+-### System
+-`benchmark_run`, `features_detect`, `swarm_monitor`
+-
+-### Flow-Nexus MCP Tools (Optional Advanced Features)
+-Flow-Nexus extends MCP capabilities with 70+ cloud-based orchestration tools:
+-
+-**Key MCP Tool Categories:**
+-- **Swarm & Agents**: `swarm_init`, `swarm_scale`, `agent_spawn`, `task_orchestrate`
+-- **Sandboxes**: `sandbox_create`, `sandbox_execute`, `sandbox_upload` (cloud execution)
+-- **Templates**: `template_list`, `template_deploy` (pre-built project templates)
+-- **Neural AI**: `neural_train`, `neural_patterns`, `seraphina_chat` (AI assistant)
+-- **GitHub**: `github_repo_analyze`, `github_pr_manage` (repository management)
+-- **Real-time**: `execution_stream_subscribe`, `realtime_subscribe` (live monitoring)
+-- **Storage**: `storage_upload`, `storage_list` (cloud file management)
+-
+-**Authentication Required:**
+-- Register: `mcp__flow-nexus__user_register` or `npx flow-nexus@latest register`
+-- Login: `mcp__flow-nexus__user_login` or `npx flow-nexus@latest login`
+-- Access 70+ specialized MCP tools for advanced orchestration
+-
+-## 🚀 Agent Execution Flow with Claude Code
+-
+-### The Correct Pattern:
+-
+-1. **Optional**: Use MCP tools to set up coordination topology
+-2. **REQUIRED**: Use Claude Code's Task tool to spawn agents that do actual work
+-3. **REQUIRED**: Each agent runs hooks for coordination
+-4. **REQUIRED**: Batch all operations in single messages
+-
+-### Example Full-Stack Development:
+-
+-```javascript
+-// Single message with all agent spawning via Claude Code's Task tool
+-[Parallel Agent Execution]:
+-  Task("Backend Developer", "Build REST API with Express. Use hooks for coordination.", "backend-dev")
+-  Task("Frontend Developer", "Create React UI. Coordinate with backend via memory.", "coder")
+-  Task("Database Architect", "Design PostgreSQL schema. Store schema in memory.", "code-analyzer")
+-  Task("Test Engineer", "Write Jest tests. Check memory for API contracts.", "tester")
+-  Task("DevOps Engineer", "Setup Docker and CI/CD. Document in memory.", "cicd-engineer")
+-  Task("Security Auditor", "Review authentication. Report findings via hooks.", "reviewer")
+-  
+-  // All todos batched together
+-  TodoWrite { todos: [...8-10 todos...] }
+-  
+-  // All file operations together
+-  Write "backend/server.js"
+-  Write "frontend/App.jsx"
+-  Write "database/schema.sql"
+-```
++# Frontend
++cd frontend && npm run build
++cd frontend && npm test -- --watchAll=false
+ 
+-## 📋 Agent Coordination Protocol
+-
+-### Every Agent Spawned via Task Tool MUST:
+-
+-**1️⃣ BEFORE Work:**
+-```bash
+-npx claude-flow@alpha hooks pre-task --description "[task]"
+-npx claude-flow@alpha hooks session-restore --session-id "swarm-[id]"
+-```
+-
+-**2️⃣ DURING Work:**
+-```bash
+-npx claude-flow@alpha hooks post-edit --file "[file]" --memory-key "swarm/[agent]/[step]"
+-npx claude-flow@alpha hooks notify --message "[what was done]"
+-```
+-
+-**3️⃣ AFTER Work:**
+-```bash
+-npx claude-flow@alpha hooks post-task --task-id "[task]"
+-npx claude-flow@alpha hooks session-end --export-metrics true
+-```
+-
+-## 🎯 Concurrent Execution Examples
+-
+-### ✅ CORRECT WORKFLOW: MCP Coordinates, Claude Code Executes
+-
+-```javascript
+-// Step 1: MCP tools set up coordination (optional, for complex tasks)
+-[Single Message - Coordination Setup]:
+-  mcp__claude-flow__swarm_init { topology: "mesh", maxAgents: 6 }
+-  mcp__claude-flow__agent_spawn { type: "researcher" }
+-  mcp__claude-flow__agent_spawn { type: "coder" }
+-  mcp__claude-flow__agent_spawn { type: "tester" }
+-
+-// Step 2: Claude Code Task tool spawns ACTUAL agents that do the work
+-[Single Message - Parallel Agent Execution]:
+-  // Claude Code's Task tool spawns real agents concurrently
+-  Task("Research agent", "Analyze API requirements and best practices. Check memory for prior decisions.", "researcher")
+-  Task("Coder agent", "Implement REST endpoints with authentication. Coordinate via hooks.", "coder")
+-  Task("Database agent", "Design and implement database schema. Store decisions in memory.", "code-analyzer")
+-  Task("Tester agent", "Create comprehensive test suite with 90% coverage.", "tester")
+-  Task("Reviewer agent", "Review code quality and security. Document findings.", "reviewer")
+-  
+-  // Batch ALL todos in ONE call
+-  TodoWrite { todos: [
+-    {id: "1", content: "Research API patterns", status: "in_progress", priority: "high"},
+-    {id: "2", content: "Design database schema", status: "in_progress", priority: "high"},
+-    {id: "3", content: "Implement authentication", status: "pending", priority: "high"},
+-    {id: "4", content: "Build REST endpoints", status: "pending", priority: "high"},
+-    {id: "5", content: "Write unit tests", status: "pending", priority: "medium"},
+-    {id: "6", content: "Integration tests", status: "pending", priority: "medium"},
+-    {id: "7", content: "API documentation", status: "pending", priority: "low"},
+-    {id: "8", content: "Performance optimization", status: "pending", priority: "low"}
+-  ]}
+-  
+-  // Parallel file operations
+-  Bash "mkdir -p app/{src,tests,docs,config}"
+-  Write "app/package.json"
+-  Write "app/src/server.js"
+-  Write "app/tests/server.test.js"
+-  Write "app/docs/API.md"
+-```
++# Backend
++cd backend && pytest
+ 
+-### ❌ WRONG (Multiple Messages):
+-```javascript
+-Message 1: mcp__claude-flow__swarm_init
+-Message 2: Task("agent 1")
+-Message 3: TodoWrite { todos: [single todo] }
+-Message 4: Write "file.js"
+-// This breaks parallel coordination!
++# Type checking
++cd backend && mypy app
++cd frontend && npm run typecheck
+ ```
+ 
+-## Performance Benefits
+-
+-- **84.8% SWE-Bench solve rate**
+-- **32.3% token reduction**
+-- **2.8-4.4x speed improvement**
+-- **27+ neural models**
+-
+-## Hooks Integration
+-
+-### Pre-Operation
+-- Auto-assign agents by file type
+-- Validate commands for safety
+-- Prepare resources automatically
+-- Optimize topology by complexity
+-- Cache searches
+-
+-### Post-Operation
+-- Auto-format code
+-- Train neural patterns
+-- Update memory
+-- Analyze performance
+-- Track token usage
+-
+-### Session Management
+-- Generate summaries
+-- Persist state
+-- Track metrics
+-- Restore context
+-- Export workflows
+-
+-## Advanced Features (v2.0.0)
+-
+-- 🚀 Automatic Topology Selection
+-- ⚡ Parallel Execution (2.8-4.4x speed)
+-- 🧠 Neural Training
+-- 📊 Bottleneck Analysis
+-- 🤖 Smart Auto-Spawning
+-- 🛡️ Self-Healing Workflows
+-- 💾 Cross-Session Memory
+-- 🔗 GitHub Integration
+-
+-## Integration Tips
+-
+-1. Start with basic swarm init
+-2. Scale agents gradually
+-3. Use memory for context
+-4. Monitor progress regularly
+-5. Train patterns from success
+-6. Enable hooks automation
+-7. Use GitHub tools first
+-
+-## Support
+-
+-- Documentation: https://github.com/ruvnet/claude-flow
+-- Issues: https://github.com/ruvnet/claude-flow/issues
+-- Flow-Nexus Platform: https://flow-nexus.ruv.io (registration required for cloud features)
+-
+----
+-
+-Remember: **Claude Flow coordinates, Claude Code creates!**
+-
+-## Using Gemini CLI for Large Codebase Analysis
+-
+-When analyzing large codebases or multiple files that might exceed context limits, use the Gemini CLI with its massive context window. Use `gemini -p` to leverage Google Gemini's large context capacity.
+-
+-### File and Directory Inclusion Syntax
+-
+-Use the `@` syntax to include files and directories in your Gemini prompts. The paths should be relative to WHERE you run the gemini command:
+-
+-#### Examples:
+-
+-**Single file analysis:**
+-```bash
+-gemini -p "@src/main.py Explain this file's purpose and structure"
+-```
+-
+-**Multiple files:**
+-```bash
+-gemini -p "@package.json @src/index.js Analyze the dependencies used in the code"
+-```
+-
+-**Entire directory:**
+-```bash
+-gemini -p "@src/ Summarize the architecture of this codebase"
+-```
+-
+-**Multiple directories:**
+-```bash
+-gemini -p "@src/ @tests/ Analyze test coverage for the source code"
+-```
+-
+-**Current directory and subdirectories:**
+-```bash
+-gemini -p "@./ Give me an overview of this entire project"
+-```
+-
+-**Or use --all_files flag:**
+-```bash
+-gemini --all_files -p "Analyze the project structure and dependencies"
+-```
+-
+-### Implementation Verification Examples
+-
+-**Check if a feature is implemented:**
+-```bash
+-gemini -p "@src/ @lib/ Has dark mode been implemented in this codebase? Show me the relevant files and functions"
+-```
+-
+-**Verify authentication implementation:**
+-```bash
+-gemini -p "@src/ @middleware/ Is JWT authentication implemented? List all auth-related endpoints and middleware"
+-```
+-
+-**Check for specific patterns:**
+-```bash
+-gemini -p "@src/ Are there any React hooks that handle WebSocket connections? List them with file paths"
+-```
+-
+-**Verify error handling:**
+-```bash
+-gemini -p "@src/ @api/ Is proper error handling implemented for all API endpoints? Show examples of try-catch blocks"
+-```
+-
+-**Check for rate limiting:**
+-```bash
+-gemini -p "@backend/ @middleware/ Is rate limiting implemented for the API? Show the implementation details"
+-```
+-
+-**Verify caching strategy:**
+-```bash
+-gemini -p "@src/ @lib/ @services/ Is Redis caching implemented? List all cache-related functions and their usage"
+-```
+-
+-**Check for specific security measures:**
+-```bash
+-gemini -p "@src/ @api/ Are SQL injection protections implemented? Show how user inputs are sanitized"
+-```
+-
+-**Verify test coverage for features:**
+-```bash
+-gemini -p "@src/payment/ @tests/ Is the payment processing module fully tested? List all test cases"
+-```
++## Deployment
+ 
+-### When to Use Gemini CLI
++- Backend deploys to Render via `render.yaml`
++- Frontend deploys to Vercel via `vercel.json`
++- Local Docker setup via `docker-compose.yml`
+ 
+-Use `gemini -p` when:
+-- Analyzing entire codebases or large directories
+-- Comparing multiple large files
+-- Need to understand project-wide patterns or architecture
+-- Current context window is insufficient for the task
+-- Working with files totaling more than 100KB
+-- Verifying if specific features, patterns, or security measures are implemented
+-- Checking for the presence of certain coding patterns across the entire codebase
++## File Organization
+ 
+-### Important Notes
++- `backend/` - FastAPI application
++- `frontend/` - React SPA
++- `scripts/` - Deployment, development, diagnostics, and testing scripts
+ 
+-- Paths in `@` syntax are relative to your current working directory when invoking gemini
+-- The CLI will include file contents directly in the context
+-- No need for `--yolo` flag for read-only analysis
+-- Gemini's context window can handle entire codebases that would overflow Claude's context
+-- When checking implementations, be specific about what you're looking for to get accurate results
++## Code Style
+ 
+-# important-instruction-reminders
+-Do what has been asked; nothing more, nothing less.
+-NEVER create files unless they're absolutely necessary for achieving your goal.
+-ALWAYS prefer editing an existing file to creating a new one.
+-NEVER proactively create documentation files (*.md) or README files. Only create documentation files if explicitly requested by the User.
+-Never save working files, text/mds and tests to the root folder.
++- Modular design: files under 500 lines
++- Never hardcode secrets
++- No `console.log` in production code
++- Separate concerns with clean architecture
+
+commit 2194ff75aef9b6c8819509834037d3310737e604
+Author: Author 1 [baff7b]
+Date:   2026-01-06 09:09:54 -0800
+
+    Fix: Google Sheets sync, offline-first data persistence, quarters input UX
+    
+    Backend:
+    - Add missing player_statistics columns (ping_pong_count, eagles, streaks, etc.)
+    - Startup migration now adds all 40+ missing columns to fix sheet sync
+    - Add /admin/run-migration endpoint for manual migrations
+    
+    Frontend:
+    - Offline-first sync: data saved locally first, queued for upload when offline
+    - Auto-retry sync when connectivity restored
+    - SyncStatusBanner shows pending uploads and offline status
+    - Local game state persists across page refresh
+    - Quarters input: direct text entry for negative numbers (no more clicking -1 96 times)
+    - Quick adjust buttons: -10, -5, -1, +1, +5, +10
+    - Remove arbitrary 10 quarter limit on validation
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 523aeeb..ea3b0bc 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -344,6 +344,107 @@ Message 4: Write "file.js"
+ 
+ Remember: **Claude Flow coordinates, Claude Code creates!**
+ 
++## Using Gemini CLI for Large Codebase Analysis
++
++When analyzing large codebases or multiple files that might exceed context limits, use the Gemini CLI with its massive context window. Use `gemini -p` to leverage Google Gemini's large context capacity.
++
++### File and Directory Inclusion Syntax
++
++Use the `@` syntax to include files and directories in your Gemini prompts. The paths should be relative to WHERE you run the gemini command:
++
++#### Examples:
++
++**Single file analysis:**
++```bash
++gemini -p "@src/main.py Explain this file's purpose and structure"
++```
++
++**Multiple files:**
++```bash
++gemini -p "@package.json @src/index.js Analyze the dependencies used in the code"
++```
++
++**Entire directory:**
++```bash
++gemini -p "@src/ Summarize the architecture of this codebase"
++```
++
++**Multiple directories:**
++```bash
++gemini -p "@src/ @tests/ Analyze test coverage for the source code"
++```
++
++**Current directory and subdirectories:**
++```bash
++gemini -p "@./ Give me an overview of this entire project"
++```
++
++**Or use --all_files flag:**
++```bash
++gemini --all_files -p "Analyze the project structure and dependencies"
++```
++
++### Implementation Verification Examples
++
++**Check if a feature is implemented:**
++```bash
++gemini -p "@src/ @lib/ Has dark mode been implemented in this codebase? Show me the relevant files and functions"
++```
++
++**Verify authentication implementation:**
++```bash
++gemini -p "@src/ @middleware/ Is JWT authentication implemented? List all auth-related endpoints and middleware"
++```
++
++**Check for specific patterns:**
++```bash
++gemini -p "@src/ Are there any React hooks that handle WebSocket connections? List them with file paths"
++```
++
++**Verify error handling:**
++```bash
++gemini -p "@src/ @api/ Is proper error handling implemented for all API endpoints? Show examples of try-catch blocks"
++```
++
++**Check for rate limiting:**
++```bash
++gemini -p "@backend/ @middleware/ Is rate limiting implemented for the API? Show the implementation details"
++```
++
++**Verify caching strategy:**
++```bash
++gemini -p "@src/ @lib/ @services/ Is Redis caching implemented? List all cache-related functions and their usage"
++```
++
++**Check for specific security measures:**
++```bash
++gemini -p "@src/ @api/ Are SQL injection protections implemented? Show how user inputs are sanitized"
++```
++
++**Verify test coverage for features:**
++```bash
++gemini -p "@src/payment/ @tests/ Is the payment processing module fully tested? List all test cases"
++```
++
++### When to Use Gemini CLI
++
++Use `gemini -p` when:
++- Analyzing entire codebases or large directories
++- Comparing multiple large files
++- Need to understand project-wide patterns or architecture
++- Current context window is insufficient for the task
++- Working with files totaling more than 100KB
++- Verifying if specific features, patterns, or security measures are implemented
++- Checking for the presence of certain coding patterns across the entire codebase
++
++### Important Notes
++
++- Paths in `@` syntax are relative to your current working directory when invoking gemini
++- The CLI will include file contents directly in the context
++- No need for `--yolo` flag for read-only analysis
++- Gemini's context window can handle entire codebases that would overflow Claude's context
++- When checking implementations, be specific about what you're looking for to get accurate results
++
+ # important-instruction-reminders
+ Do what has been asked; nothing more, nothing less.
+ NEVER create files unless they're absolutely necessary for achieving your goal.
+
+commit f91573a5489412761fff5381efa416b19972ae33
+Author: Author 1 [baff7b]
+Date:   2025-12-18 12:08:57 -0800
+
+    feat: cleaner mobile UI with collapsible sections
+    
+    - Team Selection: auto-collapses after teams are set, shows summary when collapsed
+    - Golf Scores: collapsed by default (optional section)
+    - Commissioner: collapsed by default (optional section)
+    - Notes: collapsed by default, shows indicator when has content
+    - Removed unused navigate import from SimpleScorekeeperPage
+    
+    🤖 Generated with [Claude Code](https://claude.com/claude-code)
+    
+    Co-Authored-By: Claude Opus 4.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..523aeeb
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,352 @@
++# Claude Code Configuration - SPARC Development Environment
++
++## 🚨 CRITICAL: CONCURRENT EXECUTION & FILE MANAGEMENT
++
++**ABSOLUTE RULES**:
++1. ALL operations MUST be concurrent/parallel in a single message
++2. **NEVER save working files, text/mds and tests to the root folder**
++3. ALWAYS organize files in appropriate subdirectories
++4. **USE CLAUDE CODE'S TASK TOOL** for spawning agents concurrently, not just MCP
++
++### ⚡ GOLDEN RULE: "1 MESSAGE = ALL RELATED OPERATIONS"
++
++**MANDATORY PATTERNS:**
++- **TodoWrite**: ALWAYS batch ALL todos in ONE call (5-10+ todos minimum)
++- **Task tool (Claude Code)**: ALWAYS spawn ALL agents in ONE message with full instructions
++- **File operations**: ALWAYS batch ALL reads/writes/edits in ONE message
++- **Bash commands**: ALWAYS batch ALL terminal operations in ONE message
++- **Memory operations**: ALWAYS batch ALL memory store/retrieve in ONE message
++
++### 🎯 CRITICAL: Claude Code Task Tool for Agent Execution
++
++**Claude Code's Task tool is the PRIMARY way to spawn agents:**
++```javascript
++// ✅ CORRECT: Use Claude Code's Task tool for parallel agent execution
++[Single Message]:
++  Task("Research agent", "Analyze requirements and patterns...", "researcher")
++  Task("Coder agent", "Implement core features...", "coder")
++  Task("Tester agent", "Create comprehensive tests...", "tester")
++  Task("Reviewer agent", "Review code quality...", "reviewer")
++  Task("Architect agent", "Design system architecture...", "system-architect")
++```
++
++**MCP tools are ONLY for coordination setup:**
++- `mcp__claude-flow__swarm_init` - Initialize coordination topology
++- `mcp__claude-flow__agent_spawn` - Define agent types for coordination
++- `mcp__claude-flow__task_orchestrate` - Orchestrate high-level workflows
++
++### 📁 File Organization Rules
++
++**NEVER save to root folder. Use these directories:**
++- `/src` - Source code files
++- `/tests` - Test files
++- `/docs` - Documentation and markdown files
++- `/config` - Configuration files
++- `/scripts` - Utility scripts
++- `/examples` - Example code
++
++## Project Overview
++
++This project uses SPARC (Specification, Pseudocode, Architecture, Refinement, Completion) methodology with Claude-Flow orchestration for systematic Test-Driven Development.
++
++## SPARC Commands
++
++### Core Commands
++- `npx claude-flow sparc modes` - List available modes
++- `npx claude-flow sparc run <mode> "<task>"` - Execute specific mode
++- `npx claude-flow sparc tdd "<feature>"` - Run complete TDD workflow
++- `npx claude-flow sparc info <mode>` - Get mode details
++
++### Batchtools Commands
++- `npx claude-flow sparc batch <modes> "<task>"` - Parallel execution
++- `npx claude-flow sparc pipeline "<task>"` - Full pipeline processing
++- `npx claude-flow sparc concurrent <mode> "<tasks-file>"` - Multi-task processing
++
++### Build Commands
++- `npm run build` - Build project
++- `npm run test` - Run tests
++- `npm run lint` - Linting
++- `npm run typecheck` - Type checking
++
++## SPARC Workflow Phases
++
++1. **Specification** - Requirements analysis (`sparc run spec-pseudocode`)
++2. **Pseudocode** - Algorithm design (`sparc run spec-pseudocode`)
++3. **Architecture** - System design (`sparc run architect`)
++4. **Refinement** - TDD implementation (`sparc tdd`)
++5. **Completion** - Integration (`sparc run integration`)
++
++## Code Style & Best Practices
++
++- **Modular Design**: Files under 500 lines
++- **Environment Safety**: Never hardcode secrets
++- **Test-First**: Write tests before implementation
++- **Clean Architecture**: Separate concerns
++- **Documentation**: Keep updated
++
++## 🚀 Available Agents (54 Total)
++
++### Core Development
++`coder`, `reviewer`, `tester`, `planner`, `researcher`
++
++### Swarm Coordination
++`hierarchical-coordinator`, `mesh-coordinator`, `adaptive-coordinator`, `collective-intelligence-coordinator`, `swarm-memory-manager`
++
++### Consensus & Distributed
++`byzantine-coordinator`, `raft-manager`, `gossip-coordinator`, `consensus-builder`, `crdt-synchronizer`, `quorum-manager`, `security-manager`
++
++### Performance & Optimization
++`perf-analyzer`, `performance-benchmarker`, `task-orchestrator`, `memory-coordinator`, `smart-agent`
++
++### GitHub & Repository
++`github-modes`, `pr-manager`, `code-review-swarm`, `issue-tracker`, `release-manager`, `workflow-automation`, `project-board-sync`, `repo-architect`, `multi-repo-swarm`
++
++### SPARC Methodology
++`sparc-coord`, `sparc-coder`, `specification`, `pseudocode`, `architecture`, `refinement`
++
++### Specialized Development
++`backend-dev`, `mobile-dev`, `ml-developer`, `cicd-engineer`, `api-docs`, `system-architect`, `code-analyzer`, `base-template-generator`
++
++### Testing & Validation
++`tdd-london-swarm`, `production-validator`
++
++### Migration & Planning
++`migration-planner`, `swarm-init`
++
++## 🎯 Claude Code vs MCP Tools
++
++### Claude Code Handles ALL EXECUTION:
++- **Task tool**: Spawn and run agents concurrently for actual work
++- File operations (Read, Write, Edit, MultiEdit, Glob, Grep)
++- Code generation and programming
++- Bash commands and system operations
++- Implementation work
++- Project navigation and analysis
++- TodoWrite and task management
++- Git operations
++- Package management
++- Testing and debugging
++
++### MCP Tools ONLY COORDINATE:
++- Swarm initialization (topology setup)
++- Agent type definitions (coordination patterns)
++- Task orchestration (high-level planning)
++- Memory management
++- Neural features
++- Performance tracking
++- GitHub integration
++
++**KEY**: MCP coordinates the strategy, Claude Code's Task tool executes with real agents.
++
++## 🚀 Quick Setup
++
++```bash
++# Add MCP servers (Claude Flow required, others optional)
++claude mcp add claude-flow npx claude-flow@alpha mcp start
++claude mcp add ruv-swarm npx ruv-swarm mcp start  # Optional: Enhanced coordination
++claude mcp add flow-nexus npx flow-nexus@latest mcp start  # Optional: Cloud features
++```
++
++## MCP Tool Categories
++
++### Coordination
++`swarm_init`, `agent_spawn`, `task_orchestrate`
++
++### Monitoring
++`swarm_status`, `agent_list`, `agent_metrics`, `task_status`, `task_results`
++
++### Memory & Neural
++`memory_usage`, `neural_status`, `neural_train`, `neural_patterns`
++
++### GitHub Integration
++`github_swarm`, `repo_analyze`, `pr_enhance`, `issue_triage`, `code_review`
++
++### System
++`benchmark_run`, `features_detect`, `swarm_monitor`
++
++### Flow-Nexus MCP Tools (Optional Advanced Features)
++Flow-Nexus extends MCP capabilities with 70+ cloud-based orchestration tools:
++
++**Key MCP Tool Categories:**
++- **Swarm & Agents**: `swarm_init`, `swarm_scale`, `agent_spawn`, `task_orchestrate`
++- **Sandboxes**: `sandbox_create`, `sandbox_execute`, `sandbox_upload` (cloud execution)
++- **Templates**: `template_list`, `template_deploy` (pre-built project templates)
++- **Neural AI**: `neural_train`, `neural_patterns`, `seraphina_chat` (AI assistant)
++- **GitHub**: `github_repo_analyze`, `github_pr_manage` (repository management)
++- **Real-time**: `execution_stream_subscribe`, `realtime_subscribe` (live monitoring)
++- **Storage**: `storage_upload`, `storage_list` (cloud file management)
++
++**Authentication Required:**
++- Register: `mcp__flow-nexus__user_register` or `npx flow-nexus@latest register`
++- Login: `mcp__flow-nexus__user_login` or `npx flow-nexus@latest login`
++- Access 70+ specialized MCP tools for advanced orchestration
++
++## 🚀 Agent Execution Flow with Claude Code
++
++### The Correct Pattern:
++
++1. **Optional**: Use MCP tools to set up coordination topology
++2. **REQUIRED**: Use Claude Code's Task tool to spawn agents that do actual work
++3. **REQUIRED**: Each agent runs hooks for coordination
++4. **REQUIRED**: Batch all operations in single messages
++
++### Example Full-Stack Development:
++
++```javascript
++// Single message with all agent spawning via Claude Code's Task tool
++[Parallel Agent Execution]:
++  Task("Backend Developer", "Build REST API with Express. Use hooks for coordination.", "backend-dev")
++  Task("Frontend Developer", "Create React UI. Coordinate with backend via memory.", "coder")
++  Task("Database Architect", "Design PostgreSQL schema. Store schema in memory.", "code-analyzer")
++  Task("Test Engineer", "Write Jest tests. Check memory for API contracts.", "tester")
++  Task("DevOps Engineer", "Setup Docker and CI/CD. Document in memory.", "cicd-engineer")
++  Task("Security Auditor", "Review authentication. Report findings via hooks.", "reviewer")
++  
++  // All todos batched together
++  TodoWrite { todos: [...8-10 todos...] }
++  
++  // All file operations together
++  Write "backend/server.js"
++  Write "frontend/App.jsx"
++  Write "database/schema.sql"
++```
++
++## 📋 Agent Coordination Protocol
++
++### Every Agent Spawned via Task Tool MUST:
++
++**1️⃣ BEFORE Work:**
++```bash
++npx claude-flow@alpha hooks pre-task --description "[task]"
++npx claude-flow@alpha hooks session-restore --session-id "swarm-[id]"
++```
++
++**2️⃣ DURING Work:**
++```bash
++npx claude-flow@alpha hooks post-edit --file "[file]" --memory-key "swarm/[agent]/[step]"
++npx claude-flow@alpha hooks notify --message "[what was done]"
++```
++
++**3️⃣ AFTER Work:**
++```bash
++npx claude-flow@alpha hooks post-task --task-id "[task]"
++npx claude-flow@alpha hooks session-end --export-metrics true
++```
++
++## 🎯 Concurrent Execution Examples
++
++### ✅ CORRECT WORKFLOW: MCP Coordinates, Claude Code Executes
++
++```javascript
++// Step 1: MCP tools set up coordination (optional, for complex tasks)
++[Single Message - Coordination Setup]:
++  mcp__claude-flow__swarm_init { topology: "mesh", maxAgents: 6 }
++  mcp__claude-flow__agent_spawn { type: "researcher" }
++  mcp__claude-flow__agent_spawn { type: "coder" }
++  mcp__claude-flow__agent_spawn { type: "tester" }
++
++// Step 2: Claude Code Task tool spawns ACTUAL agents that do the work
++[Single Message - Parallel Agent Execution]:
++  // Claude Code's Task tool spawns real agents concurrently
++  Task("Research agent", "Analyze API requirements and best practices. Check memory for prior decisions.", "researcher")
++  Task("Coder agent", "Implement REST endpoints with authentication. Coordinate via hooks.", "coder")
++  Task("Database agent", "Design and implement database schema. Store decisions in memory.", "code-analyzer")
++  Task("Tester agent", "Create comprehensive test suite with 90% coverage.", "tester")
++  Task("Reviewer agent", "Review code quality and security. Document findings.", "reviewer")
++  
++  // Batch ALL todos in ONE call
++  TodoWrite { todos: [
++    {id: "1", content: "Research API patterns", status: "in_progress", priority: "high"},
++    {id: "2", content: "Design database schema", status: "in_progress", priority: "high"},
++    {id: "3", content: "Implement authentication", status: "pending", priority: "high"},
++    {id: "4", content: "Build REST endpoints", status: "pending", priority: "high"},
++    {id: "5", content: "Write unit tests", status: "pending", priority: "medium"},
++    {id: "6", content: "Integration tests", status: "pending", priority: "medium"},
++    {id: "7", content: "API documentation", status: "pending", priority: "low"},
++    {id: "8", content: "Performance optimization", status: "pending", priority: "low"}
++  ]}
++  
++  // Parallel file operations
++  Bash "mkdir -p app/{src,tests,docs,config}"
++  Write "app/package.json"
++  Write "app/src/server.js"
++  Write "app/tests/server.test.js"
++  Write "app/docs/API.md"
++```
++
++### ❌ WRONG (Multiple Messages):
++```javascript
++Message 1: mcp__claude-flow__swarm_init
++Message 2: Task("agent 1")
++Message 3: TodoWrite { todos: [single todo] }
++Message 4: Write "file.js"
++// This breaks parallel coordination!
++```
++
++## Performance Benefits
++
++- **84.8% SWE-Bench solve rate**
++- **32.3% token reduction**
++- **2.8-4.4x speed improvement**
++- **27+ neural models**
++
++## Hooks Integration
++
++### Pre-Operation
++- Auto-assign agents by file type
++- Validate commands for safety
++- Prepare resources automatically
++- Optimize topology by complexity
++- Cache searches
++
++### Post-Operation
++- Auto-format code
++- Train neural patterns
++- Update memory
++- Analyze performance
++- Track token usage
++
++### Session Management
++- Generate summaries
++- Persist state
++- Track metrics
++- Restore context
++- Export workflows
++
++## Advanced Features (v2.0.0)
++
++- 🚀 Automatic Topology Selection
++- ⚡ Parallel Execution (2.8-4.4x speed)
++- 🧠 Neural Training
++- 📊 Bottleneck Analysis
++- 🤖 Smart Auto-Spawning
++- 🛡️ Self-Healing Workflows
++- 💾 Cross-Session Memory
++- 🔗 GitHub Integration
++
++## Integration Tips
++
++1. Start with basic swarm init
++2. Scale agents gradually
++3. Use memory for context
++4. Monitor progress regularly
++5. Train patterns from success
++6. Enable hooks automation
++7. Use GitHub tools first
++
++## Support
++
++- Documentation: https://github.com/ruvnet/claude-flow
++- Issues: https://github.com/ruvnet/claude-flow/issues
++- Flow-Nexus Platform: https://flow-nexus.ruv.io (registration required for cloud features)
++
++---
++
++Remember: **Claude Flow coordinates, Claude Code creates!**
++
++# important-instruction-reminders
++Do what has been asked; nothing more, nothing less.
++NEVER create files unless they're absolutely necessary for achieving your goal.
++ALWAYS prefer editing an existing file to creating a new one.
++NEVER proactively create documentation files (*.md) or README files. Only create documentation files if explicitly requested by the User.
++Never save working files, text/mds and tests to the root folder.
+
+commit 4804e1733f63c5a570b376121ad10d7835b2cbd8
+Author: Author 1 [baff7b]
+Date:   2025-10-08 16:34:55 -0700
+
+    Improve start_simulation bootstrap flow
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+deleted file mode 100644
+index 0b47933..0000000
+--- a/CLAUDE.md
++++ /dev/null
+@@ -1,186 +0,0 @@
+-# Claude Code Guidelines for Wolf-Goat-Pig Project the best
+-
+-## Project Overview
+-Wolf-Goat-Pig is a golf betting game application with a Python FastAPI backend and React frontend. The game involves team-based golf competitions with various betting strategies and scoring systems.
+-
+-## Recent Fixes and Important Notes
+-
+-### Frontend Component Import Paths (December 2024)
+-**Issue**: Module not found error when deploying to Vercel
+-- Initial Error: `Can't resolve '../common/Card'` in EnhancedPracticeMode.js
+-- Second Error: `'Card' is not exported from '../ui/Card'`
+-- **Solution**: Fixed import to use default export: `import Card from '../ui/Card'` (not named export)
+-- **Important**: 
+-  - All UI components are located in `/frontend/src/components/ui/` not `/common/`
+-  - Card component uses DEFAULT export, not named export
+-- **Files affected**: 
+-  - `/frontend/src/components/practice/EnhancedPracticeMode.js`
+-- **Key Learning**: Always verify both component path AND export type:
+-  - Card component (default export): `import Card from '../ui/Card'`
+-  - Button component: Check if default or named export in `/frontend/src/components/ui/Button.js`
+-  - Other UI components: Check export method in `/frontend/src/components/ui/` directory
+-
+-## Code Standards
+-
+-### Python Backend (FastAPI)
+-- Follow PEP 8 style guidelines
+-- Use type hints for all function parameters and return values
+-- Write docstrings for all classes and public methods
+-- Keep functions focused and under 50 lines when possible
+-- Use async/await for database operations
+-- Place business logic in service layers, not directly in routes
+-- Always add appropriate error handling and logging
+-
+-### JavaScript/React Frontend
+-- Use functional components with hooks
+-- Follow React best practices for state management
+-- Keep components small and focused
+-- Use meaningful variable and function names
+-- Implement proper error boundaries
+-- Add PropTypes or TypeScript types for all components
+-- Follow existing patterns in the codebase
+-
+-## Testing Requirements
+-- Write tests for all new features
+-- Maintain test coverage above 80%
+-- Backend: Use pytest for Python tests
+-- Frontend: Use Jest and React Testing Library
+-- Include both unit and integration tests
+-- Run tests before creating any PR
+-
+-## Database Guidelines
+-- Use Alembic for database migrations
+-- Never modify migrations after they're committed
+-- Always test migrations on a copy of production data
+-- Use SQLAlchemy ORM for database operations
+-- Implement proper indexing for frequently queried fields
+-
+-## API Design
+-- Follow RESTful conventions
+-- Use proper HTTP status codes
+-- Implement pagination for list endpoints
+-- Include proper validation for all inputs
+-- Return consistent error response formats
+-- Document all endpoints with OpenAPI/Swagger
+-
+-## Security Practices
+-- Never commit secrets or API keys
+-- Use environment variables for configuration
+-- Implement proper authentication and authorization
+-- Validate and sanitize all user inputs
+-- Use HTTPS for all communications
+-- Follow OWASP guidelines for web security
+-
+-## Performance Considerations
+-- Implement caching where appropriate
+-- Optimize database queries (avoid N+1 problems)
+-- Use lazy loading for large datasets
+-- Implement proper pagination
+-- Monitor and log performance metrics
+-- Consider implementing rate limiting
+-
+-## Git Workflow
+-- Create feature branches from develop
+-- Write clear, descriptive commit messages
+-- Keep commits atomic and focused
+-- Squash commits before merging when appropriate
+-- Always create PRs for code review
+-- Update tests and documentation with code changes
+-
+-## Common Commands
+-
+-### Backend
+-```bash
+-cd backend
+-# Run tests
+-pytest tests/ -v
+-# Run with coverage
+-pytest tests/ -v --cov=app
+-# Format code
+-black app/ tests/
+-isort app/ tests/
+-# Type checking
+-mypy app/
+-```
+-
+-### Frontend
+-```bash
+-cd frontend
+-# Install dependencies
+-npm install
+-# Run tests
+-npm test
+-# Build for production
+-npm run build
+-# Run development server
+-npm start
+-# Format code
+-npm run format
+-```
+-
+-## Project Structure
+-
+-### Backend Structure
+-```
+-backend/
+-├── app/
+-│   ├── api/          # API routes
+-│   ├── models/       # Database models
+-│   ├── schemas/      # Pydantic schemas
+-│   ├── services/     # Business logic
+-│   ├── state/        # Game state management
+-│   └── main.py       # FastAPI application
+-├── tests/            # Test files
+-└── requirements.txt  # Python dependencies
+-```
+-
+-### Frontend Structure
+-```
+-frontend/
+-├── src/
+-│   ├── components/   # React components
+-│   ├── hooks/        # Custom React hooks
+-│   ├── services/     # API services
+-│   ├── utils/        # Utility functions
+-│   └── App.js        # Main application
+-├── public/           # Static assets
+-└── package.json      # Node dependencies
+-```
+-
+-## Important Files to Review
+-- `backend/app/wolf_goat_pig_simulation.py` - Core game logic
+-- `backend/app/state/course_manager.py` - Course management
+-- `frontend/src/components/game/UnifiedGameInterface.js` - Main game UI
+-- `frontend/src/hooks/useOddsCalculation.js` - Odds calculation logic
+-
+-## Current Features
+-- Monte Carlo simulation for outcome predictions
+-- Player profiling and performance tracking
+-- Shot analysis and visualization
+-- Tutorial system for new players
+-- Real-time betting and scoring
+-- Team formation and management
+-
+-## When Responding to Issues
+-
+-1. **First, understand the context** by reviewing related files
+-2. **Check existing tests** to understand expected behavior
+-3. **Follow existing patterns** in the codebase
+-4. **Write tests** for any new functionality
+-5. **Update documentation** if changing APIs or adding features
+-6. **Consider edge cases** and error handling
+-7. **Ensure backward compatibility** when modifying existing features
+-
+-## Performance and Scalability Notes
+-- The application uses SQLite for development, PostgreSQL for production
+-- Frontend uses React with hooks for state management
+-- Consider caching frequently accessed data
+-- Optimize database queries for large datasets
+-- Use pagination for list views
+-
+-## Known Issues and Limitations
+-- Check the issues tab for known bugs
+-- Review recent PRs for context on recent changes
+-- Be aware of any technical debt noted in code comments
+-
+-Remember: Always prioritize code quality, maintainability, and user experience in your implementations.
+
+commit ab605c01b749b2eecd88701f2d002f7cd85e8200
+Author: Author 1 [baff7b]
+Date:   2025-09-01 11:43:21 -0700
+
+    fix: Correct Card component import to use default export
+    
+    - Changed from named import { Card } to default import Card
+    - Card component uses export default, not named export
+    - Updated CLAUDE.md documentation with correct import pattern
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a4c63cf..0b47933 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,15 +7,18 @@ Wolf-Goat-Pig is a golf betting game application with a Python FastAPI backend a
+ 
+ ### Frontend Component Import Paths (December 2024)
+ **Issue**: Module not found error when deploying to Vercel
+-- Error: `Can't resolve '../common/Card'` in EnhancedPracticeMode.js
+-- **Solution**: Fixed import path from `../common/Card` to `../ui/Card`
+-- **Important**: All UI components are located in `/frontend/src/components/ui/` not `/common/`
++- Initial Error: `Can't resolve '../common/Card'` in EnhancedPracticeMode.js
++- Second Error: `'Card' is not exported from '../ui/Card'`
++- **Solution**: Fixed import to use default export: `import Card from '../ui/Card'` (not named export)
++- **Important**: 
++  - All UI components are located in `/frontend/src/components/ui/` not `/common/`
++  - Card component uses DEFAULT export, not named export
+ - **Files affected**: 
+   - `/frontend/src/components/practice/EnhancedPracticeMode.js`
+-- **Key Learning**: Always verify component import paths match actual file structure, especially for:
+-  - Card component: `import { Card } from '../ui/Card'`
+-  - Button component: `import { Button } from '../ui/Button'`
+-  - Other UI components: Check `/frontend/src/components/ui/` directory
++- **Key Learning**: Always verify both component path AND export type:
++  - Card component (default export): `import Card from '../ui/Card'`
++  - Button component: Check if default or named export in `/frontend/src/components/ui/Button.js`
++  - Other UI components: Check export method in `/frontend/src/components/ui/` directory
+ 
+ ## Code Standards
+ 
+
+commit 81b7912ff5f825280dea2508860ca8fe2ffc86e5
+Author: Author 1 [baff7b]
+Date:   2025-09-01 11:37:22 -0700
+
+    fix: Fix Vercel deployment error and enhance API endpoints
+    
+    - Fixed module import path in EnhancedPracticeMode.js (../common/Card → ../ui/Card)
+    - Added missing API endpoints: GET /signups, GET /courses/{id}, analytics endpoints
+    - Fixed POST /game/action to handle both 'action' and 'action_type' fields
+    - Enhanced route testing with comprehensive test suite achieving 92.9% pass rate
+    - Updated CLAUDE.md with important import path documentation for future reference
+    
+    🤖 Generated with [Claude Code](https://claude.ai/code)
+    
+    Co-Authored-By: Claude <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index cd152e7..a4c63cf 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -3,6 +3,20 @@
+ ## Project Overview
+ Wolf-Goat-Pig is a golf betting game application with a Python FastAPI backend and React frontend. The game involves team-based golf competitions with various betting strategies and scoring systems.
+ 
++## Recent Fixes and Important Notes
++
++### Frontend Component Import Paths (December 2024)
++**Issue**: Module not found error when deploying to Vercel
++- Error: `Can't resolve '../common/Card'` in EnhancedPracticeMode.js
++- **Solution**: Fixed import path from `../common/Card` to `../ui/Card`
++- **Important**: All UI components are located in `/frontend/src/components/ui/` not `/common/`
++- **Files affected**: 
++  - `/frontend/src/components/practice/EnhancedPracticeMode.js`
++- **Key Learning**: Always verify component import paths match actual file structure, especially for:
++  - Card component: `import { Card } from '../ui/Card'`
++  - Button component: `import { Button } from '../ui/Button'`
++  - Other UI components: Check `/frontend/src/components/ui/` directory
++
+ ## Code Standards
+ 
+ ### Python Backend (FastAPI)
+
+commit e954b555e1778a4397ef1b371bc29cbfc3ffb3f0
+Author: Author 1 [baff7b]
+Date:   2025-08-26 08:16:59 -0700
+
+    Update CLAUDE.md
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ca6fcbc..cd152e7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,4 +1,4 @@
+-# Claude Code Guidelines for Wolf-Goat-Pig Project
++# Claude Code Guidelines for Wolf-Goat-Pig Project the best
+ 
+ ## Project Overview
+ Wolf-Goat-Pig is a golf betting game application with a Python FastAPI backend and React frontend. The game involves team-based golf competitions with various betting strategies and scoring systems.
+@@ -166,4 +166,4 @@ frontend/
+ - Review recent PRs for context on recent changes
+ - Be aware of any technical debt noted in code comments
+ 
+-Remember: Always prioritize code quality, maintainability, and user experience in your implementations.
+\ No newline at end of file
++Remember: Always prioritize code quality, maintainability, and user experience in your implementations.

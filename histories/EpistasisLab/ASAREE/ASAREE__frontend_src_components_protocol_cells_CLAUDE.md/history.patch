@@ -1,0 +1,518 @@
+commit 4340585b950303985d47d9367fd9e296dc251bc8
+Author: Author 1 [3cac31]
+Date:   2026-09-22 16:26:18 -0700
+
+    Move agent guidance from CLAUDE.md to AGENTS.md
+
+diff --git a/frontend/src/components/protocol/cells/CLAUDE.md b/frontend/src/components/protocol/cells/CLAUDE.md
+index 2fa84a5..43c994c 100644
+--- a/frontend/src/components/protocol/cells/CLAUDE.md
++++ b/frontend/src/components/protocol/cells/CLAUDE.md
+@@ -1,121 +1 @@
+-# Cells view UI details
+-
+-Scoped detail for the Cells tab of the protocol canvas's `ExperimentSidePanel` — this only
+-loads when you're working in this directory. These rules came from the (now-deleted) static
+-`ExperimentDetailPage`; they survived the move into the canvas unchanged in substance, only
+-re-sized for the panel column (384px by default, drag-resizable from 320px up). See the root
+-`CLAUDE.md`'s "Tables vs. cards is a
+-zoom-level decision" principle for the general rule this implements: you're *inside* one
+-experiment here, comparing dense multi-attribute records, which is exactly where a real table
+-earns its place.
+-
+-- **A real table has real columns, not two key=value string dumps** (`CellsTable.tsx`): a
+-  `Factors`/`Metrics` column rendering `"tier=cloud-standard, effort=medium"` as flat text is
+-  not "a table," it's two text blobs wearing a table's styling — you still have to visually
+-  parse every row to compare anything. `CellsTable` gives one real, independently sortable
+-  column per derived factor (reuses `deriveFactors`) plus up to 4 curated metric columns
+-  (`pickMetricColumns` — same preference order as the heatmap's default metric, capped because
+-  a real scored cell can have 6-7 numeric keys and showing all of them makes the table
+-  unreadably wide). One table row is one true cell (a unique factor combination): its metric
+-  columns are replicate means and its status reports scored/total replicates. The API's legacy
+-  `Replicate` rows are individual observations and must be grouped first via
+-  `groupReplicatesIntoCells`. `table-fixed` isn't used since the column set is dynamic; instead:
+-  `truncate` on free-text cells, a shaded uppercase sortable header row, subtle zebra striping,
+-  `font-mono` on technical values. It's styled to the side panel's own compact table idiom (a
+-  plain `text-xs` `<table>` in a bordered box, like `RunsTab`/`ResultsTab`), not
+-  `components/ui/table`'s page-width rows. The caller (`CellsTab`) owns the one
+-  `overflow-x-auto` wrapper — the column set can outgrow even the maximized overlay.
+-- **A factorial design gets a heatmap complement above its table, not instead of it**
+-  (`CellsHeatmap.tsx`) — precise numbers still matter, a heatmap just makes the *shape* of a
+-  multi-factor sweep's results scannable at a glance. 1-2 factors render as one grid; 3 facet
+-  into one grid per level of the third. Replicates within each cell are averaged, not just the
+-  first one picked. Color is `color-mix(in oklch, var(--muted),
+-  var(--primary) N%)` (`heatColor` in `lib/experiment.ts`) — low values dim, high values glow
+-  in the theme's own accent, not an unrelated rainbow scale. Its layout is driven by
+-  **container queries** (`@lg`/`@2xl`, with `CellsTab`'s `CellsBody` marking the `@container`),
+-  not by the viewport and not by a compact/roomy prop — it renders both inside the
+-  drag-resizable panel and in the full-viewport overlay, so "how much room is there" is a
+-  question about the box, and dragging the panel wider has to pay off without a width threaded
+-  through three components. Keep it that way if you add more responsive behaviour here.
+-  - **Both axes (factors) and color (metric) are derived from the cells' own data, with
+-    zero setup required** (`deriveFactors`/`availableMetricKeys`/`pickDefaultMetric` in
+-    `lib/experiment.ts`) — NOT from `design_spec.factors`/`task_brief.selection_metric`.
+-    Those two fields are only ever optional hints for a nicer default (`design_spec.factors`
+-    supplies deliberate level *ordering*, and levels that are planned but have no cell yet;
+-    `task_brief.selection_metric` only picks which observed metric key is pre-selected). Do
+-    not make either a hard requirement again: `task_brief` is a notebook-local variable
+-    embedded straight into agent prompts, not something the backend record has — nearly every
+-    real experiment has both fields `null`, and requiring them would mean the heatmap never
+-    renders for anyone who didn't know to separately attach this metadata. Factors are derived
+-    from the union of every cell's `factor_values` keys, excluding a small bookkeeping
+-    blocklist (`replicate`/`seed`/`rep`/`trial`/`iteration`) so a replicate index doesn't
+-    become a spurious extra axis.
+-  - **Which factors exist is decided by the cells, never by `design_spec.factors`** — this
+-    is the bug that made the heatmap "disappear" once already, so don't undo it.
+-    `deriveFactors` used to return a declared spec verbatim whenever one existed. Real data
+-    here has both conventions: the *Myocardial Infarction* experiment's cells are keyed by
+-    the declared display names (`Azure Foundry:Model`, `Critic enabled`), while the *Spinal
+-    Fusion* one declares those same-style names but its cells are keyed `tier`/`effort`/
+-    `critic` from the design generator. Nothing keeps the two in sync. When they diverged,
+-    every `replicatesMatching()` lookup matched 0 of 80 replicates, every square came out `null`, and
+-    the grid vanished with no error in the console, no failing type, and no visible clue —
+-    it looked exactly like a broken component. A declared spec now only contributes level
+-    order and planned-but-unrun levels for names the cells actually use. The metric selector only shows when there's more than one
+-    numeric key to choose from. For >3 derived factors, <2 cells, or no numeric metric
+-    anywhere on the cells at all it draws no grid — those are exactly the cases where it
+-    can't show anything the table doesn't already say better — but it says so in a one-line
+-    `HeatmapUnavailable` note rather than rendering `null`. That's deliberate and worth
+-    keeping: it used to bail silently, and a heatmap that can disappear for five different
+-    data-shaped reasons without naming one is indistinguishable from a heatmap that's broken.
+-    Route any new bail-out through that component instead of returning `null`.
+-  - **The grid has to survive a 320px column** — it was written for a ~1024px page and moved
+-    into the panel, where `grid-template-columns: auto repeat(N, 1fr)` overflowed: a grid
+-    won't shrink an `auto` track below its content, so one long factor level name (a model
+-    id, a dict-ish value) sized the label track past the panel's whole width and pushed every
+-    square out through the `Card`'s `overflow-hidden` edge — the heatmap read as *missing*,
+-    not as squeezed. It's now `fit-content(7rem) repeat(N, minmax(2.5rem, 1fr))` inside an
+-    `overflow-x-auto` box, with `overflow-hidden` + `truncate` on the label cells (that pair
+-    is what drops their min-content contribution to zero and lets the 7rem cap actually
+-    bind). Don't reintroduce a content-sized track or drop the per-square minimum.
+-- **Cells/factor_values/metric_values are a `design_type === 'factorial'` concept, not a
+-  universal one** — `CellsTab` and the canvas top bar's own cells/best-metric chips are both
+-  gated behind that check. `design_type` is a plain string specifically so another experiment
+-  type could exist later (ab_experiments, discoveries, etc. are explicitly out of scope on
+-  `ResearchExperiment` itself, not something the frontend invented) — a non-factorial
+-  experiment gets an explicit "Cell-based results aren't available for '{type}' experiments"
+-  line instead of an empty/broken cells view. There is no other experiment type implemented
+-  anywhere in ASAREE today, so this can't be exercised with real data yet — don't take that as
+-  a reason to remove the guard; it's cheap insurance for a boundary ASAREE's own backend
+-  already declared.
+-- **A dense view that outgrows the panel earns a "maximize" toggle** (`CellsTab`'s `fullscreen`
+-  state, same as `ResultsTab`'s) — a fixed `inset-0 z-50` overlay with an Escape-key handler
+-  and a close button, NOT the browser Fullscreen API (`requestFullscreen()` hides browser
+-  chrome entirely, a bigger commitment than "let me read this table" calls for). Lock
+-  `document.body` scroll while open and restore it on close/unmount. The table is mounted in
+-  exactly one of the two places at a time, never duplicated with its own divergent sort/page
+-  state. Reach for this pattern again for any other panel view that can't fit — don't
+-  reintroduce the Fullscreen API for the same job.
+-- **The panel-vs-tab split**: Cells is the raw "what did each configuration score" grid;
+-  `ResultsTab` is the statistical analysis computed *on* those numbers (effects, CIs,
+-  non-inferiority). Keep them separate — don't fold cells into Results.
+-- **Agent lists aren't a table either** — but they're no longer a card grid either. The old
+-  detail page's `AgentsSection` card grid became `ExperimentAgents` in `RunsTab.tsx`: a
+-  compact one-row-per-agent list (icon tinted by model hash, name, model badge, run count,
+-  relative last-used) since it's a footnote to the trial table in a narrow column, not its own
+-  page section. The model-hash tint is the part that carries meaning and must survive any
+-  further restyling; don't go back to ARES's plain name/role/added thin table either.
+-- **Design history is a collapsed footnote, not a peer of the table** (`DesignHistory.tsx`):
+-  regenerating a design that would drop cells supersedes the whole revision rather than editing
+-  or deleting the old cells (see the root `CLAUDE.md`'s "Cells belong to a design revision"),
+-  so an experiment quietly accumulates results the current view doesn't show. The list renders
+-  **only once there are ≥2 revisions** — a permanent "1 revision" row is noise in a 320px
+-  column, and a single current revision is just "the design", which is already the whole rest
+-  of the tab. Selecting a superseded revision swaps the heatmap/table onto its cells with an
+-  explicit read-only banner; that selection lives in `CellsTab` so the tally, the CSV button and
+-  the grid can't disagree about which design they're showing, and a superseded revision gets its
+-  own query key so it never overwrites the `['experiments', id, 'cells']` entry the canvas top
+-  bar and `DesignTab` share. Deleting one is permanent and cascades to its results, so it goes
+-  through a `Dialog` that names the counts (the `DeleteNodeConfirmDialog` convention), not the
+-  lighter inline two-click confirm — and the current revision has no delete affordance at all,
+-  since the server refuses it (409).
+-- Paginate client-side once a list can realistically exceed ~10-20 rows.
+[email]
+
+commit 331b4e8de661e2877341653474e7ba2d4819d9ed
+Author: Author 1 [3cac31]
+Date:   2026-09-01 13:10:52 -0700
+
+    Remove legacy cell result compatibility
+
+diff --git a/frontend/src/components/protocol/cells/CLAUDE.md b/frontend/src/components/protocol/cells/CLAUDE.md
+index 298d74a..2fa84a5 100644
+--- a/frontend/src/components/protocol/cells/CLAUDE.md
++++ b/frontend/src/components/protocol/cells/CLAUDE.md
+@@ -18,7 +18,7 @@ earns its place.
+   a real scored cell can have 6-7 numeric keys and showing all of them makes the table
+   unreadably wide). One table row is one true cell (a unique factor combination): its metric
+   columns are replicate means and its status reports scored/total replicates. The API's legacy
+-  `Cell` rows are individual replicate observations and must be grouped first via
++  `Replicate` rows are individual observations and must be grouped first via
+   `groupReplicatesIntoCells`. `table-fixed` isn't used since the column set is dynamic; instead:
+   `truncate` on free-text cells, a shaded uppercase sortable header row, subtle zebra striping,
+   `font-mono` on technical values. It's styled to the side panel's own compact table idiom (a
+@@ -57,7 +57,7 @@ earns its place.
+     the declared display names (`Azure Foundry:Model`, `Critic enabled`), while the *Spinal
+     Fusion* one declares those same-style names but its cells are keyed `tier`/`effort`/
+     `critic` from the design generator. Nothing keeps the two in sync. When they diverged,
+-    every `cellsMatching()` lookup matched 0 of 80 cells, every square came out `null`, and
++    every `replicatesMatching()` lookup matched 0 of 80 replicates, every square came out `null`, and
+     the grid vanished with no error in the console, no failing type, and no visible clue —
+     it looked exactly like a broken component. A declared spec now only contributes level
+     order and planned-but-unrun levels for names the cells actually use. The metric selector only shows when there's more than one
+
+commit d33d734c6632c4abc35292885d61e9816c625327
+Author: Author 1 [3cac31]
+Date:   2026-09-01 09:28:56 -0700
+
+    Normalize cells and replicate results
+
+diff --git a/frontend/src/components/protocol/cells/CLAUDE.md b/frontend/src/components/protocol/cells/CLAUDE.md
+index 0e2af6f..298d74a 100644
+--- a/frontend/src/components/protocol/cells/CLAUDE.md
++++ b/frontend/src/components/protocol/cells/CLAUDE.md
+@@ -16,7 +16,10 @@ earns its place.
+   column per derived factor (reuses `deriveFactors`) plus up to 4 curated metric columns
+   (`pickMetricColumns` — same preference order as the heatmap's default metric, capped because
+   a real scored cell can have 6-7 numeric keys and showing all of them makes the table
+-  unreadably wide). `table-fixed` isn't used since the column set is dynamic; instead:
++  unreadably wide). One table row is one true cell (a unique factor combination): its metric
++  columns are replicate means and its status reports scored/total replicates. The API's legacy
++  `Cell` rows are individual replicate observations and must be grouped first via
++  `groupReplicatesIntoCells`. `table-fixed` isn't used since the column set is dynamic; instead:
+   `truncate` on free-text cells, a shaded uppercase sortable header row, subtle zebra striping,
+   `font-mono` on technical values. It's styled to the side panel's own compact table idiom (a
+   plain `text-xs` `<table>` in a bordered box, like `RunsTab`/`ResultsTab`), not
+@@ -25,8 +28,8 @@ earns its place.
+ - **A factorial design gets a heatmap complement above its table, not instead of it**
+   (`CellsHeatmap.tsx`) — precise numbers still matter, a heatmap just makes the *shape* of a
+   multi-factor sweep's results scannable at a glance. 1-2 factors render as one grid; 3 facet
+-  into one grid per level of the third. Replicate cells sharing one factor combination are
+-  averaged, not just the first one picked. Color is `color-mix(in oklch, var(--muted),
++  into one grid per level of the third. Replicates within each cell are averaged, not just the
++  first one picked. Color is `color-mix(in oklch, var(--muted),
+   var(--primary) N%)` (`heatColor` in `lib/experiment.ts`) — low values dim, high values glow
+   in the theme's own accent, not an unrelated rainbow scale. Its layout is driven by
+   **container queries** (`@lg`/`@2xl`, with `CellsTab`'s `CellsBody` marking the `@container`),
+
+commit d4ab2fdace5e9fe240ed02d42bc8ca8585583e47
+Author: Author 1 [3cac31]
+Date:   2026-08-26 17:15:03 -0700
+
+    Stop a shrunken design from carrying its old cells around
+    
+    Regenerating a design that produced fewer trials left every old cell in
+    place: an experiment cut from 6 cells to 2 still read "0/6 scored", and
+    "Run all cells" still launched 6 runs. Generation was purely additive and
+    nothing ever removed a combination, so cells outlived the design that
+    created them.
+    
+    Cells now hang off an experiment_design_revisions row rather than off the
+    experiment. The current design is the revision with superseded_at IS NULL
+    (a partial unique index enforces at most one), and every read goes through
+    services.factorial_cells, which scopes to it -- a query filtered on
+    experiment_id alone was the bug, so the accessors are the only supported
+    way in.
+    
+    A regenerate opens a new revision only when the new design would drop a
+    cell the current one has; widening levels, raising replicates or a plain
+    re-click keep the revision and its row ids, exactly as before. Results for
+    a label both designs share are carried forward, so shrinking a design only
+    costs the combinations actually removed. ProtocolRun pins the revision it
+    was planned under, so a regenerate mid-flight can't redirect where a
+    result lands.
+    
+    The old cells stay as history rather than being deleted. The Cells tab
+    grows a collapsed design-history list (only once there is history) that
+    can show a superseded revision's cells read-only, and can delete one --
+    behind a confirmation that names what goes, and cascading to its results.
+    Deleting the current revision is refused; regenerating is how you replace
+    it.
+
+diff --git a/frontend/src/components/protocol/cells/CLAUDE.md b/frontend/src/components/protocol/cells/CLAUDE.md
+index 3a7d190..0e2af6f 100644
+--- a/frontend/src/components/protocol/cells/CLAUDE.md
++++ b/frontend/src/components/protocol/cells/CLAUDE.md
+@@ -101,4 +101,18 @@ earns its place.
+   relative last-used) since it's a footnote to the trial table in a narrow column, not its own
+   page section. The model-hash tint is the part that carries meaning and must survive any
+   further restyling; don't go back to ARES's plain name/role/added thin table either.
++- **Design history is a collapsed footnote, not a peer of the table** (`DesignHistory.tsx`):
++  regenerating a design that would drop cells supersedes the whole revision rather than editing
++  or deleting the old cells (see the root `CLAUDE.md`'s "Cells belong to a design revision"),
++  so an experiment quietly accumulates results the current view doesn't show. The list renders
++  **only once there are ≥2 revisions** — a permanent "1 revision" row is noise in a 320px
++  column, and a single current revision is just "the design", which is already the whole rest
++  of the tab. Selecting a superseded revision swaps the heatmap/table onto its cells with an
++  explicit read-only banner; that selection lives in `CellsTab` so the tally, the CSV button and
++  the grid can't disagree about which design they're showing, and a superseded revision gets its
++  own query key so it never overwrites the `['experiments', id, 'cells']` entry the canvas top
++  bar and `DesignTab` share. Deleting one is permanent and cascades to its results, so it goes
++  through a `Dialog` that names the counts (the `DeleteNodeConfirmDialog` convention), not the
++  lighter inline two-click confirm — and the current revision has no delete affordance at all,
++  since the server refuses it (409).
+ - Paginate client-side once a list can realistically exceed ~10-20 rows.
+
+commit 3c43b360768d6f23a1983fa3251d127f75c3b85a
+Author: Author 1 [3cac31]
+Date:   2026-08-18 16:36:45 -0700
+
+    Fix the heatmap vanishing when declared factor names don't match the cells
+    
+    deriveFactors returned design_spec.factors verbatim whenever a spec
+    existed. Real data has both naming conventions: the Myocardial Infarction
+    experiment's cells are keyed by the declared display names ("Azure
+    Foundry:Model", "Critic enabled"), while Spinal Fusion Discharge declares
+    those same-style names but its cells are keyed tier/effort/critic by the
+    design generator. Nothing keeps the two in sync.
+    
+    When they diverged, every cellsMatching() lookup searched for keys no cell
+    had -- 0 of 80 cells matched, every square came out null, allValues was
+    empty and CellsHeatmap returned null. No console error, no type error, no
+    visible clue; it just wasn't there.
+    
+    The cells now decide which factors exist. A declared spec only contributes
+    level ORDER and planned-but-unrun levels, and only for names the cells
+    actually use. Verified against every experiment in the database that has
+    cells: the same code path that matched 0/80 now matches 80/80 and fills
+    all 8 squares.
+    
+    Two supporting changes:
+    
+    - The five bail-out paths render a one-line HeatmapUnavailable note
+      instead of null. A component that can silently disappear for five
+      different data-shaped reasons is indistinguishable from a broken one,
+      which is what made this cost two rounds of debugging.
+    - The grid is fit-content(7rem) repeat(N, minmax(2.5rem, 1fr)) inside an
+      overflow-x-auto box, with truncating labels. Not this bug, but the old
+      `auto repeat(N, 1fr)` was written for a ~1024px page column and would
+      clip through the panel Card's overflow-hidden edge at 320px.
+
+diff --git a/frontend/src/components/protocol/cells/CLAUDE.md b/frontend/src/components/protocol/cells/CLAUDE.md
+index 4d68d22..3a7d190 100644
+--- a/frontend/src/components/protocol/cells/CLAUDE.md
++++ b/frontend/src/components/protocol/cells/CLAUDE.md
+@@ -37,8 +37,8 @@ earns its place.
+   - **Both axes (factors) and color (metric) are derived from the cells' own data, with
+     zero setup required** (`deriveFactors`/`availableMetricKeys`/`pickDefaultMetric` in
+     `lib/experiment.ts`) — NOT from `design_spec.factors`/`task_brief.selection_metric`.
+-    Those two fields are only ever optional hints for a nicer default (an explicit
+-    `design_spec.factors` wins when present so levels can be deliberately ordered;
++    Those two fields are only ever optional hints for a nicer default (`design_spec.factors`
++    supplies deliberate level *ordering*, and levels that are planned but have no cell yet;
+     `task_brief.selection_metric` only picks which observed metric key is pre-selected). Do
+     not make either a hard requirement again: `task_brief` is a notebook-local variable
+     embedded straight into agent prompts, not something the backend record has — nearly every
+@@ -46,10 +46,34 @@ earns its place.
+     renders for anyone who didn't know to separately attach this metadata. Factors are derived
+     from the union of every cell's `factor_values` keys, excluding a small bookkeeping
+     blocklist (`replicate`/`seed`/`rep`/`trial`/`iteration`) so a replicate index doesn't
+-    become a spurious extra axis. The metric selector only shows when there's more than one
+-    numeric key to choose from. Silently renders nothing for >3 derived factors, <2 cells, or
+-    no numeric metric anywhere on the cells at all — those are exactly the cases where it
+-    can't show anything the table doesn't already say better.
++    become a spurious extra axis.
++  - **Which factors exist is decided by the cells, never by `design_spec.factors`** — this
++    is the bug that made the heatmap "disappear" once already, so don't undo it.
++    `deriveFactors` used to return a declared spec verbatim whenever one existed. Real data
++    here has both conventions: the *Myocardial Infarction* experiment's cells are keyed by
++    the declared display names (`Azure Foundry:Model`, `Critic enabled`), while the *Spinal
++    Fusion* one declares those same-style names but its cells are keyed `tier`/`effort`/
++    `critic` from the design generator. Nothing keeps the two in sync. When they diverged,
++    every `cellsMatching()` lookup matched 0 of 80 cells, every square came out `null`, and
++    the grid vanished with no error in the console, no failing type, and no visible clue —
++    it looked exactly like a broken component. A declared spec now only contributes level
++    order and planned-but-unrun levels for names the cells actually use. The metric selector only shows when there's more than one
++    numeric key to choose from. For >3 derived factors, <2 cells, or no numeric metric
++    anywhere on the cells at all it draws no grid — those are exactly the cases where it
++    can't show anything the table doesn't already say better — but it says so in a one-line
++    `HeatmapUnavailable` note rather than rendering `null`. That's deliberate and worth
++    keeping: it used to bail silently, and a heatmap that can disappear for five different
++    data-shaped reasons without naming one is indistinguishable from a heatmap that's broken.
++    Route any new bail-out through that component instead of returning `null`.
++  - **The grid has to survive a 320px column** — it was written for a ~1024px page and moved
++    into the panel, where `grid-template-columns: auto repeat(N, 1fr)` overflowed: a grid
++    won't shrink an `auto` track below its content, so one long factor level name (a model
++    id, a dict-ish value) sized the label track past the panel's whole width and pushed every
++    square out through the `Card`'s `overflow-hidden` edge — the heatmap read as *missing*,
++    not as squeezed. It's now `fit-content(7rem) repeat(N, minmax(2.5rem, 1fr))` inside an
++    `overflow-x-auto` box, with `overflow-hidden` + `truncate` on the label cells (that pair
++    is what drops their min-content contribution to zero and lets the 7rem cap actually
++    bind). Don't reintroduce a content-sized track or drop the per-square minimum.
+ - **Cells/factor_values/metric_values are a `design_type === 'factorial'` concept, not a
+   universal one** — `CellsTab` and the canvas top bar's own cells/best-metric chips are both
+   gated behind that check. `design_type` is a plain string specifically so another experiment
+
+commit 2de4e84c168e358d4b876062ad66e16c7f6d260f
+Author: Author 1 [3cac31]
+Date:   2026-08-18 16:18:34 -0700
+
+    Make the experiment side panel drag-resizable
+    
+    384px was the wrong width for half of what now lives in that panel -- the
+    Design tab is comfortable at it, the Cells table (one column per factor plus
+    up to 4 metrics) is not, and which one you're looking at changes minute to
+    minute. The right edge is now a drag handle sitting in the page's existing
+    12px gutter, so widening the panel is a drag on the seam you'd already aim at.
+    
+    - 320px floor (below that the tab strip wraps), 1100px ceiling, and never so
+      wide that the canvas has under 420px left -- re-clamped on window resize so
+      a width chosen on a big monitor doesn't squeeze the canvas out on a small
+      one. Width persists in localStorage under the same `asaree:` convention as
+      the node inspector's opacity.
+    - Pointer capture rather than window listeners, since the drag crosses the
+      React Flow canvas, which would otherwise swallow pointermove for panning.
+      role="separator" with arrow-key nudges for keyboard use, double-click to
+      reset.
+    - CellsHeatmap now sizes itself by container query (@lg/@2xl) instead of a
+      compact/roomy prop: it renders both in the resizable panel and in the
+      maximize overlay, so "how much room is there" is a question about its box,
+      and dragging wider un-stacks the header, grows the squares and eventually
+      pairs up facets with no width plumbed through three components.
+
+diff --git a/frontend/src/components/protocol/cells/CLAUDE.md b/frontend/src/components/protocol/cells/CLAUDE.md
+index 99b8e02..4d68d22 100644
+--- a/frontend/src/components/protocol/cells/CLAUDE.md
++++ b/frontend/src/components/protocol/cells/CLAUDE.md
+@@ -3,7 +3,8 @@
+ Scoped detail for the Cells tab of the protocol canvas's `ExperimentSidePanel` — this only
+ loads when you're working in this directory. These rules came from the (now-deleted) static
+ `ExperimentDetailPage`; they survived the move into the canvas unchanged in substance, only
+-re-sized for a ~384px panel column. See the root `CLAUDE.md`'s "Tables vs. cards is a
++re-sized for the panel column (384px by default, drag-resizable from 320px up). See the root
++`CLAUDE.md`'s "Tables vs. cards is a
+ zoom-level decision" principle for the general rule this implements: you're *inside* one
+ experiment here, comparing dense multi-attribute records, which is exactly where a real table
+ earns its place.
+@@ -27,8 +28,12 @@ earns its place.
+   into one grid per level of the third. Replicate cells sharing one factor combination are
+   averaged, not just the first one picked. Color is `color-mix(in oklch, var(--muted),
+   var(--primary) N%)` (`heatColor` in `lib/experiment.ts`) — low values dim, high values glow
+-  in the theme's own accent, not an unrelated rainbow scale. The `compact` prop is only a
+-  layout switch for the panel (stacked header, smaller squares); same data, same rules.
++  in the theme's own accent, not an unrelated rainbow scale. Its layout is driven by
++  **container queries** (`@lg`/`@2xl`, with `CellsTab`'s `CellsBody` marking the `@container`),
++  not by the viewport and not by a compact/roomy prop — it renders both inside the
++  drag-resizable panel and in the full-viewport overlay, so "how much room is there" is a
++  question about the box, and dragging the panel wider has to pay off without a width threaded
++  through three components. Keep it that way if you add more responsive behaviour here.
+   - **Both axes (factors) and color (metric) are derived from the cells' own data, with
+     zero setup required** (`deriveFactors`/`availableMetricKeys`/`pickDefaultMetric` in
+     `lib/experiment.ts`) — NOT from `design_spec.factors`/`task_brief.selection_metric`.
+
+commit 0c26509711afe6ebb469d04272fde7f589c18b0a
+Author: Author 1 [3cac31]
+Date:   2026-08-18 16:10:11 -0700
+
+    Migrate the experiment detail page into the protocol canvas
+    
+    Clicking an experiment tile now lands on the canvas instead of a separate
+    static detail page, and everything that page showed moved into the canvas's
+    own side panel and top bar:
+    
+    - New Cells tab, between Design and Runs (NOT folded into Results -- that
+      tab is the statistical analysis of these numbers, not the raw grid).
+      Carries the factor heatmap and the per-cell table over unchanged in
+      substance, restyled to the panel's compact table idiom and with the
+      established maximize overlay for when the dynamic column set outgrows the
+      384px column.
+    - The metric helpers (pickDefaultMetric/formatMetricLabel/scaledMetricValue/
+      metricValueSuffix/pickMetricColumns/bestMetric/formatMetricValue/
+      cellsMatching/meanMetric/heatColor and friends) fold into lib/experiment.ts
+      next to deriveFactors, so the tab, the table and the top bar share one copy.
+    - Cells-scored and best-metric become inline chips on the canvas top bar --
+      the two numbers worth having without clicking anything. Design type gets no
+      chip; the Design tab already states it.
+    - The Agents card grid becomes a compact ExperimentAgents list in RunsTab,
+      keeping the model-hash tint (the part that carried meaning) on its icon.
+      The DatasetCard is dropped outright -- the canvas has a Dataset node and
+      inspector for that.
+    - /experiments/{id} stays as a redirect so old bookmarks/back-history land
+      somewhere real; the back link now goes straight to the list.
+    
+    Also fixes a pre-existing SelectCellDialog type error that was breaking
+    `npm run build` (optional designSpec prop vs. deriveFactors' `| null`), and
+    splits pages/CLAUDE.md's cells rules out into
+    components/protocol/cells/CLAUDE.md alongside the components they describe.
+
+diff --git a/frontend/src/components/protocol/cells/CLAUDE.md b/frontend/src/components/protocol/cells/CLAUDE.md
+new file mode 100644
+index 0000000..99b8e02
+--- /dev/null
++++ b/frontend/src/components/protocol/cells/CLAUDE.md
+@@ -0,0 +1,75 @@
++# Cells view UI details
++
++Scoped detail for the Cells tab of the protocol canvas's `ExperimentSidePanel` — this only
++loads when you're working in this directory. These rules came from the (now-deleted) static
++`ExperimentDetailPage`; they survived the move into the canvas unchanged in substance, only
++re-sized for a ~384px panel column. See the root `CLAUDE.md`'s "Tables vs. cards is a
++zoom-level decision" principle for the general rule this implements: you're *inside* one
++experiment here, comparing dense multi-attribute records, which is exactly where a real table
++earns its place.
++
++- **A real table has real columns, not two key=value string dumps** (`CellsTable.tsx`): a
++  `Factors`/`Metrics` column rendering `"tier=cloud-standard, effort=medium"` as flat text is
++  not "a table," it's two text blobs wearing a table's styling — you still have to visually
++  parse every row to compare anything. `CellsTable` gives one real, independently sortable
++  column per derived factor (reuses `deriveFactors`) plus up to 4 curated metric columns
++  (`pickMetricColumns` — same preference order as the heatmap's default metric, capped because
++  a real scored cell can have 6-7 numeric keys and showing all of them makes the table
++  unreadably wide). `table-fixed` isn't used since the column set is dynamic; instead:
++  `truncate` on free-text cells, a shaded uppercase sortable header row, subtle zebra striping,
++  `font-mono` on technical values. It's styled to the side panel's own compact table idiom (a
++  plain `text-xs` `<table>` in a bordered box, like `RunsTab`/`ResultsTab`), not
++  `components/ui/table`'s page-width rows. The caller (`CellsTab`) owns the one
++  `overflow-x-auto` wrapper — the column set can outgrow even the maximized overlay.
++- **A factorial design gets a heatmap complement above its table, not instead of it**
++  (`CellsHeatmap.tsx`) — precise numbers still matter, a heatmap just makes the *shape* of a
++  multi-factor sweep's results scannable at a glance. 1-2 factors render as one grid; 3 facet
++  into one grid per level of the third. Replicate cells sharing one factor combination are
++  averaged, not just the first one picked. Color is `color-mix(in oklch, var(--muted),
++  var(--primary) N%)` (`heatColor` in `lib/experiment.ts`) — low values dim, high values glow
++  in the theme's own accent, not an unrelated rainbow scale. The `compact` prop is only a
++  layout switch for the panel (stacked header, smaller squares); same data, same rules.
++  - **Both axes (factors) and color (metric) are derived from the cells' own data, with
++    zero setup required** (`deriveFactors`/`availableMetricKeys`/`pickDefaultMetric` in
++    `lib/experiment.ts`) — NOT from `design_spec.factors`/`task_brief.selection_metric`.
++    Those two fields are only ever optional hints for a nicer default (an explicit
++    `design_spec.factors` wins when present so levels can be deliberately ordered;
++    `task_brief.selection_metric` only picks which observed metric key is pre-selected). Do
++    not make either a hard requirement again: `task_brief` is a notebook-local variable
++    embedded straight into agent prompts, not something the backend record has — nearly every
++    real experiment has both fields `null`, and requiring them would mean the heatmap never
++    renders for anyone who didn't know to separately attach this metadata. Factors are derived
++    from the union of every cell's `factor_values` keys, excluding a small bookkeeping
++    blocklist (`replicate`/`seed`/`rep`/`trial`/`iteration`) so a replicate index doesn't
++    become a spurious extra axis. The metric selector only shows when there's more than one
++    numeric key to choose from. Silently renders nothing for >3 derived factors, <2 cells, or
++    no numeric metric anywhere on the cells at all — those are exactly the cases where it
++    can't show anything the table doesn't already say better.
++- **Cells/factor_values/metric_values are a `design_type === 'factorial'` concept, not a
++  universal one** — `CellsTab` and the canvas top bar's own cells/best-metric chips are both
++  gated behind that check. `design_type` is a plain string specifically so another experiment
++  type could exist later (ab_experiments, discoveries, etc. are explicitly out of scope on
++  `ResearchExperiment` itself, not something the frontend invented) — a non-factorial
++  experiment gets an explicit "Cell-based results aren't available for '{type}' experiments"
++  line instead of an empty/broken cells view. There is no other experiment type implemented
++  anywhere in ASAREE today, so this can't be exercised with real data yet — don't take that as
++  a reason to remove the guard; it's cheap insurance for a boundary ASAREE's own backend
++  already declared.
++- **A dense view that outgrows the panel earns a "maximize" toggle** (`CellsTab`'s `fullscreen`
++  state, same as `ResultsTab`'s) — a fixed `inset-0 z-50` overlay with an Escape-key handler
++  and a close button, NOT the browser Fullscreen API (`requestFullscreen()` hides browser
++  chrome entirely, a bigger commitment than "let me read this table" calls for). Lock
++  `document.body` scroll while open and restore it on close/unmount. The table is mounted in
++  exactly one of the two places at a time, never duplicated with its own divergent sort/page
++  state. Reach for this pattern again for any other panel view that can't fit — don't
++  reintroduce the Fullscreen API for the same job.
++- **The panel-vs-tab split**: Cells is the raw "what did each configuration score" grid;
++  `ResultsTab` is the statistical analysis computed *on* those numbers (effects, CIs,
++  non-inferiority). Keep them separate — don't fold cells into Results.
++- **Agent lists aren't a table either** — but they're no longer a card grid either. The old
++  detail page's `AgentsSection` card grid became `ExperimentAgents` in `RunsTab.tsx`: a
++  compact one-row-per-agent list (icon tinted by model hash, name, model badge, run count,
++  relative last-used) since it's a footnote to the trial table in a narrow column, not its own
++  page section. The model-hash tint is the part that carries meaning and must survive any
++  further restyling; don't go back to ARES's plain name/role/added thin table either.
++- Paginate client-side once a list can realistically exceed ~10-20 rows.

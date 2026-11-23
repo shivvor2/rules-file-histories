@@ -1,0 +1,663 @@
+commit 954d726a2f83c5616f4a03f0b566c56976a472c1
+Author: Author 2 [bf2574]
+Date:   2026-08-21 13:11:37 +0200
+
+    Tool consistency (#136)
+    
+    * refactor(server): improve tool interfaces and docstrings for LLMs
+    
+    - Standardize parameter names to `bug_id` (from `id`) in `bug_history`, `bug_comments`, and `summarize_bug_prompt` for consistency.
+    - Change `bug_info`'s `bug_ids` parameter type from `set[int]` to `list[int]` for better JSON schema compatibility.
+    - Refine docstrings across multiple tools to clarify behavior (e.g., explicitly stating that `summarize_bug_prompt` returns a prompt), fix grammar, and ensure consistent capitalization.
+    
+    * refactor(server): consolidate data filtering logic into mcp_utils
+    
+    * fix(server): expose is_private field in comments and clarify docs
+    
+    * fix(server): correct tool annotations and refine LLM instructions
+    
+    - Change `destructiveHint` from `True` to `False` for `add_comment` to ensure consistency with other append-only write tools.
+    
+    * fix: liniting, fixing tests and enhancing docs
+    
+    * Potential fix for pull request finding
+    
+    Co-authored-by: Copilot Autofix powered by AI
+    
+    * test(server): exercise privacy boundary for bug_comments
+    
+    ---------
+    
+    Co-authored-by: Copilot Autofix powered by AI
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 20f1f66..95b9e31 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -9,7 +9,8 @@ This document describes common development tasks for the `mcp-bugzilla` project.
+ - **Entry point**: `src/mcp_bugzilla/__init__.py` → `main()`
+ - **MCP tools/prompts**: `src/mcp_bugzilla/server.py`
+ - **Bugzilla REST client** (`Bugzilla` class): `src/mcp_bugzilla/lib_bugzilla.py` — single source of truth for all Bugzilla API interactions
+-- **General utilities** (logging, helpers): `src/mcp_bugzilla/mcp_utils.py`
++- **General utilities** (logging, filtering helpers): `src/mcp_bugzilla/mcp_utils.py`
++  - Contains pure Python helper functions for client-side data filtering (e.g., `filter_limit`, `filter_by_flag`), keeping `server.py` focused on MCP routing.
+   - `mcp_utils.py` lazily re-exports `Bugzilla` and `BugzillaAPIError` from `lib_bugzilla.py` for backward compatibility — prefer importing directly from `lib_bugzilla`
+ - **Tests**: `tests/`
+ 
+@@ -42,9 +43,10 @@ uv run ruff format --check # format
+ 1. Open `src/mcp_bugzilla/server.py`.
+ 2. Define a new async function decorated with `@mcp.tool()`.
+ 3. Add a method to the `Bugzilla` client class in `lib_bugzilla.py` for the authenticated REST call — use the pre-authenticated `self.client` and follow existing methods like `bug_info` / `update_bug` (including their `httpx` error handling) — then call it from the tool.
+-4. Raise `ToolError` on Bugzilla API errors.
+-5. Add tests: the client method in `tests/test_lib_bugzilla.py` (mock HTTP with `respx`), and the tool in `tests/test_server.py` (with an `AsyncMock` client).
+-6. Update relevant documentation wherever applicable
++4. If your tool requires client-side data filtering or shaping, implement pure helper functions in `src/mcp_bugzilla/mcp_utils.py` rather than inline in `server.py`.
++5. Raise `ToolError` on Bugzilla API errors.
++6. Add tests: the client method in `tests/test_lib_bugzilla.py` (mock HTTP with `respx`), and the tool in `tests/test_server.py` (with an `AsyncMock` client).
++7. Update relevant documentation wherever applicable
+ 
+ ## Commit style
+ 
+
+commit da920a690abc1080dcfc01b9035974043de4f410
+Author: Author 1 [aa05ed]
+Date:   2026-08-14 13:53:52 +0530
+
+    feat: add --tool-search flag to enable progressive tool discovery (#134)
+    
+    * feat: add --tool-search flag to enable progressive tool discovery
+    
+    Collapse all tools into discovery + execute meta-tools (search, get_schemas,
+    execute) via fastmcp's CodeMode transform. This reduces context overhead when
+    many tools are available by letting the LLM discover and chain tools on demand.
+    
+    - Add --tool-search CLI flag with MCP_TOOL_SEARCH env var support
+    - Wire CodeMode transform in server.py with graceful ImportError fallback
+    - Add 4 tests: default false, flag sets true, env var sets true, env false ignored
+    - Update README.md with detailed description of the three meta-tools
+    - Update AGENTS.md setup section and flag table
+    
+    Requires fastmcp[code-mode] extra (pydantic-monty sandbox).
+    
+    * fix: add codemode dependency to uv
+    
+    * fix: lint errors
+    
+    * bump fastmcp version
+    
+    * fix lock file
+    
+    * feat: replace CodeMode with BM25SearchTransform for --tool-search
+    
+    Switch the --tool-search transform from CodeMode (sandboxed Python
+    execution via pydantic-monty) to BM25SearchTransform (BM25 Okapi
+    relevance ranking). This simplifies the architecture:
+    
+    - No more sandboxed code execution or pydantic-monty dependency
+    - Tools collapsed into search_tools + call_tool instead of
+      search, get_schemas, execute
+    - Removed try/except ImportError fallback (BM25SearchTransform is
+      part of core fastmcp, no optional extra needed)
+    - Dropped fastmcp[code-mode] extra from pyproject.toml, reducing
+      dependencies by 7 packages
+    
+    Also updated help text and documentation to reflect the new
+    BM25-based tool search behavior.
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 42d68f8..20f1f66 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -12,6 +12,16 @@ This document describes common development tasks for the `mcp-bugzilla` project.
+ - **General utilities** (logging, helpers): `src/mcp_bugzilla/mcp_utils.py`
+   - `mcp_utils.py` lazily re-exports `Bugzilla` and `BugzillaAPIError` from `lib_bugzilla.py` for backward compatibility — prefer importing directly from `lib_bugzilla`
+ - **Tests**: `tests/`
++
++## Setup
++
++```bash
++# sync dependencies
++uv sync
++# Running the Server
++uv run mcp-bugzilla --bugzilla-server https://bugzilla.example.com
++```
++Tests use `respx` to mock HTTP calls and `pytest-asyncio` for async test support.
+   - `test_cli.py` — CLI argument parsing
+   - `test_lib_bugzilla.py` — Bugzilla REST client methods (mocked HTTP with `respx`)
+   - `test_server.py` — MCP tool functions (with `AsyncMock` client)
+
+commit 4b8b6e57977a66df2c60427886c874ff995f119d
+Author: Author 1 [aa05ed]
+Date:   2026-08-11 19:38:13 +0530
+
+    Release/v0.19.0 (#132)
+    
+    * chore: prepare v0.19.0 release
+    
+    * fix(AGENTS.md): rm tag & push cmds
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d204160..42d68f8 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -48,7 +48,6 @@ uv run ruff format --check # format
+ 3. Create a new branch for the release
+ 4. Add entry to `CHANGELOG.md` using `git diff` since the previous tag
+ 5. Open a PR and merge
+-6. Tag and push: `git tag vX.Y.Z && git push --tags`
+ 
+ ### For AI Agents
+ 
+
+commit 68e17da7b688c66e04bf7de82db3febc9b026763
+Author: Author 1 [aa05ed]
+Date:   2026-08-07 22:55:30 +0530
+
+    refactor: move Bugzilla class to lib_bugzilla.py & update AGENTS.md (#124)
+    
+    * refactor: move Bugzilla class to lib_bugzilla.py
+    
+    Move the Bugzilla class, BugzillaAPIError exception, and
+    _bugzilla_error_body helper from mcp_utils.py to a new
+    lib_bugzilla.py module for better separation of concerns.
+    
+    - mcp_utils.py now only contains logging setup (ColorFormatter,
+      mcp_log) and utility functions (is_textual, safe_filename)
+    - mcp_utils.py uses __getattr__ to lazily re-export Bugzilla
+      and BugzillaAPIError for backward compatibility, avoiding
+      circular imports
+    - server.py imports Bugzilla directly from lib_bugzilla
+    - test_mcp_utils.py imports Bugzilla directly from lib_bugzilla
+    
+    * docs: update AGENTS.md to reflect Bugzilla class location in lib_bugzilla.py
+    
+    Clarify that lib_bugzilla.py is the single source of truth for all
+    Bugzilla API interactions, while mcp_utils.py handles general
+    utilities (logging, helpers). Update the 'Adding a New Tool'
+    instructions to point to lib_bugzilla.py.
+    
+    * chore: polish AGENTS.md and rename test file to match source
+    
+    Fixes to AGENTS.md:
+    - Rename test_mcp_utils.py -> test_lib_bugzilla.py to match the
+      source module it tests (lib_bugzilla.py)
+    - Add --bugzilla-server flag to the documented flags table
+    - Document mcp_utils.py lazy re-export compatibility shim
+    - Add test file map under Project Overview
+    - Add ruff lint/format commands under Running Tests
+    - Capitalize step 6 in Adding a New Tool
+    - Split Publishing section into For Humans / For AI Agents
+    - Remove double blank line
+    
+    Also updates CHANGELOG.md reference to the old test file name.
+    
+    * refactor(AGENTS.md): lean structure detailing development guidelines
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 0e21562..d204160 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -8,106 +8,51 @@ This document describes common development tasks for the `mcp-bugzilla` project.
+ 
+ - **Entry point**: `src/mcp_bugzilla/__init__.py` → `main()`
+ - **MCP tools/prompts**: `src/mcp_bugzilla/server.py`
+-- **HTTP utilities**: `src/mcp_bugzilla/mcp_utils.py`
++- **Bugzilla REST client** (`Bugzilla` class): `src/mcp_bugzilla/lib_bugzilla.py` — single source of truth for all Bugzilla API interactions
++- **General utilities** (logging, helpers): `src/mcp_bugzilla/mcp_utils.py`
++  - `mcp_utils.py` lazily re-exports `Bugzilla` and `BugzillaAPIError` from `lib_bugzilla.py` for backward compatibility — prefer importing directly from `lib_bugzilla`
+ - **Tests**: `tests/`
+-
+-## Setup
+-
+-```bash
+-uv sync
+-```
+-
+-## Running the Server
+-
+-```bash
+-uv run mcp-bugzilla --bugzilla-server https://bugzilla.example.com
+-```
+-
+-Optional flags:
+-
+-| Flag | Description |
+-|------|-------------|
+-| `--host` | Listen address (default: `127.0.0.1`) |
+-| `--port` | Listen port (default: `8000`) |
+-| `--mcp-auth-header` | Header name for client API key (disabled by default; env: `MCP_AUTH_HEADER`) |
+-| `--bugzilla-api-key` | Static Bugzilla API key; if omitted access is anonymous (env: `BUGZILLA_API_KEY`) |
+-| `--bugzilla-auth-mode` | How to authenticate with Bugzilla: `query` (default) or `bearer` for `Authorization: Bearer` (env: `BUGZILLA_AUTH_MODE`) |
+-| `--read-only` | Disable all write tools |
+-
+-**Deprecated flags** (still work but log a warning — migrate to the replacements above):
+-
+-| Deprecated Flag | Replacement |
+-|-----------------|-------------|
+-| `--api-key-header` / `MCP_API_KEY_HEADER` | `--mcp-auth-header` / `MCP_AUTH_HEADER` |
+-| `--api-key` | `--bugzilla-api-key` / `BUGZILLA_API_KEY` |
+-| `--use-auth-header` | `--bugzilla-auth-mode bearer` |
++  - `test_cli.py` — CLI argument parsing
++  - `test_lib_bugzilla.py` — Bugzilla REST client methods (mocked HTTP with `respx`)
++  - `test_server.py` — MCP tool functions (with `AsyncMock` client)
++  - `test_transport.py` — MCP transport layer (stdio / HTTP)
+ 
+ ## Running Tests
+ 
+ ```bash
+-uv run pytest
++uv run pytest # unit tests
++uv run ruff check # lint
++uv run ruff format --check # format
+ ```
+ 
+-Tests use `respx` to mock HTTP calls and `pytest-asyncio` for async test support.
++- Tests use `respx` to mock HTTP calls and `pytest-asyncio` for async test support.
+ 
+ ## Adding a New Tool
+ 
+ 1. Open `src/mcp_bugzilla/server.py`.
+ 2. Define a new async function decorated with `@mcp.tool()`.
+-3. Add a method to the `Bugzilla` client class in `mcp_utils.py` for the authenticated REST call — use the pre-authenticated `self.client` and follow existing methods like `bug_info` / `update_bug` (including their `httpx` error handling) — then call it from the tool.
++3. Add a method to the `Bugzilla` client class in `lib_bugzilla.py` for the authenticated REST call — use the pre-authenticated `self.client` and follow existing methods like `bug_info` / `update_bug` (including their `httpx` error handling) — then call it from the tool.
+ 4. Raise `ToolError` on Bugzilla API errors.
+-5. Add tests: the client method in `tests/test_mcp_utils.py` (mock HTTP with `respx`), and the tool in `tests/test_server.py` (with an `AsyncMock` client).
+-6. update relevant documentation wherever applicable
+-
+-## Disabling Tools at Runtime
++5. Add tests: the client method in `tests/test_lib_bugzilla.py` (mock HTTP with `respx`), and the tool in `tests/test_server.py` (with an `AsyncMock` client).
++6. Update relevant documentation wherever applicable
+ 
+-Set the `MCP_BUGZILLA_DISABLED_METHODS` environment variable to a comma-separated list of tool names:
+-
+-```bash
+-export MCP_BUGZILLA_DISABLED_METHODS=add_comment,update_bug_status
+-```
+-
+-Combined with `--read-only` to restrict to a specific read-only subset.
+-
+-## Authentication Flow
+-
+-- Clients (http transport) send a Bugzilla API key in an HTTP header (only enabled when `--mcp-auth-header` or `MCP_AUTH_HEADER` is explicitly configured).
+-- For stdio transport, the key comes from `--bugzilla-api-key` / `BUGZILLA_API_KEY`.
+-- If no non-empty key is found from any source, access is **anonymous** (no credentials sent to Bugzilla).
+-- When a key is present, the server forwards it to Bugzilla either as:
+-  - `?api_key=...` query parameter (`--bugzilla-auth-mode query`, default), or
+-  - `Authorization: Bearer <KEY>` header (`--bugzilla-auth-mode bearer`, required for Red Hat Bugzilla).
+-
+-## Docker / Podman
+-
+-Build:
+-```bash
+-docker build -t mcp-bugzilla .
+-```
+-
+-Run:
+-```bash
+-docker run -p 8000:8000 \
+-  -e BUGZILLA_SERVER=https://bugzilla.example.com \
+-  mcp-bugzilla \
+-  --bugzilla-server https://bugzilla.example.com \
+-  --host 0.0.0.0 \
+-  --port 8000
+-```
++## Commit style
+ 
++- Use atomic commits & follow [conventional commits spec](https://raw.githubusercontent.com/conventional-commits/conventionalcommits.org/refs/heads/master/content/v1.0.0/index.md)
+ ## Publishing a New Release
+ 
+-1. pull latest git changes & run `uv sync`
+-2. Bump project version with `uv version --bump` . Guess the version bump based on commit activity since previous git tag & Confirm with user before bumping the version
+-3. create a new branch for release
+-4. Add entry to `CHANGELOG.md` listing the changes using `git diff` since latest previous tags as per the existing CHANGELOG format
++### For Humans
+ 
++1. Pull latest git changes and run `uv sync`
++2. Bump project version with `uv version --bump` (e.g., `--bump minor`)
++3. Create a new branch for the release
++4. Add entry to `CHANGELOG.md` using `git diff` since the previous tag
++5. Open a PR and merge
++6. Tag and push: `git tag vX.Y.Z && git push --tags`
+ 
+-## Key Dependencies
++### For AI Agents
+ 
+-| Package | Purpose |
+-|---------|---------|
+-| `fastmcp` | MCP server framework |
+-| `httpx-retries` | HTTP client with retry support for Bugzilla REST API calls |
+-| `pytest` + `pytest-asyncio` | Test runner |
+-| `respx` | Mock HTTP requests in tests |
++When asked to publish a release:
++- Infer the version bump (patch/minor/major) from commit activity since the latest tag
++- Confirm the proposed version with the user before bumping
++- Follow the steps above
+
+commit 927ba03f8e59ca2ea96d21a0e1c64e12c98019c5
+Author: Author 3 [8d5f45]
+Date:   2026-08-05 18:21:33 +0200
+
+    docs: correct phantom make_bugzilla_request reference in AGENTS.md (#122)
+    
+    The "Adding a New Tool" guide points contributors at a
+    make_bugzilla_request() helper in mcp_utils.py that does not exist. The
+    actual pattern is a method on the Bugzilla client class (bug_info,
+    update_bug, ...) that the tool then calls. Update the guide to describe
+    the real pattern so new contributors aren't sent after a nonexistent
+    helper.
+    
+    Also fix the test step to reflect the two-layer test layout (client
+    tests in test_mcp_utils.py, tool tests in test_server.py).
+    
+    
+    Assisted-by: Claude (Anthropic) <https://claude.ai>
+    
+    Signed-off-by: Author 3 [8d5f45]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d113d93..0e21562 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -54,9 +54,9 @@ Tests use `respx` to mock HTTP calls and `pytest-asyncio` for async test support
+ 
+ 1. Open `src/mcp_bugzilla/server.py`.
+ 2. Define a new async function decorated with `@mcp.tool()`.
+-3. Use `make_bugzilla_request()` from `mcp_utils.py` for authenticated Bugzilla REST API calls.
++3. Add a method to the `Bugzilla` client class in `mcp_utils.py` for the authenticated REST call — use the pre-authenticated `self.client` and follow existing methods like `bug_info` / `update_bug` (including their `httpx` error handling) — then call it from the tool.
+ 4. Raise `ToolError` on Bugzilla API errors.
+-5. Add a corresponding test in `tests/test_mcp_utils.py` (or a new test file) using `respx` to mock the HTTP response.
++5. Add tests: the client method in `tests/test_mcp_utils.py` (mock HTTP with `respx`), and the tool in `tests/test_server.py` (with an `AsyncMock` client).
+ 6. update relevant documentation wherever applicable
+ 
+ ## Disabling Tools at Runtime
+
+commit 3b66262059495c9265f2a110b2cab1a60d477415
+Author: Author 2 [bf2574]
+Date:   2026-07-16 10:01:12 +0200
+
+    refactor(auth): replace api-key-header/use-auth-header/api-key with clearer params; add anonymous access (#110)
+    
+    * feat: refactor auth params — add mcp-auth-header, bugzilla-api-key, bugzilla-auth-mode; deprecate old flags; support anonymous access
+    
+    - Add --mcp-auth-header / MCP_AUTH_HEADER (replaces --api-key-header / MCP_API_KEY_HEADER)
+    - Add --bugzilla-api-key / BUGZILLA_API_KEY (replaces --api-key; now optional — anonymous if absent)
+    - Add --bugzilla-auth-mode {query,bearer} / BUGZILLA_AUTH_MODE (replaces --use-auth-header)
+    - Deprecated args emit warnings and map to new equivalents; marked TODO for removal
+    - Bugzilla client skips auth params entirely when api_key is empty (anonymous access)
+    - Removed unused `params` property from Bugzilla class
+    - get_bz(): http transport falls back from per-request header to static key, then anonymous
+    - stdio transport: no longer requires an API key (anonymous if --bugzilla-api-key absent)
+    - Updated tests: new arg names, anonymous mode tests, deprecated-arg warning tests
+    - Updated README.md and AGENTS.md documentation
+    
+    * fix: correct ****** text in docs and help strings (was masked during generation)
+    
+    * fix: apply ruff format to fix lint CI job
+    
+    * fix(auth): ignore inbound api key headers unless --mcp-auth-header is specified
+    
+    * feat: validate bugzilla-auth-mode from environment variable
+    
+    * style: format tests with ruff to fix CI checks
+    
+    ---------
+    
+    Co-authored-by: copilot-swe-agent[bot]
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a1477a5..d113d93 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -29,10 +29,19 @@ Optional flags:
+ |------|-------------|
+ | `--host` | Listen address (default: `127.0.0.1`) |
+ | `--port` | Listen port (default: `8000`) |
+-| `--api-key-header` | Header name for client API key (default: `ApiKey`) |
+-| `--use-auth-header` | Send API key as `Authorization: Bearer` to Bugzilla (for Red Hat Bugzilla etc.) |
++| `--mcp-auth-header` | Header name for client API key (disabled by default; env: `MCP_AUTH_HEADER`) |
++| `--bugzilla-api-key` | Static Bugzilla API key; if omitted access is anonymous (env: `BUGZILLA_API_KEY`) |
++| `--bugzilla-auth-mode` | How to authenticate with Bugzilla: `query` (default) or `bearer` for `Authorization: Bearer` (env: `BUGZILLA_AUTH_MODE`) |
+ | `--read-only` | Disable all write tools |
+ 
++**Deprecated flags** (still work but log a warning — migrate to the replacements above):
++
++| Deprecated Flag | Replacement |
++|-----------------|-------------|
++| `--api-key-header` / `MCP_API_KEY_HEADER` | `--mcp-auth-header` / `MCP_AUTH_HEADER` |
++| `--api-key` | `--bugzilla-api-key` / `BUGZILLA_API_KEY` |
++| `--use-auth-header` | `--bugzilla-auth-mode bearer` |
++
+ ## Running Tests
+ 
+ ```bash
+@@ -62,10 +71,12 @@ Combined with `--read-only` to restrict to a specific read-only subset.
+ 
+ ## Authentication Flow
+ 
+-- Clients send a Bugzilla API key in an HTTP header (default header name: `ApiKey`).
+-- The server extracts this key per-request and forwards it to Bugzilla either as:
+-  - `?api_key=...` query parameter (default), or
+-  - `Authorization: Bearer ...` header (`--use-auth-header`).
++- Clients (http transport) send a Bugzilla API key in an HTTP header (only enabled when `--mcp-auth-header` or `MCP_AUTH_HEADER` is explicitly configured).
++- For stdio transport, the key comes from `--bugzilla-api-key` / `BUGZILLA_API_KEY`.
++- If no non-empty key is found from any source, access is **anonymous** (no credentials sent to Bugzilla).
++- When a key is present, the server forwards it to Bugzilla either as:
++  - `?api_key=...` query parameter (`--bugzilla-auth-mode query`, default), or
++  - `Authorization: Bearer <KEY>` header (`--bugzilla-auth-mode bearer`, required for Red Hat Bugzilla).
+ 
+ ## Docker / Podman
+ 
+
+commit cddea324a2cd1a4194967ddc5c8f728bb7b37a47
+Author: Author 1 [aa05ed]
+Date:   2026-07-02 14:48:09 +0530
+
+    chore: prepare v0.16.0 release
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3aaec24..a1477a5 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -86,8 +86,8 @@ docker run -p 8000:8000 \
+ 
+ ## Publishing a New Release
+ 
+-1. run `uv sync` & Bump project version with `uv version --bump` . Guess the version bump based on commit activity since previous git tag.
+-2. Confirm with user before bumping the version
++1. pull latest git changes & run `uv sync`
++2. Bump project version with `uv version --bump` . Guess the version bump based on commit activity since previous git tag & Confirm with user before bumping the version
+ 3. create a new branch for release
+ 4. Add entry to `CHANGELOG.md` listing the changes using `git diff` since latest previous tags as per the existing CHANGELOG format
+ 
+
+commit f7a0915052313a856b7d147abdaac0f2c9f59839
+Author: Author 1 [aa05ed]
+Date:   2026-06-22 20:58:51 +0530
+
+    update AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 40f168f..3aaec24 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -89,7 +89,7 @@ docker run -p 8000:8000 \
+ 1. run `uv sync` & Bump project version with `uv version --bump` . Guess the version bump based on commit activity since previous git tag.
+ 2. Confirm with user before bumping the version
+ 3. create a new branch for release
+-4. Add entry to `CHANGELOG.md` listing the changes using `git diff` since latest previous tags per the existing CHANGELOG format
++4. Add entry to `CHANGELOG.md` listing the changes using `git diff` since latest previous tags as per the existing CHANGELOG format
+ 
+ 
+ ## Key Dependencies
+
+commit 902302d00d8f60565aa9ad71c444a2c04665de2e
+Author: Author 1 [aa05ed]
+Date:   2026-06-22 20:54:34 +0530
+
+    release: bump version to v0.15.0 and close changelog
+
+diff --git a/AGENTS.md b/AGENTS.md
+index d44b959..40f168f 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -48,6 +48,7 @@ Tests use `respx` to mock HTTP calls and `pytest-asyncio` for async test support
+ 3. Use `make_bugzilla_request()` from `mcp_utils.py` for authenticated Bugzilla REST API calls.
+ 4. Raise `ToolError` on Bugzilla API errors.
+ 5. Add a corresponding test in `tests/test_mcp_utils.py` (or a new test file) using `respx` to mock the HTTP response.
++6. update relevant documentation wherever applicable
+ 
+ ## Disabling Tools at Runtime
+ 
+@@ -85,9 +86,11 @@ docker run -p 8000:8000 \
+ 
+ ## Publishing a New Release
+ 
+-1. create a new git branch 
+-2. Bump `version` in `pyproject.toml` using `uv version --bump` based on `git diff` since previous tag 
+-3. Add entry to `CHANGELOG.md` listing the changes.
++1. run `uv sync` & Bump project version with `uv version --bump` . Guess the version bump based on commit activity since previous git tag.
++2. Confirm with user before bumping the version
++3. create a new branch for release
++4. Add entry to `CHANGELOG.md` listing the changes using `git diff` since latest previous tags per the existing CHANGELOG format
++
+ 
+ ## Key Dependencies
+ 
+
+commit e8ee766b5dd3c47e639955ee8a61cc087d310573
+Author: Author 1 [aa05ed]
+Date:   2026-06-08 21:34:24 +0530
+
+    chore: release v0.14.0
+
+diff --git a/AGENTS.md b/AGENTS.md
+index f7e2fe2..d44b959 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -85,10 +85,9 @@ docker run -p 8000:8000 \
+ 
+ ## Publishing a New Release
+ 
+-1. Bump `version` in `pyproject.toml`.
+-2. Update `CHANGELOG.md`.
+-3. Tag the commit and push.
+-4. Run `publish-image.sh` to push the Docker image to Docker Hub.
++1. create a new git branch 
++2. Bump `version` in `pyproject.toml` using `uv version --bump` based on `git diff` since previous tag 
++3. Add entry to `CHANGELOG.md` listing the changes.
+ 
+ ## Key Dependencies
+ 
+
+commit 3c90cae27e27bfdab76d9a3eb5ebc1197aab306e
+Author: Author 1 [aa05ed]
+Date:   2026-04-13 21:43:25 +0530
+
+    add AGENTS.md
+
+diff --git a/AGENTS.md b/AGENTS.md
+new file mode 100644
+index 0000000..f7e2fe2
+--- /dev/null
++++ b/AGENTS.md
+@@ -0,0 +1,100 @@
++# Agents
++
++This document describes common development tasks for the `mcp-bugzilla` project.
++
++## Project Overview
++
++`mcp-bugzilla` is a Python-based MCP (Model Context Protocol) server that bridges AI clients with Bugzilla instances via the Bugzilla REST API. It is built on [fastmcp](https://github.com/jlowin/fastmcp) and uses `httpx` for HTTP communication.
++
++- **Entry point**: `src/mcp_bugzilla/__init__.py` → `main()`
++- **MCP tools/prompts**: `src/mcp_bugzilla/server.py`
++- **HTTP utilities**: `src/mcp_bugzilla/mcp_utils.py`
++- **Tests**: `tests/`
++
++## Setup
++
++```bash
++uv sync
++```
++
++## Running the Server
++
++```bash
++uv run mcp-bugzilla --bugzilla-server https://bugzilla.example.com
++```
++
++Optional flags:
++
++| Flag | Description |
++|------|-------------|
++| `--host` | Listen address (default: `127.0.0.1`) |
++| `--port` | Listen port (default: `8000`) |
++| `--api-key-header` | Header name for client API key (default: `ApiKey`) |
++| `--use-auth-header` | Send API key as `Authorization: Bearer` to Bugzilla (for Red Hat Bugzilla etc.) |
++| `--read-only` | Disable all write tools |
++
++## Running Tests
++
++```bash
++uv run pytest
++```
++
++Tests use `respx` to mock HTTP calls and `pytest-asyncio` for async test support.
++
++## Adding a New Tool
++
++1. Open `src/mcp_bugzilla/server.py`.
++2. Define a new async function decorated with `@mcp.tool()`.
++3. Use `make_bugzilla_request()` from `mcp_utils.py` for authenticated Bugzilla REST API calls.
++4. Raise `ToolError` on Bugzilla API errors.
++5. Add a corresponding test in `tests/test_mcp_utils.py` (or a new test file) using `respx` to mock the HTTP response.
++
++## Disabling Tools at Runtime
++
++Set the `MCP_BUGZILLA_DISABLED_METHODS` environment variable to a comma-separated list of tool names:
++
++```bash
++export MCP_BUGZILLA_DISABLED_METHODS=add_comment,update_bug_status
++```
++
++Combined with `--read-only` to restrict to a specific read-only subset.
++
++## Authentication Flow
++
++- Clients send a Bugzilla API key in an HTTP header (default header name: `ApiKey`).
++- The server extracts this key per-request and forwards it to Bugzilla either as:
++  - `?api_key=...` query parameter (default), or
++  - `Authorization: Bearer ...` header (`--use-auth-header`).
++
++## Docker / Podman
++
++Build:
++```bash
++docker build -t mcp-bugzilla .
++```
++
++Run:
++```bash
++docker run -p 8000:8000 \
++  -e BUGZILLA_SERVER=https://bugzilla.example.com \
++  mcp-bugzilla \
++  --bugzilla-server https://bugzilla.example.com \
++  --host 0.0.0.0 \
++  --port 8000
++```
++
++## Publishing a New Release
++
++1. Bump `version` in `pyproject.toml`.
++2. Update `CHANGELOG.md`.
++3. Tag the commit and push.
++4. Run `publish-image.sh` to push the Docker image to Docker Hub.
++
++## Key Dependencies
++
++| Package | Purpose |
++|---------|---------|
++| `fastmcp` | MCP server framework |
++| `httpx-retries` | HTTP client with retry support for Bugzilla REST API calls |
++| `pytest` + `pytest-asyncio` | Test runner |
++| `respx` | Mock HTTP requests in tests |

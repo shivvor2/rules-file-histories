@@ -1,0 +1,576 @@
+commit 60bcf4ce9786e70c054101f36495eac6f39e317b
+Author: Author 1 [cb8e04]
+Date:   2026-09-23 03:32:02 -0400
+
+    feat: add DeepInfra OSS Max provider bindings (#1446)
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index 9c64cfa..4e5c573 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -20,7 +20,7 @@ Provider adapters read per-request credentials (`Credentials`, `EffectiveBaseURL
+ 1. **Create `internal/providers/<name>/client.go`** with a `Client` struct + `NewClient(...)` constructor taking credentials (typically API key string + base URL). For OpenAI-compatible upstreams (vLLM, Together, customer endpoints), **prefer adding a sibling `*BaseURL` constant in [`openaicompat`](openaicompat) over a new adapter** — the openaicompat client already covers OpenRouter + Fireworks under their own provider keys.
+ 2. **Implement `Proxy` and `Passthrough`.** The adapter translates the prepared request body to the provider's wire format, sends it with a pooled `http.Client` (build it with `httputil.NewClient(httputil.NewTransport(...))` so redirects are refused and the managed-mode destination policy applies, and use `httputil.StreamBody`), streams the response back. Adapters call `providers.ObserveUpstreamHeaders` immediately after receiving response headers. Do not leak provider-specific types across the package boundary.
+ 3. **Add compile-time check:** `var _ providers.Client = (*Client)(nil)`.
+-4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"bedrock"`, `"makora"`, `"minimax"`, `"together"`, `"xai"`, `"wafer"`, `"wafer_anthropic"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
++4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"deepinfra"`, `"bedrock"`, `"makora"`, `"minimax"`, `"together"`, `"xai"`, `"wafer"`, `"wafer_anthropic"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
+ 5. **Check the non-family-based dispatch switches.** Most cross-format dispatch in `internal/proxy/service.go` and `internal/proxy/credentials.go` now keys off `providers.FamilyFor` (the `TranslationFamily` enum), so a new provider reusing an existing family needs no edit there. Two switches still key off literal `Provider*` constants and are **not** driven by `ProviderFamilies`, so review whether the new provider needs its own case:
+    - [`internal/translate/emit_openai.go`](../translate/emit_openai.go)'s `applySessionAffinity` — picks the upstream prompt-cache stickiness mechanism (header vs. body field vs. none) per provider. Unlisted OpenAI-compat providers fall through to the generic `x-session-affinity` header default, which is usually correct — but if the new provider's caching semantics differ (like OpenAI's body-field or Bedrock's none), add a case. Covered by `internal/translate/session_affinity_test.go`.
+    - [`internal/router/rl/mapping.go`](../router/rl/mapping.go)'s `rosterIDFor` — maps a catalog model to the RL policy artifact's roster slug. Unlisted providers fall through to the bare model ID (best-effort; the sidecar drops candidates it doesn't recognize), so a missing case degrades RL coverage rather than 502ing — still worth a case if the provider needs an OpenRouter-style vendor prefix.
+@@ -28,12 +28,12 @@ Provider adapters read per-request credentials (`Credentials`, `EffectiveBaseURL
+ 
+ ## Multi-provider routing
+ 
+-Router serves five vendor pools (Anthropic / OpenAI / Google / OpenRouter / Fireworks) from one composition root. A single routing decision picks `(Provider, Model)` + proxy dispatches accordingly.
++Router serves vendor pools (Anthropic / OpenAI / Google / OpenRouter / Fireworks / DeepInfra) from one composition root. A single routing decision picks `(Provider, Model)` + proxy dispatches accordingly.
+ 
+ - `cluster.NewScorer` filters `model_registry.json`'s `deployed_models` list to entries whose `provider` is in `availableProviders`. argmax runs over the filtered list, so a deploy without an OpenRouter key cannot accidentally emit a `deepseek-*` decision.
+ - `model_registry.json` = flat list of `{model, provider, bench_column, proxy?, proxy_note?}` entries. Direct columns are 1:1 with OpenRouterBench; proxy entries (`proxy: true`) reuse another column's score until direct ranking data is available. The training script copies bench-column scores onto every deployed entry referencing that column rather than averaging columns — that's how the scorer can rank `gpt-5` and proxy `claude-opus-4-7` distinctly.
+ - **`google/` ships a native Generative Language REST client** (`NativeClient` against `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`). The OpenAI-compat surface at `/v1beta/openai` does **not** preserve the opaque `thought_signature` field that multi-turn tool use against Gemini 3.x preview models requires, so the native client is mandatory for those flows. Auth via `x-goog-api-key` header.
+-- `openaicompat/` is the generic OpenAI Chat Completions adapter, used today for OpenRouter (`https://openrouter.ai/api/v1`) + Fireworks (`https://api.fireworks.ai/inference/v1`).
++- `openaicompat/` is the generic OpenAI Chat Completions adapter, used today for OpenRouter (`https://openrouter.ai/api/v1`), Fireworks (`https://api.fireworks.ai/inference/v1`), and DeepInfra (`https://api.deepinfra.com/v1/openai`).
+ - **Azure BYOK endpoints are normalized onto `/openai/v1`.** An Azure OpenAI / Foundry resource serves the OpenAI wire format only under `/openai/v1`; a base URL stored the OpenAI way (bare host or `/v1`) answers 404 `Resource not found` on inference *and* on model discovery. `providers.NormalizeAzureOpenAIBaseURL` rewrites those two shapes and leaves every other path (deployment-scoped, project-scoped, gateway routes) untouched.
+ 
+ ## What is load-bearing
+
+commit 620921419669b3814639752e23f8959a887764db
+Author: devin-ai-integration[bot]
+Date:   2026-09-09 13:05:52 -0400
+
+    refactor: extract internal/requestcontext and remove provider adapter imports of proxy (#1230)
+    
+    Credentials, effective base URL / model alias, WIF and identity headers,
+    forwarded-header snapshot, and Codex subscription coverage move to the new
+    inner-ring internal/requestcontext package. proxy keeps type aliases and thin
+    wrappers so presentation/middleware callers are unchanged; provider adapters
+    now import requestcontext only. An architecture test forbids provider ->
+    proxy imports and keeps requestcontext free of adapter imports.
+    
+    Co-authored-by: Author 1 [cb8e04]
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index b7d9e1c..9c64cfa 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -11,9 +11,9 @@ Provider `Client` interface + canonical `Provider*` name constants + concrete ad
+ - `cortexagents/` — Snowflake Cortex Agents (`agent:run`). Not a `providers.Client`: it implements `websearch.Executor` only, serving the native web-search server tool that Cortex's inference endpoints reject.
+ - `httputil/` — shared transport + streaming helpers.
+ 
+-## Inward-pointing import (intentional)
++## Request-scoped context
+ 
+-Provider adapters (`internal/providers/<name>/`) import `internal/proxy` for request-scoped credential and header helpers. Upstream response headers are reported through `providers.ObserveUpstreamHeaders`, whose observer is attached by proxy without coupling adapters to proxy internals.
++Provider adapters read per-request credentials (`Credentials`, `EffectiveBaseURL`, `ApplyModelAlias`), caller identity, and forwarded/baggage headers from the inner-ring `internal/requestcontext` package. Adapters must not import `internal/proxy`; `internal/architecture` fails the build if one does. Upstream response headers are reported through `providers.ObserveUpstreamHeaders`, whose observer is attached by proxy without coupling adapters to proxy internals.
+ 
+ ## Adding a new `providers.Client` adapter
+ 
+
+commit 3ab94da0bc601f74c486dbdc4d7add8d30706ced
+Author: devin-ai-integration[bot]
+Date:   2026-09-05 13:09:47 -0700
+
+    feat(providers): add native MiniMax support (#1188)
+    
+    * feat(providers): add native MiniMax support
+    
+    * fix(catalog): price native MiniMax M3 at the ≤512k tier
+    
+    Co-authored-by: Author 5 [57520e]
+    
+    ---------
+    
+    Co-authored-by: Author 5 [57520e]
+    Co-authored-by: Author 1 [cb8e04]
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index 3ab6090..b7d9e1c 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -20,7 +20,7 @@ Provider adapters (`internal/providers/<name>/`) import `internal/proxy` for req
+ 1. **Create `internal/providers/<name>/client.go`** with a `Client` struct + `NewClient(...)` constructor taking credentials (typically API key string + base URL). For OpenAI-compatible upstreams (vLLM, Together, customer endpoints), **prefer adding a sibling `*BaseURL` constant in [`openaicompat`](openaicompat) over a new adapter** — the openaicompat client already covers OpenRouter + Fireworks under their own provider keys.
+ 2. **Implement `Proxy` and `Passthrough`.** The adapter translates the prepared request body to the provider's wire format, sends it with a pooled `http.Client` (build it with `httputil.NewClient(httputil.NewTransport(...))` so redirects are refused and the managed-mode destination policy applies, and use `httputil.StreamBody`), streams the response back. Adapters call `providers.ObserveUpstreamHeaders` immediately after receiving response headers. Do not leak provider-specific types across the package boundary.
+ 3. **Add compile-time check:** `var _ providers.Client = (*Client)(nil)`.
+-4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"bedrock"`, `"makora"`, `"together"`, `"xai"`, `"wafer"`, `"wafer_anthropic"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
++4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"bedrock"`, `"makora"`, `"minimax"`, `"together"`, `"xai"`, `"wafer"`, `"wafer_anthropic"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
+ 5. **Check the non-family-based dispatch switches.** Most cross-format dispatch in `internal/proxy/service.go` and `internal/proxy/credentials.go` now keys off `providers.FamilyFor` (the `TranslationFamily` enum), so a new provider reusing an existing family needs no edit there. Two switches still key off literal `Provider*` constants and are **not** driven by `ProviderFamilies`, so review whether the new provider needs its own case:
+    - [`internal/translate/emit_openai.go`](../translate/emit_openai.go)'s `applySessionAffinity` — picks the upstream prompt-cache stickiness mechanism (header vs. body field vs. none) per provider. Unlisted OpenAI-compat providers fall through to the generic `x-session-affinity` header default, which is usually correct — but if the new provider's caching semantics differ (like OpenAI's body-field or Bedrock's none), add a case. Covered by `internal/translate/session_affinity_test.go`.
+    - [`internal/router/rl/mapping.go`](../router/rl/mapping.go)'s `rosterIDFor` — maps a catalog model to the RL policy artifact's roster slug. Unlisted providers fall through to the bare model ID (best-effort; the sidecar drops candidates it doesn't recognize), so a missing case degrades RL coverage rather than 502ing — still worth a case if the provider needs an OpenRouter-style vendor prefix.
+
+commit 430eb294baa176a856fde436c43ebd2645d01ab1
+Author: Author 1 [cb8e04]
+Date:   2026-09-03 16:59:27 -0700
+
+    ci(docs): enforce guide and reference drift checks (#1176)
+    
+    Signed-off-by: Author 1 [cb8e04]
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index 1bea2f2..3ab6090 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -1,6 +1,6 @@
+ # internal/providers — CLAUDE
+ 
+-> **Mirror notice.** Verbatim sync with [AGENTS.md](AGENTS.md). **Update both together** — divergence = bug.
++> **Mirror notice.** Source for generated [AGENTS.md](AGENTS.md). Edit this file, then run `make generate-agent-guides`; CI rejects drift.
+ 
+ Provider `Client` interface + canonical `Provider*` name constants + concrete adapters per upstream. Read [root CLAUDE.md](../../CLAUDE.md) first.
+ 
+@@ -13,12 +13,12 @@ Provider `Client` interface + canonical `Provider*` name constants + concrete ad
+ 
+ ## Inward-pointing import (intentional)
+ 
+-Provider adapters (`internal/providers/<name>/`) import `internal/proxy` for the `OnUpstreamMeta` callback so streaming responses record usage/headers back to proxy. This is one of the few inward-pointing adapter→inner-ring imports and is intentional.
++Provider adapters (`internal/providers/<name>/`) import `internal/proxy` for request-scoped credential and header helpers. Upstream response headers are reported through `providers.ObserveUpstreamHeaders`, whose observer is attached by proxy without coupling adapters to proxy internals.
+ 
+ ## Adding a new `providers.Client` adapter
+ 
+ 1. **Create `internal/providers/<name>/client.go`** with a `Client` struct + `NewClient(...)` constructor taking credentials (typically API key string + base URL). For OpenAI-compatible upstreams (vLLM, Together, customer endpoints), **prefer adding a sibling `*BaseURL` constant in [`openaicompat`](openaicompat) over a new adapter** — the openaicompat client already covers OpenRouter + Fireworks under their own provider keys.
+-2. **Implement `Proxy` and `Passthrough`.** The adapter translates the prepared request body to the provider's wire format, sends it with a pooled `http.Client` (build it with `httputil.NewClient(httputil.NewTransport(...))` so redirects are refused and the managed-mode destination policy applies, and use `httputil.StreamBody`), streams the response back. Adapters call `proxy.OnUpstreamMeta` when they observe usage/header data. Do not leak provider-specific types across the package boundary.
++2. **Implement `Proxy` and `Passthrough`.** The adapter translates the prepared request body to the provider's wire format, sends it with a pooled `http.Client` (build it with `httputil.NewClient(httputil.NewTransport(...))` so redirects are refused and the managed-mode destination policy applies, and use `httputil.StreamBody`), streams the response back. Adapters call `providers.ObserveUpstreamHeaders` immediately after receiving response headers. Do not leak provider-specific types across the package boundary.
+ 3. **Add compile-time check:** `var _ providers.Client = (*Client)(nil)`.
+ 4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"bedrock"`, `"makora"`, `"together"`, `"xai"`, `"wafer"`, `"wafer_anthropic"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
+ 5. **Check the non-family-based dispatch switches.** Most cross-format dispatch in `internal/proxy/service.go` and `internal/proxy/credentials.go` now keys off `providers.FamilyFor` (the `TranslationFamily` enum), so a new provider reusing an existing family needs no edit there. Two switches still key off literal `Provider*` constants and are **not** driven by `ProviderFamilies`, so review whether the new provider needs its own case:
+@@ -48,4 +48,4 @@ Router serves five vendor pools (Anthropic / OpenAI / Google / OpenRouter / Fire
+ - **Don't add bench-column averaging back to the training script.** 1:1 mapping is the point. Two entries that share a column copy the same score; they don't average across columns.
+ - **Don't route Gemini 3.x preview tool-use through OpenAI-compat surface.** Loses `thought_signature`; second turn 400s. Use `google.NewNativeClient` (already wired by default).
+ - **Don't add per-installation provider preference yet.** Deploy-time env config + cluster scorer's per-prompt argmax cover v1. Per-installation routing = follow-up PR with a DB migration on `model_router_installations`.
+-- **Don't leak provider-specific types** (`anthropic.MessageRequest`, OpenAI streaming chunk types, etc.) across the package boundary.
++- **Don't leak provider-specific request or streaming-chunk types** across the package boundary.
+
+commit f959d6fb7d0c1570fb1d32be39d56fb1d92199d8
+Author: devin-ai-integration[bot]
+Date:   2026-09-03 17:19:08 -0400
+
+    fix(subscriptions): identify Claude subscription turns as Claude Code and set an explicit OAuth user agent (#1166)
+    
+    Co-authored-by: Author 1 [cb8e04]
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index 77bf611..1bea2f2 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -39,6 +39,7 @@ Router serves five vendor pools (Anthropic / OpenAI / Google / OpenRouter / Fire
+ ## What is load-bearing
+ 
+ - **The training script is the only writer of `rankings.json`.** Hand-editing breaks the cluster geometry guarantee (`scorer.go`'s sorted-candidate ordering must match what training produced). Re-run `train_cluster_router.py` after touching `model_registry.json` + commit the regenerated artifact.
++- **Claude subscription turns must identify as Claude Code.** Anthropic answers a subscription-authenticated (`sk-ant-oat…`) `/v1/messages` call whose leading `system` block does not identify as Claude Code with 429 `rate_limit_error` regardless of remaining quota, so `anthropic/subscription_identity.go` prepends that block ahead of the caller's own system prompt. Paid `x-api-key` traffic and Bearer gateways must not carry it.
+ - **Cluster scorer is availability-aware at boot, not request time.** Filter happens in `NewScorer`; runtime argmax unchanged. Empty filtered set = hard boot error so misconfigured deploys fail loud.
+ 
+ ## What to NOT do
+
+commit c4224c53991a31608a30023fe54b7caa300e84f3
+Author: Author 2 [8cf0a2]
+Date:   2026-08-26 20:19:31 -0700
+
+    providers: restrict managed-deployment upstreams to public destinations (#1067)
+    
+    Re-lands #1065, which merged into its stacked base branch rather than main
+    and so never reached the default branch.
+    
+    Refusing redirects keeps a configured upstream from handing the call to
+    another host, but says nothing about where the configured upstream itself
+    points. A per-tenant base URL is resolved when it is stored and dialed later,
+    so a hostname that resolves elsewhere in between is never re-checked.
+    
+    The transport's dialer now refuses an address outside the public internet —
+    loopback, private, link-local, multicast, 0.0.0.0/8 ("this host on this
+    network", which reaches a local service on Linux), and carrier-grade NAT. The
+    check runs in the Control hook, on the address the connection will actually
+    use, so it judges a hostname by what it resolves to at dial time.
+    
+    Managed deployments get this by default and self-hosted ones do not, since
+    pointing a provider at an in-cluster or loopback gateway is normal there;
+    ROUTER_RESTRICT_UPSTREAM_EGRESS overrides either way. A restricted transport
+    also ignores HTTP_PROXY/HTTPS_PROXY, because through a proxy the dialer sees
+    the proxy's address and never the upstream's.
+    
+    Co-authored-by: Author 4 [26434b]
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index 4ece198..77bf611 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -18,7 +18,7 @@ Provider adapters (`internal/providers/<name>/`) import `internal/proxy` for the
+ ## Adding a new `providers.Client` adapter
+ 
+ 1. **Create `internal/providers/<name>/client.go`** with a `Client` struct + `NewClient(...)` constructor taking credentials (typically API key string + base URL). For OpenAI-compatible upstreams (vLLM, Together, customer endpoints), **prefer adding a sibling `*BaseURL` constant in [`openaicompat`](openaicompat) over a new adapter** — the openaicompat client already covers OpenRouter + Fireworks under their own provider keys.
+-2. **Implement `Proxy` and `Passthrough`.** The adapter translates the prepared request body to the provider's wire format, sends it with a pooled `http.Client` (build it with `httputil.NewClient(httputil.NewTransport(...))` so redirects are refused, and use `httputil.StreamBody`), streams the response back. Adapters call `proxy.OnUpstreamMeta` when they observe usage/header data. Do not leak provider-specific types across the package boundary.
++2. **Implement `Proxy` and `Passthrough`.** The adapter translates the prepared request body to the provider's wire format, sends it with a pooled `http.Client` (build it with `httputil.NewClient(httputil.NewTransport(...))` so redirects are refused and the managed-mode destination policy applies, and use `httputil.StreamBody`), streams the response back. Adapters call `proxy.OnUpstreamMeta` when they observe usage/header data. Do not leak provider-specific types across the package boundary.
+ 3. **Add compile-time check:** `var _ providers.Client = (*Client)(nil)`.
+ 4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"bedrock"`, `"makora"`, `"together"`, `"xai"`, `"wafer"`, `"wafer_anthropic"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
+ 5. **Check the non-family-based dispatch switches.** Most cross-format dispatch in `internal/proxy/service.go` and `internal/proxy/credentials.go` now keys off `providers.FamilyFor` (the `TranslationFamily` enum), so a new provider reusing an existing family needs no edit there. Two switches still key off literal `Provider*` constants and are **not** driven by `ProviderFamilies`, so review whether the new provider needs its own case:
+
+commit 548f78c89b84aa78bbb7748d0f20ac672abb3ede
+Author: devin-ai-integration[bot]
+Date:   2026-08-26 20:05:52 -0700
+
+    providers: do not follow redirects on upstream provider calls (#1066)
+    
+    * providers: do not follow redirects on upstream provider calls
+    
+    A provider base URL is configuration, not discovery. Following a 3xx would send the upstream credential and the forwarded client headers to a host nobody configured, so hand the 3xx back to the caller instead.
+    
+    Co-Authored-By: Author 3 [b75eb9]
+    
+    * providers/httputil: tighten NewClient doc comment
+    
+    Co-Authored-By: Author 3 [b75eb9]
+    
+    ---------
+    
+    Co-authored-by: Devin AI <158243242+devin-ai-integration[bot]@users.noreply.github.com>
+    Co-authored-by: Author 3 [b75eb9]
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index 224f973..4ece198 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -18,7 +18,7 @@ Provider adapters (`internal/providers/<name>/`) import `internal/proxy` for the
+ ## Adding a new `providers.Client` adapter
+ 
+ 1. **Create `internal/providers/<name>/client.go`** with a `Client` struct + `NewClient(...)` constructor taking credentials (typically API key string + base URL). For OpenAI-compatible upstreams (vLLM, Together, customer endpoints), **prefer adding a sibling `*BaseURL` constant in [`openaicompat`](openaicompat) over a new adapter** — the openaicompat client already covers OpenRouter + Fireworks under their own provider keys.
+-2. **Implement `Proxy` and `Passthrough`.** The adapter translates the prepared request body to the provider's wire format, sends it with a pooled `http.Client` (use `httputil.NewTransport` and `httputil.StreamBody`), streams the response back. Adapters call `proxy.OnUpstreamMeta` when they observe usage/header data. Do not leak provider-specific types across the package boundary.
++2. **Implement `Proxy` and `Passthrough`.** The adapter translates the prepared request body to the provider's wire format, sends it with a pooled `http.Client` (build it with `httputil.NewClient(httputil.NewTransport(...))` so redirects are refused, and use `httputil.StreamBody`), streams the response back. Adapters call `proxy.OnUpstreamMeta` when they observe usage/header data. Do not leak provider-specific types across the package boundary.
+ 3. **Add compile-time check:** `var _ providers.Client = (*Client)(nil)`.
+ 4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"bedrock"`, `"makora"`, `"together"`, `"xai"`, `"wafer"`, `"wafer_anthropic"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
+ 5. **Check the non-family-based dispatch switches.** Most cross-format dispatch in `internal/proxy/service.go` and `internal/proxy/credentials.go` now keys off `providers.FamilyFor` (the `TranslationFamily` enum), so a new provider reusing an existing family needs no edit there. Two switches still key off literal `Provider*` constants and are **not** driven by `ProviderFamilies`, so review whether the new provider needs its own case:
+
+commit 6e9d171522483f15517400373887697e2beed023
+Author: devin-ai-integration[bot]
+Date:   2026-08-26 18:24:24 -0400
+
+    Route Azure gateway endpoints to /openai/v1 (#1061)
+    
+    Co-authored-by: Author 1 [cb8e04]
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index 14feacb..224f973 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -34,6 +34,7 @@ Router serves five vendor pools (Anthropic / OpenAI / Google / OpenRouter / Fire
+ - `model_registry.json` = flat list of `{model, provider, bench_column, proxy?, proxy_note?}` entries. Direct columns are 1:1 with OpenRouterBench; proxy entries (`proxy: true`) reuse another column's score until direct ranking data is available. The training script copies bench-column scores onto every deployed entry referencing that column rather than averaging columns — that's how the scorer can rank `gpt-5` and proxy `claude-opus-4-7` distinctly.
+ - **`google/` ships a native Generative Language REST client** (`NativeClient` against `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`). The OpenAI-compat surface at `/v1beta/openai` does **not** preserve the opaque `thought_signature` field that multi-turn tool use against Gemini 3.x preview models requires, so the native client is mandatory for those flows. Auth via `x-goog-api-key` header.
+ - `openaicompat/` is the generic OpenAI Chat Completions adapter, used today for OpenRouter (`https://openrouter.ai/api/v1`) + Fireworks (`https://api.fireworks.ai/inference/v1`).
++- **Azure BYOK endpoints are normalized onto `/openai/v1`.** An Azure OpenAI / Foundry resource serves the OpenAI wire format only under `/openai/v1`; a base URL stored the OpenAI way (bare host or `/v1`) answers 404 `Resource not found` on inference *and* on model discovery. `providers.NormalizeAzureOpenAIBaseURL` rewrites those two shapes and leaves every other path (deployment-scoped, project-scoped, gateway routes) untouched.
+ 
+ ## What is load-bearing
+ 
+
+commit 510c11774f64d8c3db9ceb2a3e793a8a7fe84810
+Author: devin-ai-integration[bot]
+Date:   2026-08-25 04:43:33 -0400
+
+    Serve Anthropic native web search on Snowflake Cortex Agents (#1033)
+    
+    Co-authored-by: Author 1 [cb8e04]
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index bdfd4a8..14feacb 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -8,6 +8,7 @@ Provider `Client` interface + canonical `Provider*` name constants + concrete ad
+ 
+ - `provider.go` — `Client` interface, `Provider*` constants, `APIKeyEnvVars` map (single source of truth for provider→env-var mapping).
+ - `anthropic/`, `openai/`, `google/`, `openaicompat/` — concrete adapters.
++- `cortexagents/` — Snowflake Cortex Agents (`agent:run`). Not a `providers.Client`: it implements `websearch.Executor` only, serving the native web-search server tool that Cortex's inference endpoints reject.
+ - `httputil/` — shared transport + streaming helpers.
+ 
+ ## Inward-pointing import (intentional)
+
+commit d6363746c7e594b389a0e031aa54ba11c8126bce
+Author: Author 3 [b75eb9]
+Date:   2026-08-24 17:32:47 -0700
+
+    Add Wafer provider (#1007)
+    
+    * feat(provider): add Wafer provider
+    
+    Co-Authored-By: Author 4 [26434b]
+    
+    * fix: protect Wafer zero-retention header
+    
+    Preserve Wafer-ZDR: required after prepared request headers on both provider adapters and dispatch paths. Add regression coverage and apply review comment cleanups.
+    
+    Co-Authored-By: Author 4 [26434b]
+    
+    * docs: apply remaining review suggestion
+    
+    Shorten the Anthropic model mapping comment as requested by review.
+    
+    Co-Authored-By: Author 4 [26434b]
+    
+    * docs: apply latest review suggestions
+    
+    Shorten provider and regression-test comments as requested by review.
+    
+    Co-Authored-By: Author 4 [26434b]
+    
+    ---------
+    
+    Co-authored-by: Author 4 [26434b]
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index 18a2f77..bdfd4a8 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -19,7 +19,7 @@ Provider adapters (`internal/providers/<name>/`) import `internal/proxy` for the
+ 1. **Create `internal/providers/<name>/client.go`** with a `Client` struct + `NewClient(...)` constructor taking credentials (typically API key string + base URL). For OpenAI-compatible upstreams (vLLM, Together, customer endpoints), **prefer adding a sibling `*BaseURL` constant in [`openaicompat`](openaicompat) over a new adapter** — the openaicompat client already covers OpenRouter + Fireworks under their own provider keys.
+ 2. **Implement `Proxy` and `Passthrough`.** The adapter translates the prepared request body to the provider's wire format, sends it with a pooled `http.Client` (use `httputil.NewTransport` and `httputil.StreamBody`), streams the response back. Adapters call `proxy.OnUpstreamMeta` when they observe usage/header data. Do not leak provider-specific types across the package boundary.
+ 3. **Add compile-time check:** `var _ providers.Client = (*Client)(nil)`.
+-4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"bedrock"`, `"makora"`, `"together"`, `"xai"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
++4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"bedrock"`, `"makora"`, `"together"`, `"xai"`, `"wafer"`, `"wafer_anthropic"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
+ 5. **Check the non-family-based dispatch switches.** Most cross-format dispatch in `internal/proxy/service.go` and `internal/proxy/credentials.go` now keys off `providers.FamilyFor` (the `TranslationFamily` enum), so a new provider reusing an existing family needs no edit there. Two switches still key off literal `Provider*` constants and are **not** driven by `ProviderFamilies`, so review whether the new provider needs its own case:
+    - [`internal/translate/emit_openai.go`](../translate/emit_openai.go)'s `applySessionAffinity` — picks the upstream prompt-cache stickiness mechanism (header vs. body field vs. none) per provider. Unlisted OpenAI-compat providers fall through to the generic `x-session-affinity` header default, which is usually correct — but if the new provider's caching semantics differ (like OpenAI's body-field or Bedrock's none), add a case. Covered by `internal/translate/session_affinity_test.go`.
+    - [`internal/router/rl/mapping.go`](../router/rl/mapping.go)'s `rosterIDFor` — maps a catalog model to the RL policy artifact's roster slug. Unlisted providers fall through to the bare model ID (best-effort; the sidecar drops candidates it doesn't recognize), so a missing case degrades RL coverage rather than 502ing — still worth a case if the provider needs an OpenRouter-style vendor prefix.
+
+commit f960a0cdf24b8a579bcc69ec24482804a8f5fa78
+Author: Author 2 [8cf0a2]
+Date:   2026-07-14 11:16:08 -0700
+
+    feat(catalog): add grok-4.5 (xAI provider, $2/$6, 500k context) (#718)
+    
+    * feat(catalog): add grok-4.5 via native xAI provider ($2/$6, 500k context)
+    
+    Stage A only — passthrough + force-model + pricing. Not rostered.
+    Native ProviderXAI only (no OpenRouter fallback); managed prod never
+    dispatches openrouter. Chat Completions affinity uses x-grok-conv-id.
+    
+    Co-authored-by: Cursor
+    
+    * fix: address PR feedback on grok-4.5 Stage A
+    
+    Fixed:
+    - Strip stop/presence_penalty/frequency_penalty on CapReasoning same-format OpenAI emit (xAI 400s otherwise)
+    - Add grok-4.5 to modelMaxOutputTokens (131072)
+    
+    Applied from workweave-bot review:
+    - Condense catalog xAI section comment to one line
+    
+    Co-authored-by: Cursor
+    
+    * fix: condense CapReasoning sampling-strip comment
+    
+    Applied from workweave-bot review.
+    
+    Co-authored-by: Cursor
+    
+    ---------
+    
+    Co-authored-by: Cursor
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index 2f9068f..18a2f77 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -19,7 +19,7 @@ Provider adapters (`internal/providers/<name>/`) import `internal/proxy` for the
+ 1. **Create `internal/providers/<name>/client.go`** with a `Client` struct + `NewClient(...)` constructor taking credentials (typically API key string + base URL). For OpenAI-compatible upstreams (vLLM, Together, customer endpoints), **prefer adding a sibling `*BaseURL` constant in [`openaicompat`](openaicompat) over a new adapter** — the openaicompat client already covers OpenRouter + Fireworks under their own provider keys.
+ 2. **Implement `Proxy` and `Passthrough`.** The adapter translates the prepared request body to the provider's wire format, sends it with a pooled `http.Client` (use `httputil.NewTransport` and `httputil.StreamBody`), streams the response back. Adapters call `proxy.OnUpstreamMeta` when they observe usage/header data. Do not leak provider-specific types across the package boundary.
+ 3. **Add compile-time check:** `var _ providers.Client = (*Client)(nil)`.
+-4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"bedrock"`, `"makora"`, `"together"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
++4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"bedrock"`, `"makora"`, `"together"`, `"xai"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
+ 5. **Check the non-family-based dispatch switches.** Most cross-format dispatch in `internal/proxy/service.go` and `internal/proxy/credentials.go` now keys off `providers.FamilyFor` (the `TranslationFamily` enum), so a new provider reusing an existing family needs no edit there. Two switches still key off literal `Provider*` constants and are **not** driven by `ProviderFamilies`, so review whether the new provider needs its own case:
+    - [`internal/translate/emit_openai.go`](../translate/emit_openai.go)'s `applySessionAffinity` — picks the upstream prompt-cache stickiness mechanism (header vs. body field vs. none) per provider. Unlisted OpenAI-compat providers fall through to the generic `x-session-affinity` header default, which is usually correct — but if the new provider's caching semantics differ (like OpenAI's body-field or Bedrock's none), add a case. Covered by `internal/translate/session_affinity_test.go`.
+    - [`internal/router/rl/mapping.go`](../router/rl/mapping.go)'s `rosterIDFor` — maps a catalog model to the RL policy artifact's roster slug. Unlisted providers fall through to the bare model ID (best-effort; the sidecar drops candidates it doesn't recognize), so a missing case degrades RL coverage rather than 502ing — still worth a case if the provider needs an OpenRouter-style vendor prefix.
+
+commit 9eaf0a597c0229fe29cc0b4861a4cc3a68a47d26
+Author: Author 1 [cb8e04]
+Date:   2026-07-09 13:36:10 -0400
+
+    Remove DeepInfra provider entirely (#676)
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index 5a8e514..2f9068f 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -16,10 +16,10 @@ Provider adapters (`internal/providers/<name>/`) import `internal/proxy` for the
+ 
+ ## Adding a new `providers.Client` adapter
+ 
+-1. **Create `internal/providers/<name>/client.go`** with a `Client` struct + `NewClient(...)` constructor taking credentials (typically API key string + base URL). For OpenAI-compatible upstreams (vLLM, Together, DeepInfra, customer endpoints), **prefer adding a sibling `*BaseURL` constant in [`openaicompat`](openaicompat) over a new adapter** — the openaicompat client already covers OpenRouter + Fireworks under their own provider keys.
++1. **Create `internal/providers/<name>/client.go`** with a `Client` struct + `NewClient(...)` constructor taking credentials (typically API key string + base URL). For OpenAI-compatible upstreams (vLLM, Together, customer endpoints), **prefer adding a sibling `*BaseURL` constant in [`openaicompat`](openaicompat) over a new adapter** — the openaicompat client already covers OpenRouter + Fireworks under their own provider keys.
+ 2. **Implement `Proxy` and `Passthrough`.** The adapter translates the prepared request body to the provider's wire format, sends it with a pooled `http.Client` (use `httputil.NewTransport` and `httputil.StreamBody`), streams the response back. Adapters call `proxy.OnUpstreamMeta` when they observe usage/header data. Do not leak provider-specific types across the package boundary.
+ 3. **Add compile-time check:** `var _ providers.Client = (*Client)(nil)`.
+-4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"deepinfra"`, `"bedrock"`, `"makora"`, `"together"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
++4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"bedrock"`, `"makora"`, `"together"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
+ 5. **Check the non-family-based dispatch switches.** Most cross-format dispatch in `internal/proxy/service.go` and `internal/proxy/credentials.go` now keys off `providers.FamilyFor` (the `TranslationFamily` enum), so a new provider reusing an existing family needs no edit there. Two switches still key off literal `Provider*` constants and are **not** driven by `ProviderFamilies`, so review whether the new provider needs its own case:
+    - [`internal/translate/emit_openai.go`](../translate/emit_openai.go)'s `applySessionAffinity` — picks the upstream prompt-cache stickiness mechanism (header vs. body field vs. none) per provider. Unlisted OpenAI-compat providers fall through to the generic `x-session-affinity` header default, which is usually correct — but if the new provider's caching semantics differ (like OpenAI's body-field or Bedrock's none), add a case. Covered by `internal/translate/session_affinity_test.go`.
+    - [`internal/router/rl/mapping.go`](../router/rl/mapping.go)'s `rosterIDFor` — maps a catalog model to the RL policy artifact's roster slug. Unlisted providers fall through to the bare model ID (best-effort; the sidecar drops candidates it doesn't recognize), so a missing case degrades RL coverage rather than 502ing — still worth a case if the provider needs an OpenRouter-style vendor prefix.
+
+commit 1d8a34772bb2ddb9b1fe0663938ae7ecb6bd3a2a
+Author: Author 1 [cb8e04]
+Date:   2026-07-06 00:57:31 -0400
+
+    docs: fix 13 CLAUDE.md/AGENTS.md staleness findings (#640)
+    
+    Doc-only fixes across root and package-level CLAUDE.md/AGENTS.md pairs,
+    re-verified against current code (several PRs landed since the audit ran):
+    
+    - [35+76+89+104+133] root layer diagram + "Where to put new code" table
+      now list internal/billing, internal/feedback, internal/pubsub,
+      internal/router/banditexplore, internal/observability/apm.
+    - [104+125+128] internal/router/pricing + internal/router/capability
+      (deleted, merged into catalog) replaced with catalog everywhere they
+      were still cited, including internal/proxy's pair.
+    - [58+132] internal/api/feedback added to subpackages, endpoint dispatch
+      list, and root's api/* enumeration; called out as the one subpackage
+      deliberately carrying no auth middleware.
+    - [126] added a dedicated internal/router/catalog row to root's
+      "Where to put new code" table.
+    - [33] turntype CLAUDE.md now documents TitleGen + Classifier (grepped
+      detect.go + turnloop.go for accurate one-liners).
+    - [34] internal/router/CLAUDE.md no longer claims cluster/ is I/O-free;
+      calls it out as the adapter-tier exception with a pointer to the root
+      diagram.
+    - [40] dropped "prompt too short" from cluster/CLAUDE.md's
+      ErrClusterUnavailable failure-path list (verified removed from code);
+      added the two failure paths that do exist (embed dim mismatch is
+      listed, alpha-vector length mismatch was missing).
+    - [49] removed the phantom noop/ package bullet (root + providers docs).
+      Re-verified the wired-provider list first: deepinfra/bedrock were
+      already correctly listed, so no change needed there.
+    - [64] added internal/router to internal/api/*'s "May import" allow-list
+      (verified via grep: middleware/auth.go, routing_knobs_override.go,
+      router_strategy_override.go).
+    - [97] cmd/CLAUDE.md's helper inventory updated against current
+      cmd/router/main.go: added buildExploringRouter (PR#621-era) and
+      registerDeploymentKeyedProvider.
+    - [83] reworded the "one documented exception" framing — PR#631 wrapped
+      fireMarkUsed and 4 other fire-and-forget sites in a shared
+      observability.SafeGo helper, so this is now an enumerated list of 5
+      call sites behind one helper, not a single named exception.
+    - [37] fixed a stale test comment (summarizer_test.go) and main.go's
+      boot log, both of which still described TrimLastN as the live
+      handover-switch fallback; turnloop.go's actual runtime fallback is
+      "preserve full history unchanged."
+    - [36+134] regenerated the byte-identical self-referential AGENTS.md
+      mirrors (root, internal/router, catalog, planner) with the standard
+      title/link substitution. Also found and fixed two more the audit
+      missed: internal/proxy (partially stale — mirror notice still
+      self-referential even though body content had drifted) and
+      internal/router/rl (fully byte-identical, same as the audited four).
+    
+    go build ./... and go vet ./... are no-ops; ran go test on every touched
+    package.
+    
+    Co-authored-by: Claude Sonnet 5 <noreply@anthropic.com>
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index 3db5bf5..5a8e514 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -8,7 +8,6 @@ Provider `Client` interface + canonical `Provider*` name constants + concrete ad
+ 
+ - `provider.go` — `Client` interface, `Provider*` constants, `APIKeyEnvVars` map (single source of truth for provider→env-var mapping).
+ - `anthropic/`, `openai/`, `google/`, `openaicompat/` — concrete adapters.
+-- `noop/` — placeholder client returning `providers.ErrNotImplemented`. Use when wiring a new `availableProviders` key whose adapter hasn't landed yet so the cluster scorer can already filter against it.
+ - `httputil/` — shared transport + streaming helpers.
+ 
+ ## Inward-pointing import (intentional)
+
+commit 705d4dee8e49ff36029028f3b09ad7856a6b7de4
+Author: Author 1 [cb8e04]
+Date:   2026-07-03 16:59:31 -0400
+
+    chore: guard against provider-dispatch drift with test + onboarding doc (#613)
+    
+    Finding [113]: internal/providers/CLAUDE.md's onboarding recipe never
+    mentioned the ProviderFamilies map entry, and the "wired keys" list was
+    stale (missing deepinfra/bedrock/makora/together). The proxy dispatch
+    switches in service.go and credentials.go had already been migrated to
+    key off providers.FamilyFor (single-source-of-truth refactor, #560) and
+    are covered by families_test.go, but two remaining literal per-provider
+    switches — emit_openai.go's applySessionAffinity and rl/mapping.go's
+    rosterIDFor — had no test coverage tying them to providers.AllProviders(),
+    so a new provider constant could go unreviewed by either.
+    
+    - internal/providers/CLAUDE.md / AGENTS.md: fix the stale wired-keys
+      list, call out the ProviderFamilies entry explicitly, and add a step
+      pointing at the two remaining literal-switch locations.
+    - internal/translate/session_affinity_coverage_test.go: cross-checks
+      every OpenAI-compat provider from providers.AllProviders() against an
+      explicit expected affinity-mechanism table, and asserts the actual
+      PrepareOpenAI behavior matches it.
+    - internal/router/rl/mapping_internal_test.go: same pattern for
+      rosterIDFor's vendor-prefix switch.
+    
+    Verified both new tests fail when a case is removed from the
+    corresponding switch (manually reverted after confirming).
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+index acdef44..3db5bf5 100644
+--- a/internal/providers/CLAUDE.md
++++ b/internal/providers/CLAUDE.md
+@@ -20,8 +20,11 @@ Provider adapters (`internal/providers/<name>/`) import `internal/proxy` for the
+ 1. **Create `internal/providers/<name>/client.go`** with a `Client` struct + `NewClient(...)` constructor taking credentials (typically API key string + base URL). For OpenAI-compatible upstreams (vLLM, Together, DeepInfra, customer endpoints), **prefer adding a sibling `*BaseURL` constant in [`openaicompat`](openaicompat) over a new adapter** — the openaicompat client already covers OpenRouter + Fireworks under their own provider keys.
+ 2. **Implement `Proxy` and `Passthrough`.** The adapter translates the prepared request body to the provider's wire format, sends it with a pooled `http.Client` (use `httputil.NewTransport` and `httputil.StreamBody`), streams the response back. Adapters call `proxy.OnUpstreamMeta` when they observe usage/header data. Do not leak provider-specific types across the package boundary.
+ 3. **Add compile-time check:** `var _ providers.Client = (*Client)(nil)`.
+-4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars`. Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring.
+-5. **Wire in `../../cmd/router/main.go`.** Only place that imports the provider package directly. The provider must be added to `providerMap` regardless of mode; `envKeyedProviders` (parallel set) tracks which providers have a deployment-level key configured.
++4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars` **and** a `ProviderFamilies` entry (see the "THREE-map edit" comment above the `Provider*` block in `provider.go`). Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`, `"deepinfra"`, `"bedrock"`, `"makora"`, `"together"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring. Skipping the `ProviderFamilies` entry is the failure mode that silently 502s at request time (`ErrProviderNotConfigured`) instead of at boot — `families_test.go`'s `TestEveryProviderHasFamilyAndEnvVar` exists to catch it, but only if the new constant is also added to `ProviderFamilies`/`APIKeyEnvVars` in the first place (a constant that's never added to either map is invisible to `AllProviders()` and won't be caught by that test).
++5. **Check the non-family-based dispatch switches.** Most cross-format dispatch in `internal/proxy/service.go` and `internal/proxy/credentials.go` now keys off `providers.FamilyFor` (the `TranslationFamily` enum), so a new provider reusing an existing family needs no edit there. Two switches still key off literal `Provider*` constants and are **not** driven by `ProviderFamilies`, so review whether the new provider needs its own case:
++   - [`internal/translate/emit_openai.go`](../translate/emit_openai.go)'s `applySessionAffinity` — picks the upstream prompt-cache stickiness mechanism (header vs. body field vs. none) per provider. Unlisted OpenAI-compat providers fall through to the generic `x-session-affinity` header default, which is usually correct — but if the new provider's caching semantics differ (like OpenAI's body-field or Bedrock's none), add a case. Covered by `internal/translate/session_affinity_test.go`.
++   - [`internal/router/rl/mapping.go`](../router/rl/mapping.go)'s `rosterIDFor` — maps a catalog model to the RL policy artifact's roster slug. Unlisted providers fall through to the bare model ID (best-effort; the sidecar drops candidates it doesn't recognize), so a missing case degrades RL coverage rather than 502ing — still worth a case if the provider needs an OpenRouter-style vendor prefix.
++6. **Wire in `../../cmd/router/main.go`.** Only place that imports the provider package directly. The provider must be added to `providerMap` regardless of mode; `envKeyedProviders` (parallel set) tracks which providers have a deployment-level key configured.
+ 
+ ## Multi-provider routing
+ 
+
+commit 818869ba664d85993ee65a9960a3c0ef7abe54c1
+Author: Author 1 [cb8e04]
+Date:   2026-05-14 22:06:48 -0700
+
+    docs: split CLAUDE.md/AGENTS.md by package (#138)
+
+diff --git a/internal/providers/CLAUDE.md b/internal/providers/CLAUDE.md
+new file mode 100644
+index 0000000..acdef44
+--- /dev/null
++++ b/internal/providers/CLAUDE.md
+@@ -0,0 +1,46 @@
++# internal/providers — CLAUDE
++
++> **Mirror notice.** Verbatim sync with [AGENTS.md](AGENTS.md). **Update both together** — divergence = bug.
++
++Provider `Client` interface + canonical `Provider*` name constants + concrete adapters per upstream. Read [root CLAUDE.md](../../CLAUDE.md) first.
++
++## Layout
++
++- `provider.go` — `Client` interface, `Provider*` constants, `APIKeyEnvVars` map (single source of truth for provider→env-var mapping).
++- `anthropic/`, `openai/`, `google/`, `openaicompat/` — concrete adapters.
++- `noop/` — placeholder client returning `providers.ErrNotImplemented`. Use when wiring a new `availableProviders` key whose adapter hasn't landed yet so the cluster scorer can already filter against it.
++- `httputil/` — shared transport + streaming helpers.
++
++## Inward-pointing import (intentional)
++
++Provider adapters (`internal/providers/<name>/`) import `internal/proxy` for the `OnUpstreamMeta` callback so streaming responses record usage/headers back to proxy. This is one of the few inward-pointing adapter→inner-ring imports and is intentional.
++
++## Adding a new `providers.Client` adapter
++
++1. **Create `internal/providers/<name>/client.go`** with a `Client` struct + `NewClient(...)` constructor taking credentials (typically API key string + base URL). For OpenAI-compatible upstreams (vLLM, Together, DeepInfra, customer endpoints), **prefer adding a sibling `*BaseURL` constant in [`openaicompat`](openaicompat) over a new adapter** — the openaicompat client already covers OpenRouter + Fireworks under their own provider keys.
++2. **Implement `Proxy` and `Passthrough`.** The adapter translates the prepared request body to the provider's wire format, sends it with a pooled `http.Client` (use `httputil.NewTransport` and `httputil.StreamBody`), streams the response back. Adapters call `proxy.OnUpstreamMeta` when they observe usage/header data. Do not leak provider-specific types across the package boundary.
++3. **Add compile-time check:** `var _ providers.Client = (*Client)(nil)`.
++4. **Add a canonical name constant** to [`provider.go`](provider.go) (the `Provider*` block) + register the matching env-var name in `APIKeyEnvVars`. Today's wired keys: `"anthropic"`, `"openai"`, `"google"`, `"openrouter"`, `"fireworks"`. The composition root reads `APIKeyEnvVars`, so the admin `/config` view can't drift from actual wiring.
++5. **Wire in `../../cmd/router/main.go`.** Only place that imports the provider package directly. The provider must be added to `providerMap` regardless of mode; `envKeyedProviders` (parallel set) tracks which providers have a deployment-level key configured.
++
++## Multi-provider routing
++
++Router serves five vendor pools (Anthropic / OpenAI / Google / OpenRouter / Fireworks) from one composition root. A single routing decision picks `(Provider, Model)` + proxy dispatches accordingly.
++
++- `cluster.NewScorer` filters `model_registry.json`'s `deployed_models` list to entries whose `provider` is in `availableProviders`. argmax runs over the filtered list, so a deploy without an OpenRouter key cannot accidentally emit a `deepseek-*` decision.
++- `model_registry.json` = flat list of `{model, provider, bench_column, proxy?, proxy_note?}` entries. Direct columns are 1:1 with OpenRouterBench; proxy entries (`proxy: true`) reuse another column's score until direct ranking data is available. The training script copies bench-column scores onto every deployed entry referencing that column rather than averaging columns — that's how the scorer can rank `gpt-5` and proxy `claude-opus-4-7` distinctly.
++- **`google/` ships a native Generative Language REST client** (`NativeClient` against `https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`). The OpenAI-compat surface at `/v1beta/openai` does **not** preserve the opaque `thought_signature` field that multi-turn tool use against Gemini 3.x preview models requires, so the native client is mandatory for those flows. Auth via `x-goog-api-key` header.
++- `openaicompat/` is the generic OpenAI Chat Completions adapter, used today for OpenRouter (`https://openrouter.ai/api/v1`) + Fireworks (`https://api.fireworks.ai/inference/v1`).
++
++## What is load-bearing
++
++- **The training script is the only writer of `rankings.json`.** Hand-editing breaks the cluster geometry guarantee (`scorer.go`'s sorted-candidate ordering must match what training produced). Re-run `train_cluster_router.py` after touching `model_registry.json` + commit the regenerated artifact.
++- **Cluster scorer is availability-aware at boot, not request time.** Filter happens in `NewScorer`; runtime argmax unchanged. Empty filtered set = hard boot error so misconfigured deploys fail loud.
++
++## What to NOT do
++
++- **Don't bypass the provider filter.** If you need to route to a provider whose key isn't registered (and isn't reachable via BYOK or client passthrough), register the provider — don't add a special-case path that ignores `availableProviders`.
++- **Don't add bench-column averaging back to the training script.** 1:1 mapping is the point. Two entries that share a column copy the same score; they don't average across columns.
++- **Don't route Gemini 3.x preview tool-use through OpenAI-compat surface.** Loses `thought_signature`; second turn 400s. Use `google.NewNativeClient` (already wired by default).
++- **Don't add per-installation provider preference yet.** Deploy-time env config + cluster scorer's per-prompt argmax cover v1. Per-installation routing = follow-up PR with a DB migration on `model_router_installations`.
++- **Don't leak provider-specific types** (`anthropic.MessageRequest`, OpenAI streaming chunk types, etc.) across the package boundary.

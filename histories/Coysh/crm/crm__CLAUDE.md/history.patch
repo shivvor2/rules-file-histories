@@ -1,0 +1,1414 @@
+commit a5db44603b6671124acf896161f55df50cc98b09
+Author: Author 1 [f5e956]
+Date:   2026-10-21 11:36:59 +0100
+
+    Email campaigns: send to multiple segments (#15)
+    
+    Campaigns now target any number of segments through email_campaign_segments
+    (migration 040, backfilled from the old segment_id). The audience is the
+    union of the segments with each contact counted once; eligibility and
+    suppression rules are unchanged. The campaign form uses a checkbox list and
+    the audience preview notes cross-segment duplicates.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 8cf8495..419eb0c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -85,7 +85,7 @@ Request flow: `public/index.php` (front controller) → `src/bootstrap.php` (DB
+ - Controllers handle HTTP requests and delegate to models; no base controller class
+ - Models extend `Models\Model` (raw PDO, no ORM)
+ - Views are plain PHP templates; `src/Views/layouts/main.php` wraps app pages, `layouts/auth.php` wraps login/consent pages
+-- Migrations are numbered SQL files in `migrations/` (currently 001–039) run in order by `scripts/migrate.php`, tracked in `_migrations`
++- Migrations are numbered SQL files in `migrations/` (currently 001–040) run in order by `scripts/migrate.php`, tracked in `_migrations`
+ - Shared helpers live in `src/bootstrap.php`: `render()`, `redirect()`, `flash()`, `csrfToken/csrfField/csrfCheck()`, `e()`, `money()`, `formatCurrency()`, `formatDate()`, `statusBadge()`, `healthFlagLabel()`, `appUrl()`
+ - Column feature-detection via `try { SELECT col LIMIT 0 } catch` is used to tolerate partially-migrated DBs — follow the same pattern for new columns
+ 
+@@ -212,6 +212,10 @@ All optional — core CRM works without them. Config in per-integration tables (
+   bare left-aligned document with a one-line unsubscribe link — for sends that should read like a
+   personal email. It lives in the content JSON rather than a column so Duplicate, Save as template and
+   new-from-template carry it for free. The `List-Unsubscribe` headers are set by the transport either way.
++  **Multi-segment campaigns (migration 040):** a campaign targets any number of segments via
++  `email_campaign_segments`; `SegmentEvaluator::audienceForSegments()` unions them and counts each contact once
++  (a manual exclude in one segment doesn't block someone who qualifies through another). `email_campaigns.segment_id`
++  is legacy — written NULL, never read.
+   **Segments:** `/email/segments/{id}` (`segmentShow()`, `SegmentEvaluator::members()`) lists who is in a
+   segment, who will actually receive and why the rest cannot be sent to; saving a segment lands there.
+   Rule field/operator labels live in `SegmentEvaluator::FIELDS`/`OPERATORS` (the form JS reads them).
+@@ -291,4 +295,4 @@ attribute early.
+ 
+ - New browser-form POST endpoints must call `csrfCheck()` and render `csrfField()` in their forms (legacy forms predate this; `/mcp`, `/oauth/token`, `/oauth/register` are correctly CSRF-exempt — no session semantics)
+ - Never echo decrypted secrets into HTML (masked placeholder + empty value instead)
+-- Next migration number: 040
++- Next migration number: 041
+
+commit 72bed96244bbac385487f81aedffb09d0cd42ec9
+Author: Author 1 [f5e956]
+Date:   2026-09-30 15:34:11 +0100
+
+    Email marketing: segment members page, plain style, contact picker, duplicate from list (#12)
+    
+    - Add /email/segments/{id}: who is in a segment, who will receive and why
+      the rest cannot be sent to; saving a segment now lands there.
+    - Replace the segment form's multiselect with a searchable checkbox picker
+      (search by name/email/company/client, select all shown, selected only),
+      rendered for both manual and dynamic segments.
+    - Add a per-campaign plain style (content_json.style = 'plain') that drops
+      the branded wrapper and keeps a one-line unsubscribe link.
+    - Add Duplicate to the campaigns list and the campaign edit page.
+    - Rebuild app.css; update CLAUDE.md (tests, migration numbers, new notes).
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 50a131b..8cf8495 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -44,7 +44,7 @@ npx tailwindcss -i src/css/app.css -o public/css/app.css --watch
+ npx tailwindcss -i src/css/app.css -o public/css/app.css --minify
+ ```
+ 
+-No test suite currently. There are no linting commands configured.
++Tests: `composer test` (PHPUnit, `tests/` — currently email marketing only). There are no linting commands configured.
+ 
+ ## Tech Stack
+ 
+@@ -85,7 +85,7 @@ Request flow: `public/index.php` (front controller) → `src/bootstrap.php` (DB
+ - Controllers handle HTTP requests and delegate to models; no base controller class
+ - Models extend `Models\Model` (raw PDO, no ORM)
+ - Views are plain PHP templates; `src/Views/layouts/main.php` wraps app pages, `layouts/auth.php` wraps login/consent pages
+-- Migrations are numbered SQL files in `migrations/` (currently 001–036) run in order by `scripts/migrate.php`, tracked in `_migrations`
++- Migrations are numbered SQL files in `migrations/` (currently 001–039) run in order by `scripts/migrate.php`, tracked in `_migrations`
+ - Shared helpers live in `src/bootstrap.php`: `render()`, `redirect()`, `flash()`, `csrfToken/csrfField/csrfCheck()`, `e()`, `money()`, `formatCurrency()`, `formatDate()`, `statusBadge()`, `healthFlagLabel()`, `appUrl()`
+ - Column feature-detection via `try { SELECT col LIMIT 0 } catch` is used to tolerate partially-migrated DBs — follow the same pattern for new columns
+ 
+@@ -207,6 +207,15 @@ All optional — core CRM works without them. Config in per-integration tables (
+   Coysh Digital brand header and palette by default. The shared wrapper is editable through
+   Email Settings as Master HTML, but must retain the `{{logo}}`, `{{content}}`, and `{{footer}}`
+   placeholders.
++  **Plain style:** `content_json.style = 'plain'` (set by the builder's Email style select; absent =
++  branded) makes `EmailRenderer::render()` skip the master HTML, logo and branded footer and emit a
++  bare left-aligned document with a one-line unsubscribe link — for sends that should read like a
++  personal email. It lives in the content JSON rather than a column so Duplicate, Save as template and
++  new-from-template carry it for free. The `List-Unsubscribe` headers are set by the transport either way.
++  **Segments:** `/email/segments/{id}` (`segmentShow()`, `SegmentEvaluator::members()`) lists who is in a
++  segment, who will actually receive and why the rest cannot be sent to; saving a segment lands there.
++  Rule field/operator labels live in `SegmentEvaluator::FIELDS`/`OPERATORS` (the form JS reads them).
++  The segment form's contact picker filters client-side and only *hides* rows, so hidden ticks still submit.
+ 
+ ## MCP Server (migration 028)
+ 
+@@ -282,4 +291,4 @@ attribute early.
+ 
+ - New browser-form POST endpoints must call `csrfCheck()` and render `csrfField()` in their forms (legacy forms predate this; `/mcp`, `/oauth/token`, `/oauth/register` are correctly CSRF-exempt — no session semantics)
+ - Never echo decrypted secrets into HTML (masked placeholder + empty value instead)
+-- Next migration number: 037
++- Next migration number: 040
+
+commit 7b452675d0cded502d759434724e38328ffb33e2
+Author: Author 1 [f5e956]
+Date:   2026-09-23 21:41:55 +0100
+
+    Fix Ploi reconcile/merge failing with FOREIGN KEY constraint (#11)
+    
+    The stale-site reconcile and duplicate merge delete client_sites rows but only
+    cleared ploi_sites links. WPMGR sites and Uptime Kuma monitors also reference
+    client_sites without ON DELETE, so any linked monitor made the delete fail.
+    
+    - Merges move WPMGR/Uptime Kuma links onto the kept record
+    - Deleting a site record unlinks them first (next sync re-matches by domain)
+    - A stale Ploi server still referenced by a live Ploi site is kept, with a note
+    
+    Claude-Session: https://claude.ai/code/session_01RBjjKDrmmewE2FAnbfHkg5
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 818ab83..50a131b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -139,7 +139,7 @@ All optional — core CRM works without them. Config in per-integration tables (
+ - **Ploi** (read-only): servers/sites mirrored into `ploi_servers`/`ploi_sites` by Ploi numeric ID. Records deleted in Ploi are marked `is_stale = 1` and skipped by later syncs (purge them from `/settings/ploi`). `ploi_sync_exclusions` (sites) and `ploi_server_exclusions` (servers) stop deleted records re-importing. Sync errors log to `ploi_sync_log`; the settings page shows only undismissed failures newer than the last successful full sync.
+   **ID trap:** `ploi_sites.ploi_server_id` holds the *local* `ploi_servers.id`, but `ploi_server_exclusions.ploi_server_id` holds *Ploi's* numeric server id — same name, different meaning.
+   When a site moves between servers in Ploi, `syncSites()` repoints both `ploi_sites.ploi_server_id` **and** the linked `client_sites.server_id` (the latter drives `/sites`, `/servers` and server-linked cost apportionment). To fix historical drift by hand, use the bulk selector on `/sites` → `POST /sites/bulk-server` (`SiteController::bulkUpdateServer()`).
+-  **Server decommissioned in Ploi:** a site rebuilt on another server arrives with a *new* Ploi id, so the sync creates a second, empty `client_sites` row beside the curated one, which goes stale with its old server. `PloiSync::staleReport()` pairs each stale site with the live site serving the same domain, and the panel on `/settings/ploi` → `POST /settings/ploi/stale/reconcile` (`reconcileStale()`) transfers, keeps or deletes each CRM record before dropping the stale mirror rows. A transfer keeps the curated `client_sites` row (backfilling only blank columns from the throwaway one), repoints `ploi_sites.client_site_id` and `recurring_cost_clients`, moves it to the new `servers` row, then deletes the duplicate. CRM `servers` rows are only removed once nothing (sites, recurring costs, expenses, live Ploi mirrors) points at them.
++  **Server decommissioned in Ploi:** a site rebuilt on another server arrives with a *new* Ploi id, so the sync creates a second, empty `client_sites` row beside the curated one, which goes stale with its old server. `PloiSync::staleReport()` pairs each stale site with the live site serving the same domain, and the panel on `/settings/ploi` → `POST /settings/ploi/stale/reconcile` (`reconcileStale()`) transfers, keeps or deletes each CRM record before dropping the stale mirror rows. A transfer keeps the curated `client_sites` row (backfilling only blank columns from the throwaway one), repoints `ploi_sites.client_site_id` and `recurring_cost_clients`, moves it to the new `servers` row, then deletes the duplicate. CRM `servers` rows are only removed once nothing (sites, recurring costs, expenses, live Ploi mirrors) points at them. `wpmgr_sites` and `uptime_kuma_monitors` reference `client_sites` **without ON DELETE**, so any code deleting a `client_sites` row must first repoint (`repointSiteLinks()`) or null those links, as `PloiSync::deleteClientSite()` does — otherwise the delete fails with a foreign-key error.
+   Two safety nets for when that pairing is no longer possible because the stale rows were purged first: `syncSites()` adopts an existing unlinked `client_sites` row for the same domain (`findUnlinkedClientSite()`) instead of starting an empty duplicate, and `duplicateSiteReport()` / `mergeDuplicateSites()` (panel on `/settings/ploi` → `POST /settings/ploi/duplicates/merge`) pair a stranded record with the live site's empty one **by domain**, keeping whichever carries the client. A pair with a *different* client on each side is refused — those need merging by hand.
+ - **Cloudflare:** zones/DNS mirrored, matched to `domains` by name.
+ - **WPMGR** (read-only, migration 031): WordPress fleet data (version, updates available, backup/uptime/TLS status) from a self-hosted WPMGR instance (`base_url`, e.g. `https://wpmgr.example.com`), mirrored into `wpmgr_sites` by WPMGR's UUID (`wpmgr_id`, TEXT — unlike Ploi's integer `ploi_id`). Auth is `Authorization: Bearer wpmgr_<prefix>_<secret>`; `Services\WpmgrService` is a raw REST client (no SDK exists) modelled on `CloudflareService`'s `file_get_contents()` pattern, not Ploi's SDK wrapper. `Services\WpmgrSync::matchClientSite()` links to `client_sites` by domain match against `domains.domain` — **unlike Ploi, it never auto-creates `client_sites`/`domains` rows for an unmatched site**; an unmatched WPMGR site stays purely informational (`client_site_id` NULL, visible on `/settings/wpmgr`) since it usually already has a Ploi-synced counterpart. The link is re-resolved on every sync rather than locked in once made. Deleted-in-WPMGR sites are flagged `is_stale = 1`, never deleted. WPMGR's own `connection_state` (its internal archived/disconnected states) and this CRM's `client_sites.status` are deliberately orthogonal — neither reads nor writes the other.
+
+commit 614973e45b4db05a103d9da6ae24a13acb279e41
+Author: Author 1 [f5e956]
+Date:   2026-09-23 21:01:20 +0100
+
+    Queue heavy cron syncs and enable WAL to stop 'database is locked' (#10)
+    
+    On first deploy every job started in the same minute; Ploi and Uptime Kuma
+    failed with SQLITE_BUSY while FreeAgent and Cloudflare were writing.
+    
+    - JobRunner: heavy syncs are 'serial' and queue on a shared lock (up to
+      20 min) instead of writing concurrently; email worker and digest stay free
+    - bootstrap: journal_mode=WAL; busy_timeout 30s for CLI, 5s for web
+    - UptimeKumaSync takes the write lock at the start of its transaction, since
+      a read-then-write deferred transaction fails instantly under WAL
+    
+    Claude-Session: https://claude.ai/code/session_01RBjjKDrmmewE2FAnbfHkg5
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0703522..818ab83 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -49,7 +49,7 @@ No test suite currently. There are no linting commands configured.
+ ## Tech Stack
+ 
+ - **Backend:** PHP 8.2+, no framework — Bramus/Router
+-- **Database:** SQLite, stored at `data/crm.db` (gitignored). `PRAGMA foreign_keys = ON`, `busy_timeout = 5000` (web, cron, and MCP can write concurrently).
++- **Database:** SQLite, stored at `data/crm.db` (gitignored). `PRAGMA foreign_keys = ON`, `journal_mode = WAL`, `busy_timeout` 5 s for web / 30 s for CLI (web, cron, and MCP can write concurrently). Under WAL a *deferred* transaction that reads before its first write fails instantly with "database is locked" if another connection commits in between — in long sync transactions, write first (see `UptimeKumaSync`).
+ - **Frontend:** Tailwind CSS + vanilla JS (`fetch()` for AJAX, no frameworks). Tailwind
+   source is `src/css/app.css`, compiled to `public/css/app.css` — **new utility classes
+   don't exist until you rebuild**. `tailwind.config.js` only scans `src/Views/**`, so
+@@ -238,7 +238,9 @@ everything** (syncs, campaigns, backup) — `scripts/cron.php` decides what is d
+ * * * * * cd /path/to/coysh-crm && php scripts/cron.php >> data/cron.log 2>&1
+ ```
+ 
+-Remove any older per-script cron lines when switching, or jobs run twice. Job outcomes land in
++Remove any older per-script cron lines when switching, or jobs run twice. Heavy syncs are marked
++`serial` in `JobRunner::JOBS` and queue on `data/cron-serial.lock` (up to 20 min) so they never write
++at the same time — running them concurrently caused "database is locked" failures. Job outcomes land in
+ `job_runs` (pruned to 14 days) and show in the Scheduled Jobs panel on `/settings`; a job is
+ **stale** when it hasn't succeeded within its `stale` window. Scripts signal "not configured"
+ by printing `[skip]` and exiting 0, and failure by exiting non-zero — keep to that for new
+
+commit 7012c608165ac0b1d9bef420f1f01a43c3f35036
+Author: Author 1 [f5e956]
+Date:   2026-09-23 20:42:44 +0100
+
+    Ops improvements: Today list, cron runner, digest, backups, search, MCP tools (#9)
+    
+    * Phase 1: backups, seed guard, renewal and health fixes
+    
+    - scripts/backup.php + Services\Backup: VACUUM INTO snapshot with app.key, keeps 14
+    - seed.php refuses to wipe a populated or production DB without --force
+    - busy_timeout on the scripts that open their own PDO
+    - /clients passes getPLAll() into getHealthAll() (0.3s -> ~0s on 55 clients)
+    - getHealth() ignores paused monitors for site_down, matching getHealthAll()
+    - Renewals: overdue items stay visible for a year, archived domains/clients
+      excluded, domain rows link to /domains/{id}; dashboard uses detail_url
+    - Add Expense from a client page pre-selects the client
+    - Settings nav dot no longer shows FreeAgent status; dashboard health links
+      jump to the Insights health section
+    
+    Claude-Session: https://claude.ai/code/session_01RBjjKDrmmewE2FAnbfHkg5
+    
+    * Phase 2: single cron runner and scheduled-jobs health panel
+    
+    - scripts/cron.php + Services\JobRunner: one crontab line; spawns each due job
+      in its own background process under a per-job flock and records the outcome
+      in job_runs (migration 037). Daily jobs: cloudflare, FX, backup.
+    - Scheduled Jobs panel on /settings: status, last success, last error, stale
+      detection, and install instructions until the first run
+    - CloudflareSync no longer swallows per-zone DNS errors; the script exits 1
+      and the web sync flashes them. Not-connected now exits 0 with [skip].
+    
+    Claude-Session: https://claude.ai/code/session_01RBjjKDrmmewE2FAnbfHkg5
+    
+    * Phase 3: Today attention list with snooze and mark-renewed
+    
+    - Services\Attention: one prioritised feed (sites down, failed/stale jobs,
+      overdue invoices, renewals within 14 days, SLA hours, chronic health flags,
+      data quality), each with a fix URL and a per-incident key
+    - /today page (open + snoozed views), dashboard 'Needs attention' block in
+      place of the sites-down banner, nav badge for urgent + this-week items
+    - Snooze 7/30/90 days or dismiss (attention_snoozes, migration 038)
+    - Renewals::markRenewed + 'Mark renewed' on /today and /renewals
+    - Dashboard health table lists only clients that need attention
+    - Client page section anchors so fix links land on the right section
+    - Imported (Hiveage) invoices still marked unpaid are housekeeping, not urgent
+    
+    Claude-Session: https://claude.ai/code/session_01RBjjKDrmmewE2FAnbfHkg5
+    
+    * Phase 4: daily digest and site-down alerts by email
+    
+    - Services\Notifier + scripts/notify.php (cron job 'notifications', every
+      5 min): morning digest of Today's urgent/this-week items at a chosen UK
+      time, and one email per site outage (migration 039)
+    - MailgunTransport::sendSystem(): internal mail without tracking, marketing
+      tag or List-Unsubscribe headers
+    - Notifications card on /settings with recipient, time, housekeeping and
+      alert toggles, and 'Send digest now'
+    - Attention::items(false) now drops low items emitted by mixed sources, so
+      the badge counts only urgent + this-week
+    
+    Claude-Session: https://claude.ai/code/session_01RBjjKDrmmewE2FAnbfHkg5
+    
+    * Phase 5: global search, client page shortcuts, archive cascade, inline fixes
+    
+    - Sidebar search across clients, domains, sites, projects and agreements
+      (GET /search, '/' to focus, arrow keys + Enter)
+    - Client page: sticky section jump bar, inline dated 'Add note' (shared
+      Client::appendNote with MCP), failed health checks link to their fix,
+      site/domain rows open detail pages, work log on any active agreement
+    - Archiving a client (single or bulk) offers to archive its sites and
+      domains and remove its recurring-cost links
+    - /sites bulk bar can assign a client (and each site's domain)
+    - Data Quality: inline client pickers and one-click suggestions, new
+      site-vs-domain client mismatch check; client options rendered once
+    
+    Claude-Session: https://claude.ai/code/session_01RBjjKDrmmewE2FAnbfHkg5
+    
+    * Phase 6: MCP tools for the Today list, invoices, health, search and renewals
+    
+    - New read tools: get_attention, list_invoices, get_client_health, search,
+      get_sync_status; list_renewals gains id, renewable and client_id filter
+    - New write tools: mark_renewal_done, snooze_attention_item
+    - Services\Search shared by the sidebar box and MCP
+    - Server instructions point Claude at get_attention first
+    
+    Claude-Session: https://claude.ai/code/session_01RBjjKDrmmewE2FAnbfHkg5
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 56525ba..0703522 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -15,13 +15,20 @@ php -S localhost:8080 -t public/
+ # Run database migrations
+ php scripts/migrate.php
+ 
+-# Seed sample data
++# Seed sample data (refuses on production or a populated DB unless --force)
+ php scripts/seed.php
+ 
++# Snapshot DB + app.key into data/backups/ (VACUUM INTO, keeps 14)
++php scripts/backup.php
++
+ # Install PHP dependencies
+ composer install
+ 
+-# Sync scripts (cron-friendly, bootstrap independently)
++# Single cron entry point — runs whichever jobs below are due (Services\JobRunner::JOBS),
++# each in its own background process with its own lock, logged to job_runs
++php scripts/cron.php               # --foreground | --job=ploi | --status
++
++# Individual jobs (still runnable by hand; bootstrap independently)
+ php scripts/ploi-sync.php
+ php scripts/freeagent-sync.php
+ php scripts/cloudflare-sync.php
+@@ -78,7 +85,7 @@ Request flow: `public/index.php` (front controller) → `src/bootstrap.php` (DB
+ - Controllers handle HTTP requests and delegate to models; no base controller class
+ - Models extend `Models\Model` (raw PDO, no ORM)
+ - Views are plain PHP templates; `src/Views/layouts/main.php` wraps app pages, `layouts/auth.php` wraps login/consent pages
+-- Migrations are numbered SQL files in `migrations/` (currently 001–031) run in order by `scripts/migrate.php`, tracked in `_migrations`
++- Migrations are numbered SQL files in `migrations/` (currently 001–036) run in order by `scripts/migrate.php`, tracked in `_migrations`
+ - Shared helpers live in `src/bootstrap.php`: `render()`, `redirect()`, `flash()`, `csrfToken/csrfField/csrfCheck()`, `e()`, `money()`, `formatCurrency()`, `formatDate()`, `statusBadge()`, `healthFlagLabel()`, `appUrl()`
+ - Column feature-detection via `try { SELECT col LIMIT 0 } catch` is used to tolerate partially-migrated DBs — follow the same pattern for new columns
+ 
+@@ -109,7 +116,13 @@ Request flow: `public/index.php` (front controller) → `src/bootstrap.php` (DB
+ 
+ **Health flags** (`Client::getHealth/getHealthAll`): `loss_making`, `no_retainer`, `no_recent_invoice`, `overdue_invoices`, `incomplete_setup`, `no_agreement` (support/consultancy types only; satisfied by an active agreement OR legacy `agreement_notes`), `agreement_renewal_overdue`, `hours_exhausted`, `site_down`, `site_unmonitored` (managed only). Labels via `healthFlagLabel()`. The last two are gated on `Client::uptimeMonitoringActive()` (migration 032 applied **and** Uptime Kuma connected) — without that gate every client would trip `site_unmonitored` the moment the migration lands.
+ 
+-**Renewals:** `Services\Renewals::fetch($days, $type, $clientId)` unions domains, recurring costs, recurring invoices, and agreement renewal dates — used by the dashboard, `/renewals`, insights, and MCP.
++**Renewals:** `Services\Renewals::fetch($days, $type, $clientId)` unions domains, recurring costs, recurring invoices, and agreement renewal dates (each row carries `item_id`) — used by the dashboard, `/renewals`, insights, `/today` and MCP. Overdue rows stay for a year; archived domains/clients are excluded. `Renewals::markRenewed($type, $id)` ("Mark renewed", `POST /renewals/renew`) rolls a domain forward by `renewal_years`, a recurring cost by its cycle and an agreement by a year, repeating until the date is ≥ today. Recurring invoices aren't renewable — FreeAgent advances them.
++
++**Today / attention list (migration 038):** `Services\Attention::items()` is the single "what needs me" feed — sites down, failed/stale `job_runs`, overdue invoices, renewals within 14 days, SLA hours ≥80%, chronic health flags and the Data Quality count — each with a severity (`high`/`medium`/`low`), a fix URL and a stable **incident key** (e.g. `renewal:domain:34:2026-10-01`, `site_down:12:<status_changed_at>`), so snoozing/dismissing never hides the next occurrence. Snoozes live in `attention_snoozes` (`snoozed_until` NULL = dismissed). Shown on `/today`, at the top of the dashboard (high + medium) and as the nav badge (`badgeCount()`, session-cached 60s; call `Attention::forgetBadge()` after anything that resolves an item). Buttons are wired by `public/js/attention.js` via `data-attention-*` attributes and post with the `X-CSRF-Token` header from the layout's `csrf-token` meta tag — reuse that for new AJAX POSTs. Invoices imported from Hiveage never re-sync, so an unpaid one is `low` ("set a status override") rather than urgent. To add a source: a private method returning `$this->item(...)` rows, listed in `items()`.
++
++**Notifications (migration 039):** `Services\Notifier` emails the attention list to the owner — a daily digest at `notification_config.digest_time` (**Europe/London**, not UTC; high + medium only unless `include_low`, skipped when empty) and an immediate site-down alert once per outage key (`notification_log`). Run every 5 min by `scripts/notify.php` (job `notifications`; `--dry-run` prints the digest, `--digest-now` forces one). Sent via `MailgunTransport::sendSystem()` — no tracking, tag `crm-system`, no List-Unsubscribe — **not** through `EmailRenderer`, whose footer is marketing-specific. Links use `APP_URL`, else `notification_config.app_url` (captured from the browser when the settings form is saved, because cron has no Host header). Configured on `/settings#notifications`.
++
++**Day-to-day shortcuts:** global search in the sidebar (`GET /search?q=` → `SearchController`, `public/js/search.js`; `/` focuses it) across clients, domains, sites, projects and agreements. The client page has a sticky jump bar over section anchors (`#health #agreements #pl #notes #domains #sites #income #projects #expenses #attachments #freeagent` — fix links from `/today` target these), an inline dated "Add note" (`Client::appendNote()`, shared with MCP `add_client_note`), and work logging on **any** active agreement. **Archiving a client** can cascade (`cascade=1` → `Client::archiveRelated()`): archives its active sites and domains and **deletes** its `recurring_cost_clients` links, since otherwise its cost share silently drops out of the P&L; restoring does not reverse it. `/sites` bulk bar assigns a client (`POST /sites/bulk-client`, also moves each site's domain). Data Quality rows with a `fix` get inline client pickers/suggestions via `POST /settings/data-quality/fix`, including the site-vs-domain client mismatch check.
+ 
+ **Enum-style TEXT columns** (enforce at app layer, not DB):
+ - `clients.status`: `active` | `archived`; `clients.client_type`: `managed` | `support_only` | `consultancy_only`
+@@ -197,7 +210,7 @@ All optional — core CRM works without them. Config in per-integration tables (
+ 
+ ## MCP Server (migration 028)
+ 
+-Remote MCP endpoint for Claude web/app custom connectors: `POST /mcp` — Streamable HTTP, POST-only JSON (no SSE), stateless. `McpController` (transport/JSON-RPC) + `Services\McpTools` (tool schemas + dispatch). Read tools: `list_clients`, `get_client`, `get_client_pl`, `list_agreements`, `get_agreement`, `list_agreement_work`, `list_renewals`, `list_domains`, `list_site_uptime`, `business_summary`. Write tools (no deletes/edits): `log_agreement_work`, `add_client_note`.
++Remote MCP endpoint for Claude web/app custom connectors: `POST /mcp` — Streamable HTTP, POST-only JSON (no SSE), stateless. `McpController` (transport/JSON-RPC) + `Services\McpTools` (tool schemas + dispatch). Read tools: `list_clients`, `get_client`, `get_client_pl`, `list_agreements`, `get_agreement`, `list_agreement_work`, `list_renewals` (with `id`, `client_id` filter), `list_domains`, `list_site_uptime`, `business_summary`, `get_attention` (the Today list — the natural starting point), `list_invoices`, `get_client_health`, `search`, `get_sync_status`. Write tools (no deletes/free-form edits): `log_agreement_work`, `add_client_note`, `mark_renewal_done`, `snooze_attention_item`. Keep `isWriteTool()` in step when adding writes.
+ 
+ Auth is OAuth 2.1 (`OAuthController` + `Services\OAuthService`): discovery at `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource`, anonymous DCR at `/oauth/register` (https redirect URIs only), consent at `/oauth/authorize`/`/oauth/approve` behind the CRM login+TOTP, `/oauth/token` with mandatory PKCE S256, 1h access + 30d refresh tokens (sha256-hashed at rest), refresh rotation with family-wide revocation on reuse. Unauthenticated `/mcp` returns 401 + `WWW-Authenticate: Bearer resource_metadata=...` (never a redirect). Rate limiting via `mcp_request_log`. Manage/revoke connected apps at `/settings/mcp`.
+ 
+@@ -218,12 +231,19 @@ composer install --no-dev --optimize-autoloader
+ php scripts/migrate.php     # idempotent — safe on every deploy
+ ```
+ 
+-Email campaigns also require `APP_URL` to be the public HTTPS CRM URL and this cron entry:
++Email campaigns also require `APP_URL` to be the public HTTPS CRM URL. **One cron line runs
++everything** (syncs, campaigns, backup) — `scripts/cron.php` decides what is due:
+ 
+ ```cron
+-* * * * * cd /path/to/coysh-crm && php scripts/email-campaigns.php
++* * * * * cd /path/to/coysh-crm && php scripts/cron.php >> data/cron.log 2>&1
+ ```
+ 
++Remove any older per-script cron lines when switching, or jobs run twice. Job outcomes land in
++`job_runs` (pruned to 14 days) and show in the Scheduled Jobs panel on `/settings`; a job is
++**stale** when it hasn't succeeded within its `stale` window. Scripts signal "not configured"
++by printing `[skip]` and exiting 0, and failure by exiting non-zero — keep to that for new
++jobs. Snapshots from `backup.php` land in `data/backups/`; copy them off the server.
++
+ **Do not run `npx tailwindcss` on the server.** Rebuilding `public/css/app.css` there
+ leaves the tracked file locally modified, and the next deploy that touches it aborts with
+ *"Your local changes to the following files would be overwritten by merge"*. If that has
+@@ -260,4 +280,4 @@ attribute early.
+ 
+ - New browser-form POST endpoints must call `csrfCheck()` and render `csrfField()` in their forms (legacy forms predate this; `/mcp`, `/oauth/token`, `/oauth/register` are correctly CSRF-exempt — no session semantics)
+ - Never echo decrypted secrets into HTML (masked placeholder + empty value instead)
+-- Next migration number: 035
++- Next migration number: 037
+
+commit 6b4c904c678806156d270e0eaea875ea1b3f9dbd
+Author: Author 1 [f5e956]
+Date:   2026-09-04 14:41:24 +0100
+
+    Add branded client update template
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4dbb3a3..56525ba 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -183,7 +183,7 @@ All optional — core CRM works without them. Config in per-integration tables (
+   detail page, the `/sites` bulk bar, and the unmonitored-sites list on the settings page.
+   Already-monitored domains are skipped, so any of them is safe to re-run.
+ 
+-- **Email marketing / Mailgun** (migrations 034–035): contacts are separate from clients and may
++- **Email marketing / Mailgun** (migrations 034–036): contacts are separate from clients and may
+   link to multiple clients. Existing client contacts are imported with eligibility `unknown`
+   and cannot be sent to until a basis is recorded. Dynamic segments are evaluated live and
+   can carry persistent manual inclusion/exclusion overrides; campaign recipients and rendered
+
+commit 97ff90f9b5dba376ab62d2aa78823318fda0eb9c
+Author: Author 1 [f5e956]
+Date:   2026-09-04 14:10:47 +0100
+
+    Brand email campaigns with Coysh Digital theme
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f8cf438..4dbb3a3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -183,14 +183,17 @@ All optional — core CRM works without them. Config in per-integration tables (
+   detail page, the `/sites` bulk bar, and the unmonitored-sites list on the settings page.
+   Already-monitored domains are skipped, so any of them is safe to re-run.
+ 
+-- **Email marketing / Mailgun** (migration 034): contacts are separate from clients and may
++- **Email marketing / Mailgun** (migrations 034–035): contacts are separate from clients and may
+   link to multiple clients. Existing client contacts are imported with eligibility `unknown`
+   and cannot be sent to until a basis is recorded. Dynamic segments are evaluated live and
+   can carry persistent manual inclusion/exclusion overrides; campaign recipients and rendered
+   content are frozen when scheduled. `scripts/email-campaigns.php` is the only live-send path
+   and must run every minute. Mailgun API/signing keys are encrypted. `/webhooks/mailgun`,
+   `/email/unsubscribe/*`, and `/email/assets/*` are public by necessity; webhook HMAC/replay
+-  checks and opaque unsubscribe tokens protect the mutating endpoints.
++  checks and opaque unsubscribe tokens protect the mutating endpoints. All emails use the
++  Coysh Digital brand header and palette by default. The shared wrapper is editable through
++  Email Settings as Master HTML, but must retain the `{{logo}}`, `{{content}}`, and `{{footer}}`
++  placeholders.
+ 
+ ## MCP Server (migration 028)
+ 
+
+commit ae09f701b6918b848e8068e0fcee08b6f4e39611
+Author: Author 1 [f5e956]
+Date:   2026-09-04 13:43:43 +0100
+
+    Add comprehensive email marketing (#8)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0ba2fc2..f8cf438 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -28,6 +28,7 @@ php scripts/cloudflare-sync.php
+ php scripts/wpmgr-sync.php
+ php scripts/exchange-rates-sync.php
+ php scripts/uptime-kuma-sync.php    # every 5 min — each run is also an uptime sample
++php scripts/email-campaigns.php     # every minute — dispatches scheduled marketing campaigns
+ 
+ # Build Tailwind CSS (dev, with watch)
+ npx tailwindcss -i src/css/app.css -o public/css/app.css --watch
+@@ -182,6 +183,15 @@ All optional — core CRM works without them. Config in per-integration tables (
+   detail page, the `/sites` bulk bar, and the unmonitored-sites list on the settings page.
+   Already-monitored domains are skipped, so any of them is safe to re-run.
+ 
++- **Email marketing / Mailgun** (migration 034): contacts are separate from clients and may
++  link to multiple clients. Existing client contacts are imported with eligibility `unknown`
++  and cannot be sent to until a basis is recorded. Dynamic segments are evaluated live and
++  can carry persistent manual inclusion/exclusion overrides; campaign recipients and rendered
++  content are frozen when scheduled. `scripts/email-campaigns.php` is the only live-send path
++  and must run every minute. Mailgun API/signing keys are encrypted. `/webhooks/mailgun`,
++  `/email/unsubscribe/*`, and `/email/assets/*` are public by necessity; webhook HMAC/replay
++  checks and opaque unsubscribe tokens protect the mutating endpoints.
++
+ ## MCP Server (migration 028)
+ 
+ Remote MCP endpoint for Claude web/app custom connectors: `POST /mcp` — Streamable HTTP, POST-only JSON (no SSE), stateless. `McpController` (transport/JSON-RPC) + `Services\McpTools` (tool schemas + dispatch). Read tools: `list_clients`, `get_client`, `get_client_pl`, `list_agreements`, `get_agreement`, `list_agreement_work`, `list_renewals`, `list_domains`, `list_site_uptime`, `business_summary`. Write tools (no deletes/edits): `log_agreement_work`, `add_client_note`.
+@@ -192,18 +202,25 @@ Deployment notes: set `APP_URL`; ensure the web server doesn't intercept `/.well
+ 
+ ## Deployment
+ 
+-Production runs straight from a `git pull` — **there is no build step on the server**, and
+-Node is not required there. Everything the browser needs is committed:
++Production has no frontend build step, and Node is not required there. Everything the browser needs is committed:
+ `public/css/app.css` (compiled Tailwind), `public/js/*.min.js` (vendored Chart.js, Quill,
+-qrcode). Build CSS locally and commit the result; see the Tailwind commands above.
++qrcode). PHP dependencies must still be installed after pulling. Build CSS locally and commit
++the result; see the Tailwind commands above.
+ 
+ Deploy script should be exactly:
+ 
+ ```bash
+ git pull origin main
++composer install --no-dev --optimize-autoloader
+ php scripts/migrate.php     # idempotent — safe on every deploy
+ ```
+ 
++Email campaigns also require `APP_URL` to be the public HTTPS CRM URL and this cron entry:
++
++```cron
++* * * * * cd /path/to/coysh-crm && php scripts/email-campaigns.php
++```
++
+ **Do not run `npx tailwindcss` on the server.** Rebuilding `public/css/app.css` there
+ leaves the tracked file locally modified, and the next deploy that touches it aborts with
+ *"Your local changes to the following files would be overwritten by merge"*. If that has
+@@ -240,4 +257,4 @@ attribute early.
+ 
+ - New browser-form POST endpoints must call `csrfCheck()` and render `csrfField()` in their forms (legacy forms predate this; `/mcp`, `/oauth/token`, `/oauth/register` are correctly CSRF-exempt — no session semantics)
+ - Never echo decrypted secrets into HTML (masked placeholder + empty value instead)
+-- Next migration number: 034
++- Next migration number: 035
+
+commit b3377c4d8bdadaa13ee704a815f6bb0a948a59c8
+Author: Author 1 [f5e956]
+Date:   2026-08-07 14:56:11 +0100
+
+    Create Uptime Kuma monitors from the CRM, and sync over Socket.IO
+    
+    Adds "add this site to Uptime Kuma" from three places (site page, /sites
+    bulk bar, and an unmonitored-sites list in settings), and moves the read
+    side onto the same API.
+    
+    The API key cannot do either. /metrics is a Prometheus exporter: read
+    only, no monitor id, no uptime percentage. The monitor list, uptime,
+    heartbeats and `add` are all Socket.IO, authenticated with the account
+    username and password. So this adds UptimeKumaSocket — a Socket.IO v4
+    client over HTTP long-polling, since the server offers WebSocket only as
+    an optional upgrade, which keeps it to plain HTTP with no new dependency.
+    Credentials are stored encrypted; the JWT login returns is cached and
+    tried first, so an instance with 2FA still syncs unattended.
+    
+    New monitors clone a nominated template, overriding only name and URL, so
+    a site inherits the fleet's notifications, intervals, retries and accepted
+    status codes. Cloning the server's own object is deliberate: `add` imports
+    fields straight into monitor table columns, so a hand-built object breaks
+    on any column that version lacks (1.21 has no `timeout`, 1.22+ does).
+    monitorList also returns computed non-column fields, so the factory strips
+    a known list and then adaptively strips whatever the server's SQL error
+    names, mapping the snake_case column back to the camelCase property.
+    
+    Moving the sync to Socket.IO retires both compromises from the first cut:
+    monitors are keyed on Uptime Kuma's real id, so renaming one no longer
+    strands the row, and uptime comes from Uptime Kuma rather than our own
+    samples. Sampling continues as a fallback and to drive the response-time
+    chart, flagged uptime_is_local. An API-key-only setup keeps working on the
+    old path; the first Socket.IO sync adopts its name-keyed rows by name
+    instead of duplicating the fleet, which is why migration 033 rebuilds the
+    table to drop UNIQUE(monitor_name).
+    
+    Timing trap worth knowing: after login Uptime Kuma pushes monitorList
+    first and the per-monitor events afterwards, so the sync waits on `uptime`
+    at twice the monitor count (once per period, 24 and 720 hours) rather than
+    on heartbeatList, which lands too early. Uptime values arrive as a
+    fraction, not a percentage.
+    
+    Paused monitors are now excluded from the site rollup and from sampling,
+    so a paused monitor never makes a site look covered.
+    
+    Verified against a real Uptime Kuma 1.21.3: clone fidelity field by field
+    including notificationIDList, creation and skip-on-duplicate, adoption of
+    existing rows preserving manual links, paused handling, CSRF rejection,
+    and migration 033 preserving sample history and FK integrity.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e51d117..0ba2fc2 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -130,37 +130,57 @@ All optional — core CRM works without them. Config in per-integration tables (
+ - **Cloudflare:** zones/DNS mirrored, matched to `domains` by name.
+ - **WPMGR** (read-only, migration 031): WordPress fleet data (version, updates available, backup/uptime/TLS status) from a self-hosted WPMGR instance (`base_url`, e.g. `https://wpmgr.example.com`), mirrored into `wpmgr_sites` by WPMGR's UUID (`wpmgr_id`, TEXT — unlike Ploi's integer `ploi_id`). Auth is `Authorization: Bearer wpmgr_<prefix>_<secret>`; `Services\WpmgrService` is a raw REST client (no SDK exists) modelled on `CloudflareService`'s `file_get_contents()` pattern, not Ploi's SDK wrapper. `Services\WpmgrSync::matchClientSite()` links to `client_sites` by domain match against `domains.domain` — **unlike Ploi, it never auto-creates `client_sites`/`domains` rows for an unmatched site**; an unmatched WPMGR site stays purely informational (`client_site_id` NULL, visible on `/settings/wpmgr`) since it usually already has a Ploi-synced counterpart. The link is re-resolved on every sync rather than locked in once made. Deleted-in-WPMGR sites are flagged `is_stale = 1`, never deleted. WPMGR's own `connection_state` (its internal archived/disconnected states) and this CRM's `client_sites.status` are deliberately orthogonal — neither reads nor writes the other.
+ 
+-- **Uptime Kuma** (read-only, migration 032): per-site up/down, response time and TLS
+-  certificate expiry from a self-hosted Uptime Kuma (`base_url`, e.g.
+-  `https://uptime.example.com`), mirrored into `uptime_kuma_monitors`.
+-  **The API constraint drives the whole design.** Uptime Kuma has no general-purpose
+-  authenticated REST API — the monitor list, uptime percentages and heartbeat history all
+-  live behind Socket.io, and there is no PHP Socket.io client here. The one authenticated
+-  REST surface is `GET /metrics` (Prometheus text; HTTP **Basic** auth with an empty
+-  username and the API key as the password — not Bearer like WPMGR/Ploi/Cloudflare).
+-  `Services\UptimeKumaService` + `PrometheusParser` + `UptimeKumaSync`.
+-  **Name-as-key trap:** `/metrics` carries no monitor id, so `monitor_name` is the sync
+-  key. Renaming a monitor in Uptime Kuma reads as "old monitor gone, new one appeared" —
+-  the old row goes stale and any manual link on it is lost (re-linkable on
+-  `/settings/uptime-kuma`). Compare Ploi's integer `ploi_id` and WPMGR's UUID `wpmgr_id`.
+-  **Uptime is computed here, not read.** `/metrics` reports only the current status, so
+-  every sync appends a sample to `uptime_kuma_checks` (raw, pruned to 7 days) and folds it
+-  into `uptime_kuma_daily` (kept indefinitely); `uptime_24h`/`uptime_30d` on the monitor row
+-  are recomputed from those in two grouped statements. Figures therefore reflect the cron
+-  cadence and only start accruing once the integration is switched on — hence the
+-  `*/5 * * * *` schedule rather than the daily one the other syncs use. Pending (2) and
+-  maintenance (3) samples are recorded but excluded from the rollup.
++- **Uptime Kuma** (migrations 032–033): per-site up/down, response time, uptime and TLS
++  certificate expiry from a self-hosted Uptime Kuma (`base_url`), mirrored into
++  `uptime_kuma_monitors`; plus **creating monitors** for CRM sites. The only integration
++  here that writes to a third-party system.
++  **Its API shape drives the whole design.** Uptime Kuma's only REST surface is
++  `GET /metrics` — a Prometheus exporter (HTTP **Basic** auth, empty username, API key as
++  password — not Bearer like WPMGR/Ploi/Cloudflare). It is read-only, carries no monitor
++  id and no uptime percentage. Everything else — the monitor list, uptime, heartbeats, and
++  `add` — is **Socket.IO only**, authenticated with the account username and password; the
++  API key does not work there.
++  `Services\UptimeKumaSocket` is a hand-rolled Socket.IO v4 client over **HTTP
++  long-polling** (the server advertises WebSocket as an optional upgrade, so polling
++  suffices — no new dependency, no extension). Wire notes are in its docblock; the ones
++  that bite are that polling responses pack several packets separated by `0x1e`, and that
++  an Engine.IO `2` PING must be answered with `3` or the session is dropped.
++  **Two sync sources**, chosen by `UptimeKumaService::canWrite()`:
++  Socket.IO when credentials exist (real monitor ids, Uptime Kuma's own uptime, the
++  paused/active flag), otherwise `/metrics` (keyed by name, uptime computed locally).
++  Both paths go through `UptimeKumaSync::upsertMonitor()`, which resolves a row by
++  `kuma_id` and falls back to matching an un-adopted row **by name** — that is what lets
++  the first Socket.IO sync adopt rows the `/metrics` sync created rather than duplicating
++  the fleet. Migration 033 dropped `UNIQUE(monitor_name)` for the same reason, by table
++  rebuild; **that rebuild depends on `scripts/migrate.php` not enabling
++  `PRAGMA foreign_keys`**, or the `ON DELETE CASCADE` from `uptime_kuma_checks` would take
++  the sample history with it.
++  **Event-timing trap:** after login Uptime Kuma pushes `monitorList` first and the
++  per-monitor events (`heartbeatList`, `avgPing`, `certInfo`, `uptime`) afterwards, so the
++  sync waits on **`uptime` at 2× the monitor count** (it fires once per period, 24 and 720
++  **hours**) rather than on `heartbeatList`, which lands too early. Uptime values arrive as
++  a **fraction**, not a percentage.
++  Samples are still written to `uptime_kuma_checks` (pruned to 7 days) and
++  `uptime_kuma_daily` every run — they back the 48-hour response-time chart and act as the
++  uptime fallback, flagged `uptime_is_local`. Paused monitors are skipped for sampling and
++  excluded from `siteRollupSql()`, so a paused monitor never makes a site look covered.
++  **Creating monitors** (`Services\UptimeKumaMonitorFactory`) clones a nominated template
++  monitor, overriding only name and URL, so new sites inherit the fleet's notifications,
++  intervals, retries and accepted status codes. Cloning the server's own object is
++  deliberate: `add` imports fields straight into monitor table columns, so a hand-built
++  object breaks on any column that version lacks (1.21 has no `timeout`, 1.22+ does).
++  `monitorList` also returns computed non-column fields, so the factory strips a known list
++  and then **adaptively strips whatever the server's SQL error names**, mapping the
++  snake_case column back to the camelCase property RedBean derived it from.
+   Like WPMGR it never auto-creates `client_sites`/`domains`; matching is by domain via
+   `Services\DomainMatcher` (extracted from `WpmgrSync::hostFromUrl()`, which now delegates
+-  to it), using `monitor_url` for http-ish types and `monitor_hostname` for
+-  `ping`/`port`/`dns`. Unlike WPMGR, a **manual link survives re-syncs**
+-  (`link_is_manual = 1`) because monitor names/URLs are freeform and often won't match.
+-  Staleness is tolerant: `missed_syncs` must reach 3 before `is_stale = 1`, because a
+-  restarted Uptime Kuma serves an empty registry briefly — and a sync that parses zero
+-  monitors is refused outright rather than stale-flagging the fleet.
+-  A site may have several monitors, so site lists LEFT JOIN
+-  `UptimeKumaService::siteRollupSql()` (one row per site, `MIN(status)` so the worst state
+-  wins) instead of joining the table directly.
++  to it), using the URL for http-ish types and the hostname for `ping`/`port`/`dns`. A
++  **manual link survives re-syncs** (`link_is_manual = 1`). Staleness is tolerant:
++  `missed_syncs` must reach 3 before `is_stale = 1`, and a sync returning zero monitors is
++  refused outright rather than stale-flagging the fleet.
++  Creation entry points all POST to `/settings/uptime-kuma/monitors/create`: the site
++  detail page, the `/sites` bulk bar, and the unmonitored-sites list on the settings page.
++  Already-monitored domains are skipped, so any of them is safe to re-run.
+ 
+ ## MCP Server (migration 028)
+ 
+@@ -220,4 +240,4 @@ attribute early.
+ 
+ - New browser-form POST endpoints must call `csrfCheck()` and render `csrfField()` in their forms (legacy forms predate this; `/mcp`, `/oauth/token`, `/oauth/register` are correctly CSRF-exempt — no session semantics)
+ - Never echo decrypted secrets into HTML (masked placeholder + empty value instead)
+-- Next migration number: 033
++- Next migration number: 034
+
+commit 5ae28e2d84e02d25edd8c9132c61d11800d04b97
+Author: Author 1 [f5e956]
+Date:   2026-08-07 14:07:18 +0100
+
+    Add a read-only Uptime Kuma integration
+    
+    Mirrors monitor state into the CRM so a client page can't show a healthy
+    P&L while the site has been down for two days. Uptime Kuma stays the
+    alerting system; this only reports.
+    
+    Uptime Kuma has no general-purpose authenticated REST API — the monitor
+    list, uptime percentages and heartbeat history are all behind Socket.io,
+    and there is no PHP client for it. The one authenticated REST surface is
+    GET /metrics (Prometheus text, HTTP Basic with the API key as password),
+    which shapes two decisions:
+    
+      * monitor_name is the sync key, since /metrics carries no monitor id.
+        Renaming a monitor strands the old row as stale — the Uptime Kuma
+        equivalent of the documented Ploi id trap.
+      * uptime is computed here, not read. Each sync appends a sample to
+        uptime_kuma_checks (pruned to 7 days) and folds it into a daily
+        rollup, so figures only cover the period since it was switched on.
+        Hence the */5 cron rather than the daily one the other syncs use.
+    
+    Staleness is tolerant (3 consecutive misses) and a sync that parses zero
+    monitors is refused outright, because a restarted Uptime Kuma serves an
+    empty registry briefly and would otherwise stale-flag the whole fleet.
+    Unlike WPMGR, a hand-made link survives re-syncs — monitor names and URLs
+    are freeform and often won't match a domain at all.
+    
+    Surfaced on /sites (column + filter), site detail (panel + 48h response
+    chart), the client page, a dashboard "sites down" panel, two client
+    health flags, and a list_site_uptime MCP tool. The health flags are gated
+    on the integration being connected, or every client would trip
+    site_unmonitored the moment the migration lands.
+    
+    Also extracts WpmgrSync::hostFromUrl into Services\DomainMatcher, shared
+    by both integrations, and adds the CSRF checks the WPMGR settings page
+    predates.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1a326c4..e51d117 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -25,7 +25,9 @@ composer install
+ php scripts/ploi-sync.php
+ php scripts/freeagent-sync.php
+ php scripts/cloudflare-sync.php
++php scripts/wpmgr-sync.php
+ php scripts/exchange-rates-sync.php
++php scripts/uptime-kuma-sync.php    # every 5 min — each run is also an uptime sample
+ 
+ # Build Tailwind CSS (dev, with watch)
+ npx tailwindcss -i src/css/app.css -o public/css/app.css --watch
+@@ -104,7 +106,7 @@ Request flow: `public/index.php` (front controller) → `src/bootstrap.php` (DB
+ - Optional `freeagent_recurring_invoice_id` links the fee to synced revenue
+ - PDFs go through `client_attachments` (type `agreement`, optional `agreement_id`)
+ 
+-**Health flags** (`Client::getHealth/getHealthAll`): `loss_making`, `no_retainer`, `no_recent_invoice`, `overdue_invoices`, `incomplete_setup`, `no_agreement` (support/consultancy types only; satisfied by an active agreement OR legacy `agreement_notes`), `agreement_renewal_overdue`, `hours_exhausted`. Labels via `healthFlagLabel()`.
++**Health flags** (`Client::getHealth/getHealthAll`): `loss_making`, `no_retainer`, `no_recent_invoice`, `overdue_invoices`, `incomplete_setup`, `no_agreement` (support/consultancy types only; satisfied by an active agreement OR legacy `agreement_notes`), `agreement_renewal_overdue`, `hours_exhausted`, `site_down`, `site_unmonitored` (managed only). Labels via `healthFlagLabel()`. The last two are gated on `Client::uptimeMonitoringActive()` (migration 032 applied **and** Uptime Kuma connected) — without that gate every client would trip `site_unmonitored` the moment the migration lands.
+ 
+ **Renewals:** `Services\Renewals::fetch($days, $type, $clientId)` unions domains, recurring costs, recurring invoices, and agreement renewal dates — used by the dashboard, `/renewals`, insights, and MCP.
+ 
+@@ -128,9 +130,41 @@ All optional — core CRM works without them. Config in per-integration tables (
+ - **Cloudflare:** zones/DNS mirrored, matched to `domains` by name.
+ - **WPMGR** (read-only, migration 031): WordPress fleet data (version, updates available, backup/uptime/TLS status) from a self-hosted WPMGR instance (`base_url`, e.g. `https://wpmgr.example.com`), mirrored into `wpmgr_sites` by WPMGR's UUID (`wpmgr_id`, TEXT — unlike Ploi's integer `ploi_id`). Auth is `Authorization: Bearer wpmgr_<prefix>_<secret>`; `Services\WpmgrService` is a raw REST client (no SDK exists) modelled on `CloudflareService`'s `file_get_contents()` pattern, not Ploi's SDK wrapper. `Services\WpmgrSync::matchClientSite()` links to `client_sites` by domain match against `domains.domain` — **unlike Ploi, it never auto-creates `client_sites`/`domains` rows for an unmatched site**; an unmatched WPMGR site stays purely informational (`client_site_id` NULL, visible on `/settings/wpmgr`) since it usually already has a Ploi-synced counterpart. The link is re-resolved on every sync rather than locked in once made. Deleted-in-WPMGR sites are flagged `is_stale = 1`, never deleted. WPMGR's own `connection_state` (its internal archived/disconnected states) and this CRM's `client_sites.status` are deliberately orthogonal — neither reads nor writes the other.
+ 
++- **Uptime Kuma** (read-only, migration 032): per-site up/down, response time and TLS
++  certificate expiry from a self-hosted Uptime Kuma (`base_url`, e.g.
++  `https://uptime.example.com`), mirrored into `uptime_kuma_monitors`.
++  **The API constraint drives the whole design.** Uptime Kuma has no general-purpose
++  authenticated REST API — the monitor list, uptime percentages and heartbeat history all
++  live behind Socket.io, and there is no PHP Socket.io client here. The one authenticated
++  REST surface is `GET /metrics` (Prometheus text; HTTP **Basic** auth with an empty
++  username and the API key as the password — not Bearer like WPMGR/Ploi/Cloudflare).
++  `Services\UptimeKumaService` + `PrometheusParser` + `UptimeKumaSync`.
++  **Name-as-key trap:** `/metrics` carries no monitor id, so `monitor_name` is the sync
++  key. Renaming a monitor in Uptime Kuma reads as "old monitor gone, new one appeared" —
++  the old row goes stale and any manual link on it is lost (re-linkable on
++  `/settings/uptime-kuma`). Compare Ploi's integer `ploi_id` and WPMGR's UUID `wpmgr_id`.
++  **Uptime is computed here, not read.** `/metrics` reports only the current status, so
++  every sync appends a sample to `uptime_kuma_checks` (raw, pruned to 7 days) and folds it
++  into `uptime_kuma_daily` (kept indefinitely); `uptime_24h`/`uptime_30d` on the monitor row
++  are recomputed from those in two grouped statements. Figures therefore reflect the cron
++  cadence and only start accruing once the integration is switched on — hence the
++  `*/5 * * * *` schedule rather than the daily one the other syncs use. Pending (2) and
++  maintenance (3) samples are recorded but excluded from the rollup.
++  Like WPMGR it never auto-creates `client_sites`/`domains`; matching is by domain via
++  `Services\DomainMatcher` (extracted from `WpmgrSync::hostFromUrl()`, which now delegates
++  to it), using `monitor_url` for http-ish types and `monitor_hostname` for
++  `ping`/`port`/`dns`. Unlike WPMGR, a **manual link survives re-syncs**
++  (`link_is_manual = 1`) because monitor names/URLs are freeform and often won't match.
++  Staleness is tolerant: `missed_syncs` must reach 3 before `is_stale = 1`, because a
++  restarted Uptime Kuma serves an empty registry briefly — and a sync that parses zero
++  monitors is refused outright rather than stale-flagging the fleet.
++  A site may have several monitors, so site lists LEFT JOIN
++  `UptimeKumaService::siteRollupSql()` (one row per site, `MIN(status)` so the worst state
++  wins) instead of joining the table directly.
++
+ ## MCP Server (migration 028)
+ 
+-Remote MCP endpoint for Claude web/app custom connectors: `POST /mcp` — Streamable HTTP, POST-only JSON (no SSE), stateless. `McpController` (transport/JSON-RPC) + `Services\McpTools` (tool schemas + dispatch). Read tools: `list_clients`, `get_client`, `get_client_pl`, `list_agreements`, `get_agreement`, `list_agreement_work`, `list_renewals`, `list_domains`, `business_summary`. Write tools (no deletes/edits): `log_agreement_work`, `add_client_note`.
++Remote MCP endpoint for Claude web/app custom connectors: `POST /mcp` — Streamable HTTP, POST-only JSON (no SSE), stateless. `McpController` (transport/JSON-RPC) + `Services\McpTools` (tool schemas + dispatch). Read tools: `list_clients`, `get_client`, `get_client_pl`, `list_agreements`, `get_agreement`, `list_agreement_work`, `list_renewals`, `list_domains`, `list_site_uptime`, `business_summary`. Write tools (no deletes/edits): `log_agreement_work`, `add_client_note`.
+ 
+ Auth is OAuth 2.1 (`OAuthController` + `Services\OAuthService`): discovery at `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource`, anonymous DCR at `/oauth/register` (https redirect URIs only), consent at `/oauth/authorize`/`/oauth/approve` behind the CRM login+TOTP, `/oauth/token` with mandatory PKCE S256, 1h access + 30d refresh tokens (sha256-hashed at rest), refresh rotation with family-wide revocation on reuse. Unauthenticated `/mcp` returns 401 + `WWW-Authenticate: Bearer resource_metadata=...` (never a redirect). Rate limiting via `mcp_request_log`. Manage/revoke connected apps at `/settings/mcp`.
+ 
+@@ -186,4 +220,4 @@ attribute early.
+ 
+ - New browser-form POST endpoints must call `csrfCheck()` and render `csrfField()` in their forms (legacy forms predate this; `/mcp`, `/oauth/token`, `/oauth/register` are correctly CSRF-exempt — no session semantics)
+ - Never echo decrypted secrets into HTML (masked placeholder + empty value instead)
+-- Next migration number: 032
++- Next migration number: 033
+
+commit d60e4a8eadb873749dbd1ef078b1e4d3fbd4edc2
+Author: Author 1 [f5e956]
+Date:   2026-08-06 15:15:12 +0100
+
+    Add site archiving and a read-only WPMGR integration
+    
+    Sites can now be archived/restored (client_sites.status) instead of only
+    edited or hard-deleted, excluding them from cost apportionment, site
+    counts, and the incomplete_setup health flag once archived. WPMGR is a
+    new read-only sync (WordPress version, updates, backup/uptime/TLS)
+    mirrored into wpmgr_sites and linked to client_sites by domain match,
+    following the existing Ploi/Cloudflare integration conventions.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b2cc929..1a326c4 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -59,7 +59,7 @@ No test suite currently. There are no linting commands configured.
+   Guard-exempt paths: auth routes, static assets, `/.well-known/*`, `/mcp`,
+   `/oauth/register`, `/oauth/token` (the latter three use bearer/PKCE auth instead).
+   `/oauth/authorize` + `/oauth/approve` deliberately stay behind the session guard.
+-- **Secrets at rest:** API tokens (FreeAgent/Ploi/Cloudflare) and TOTP seeds are
++- **Secrets at rest:** API tokens (FreeAgent/Ploi/Cloudflare/WPMGR) and TOTP seeds are
+   encrypted via `Services\Secrets` (libsodium). Key from `APP_KEY` env, falling back
+   to `data/app.key` (auto-created, gitignored). Encrypted values are prefixed
+   `enc:v1:`; decrypt tolerates legacy plaintext.
+@@ -75,7 +75,7 @@ Request flow: `public/index.php` (front controller) → `src/bootstrap.php` (DB
+ - Controllers handle HTTP requests and delegate to models; no base controller class
+ - Models extend `Models\Model` (raw PDO, no ORM)
+ - Views are plain PHP templates; `src/Views/layouts/main.php` wraps app pages, `layouts/auth.php` wraps login/consent pages
+-- Migrations are numbered SQL files in `migrations/` (currently 001–028) run in order by `scripts/migrate.php`, tracked in `_migrations`
++- Migrations are numbered SQL files in `migrations/` (currently 001–031) run in order by `scripts/migrate.php`, tracked in `_migrations`
+ - Shared helpers live in `src/bootstrap.php`: `render()`, `redirect()`, `flash()`, `csrfToken/csrfField/csrfCheck()`, `e()`, `money()`, `formatCurrency()`, `formatDate()`, `statusBadge()`, `healthFlagLabel()`, `appUrl()`
+ - Column feature-detection via `try { SELECT col LIMIT 0 } catch` is used to tolerate partially-migrated DBs — follow the same pattern for new columns
+ 
+@@ -91,6 +91,8 @@ Request flow: `public/index.php` (front controller) → `src/bootstrap.php` (DB
+ 
+ **Per-client P&L:** `Client::getPL()` (one client) and `Client::getPLAll()` (all active clients in a few grouped queries — use this on list pages/dashboard; pass its result to `Client::getHealthAll($plAll)` to avoid recomputation).
+ 
++**Site archiving (migration 030):** `client_sites.status` (`active` | `archived`, default `active`) marks a site as no longer hosted/no longer under contract without deleting its history. Toggled via `SiteController::archive()`/`bulkArchive()` (`POST /sites/{id}/archive`, `POST /sites/bulk-archive`) — a single toggle, same shape as `DomainListController::archive()`, so "Restore" is the same endpoint. Unlike `/domains` and `/clients` (server-side `?status=` filtering), **`/sites` filters entirely client-side in JS** (`applyFilters()` in `sites/index.php`), so the Status filter defaults to Active by hiding archived rows via a `data-status` attribute rather than a SQL `WHERE`. Archived sites are excluded (active-only) from cost apportionment, `site_count`, and the `incomplete_setup` health check via `Client::hasSiteStatusColumn()`/`siteStatusFilter()` and equivalents in `RecurringCost`/`Server`/`DataQualityController` — but still shown (labelled) in the recurring-cost site picker, and `PloiSync::findUnlinkedClientSite()` deliberately won't silently re-adopt an archived site when its domain reappears in a Ploi sync.
++
+ **Projects ↔ invoices (migration 029):** `project_invoice_links` is a manual many-to-many between `projects` and `freeagent_invoices` (same shape as `domain_invoice_links`). **`projects.income_invoiced` is derived, not typed** — `Project::syncInvoiceLinks()` replaces the links and recomputes the column from them (net, `COALESCE(net_value, total_value)`) in one transaction. It is deliberately *not* in `ProjectController::sanitise()`, so nothing else can overwrite it. The picker on the project form fetches candidates from `GET /projects/invoice-options?client_id=N[&project_id=M]`; only invoices belonging to the project's own client are accepted. An invoice may be linked to more than one project (the picker warns).
+ 
+ **Agreements/SLAs (migration 026):** `agreements` covers both hours-based SLAs and build agreements with bundled cover:
+@@ -115,7 +117,7 @@ Request flow: `public/index.php` (front controller) → `src/bootstrap.php` (DB
+ 
+ ## Integrations
+ 
+-All optional — core CRM works without them. Config in per-integration tables (`ploi_config`, `cloudflare_config`, `freeagent_config`), tokens encrypted.
++All optional — core CRM works without them. Config in per-integration tables (`ploi_config`, `cloudflare_config`, `freeagent_config`, `wpmgr_config`), tokens encrypted.
+ 
+ - **FreeAgent** (OAuth2): contacts, invoices (incl. `net_value`/`sales_tax_value`), recurring invoices, bills, bank transactions. `Services\FreeAgentClient` + `FreeAgentSync`.
+ - **Ploi** (read-only): servers/sites mirrored into `ploi_servers`/`ploi_sites` by Ploi numeric ID. Records deleted in Ploi are marked `is_stale = 1` and skipped by later syncs (purge them from `/settings/ploi`). `ploi_sync_exclusions` (sites) and `ploi_server_exclusions` (servers) stop deleted records re-importing. Sync errors log to `ploi_sync_log`; the settings page shows only undismissed failures newer than the last successful full sync.
+@@ -124,6 +126,7 @@ All optional — core CRM works without them. Config in per-integration tables (
+   **Server decommissioned in Ploi:** a site rebuilt on another server arrives with a *new* Ploi id, so the sync creates a second, empty `client_sites` row beside the curated one, which goes stale with its old server. `PloiSync::staleReport()` pairs each stale site with the live site serving the same domain, and the panel on `/settings/ploi` → `POST /settings/ploi/stale/reconcile` (`reconcileStale()`) transfers, keeps or deletes each CRM record before dropping the stale mirror rows. A transfer keeps the curated `client_sites` row (backfilling only blank columns from the throwaway one), repoints `ploi_sites.client_site_id` and `recurring_cost_clients`, moves it to the new `servers` row, then deletes the duplicate. CRM `servers` rows are only removed once nothing (sites, recurring costs, expenses, live Ploi mirrors) points at them.
+   Two safety nets for when that pairing is no longer possible because the stale rows were purged first: `syncSites()` adopts an existing unlinked `client_sites` row for the same domain (`findUnlinkedClientSite()`) instead of starting an empty duplicate, and `duplicateSiteReport()` / `mergeDuplicateSites()` (panel on `/settings/ploi` → `POST /settings/ploi/duplicates/merge`) pair a stranded record with the live site's empty one **by domain**, keeping whichever carries the client. A pair with a *different* client on each side is refused — those need merging by hand.
+ - **Cloudflare:** zones/DNS mirrored, matched to `domains` by name.
++- **WPMGR** (read-only, migration 031): WordPress fleet data (version, updates available, backup/uptime/TLS status) from a self-hosted WPMGR instance (`base_url`, e.g. `https://wpmgr.example.com`), mirrored into `wpmgr_sites` by WPMGR's UUID (`wpmgr_id`, TEXT — unlike Ploi's integer `ploi_id`). Auth is `Authorization: Bearer wpmgr_<prefix>_<secret>`; `Services\WpmgrService` is a raw REST client (no SDK exists) modelled on `CloudflareService`'s `file_get_contents()` pattern, not Ploi's SDK wrapper. `Services\WpmgrSync::matchClientSite()` links to `client_sites` by domain match against `domains.domain` — **unlike Ploi, it never auto-creates `client_sites`/`domains` rows for an unmatched site**; an unmatched WPMGR site stays purely informational (`client_site_id` NULL, visible on `/settings/wpmgr`) since it usually already has a Ploi-synced counterpart. The link is re-resolved on every sync rather than locked in once made. Deleted-in-WPMGR sites are flagged `is_stale = 1`, never deleted. WPMGR's own `connection_state` (its internal archived/disconnected states) and this CRM's `client_sites.status` are deliberately orthogonal — neither reads nor writes the other.
+ 
+ ## MCP Server (migration 028)
+ 
+@@ -183,4 +186,4 @@ attribute early.
+ 
+ - New browser-form POST endpoints must call `csrfCheck()` and render `csrfField()` in their forms (legacy forms predate this; `/mcp`, `/oauth/token`, `/oauth/register` are correctly CSRF-exempt — no session semantics)
+ - Never echo decrypted secrets into HTML (masked placeholder + empty value instead)
+-- Next migration number: 030
++- Next migration number: 032
+
+commit b50930e34718517246f8c1777cf654a877992d1c
+Author: Author 1 [f5e956]
+Date:   2026-08-05 15:35:24 +0100
+
+    Merge site records stranded by an already-purged Ploi server
+    
+    Yesterday's reconcile pairs old with new through the stale Ploi rows, so it
+    finds nothing once those rows have been purged — which is the state the CRM
+    was already in: the curated record sits on the dead server with no Ploi link
+    while an empty one holds the live site, and the client, domain and notes are
+    nowhere near it.
+    
+    Pair them by domain instead. /settings/ploi gains a Duplicate Site Records
+    panel that keeps whichever record carries the client, folds the other into
+    it, attaches the live Ploi site and moves it onto the new server; pairs with
+    a different client on each side are refused rather than guessed at. It can
+    also drop Ploi-imported CRM server rows once nothing points at them.
+    
+    syncSites() now adopts an existing unlinked record for the domain rather
+    than starting an empty duplicate, so this stops happening in the first place.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 74525a4..b2cc929 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -122,6 +122,7 @@ All optional — core CRM works without them. Config in per-integration tables (
+   **ID trap:** `ploi_sites.ploi_server_id` holds the *local* `ploi_servers.id`, but `ploi_server_exclusions.ploi_server_id` holds *Ploi's* numeric server id — same name, different meaning.
+   When a site moves between servers in Ploi, `syncSites()` repoints both `ploi_sites.ploi_server_id` **and** the linked `client_sites.server_id` (the latter drives `/sites`, `/servers` and server-linked cost apportionment). To fix historical drift by hand, use the bulk selector on `/sites` → `POST /sites/bulk-server` (`SiteController::bulkUpdateServer()`).
+   **Server decommissioned in Ploi:** a site rebuilt on another server arrives with a *new* Ploi id, so the sync creates a second, empty `client_sites` row beside the curated one, which goes stale with its old server. `PloiSync::staleReport()` pairs each stale site with the live site serving the same domain, and the panel on `/settings/ploi` → `POST /settings/ploi/stale/reconcile` (`reconcileStale()`) transfers, keeps or deletes each CRM record before dropping the stale mirror rows. A transfer keeps the curated `client_sites` row (backfilling only blank columns from the throwaway one), repoints `ploi_sites.client_site_id` and `recurring_cost_clients`, moves it to the new `servers` row, then deletes the duplicate. CRM `servers` rows are only removed once nothing (sites, recurring costs, expenses, live Ploi mirrors) points at them.
++  Two safety nets for when that pairing is no longer possible because the stale rows were purged first: `syncSites()` adopts an existing unlinked `client_sites` row for the same domain (`findUnlinkedClientSite()`) instead of starting an empty duplicate, and `duplicateSiteReport()` / `mergeDuplicateSites()` (panel on `/settings/ploi` → `POST /settings/ploi/duplicates/merge`) pair a stranded record with the live site's empty one **by domain**, keeping whichever carries the client. A pair with a *different* client on each side is refused — those need merging by hand.
+ - **Cloudflare:** zones/DNS mirrored, matched to `domains` by name.
+ 
+ ## MCP Server (migration 028)
+
+commit e5b0a575ddd4f9dd40f35f0b8a789d7474eaed4d
+Author: Author 1 [f5e956]
+Date:   2026-08-05 15:26:02 +0100
+
+    Reconcile Ploi sites onto their new server when the old one is deleted
+    
+    A site rebuilt on another server comes back from Ploi under a new site id,
+    so the sync pairs it with a fresh, empty client_sites row while the curated
+    record goes stale alongside its deleted server. Purging then left the CRM
+    holding a duplicate with no client, domain or notes.
+    
+    /settings/ploi now pairs each stale site with the live site serving the same
+    domain and offers transfer / keep / delete per site. A transfer keeps the
+    curated record, backfills only its blank columns from the throwaway one,
+    repoints ploi_sites and recurring_cost_clients, moves it to the new server,
+    then deletes the duplicate. CRM server rows are removed only once nothing
+    else points at them.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index fd2a789..74525a4 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -121,6 +121,7 @@ All optional — core CRM works without them. Config in per-integration tables (
+ - **Ploi** (read-only): servers/sites mirrored into `ploi_servers`/`ploi_sites` by Ploi numeric ID. Records deleted in Ploi are marked `is_stale = 1` and skipped by later syncs (purge them from `/settings/ploi`). `ploi_sync_exclusions` (sites) and `ploi_server_exclusions` (servers) stop deleted records re-importing. Sync errors log to `ploi_sync_log`; the settings page shows only undismissed failures newer than the last successful full sync.
+   **ID trap:** `ploi_sites.ploi_server_id` holds the *local* `ploi_servers.id`, but `ploi_server_exclusions.ploi_server_id` holds *Ploi's* numeric server id — same name, different meaning.
+   When a site moves between servers in Ploi, `syncSites()` repoints both `ploi_sites.ploi_server_id` **and** the linked `client_sites.server_id` (the latter drives `/sites`, `/servers` and server-linked cost apportionment). To fix historical drift by hand, use the bulk selector on `/sites` → `POST /sites/bulk-server` (`SiteController::bulkUpdateServer()`).
++  **Server decommissioned in Ploi:** a site rebuilt on another server arrives with a *new* Ploi id, so the sync creates a second, empty `client_sites` row beside the curated one, which goes stale with its old server. `PloiSync::staleReport()` pairs each stale site with the live site serving the same domain, and the panel on `/settings/ploi` → `POST /settings/ploi/stale/reconcile` (`reconcileStale()`) transfers, keeps or deletes each CRM record before dropping the stale mirror rows. A transfer keeps the curated `client_sites` row (backfilling only blank columns from the throwaway one), repoints `ploi_sites.client_site_id` and `recurring_cost_clients`, moves it to the new `servers` row, then deletes the duplicate. CRM `servers` rows are only removed once nothing (sites, recurring costs, expenses, live Ploi mirrors) points at them.
+ - **Cloudflare:** zones/DNS mirrored, matched to `domains` by name.
+ 
+ ## MCP Server (migration 028)
+
+commit 449a893ac8b66ae35e917b1aebe791b62f09f6f6
+Author: Author 1 [f5e956]
+Date:   2026-07-30 13:48:16 +0100
+
+    Fix malformed inline handlers in the FreeAgent client picker
+    
+    faClientCell() built its onclick/onchange attributes with json_encode(), which
+    emits double quotes — inside a double-quoted HTML attribute that closes it
+    immediately:
+    
+        onclick="toggleFaClientEdit("fa-ri-edit-9")"
+    
+    so the browser parsed the handler as `toggleFaClientEdit(` and threw
+    "Unexpected end of input" for every row. Cloudflare Rocket Loader made this loud
+    by reading each on* attribute itself, but the markup was broken regardless.
+    
+    Now emits single-quoted JS string literals:
+    
+        onclick="toggleFaClientEdit('fa-ri-edit-9')"
+    
+    The existing call sites in clients/index.php and sites/matching.php were already
+    correct — they wrap json_encode() in htmlspecialchars(..., ENT_QUOTES); this one
+    was missing that.
+    
+    My earlier verification invoked toggleFaClientEdit()/assignFaClient() directly
+    from JS, so it never exercised the attributes and passed on broken markup. Now
+    verified by dispatching a real click and a real change event: the attribute
+    parses, the picker toggles, the current client is preselected, and the change
+    posts to the right endpoint with no console errors.
+    
+    Also documents in CLAUDE.md that Rocket Loader and Cloudflare Web Analytics
+    should be off for this hostname (the latter's beacon is blocked by the CSP), and
+    the quoting rule for inline handlers.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d461daf..fd2a789 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -157,6 +157,19 @@ git pull origin main
+ 
+ Only `data/` (DB + `app.key`) should ever differ on the server; those are gitignored.
+ 
++**Cloudflare settings for the CRM hostname.** Turn **Rocket Loader off** — it rewrites
++inline `on*` handlers and defers inline `<script>` blocks, both of which this app relies
++on throughout (it is also what surfaces any malformed handler attribute as a wall of
++`Failed to read the 'onclick' property` errors). **Web Analytics / Browser Insights**
++should also be off: it injects `static.cloudflareinsights.com/beacon.min.js`, which the
++CSP (`script-src 'self'`) blocks. Prefer disabling it over widening the CSP — this app
++holds client financial data and OAuth tokens.
++
++When writing inline handlers, remember the attribute is double-quoted: pass JS strings as
++single-quoted literals, or wrap `json_encode()` in `htmlspecialchars(..., ENT_QUOTES)` as
++`clients/index.php` and `sites/matching.php` do. A bare `json_encode()` closes the
++attribute early.
++
+ ## Design Guidelines
+ 
+ - Slate/gray Tailwind palette with a single accent colour
+
+commit a21907dce2e35f2548cc67346d2b6346af0bec3a
+Author: Author 1 [f5e956]
+Date:   2026-07-29 17:29:25 +0100
+
+    Document deployment: no build step on server, don't rebuild app.css there
+    
+    public/css/app.css is a committed build artifact. Rebuilding it on the server
+    leaves the tracked file dirty, so the next deploy that changes it aborts with
+    'Your local changes would be overwritten by merge' — which is what happened on
+    the deploy of 23b2c8d, the first commit to touch that file since project init.
+    
+    Records the correct deploy sequence (pull + migrate, no npx) and the one-off
+    recovery command.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7ebb018..d461daf 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -131,6 +131,32 @@ Auth is OAuth 2.1 (`OAuthController` + `Services\OAuthService`): discovery at `/
+ 
+ Deployment notes: set `APP_URL`; ensure the web server doesn't intercept `/.well-known/` or strip the `Authorization` header.
+ 
++## Deployment
++
++Production runs straight from a `git pull` — **there is no build step on the server**, and
++Node is not required there. Everything the browser needs is committed:
++`public/css/app.css` (compiled Tailwind), `public/js/*.min.js` (vendored Chart.js, Quill,
++qrcode). Build CSS locally and commit the result; see the Tailwind commands above.
++
++Deploy script should be exactly:
++
++```bash
++git pull origin main
++php scripts/migrate.php     # idempotent — safe on every deploy
++```
++
++**Do not run `npx tailwindcss` on the server.** Rebuilding `public/css/app.css` there
++leaves the tracked file locally modified, and the next deploy that touches it aborts with
++*"Your local changes to the following files would be overwritten by merge"*. If that has
++already happened, discard the server-side copy once — the committed file is authoritative:
++
++```bash
++git checkout -- public/css/app.css   # or: git reset --hard HEAD
++git pull origin main
++```
++
++Only `data/` (DB + `app.key`) should ever differ on the server; those are gitignored.
++
+ ## Design Guidelines
+ 
+ - Slate/gray Tailwind palette with a single accent colour
+
+commit 23b2c8d7bbf2097d85fbfd1cb644a24b310db029
+Author: Author 1 [f5e956]
+Date:   2026-07-29 17:17:17 +0100
+
+    Add favicon, invoice breakdown, project/invoice links, bulk site move, charts
+    
+    Six independent improvements:
+    
+    1. Favicon — "CD" monogram on accent indigo as SVG + ICO + apple-touch-icon,
+       linked from both layouts. The 16px ICO variant drops to a single "C" so it
+       stays legible. Already guard-exempt in routes.php, so no routing changes.
+    
+    2. Unpaid invoice breakdown — the /freeagent card now splits sent vs overdue,
+       backed by a new Outstanding Invoices table with status filters and a days-late
+       column. Also fixes three bugs in the same file: dead duplicated code, Total
+       Invoiced / Invoiced This Year silently including drafts (which made this page
+       disagree with the dashboard), and the Recent Invoices badge ignoring
+       status_override.
+    
+    3. Projects <-> FreeAgent invoices (migration 029) — project_invoice_links joins
+       projects to invoices, same shape as domain_invoice_links. Selecting a client
+       loads their invoices into a checkbox picker; projects.income_invoiced is now
+       derived from the ticked ones (net) rather than hand-typed, and is no longer
+       accepted from POST. Adds GET /projects/invoice-options, plus CSRF on the
+       project store/update endpoints.
+    
+    4. Bulk site move — checkbox column and sticky bar on /sites with a target-server
+       select, posting to /sites/bulk-server. Also fixes the root cause: PloiSync now
+       repoints client_sites.server_id when a site moves between servers in Ploi,
+       which previously left /sites, /servers and server-linked cost apportionment
+       pointing at the old server indefinitely.
+    
+    5. Cloudflare sync feedback — Sync Zones & DNS and Test Connection now disable
+       and show a spinner for the duration of the request, guarding double-submits.
+    
+    6. Charts — Chart.js 4.5.1 vendored to public/js (the CSP is script-src 'self',
+       so a CDN would be blocked), with shared defaults and helpers in charts.js and
+       an $includeCharts opt-in mirroring $includeQuill. Replaces the hand-rolled CSS
+       bars on /insights and adds dashboard, invoice-status and income-category
+       charts. The monthly chart now draws the costs series the API was already
+       returning but nothing rendered.
+    
+    Also corrects the Tailwind build command in CLAUDE.md: it read and wrote the same
+    compiled file, so newly used utility classes never compiled. Source is
+    src/css/app.css; public/css/app.css rebuilt.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 895ba50..7ebb018 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -28,10 +28,10 @@ php scripts/cloudflare-sync.php
+ php scripts/exchange-rates-sync.php
+ 
+ # Build Tailwind CSS (dev, with watch)
+-npx tailwindcss -i public/css/app.css -o public/css/app.css --watch
++npx tailwindcss -i src/css/app.css -o public/css/app.css --watch
+ 
+ # Build Tailwind CSS (production)
+-npx tailwindcss -i public/css/app.css -o public/css/app.css --minify
++npx tailwindcss -i src/css/app.css -o public/css/app.css --minify
+ ```
+ 
+ No test suite currently. There are no linting commands configured.
+@@ -40,7 +40,18 @@ No test suite currently. There are no linting commands configured.
+ 
+ - **Backend:** PHP 8.2+, no framework — Bramus/Router
+ - **Database:** SQLite, stored at `data/crm.db` (gitignored). `PRAGMA foreign_keys = ON`, `busy_timeout = 5000` (web, cron, and MCP can write concurrently).
+-- **Frontend:** Tailwind CSS + vanilla JS (`fetch()` for AJAX, no frameworks)
++- **Frontend:** Tailwind CSS + vanilla JS (`fetch()` for AJAX, no frameworks). Tailwind
++  source is `src/css/app.css`, compiled to `public/css/app.css` — **new utility classes
++  don't exist until you rebuild**. `tailwind.config.js` only scans `src/Views/**`, so
++  classes written inside `public/js/*.js` get purged; use literal styles there.
++- **Charts:** Chart.js 4.5.1, **vendored** to `public/js/chart.umd.min.js` (the CSP forbids
++  CDNs). Not an npm dependency — dropped in by hand like `qrcode.min.js`. Shared defaults
++  + palette + `doughnut()`/`moneyScale()` helpers live in
++  `public/js/charts.js` as `window.CrmCharts`. Opt in per page by setting
++  `$includeCharts = true` in the controller — `layouts/main.php` loads both scripts.
++  Same convention as `$includeQuill`. Used on `/`, `/insights`, `/freeagent`.
++- **Favicon:** `public/favicon.svg` (+ `.ico`, `apple-touch-icon.png`) — a "CD" monogram
++  on `accent-600`. Linked from both layouts; already guard-exempt in `src/routes.php`.
+ - **Auth:** Single-user login with password + mandatory TOTP 2FA. Enforced by a
+   global `before` guard in `src/routes.php` covering **all HTTP verbs**; flow lives in
+   `AuthController` and `src/Views/auth/`. Sessions use HttpOnly/SameSite (Secure under
+@@ -80,6 +91,8 @@ Request flow: `public/index.php` (front controller) → `src/bootstrap.php` (DB
+ 
+ **Per-client P&L:** `Client::getPL()` (one client) and `Client::getPLAll()` (all active clients in a few grouped queries — use this on list pages/dashboard; pass its result to `Client::getHealthAll($plAll)` to avoid recomputation).
+ 
++**Projects ↔ invoices (migration 029):** `project_invoice_links` is a manual many-to-many between `projects` and `freeagent_invoices` (same shape as `domain_invoice_links`). **`projects.income_invoiced` is derived, not typed** — `Project::syncInvoiceLinks()` replaces the links and recomputes the column from them (net, `COALESCE(net_value, total_value)`) in one transaction. It is deliberately *not* in `ProjectController::sanitise()`, so nothing else can overwrite it. The picker on the project form fetches candidates from `GET /projects/invoice-options?client_id=N[&project_id=M]`; only invoices belonging to the project's own client are accepted. An invoice may be linked to more than one project (the picker warns).
++
+ **Agreements/SLAs (migration 026):** `agreements` covers both hours-based SLAs and build agreements with bundled cover:
+ - `agreement_type`: `support` | `build_bundled` | `consultancy` | `other`
+ - `status`: `active` | `expired` | `cancelled`
+@@ -106,6 +119,8 @@ All optional — core CRM works without them. Config in per-integration tables (
+ 
+ - **FreeAgent** (OAuth2): contacts, invoices (incl. `net_value`/`sales_tax_value`), recurring invoices, bills, bank transactions. `Services\FreeAgentClient` + `FreeAgentSync`.
+ - **Ploi** (read-only): servers/sites mirrored into `ploi_servers`/`ploi_sites` by Ploi numeric ID. Records deleted in Ploi are marked `is_stale = 1` and skipped by later syncs (purge them from `/settings/ploi`). `ploi_sync_exclusions` (sites) and `ploi_server_exclusions` (servers) stop deleted records re-importing. Sync errors log to `ploi_sync_log`; the settings page shows only undismissed failures newer than the last successful full sync.
++  **ID trap:** `ploi_sites.ploi_server_id` holds the *local* `ploi_servers.id`, but `ploi_server_exclusions.ploi_server_id` holds *Ploi's* numeric server id — same name, different meaning.
++  When a site moves between servers in Ploi, `syncSites()` repoints both `ploi_sites.ploi_server_id` **and** the linked `client_sites.server_id` (the latter drives `/sites`, `/servers` and server-linked cost apportionment). To fix historical drift by hand, use the bulk selector on `/sites` → `POST /sites/bulk-server` (`SiteController::bulkUpdateServer()`).
+ - **Cloudflare:** zones/DNS mirrored, matched to `domains` by name.
+ 
+ ## MCP Server (migration 028)
+@@ -127,4 +142,4 @@ Deployment notes: set `APP_URL`; ensure the web server doesn't intercept `/.well
+ 
+ - New browser-form POST endpoints must call `csrfCheck()` and render `csrfField()` in their forms (legacy forms predate this; `/mcp`, `/oauth/token`, `/oauth/register` are correctly CSRF-exempt — no session semantics)
+ - Never echo decrypted secrets into HTML (masked placeholder + empty value instead)
+-- Next migration number: 029
++- Next migration number: 030
+
+commit c5744f32305ee4066759bcf02cd6832ed2bb2ca3
+Author: Claude
+Date:   2026-07-25 07:14:10 +0000
+
+    Fix seed script for current schema and rewrite CLAUDE.md
+    
+    - seed.php no longer references the dropped service_packages table (it
+      crashed on any migrated DB); now seeds agreements + work log, recurring
+      costs with apportionment links, and FreeAgent recurring invoices so a
+      fresh DB exercises the MRR/P&L, renewals, health, and MCP paths
+    - CLAUDE.md rewritten to match reality: revenue/cost sources, agreements
+      module, health flags, Renewals service, integrations behaviour, MCP +
+      OAuth architecture, env vars, guard exemptions, and conventions
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_017WyWdMgpc6y8cH1FKxR93i
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 540c860..895ba50 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ 
+ ## Project Overview
+ 
+-A self-hosted CRM for Coysh Digital (freelance web dev / digital consultancy). **Low-maintenance by design** — set up once, updated only when client details change. No time tracking. Provides an overview of each client's technical setup, billing, and P&L.
++A self-hosted CRM for Coysh Digital (freelance web dev / digital consultancy). **Low-maintenance by design** — set up once, updated only when client details change. No timers/time tracking (a lightweight manual SLA work log is the only hours record). Provides an overview of each client's technical setup, billing, agreements/SLAs, and P&L, plus an MCP endpoint so Claude (web/app) can query and update it.
+ 
+ ## Commands
+ 
+@@ -21,6 +21,12 @@ php scripts/seed.php
+ # Install PHP dependencies
+ composer install
+ 
++# Sync scripts (cron-friendly, bootstrap independently)
++php scripts/ploi-sync.php
++php scripts/freeagent-sync.php
++php scripts/cloudflare-sync.php
++php scripts/exchange-rates-sync.php
++
+ # Build Tailwind CSS (dev, with watch)
+ npx tailwindcss -i public/css/app.css -o public/css/app.css --watch
+ 
+@@ -32,56 +38,83 @@ No test suite currently. There are no linting commands configured.
+ 
+ ## Tech Stack
+ 
+-- **Backend:** PHP 8.2+, no framework — uses a slim router (e.g. Bramus/Router)
+-- **Database:** SQLite, stored at `data/crm.db` (gitignored)
++- **Backend:** PHP 8.2+, no framework — Bramus/Router
++- **Database:** SQLite, stored at `data/crm.db` (gitignored). `PRAGMA foreign_keys = ON`, `busy_timeout = 5000` (web, cron, and MCP can write concurrently).
+ - **Frontend:** Tailwind CSS + vanilla JS (`fetch()` for AJAX, no frameworks)
+ - **Auth:** Single-user login with password + mandatory TOTP 2FA. Enforced by a
+-  global `before` guard in `src/routes.php`; flow lives in `AuthController` and
+-  `src/Views/auth/`. Sessions use HttpOnly/SameSite (Secure under HTTPS) cookies
+-  with idle/absolute timeouts. First run redirects to `/setup`.
++  global `before` guard in `src/routes.php` covering **all HTTP verbs**; flow lives in
++  `AuthController` and `src/Views/auth/`. Sessions use HttpOnly/SameSite (Secure under
++  HTTPS) cookies with idle/absolute timeouts. First run redirects to `/setup`.
++  Guard-exempt paths: auth routes, static assets, `/.well-known/*`, `/mcp`,
++  `/oauth/register`, `/oauth/token` (the latter three use bearer/PKCE auth instead).
++  `/oauth/authorize` + `/oauth/approve` deliberately stay behind the session guard.
+ - **Secrets at rest:** API tokens (FreeAgent/Ploi/Cloudflare) and TOTP seeds are
+   encrypted via `Services\Secrets` (libsodium). Key from `APP_KEY` env, falling back
+   to `data/app.key` (auto-created, gitignored). Encrypted values are prefixed
+-  `enc:v1:`; decrypt tolerates legacy plaintext. Run `scripts/encrypt-existing-secrets.php`
+-  once to migrate existing plaintext tokens.
+-- **Accounting:** FreeAgent API (OAuth2) — optional, final phase
++  `enc:v1:`; decrypt tolerates legacy plaintext.
++- **Env vars:** `APP_ENV` (production toggles), `APP_KEY`, `APP_URL`
++  (canonical base URL, e.g. `https://crm.coysh.digital` — required for a stable
++  OAuth issuer; falls back to the request Host). No dotenv loader — set them in
++  the server/FPM environment.
+ 
+ ## Architecture
+ 
+-Request flow: `public/index.php` (front controller) → `src/bootstrap.php` (DB + autoload) → `src/routes.php` → `src/Controllers/` → `src/Models/` → `src/Views/`
++Request flow: `public/index.php` (front controller) → `src/bootstrap.php` (DB + helpers) → `src/routes.php` → `src/Controllers/` → `src/Models/` → `src/Views/`
+ 
+-- Controllers handle HTTP requests and delegate to models
+-- Models interact with SQLite via PDO
+-- Views are plain PHP templates; `src/Views/layouts/main.php` wraps all pages
+-- Migrations are numbered SQL files in `migrations/` run in order by `scripts/migrate.php`
+-- No ORM — raw PDO queries
++- Controllers handle HTTP requests and delegate to models; no base controller class
++- Models extend `Models\Model` (raw PDO, no ORM)
++- Views are plain PHP templates; `src/Views/layouts/main.php` wraps app pages, `layouts/auth.php` wraps login/consent pages
++- Migrations are numbered SQL files in `migrations/` (currently 001–028) run in order by `scripts/migrate.php`, tracked in `_migrations`
++- Shared helpers live in `src/bootstrap.php`: `render()`, `redirect()`, `flash()`, `csrfToken/csrfField/csrfCheck()`, `e()`, `money()`, `formatCurrency()`, `formatDate()`, `statusBadge()`, `healthFlagLabel()`, `appUrl()`
++- Column feature-detection via `try { SELECT col LIMIT 0 } catch` is used to tolerate partially-migrated DBs — follow the same pattern for new columns
+ 
+ ## Data Model Key Points
+ 
+-**Relationships:** clients → domains, client_sites (links client + domain + server), service_packages, projects, expenses
++**Revenue (read-only, synced):** `freeagent_recurring_invoices` is the source of truth for recurring revenue (the old `service_packages` table was dropped in migration 008). `Client::getMRR()`/`FreeAgentRecurringInvoice::monthlySql()` normalise per-frequency values to monthly using **net (ex-VAT)** values: `COALESCE(net_value, total_value)`. Invoice-based revenue aggregates also use net; "outstanding" figures stay gross. Manual invoice status overrides (`freeagent_invoices.status_override`) are respected via `COALESCE(status_override, status)`.
++
++**Costs:** `recurring_costs` (+ `recurring_cost_clients` junction) with three apportionment paths, calculated dynamically, never stored:
++- Server-linked: `monthly_eq / COUNT(DISTINCT clients on that server)`
++- Per-client junction: `monthly_eq / COUNT(DISTINCT linked clients)`
++- Per-site junction: `monthly_eq / total linked sites × client's linked sites`
++- Domain cost per client = `domain.annual_cost / 12` (FX-converted)
+ 
+-**Cost apportionment** (calculated dynamically, never stored):
+-- Server cost per client = `server.monthly_cost / count(active client_sites on that server)`
+-- Domain cost per client = `domain.annual_cost / 12`
++**Per-client P&L:** `Client::getPL()` (one client) and `Client::getPLAll()` (all active clients in a few grouped queries — use this on list pages/dashboard; pass its result to `Client::getHealthAll($plAll)` to avoid recomputation).
+ 
+-**Per-client P&L:**
+-- Revenue = monthly service packages + project income (period)
+-- Costs = apportioned server cost + direct expenses + apportioned domain costs
+-- Profit = Revenue − Costs
++**Agreements/SLAs (migration 026):** `agreements` covers both hours-based SLAs and build agreements with bundled cover:
++- `agreement_type`: `support` | `build_bundled` | `consultancy` | `other`
++- `status`: `active` | `expired` | `cancelled`
++- Coverage flags: `covers_hosting/support/maintenance`
++- `included_hours` (nullable = no allowance) + `hours_period` (`monthly|quarterly|annually`), allowance window anchored to `start_date` (`Agreement::currentPeriodStart()`)
++- `agreement_work_log`: lightweight manual entries (date, hours, description)
++- Optional `freeagent_recurring_invoice_id` links the fee to synced revenue
++- PDFs go through `client_attachments` (type `agreement`, optional `agreement_id`)
+ 
+-**Billing normalisation:** annual fees ÷ 12 to compare with monthly figures
++**Health flags** (`Client::getHealth/getHealthAll`): `loss_making`, `no_retainer`, `no_recent_invoice`, `overdue_invoices`, `incomplete_setup`, `no_agreement` (support/consultancy types only; satisfied by an active agreement OR legacy `agreement_notes`), `agreement_renewal_overdue`, `hours_exhausted`. Labels via `healthFlagLabel()`.
++
++**Renewals:** `Services\Renewals::fetch($days, $type, $clientId)` unions domains, recurring costs, recurring invoices, and agreement renewal dates — used by the dashboard, `/renewals`, insights, and MCP.
+ 
+ **Enum-style TEXT columns** (enforce at app layer, not DB):
+-- `clients.status`: `active` | `archived`
+-- `service_packages.billing_cycle`: `monthly` | `annual`
++- `clients.status`: `active` | `archived`; `clients.client_type`: `managed` | `support_only` | `consultancy_only`
+ - `projects.income_category`: `web_design` | `web_development` | `consultancy` | `hosting` | `email_hosting` | `domain`
+ - `projects.status`: `active` | `completed` | `cancelled`
+-- `expenses.category`: `domain_registration` | `email_hosting` | `hosting_costs` | `plugin_licenses`
+ - `expenses.billing_cycle`: `one_off` | `monthly` | `annual`
++- `recurring_costs.billing_cycle`: `monthly` | `annual`
++
++## Integrations
++
++All optional — core CRM works without them. Config in per-integration tables (`ploi_config`, `cloudflare_config`, `freeagent_config`), tokens encrypted.
++
++- **FreeAgent** (OAuth2): contacts, invoices (incl. `net_value`/`sales_tax_value`), recurring invoices, bills, bank transactions. `Services\FreeAgentClient` + `FreeAgentSync`.
++- **Ploi** (read-only): servers/sites mirrored into `ploi_servers`/`ploi_sites` by Ploi numeric ID. Records deleted in Ploi are marked `is_stale = 1` and skipped by later syncs (purge them from `/settings/ploi`). `ploi_sync_exclusions` (sites) and `ploi_server_exclusions` (servers) stop deleted records re-importing. Sync errors log to `ploi_sync_log`; the settings page shows only undismissed failures newer than the last successful full sync.
++- **Cloudflare:** zones/DNS mirrored, matched to `domains` by name.
++
++## MCP Server (migration 028)
++
++Remote MCP endpoint for Claude web/app custom connectors: `POST /mcp` — Streamable HTTP, POST-only JSON (no SSE), stateless. `McpController` (transport/JSON-RPC) + `Services\McpTools` (tool schemas + dispatch). Read tools: `list_clients`, `get_client`, `get_client_pl`, `list_agreements`, `get_agreement`, `list_agreement_work`, `list_renewals`, `list_domains`, `business_summary`. Write tools (no deletes/edits): `log_agreement_work`, `add_client_note`.
+ 
+-## FreeAgent Integration
++Auth is OAuth 2.1 (`OAuthController` + `Services\OAuthService`): discovery at `/.well-known/oauth-authorization-server` and `/.well-known/oauth-protected-resource`, anonymous DCR at `/oauth/register` (https redirect URIs only), consent at `/oauth/authorize`/`/oauth/approve` behind the CRM login+TOTP, `/oauth/token` with mandatory PKCE S256, 1h access + 30d refresh tokens (sha256-hashed at rest), refresh rotation with family-wide revocation on reuse. Unauthenticated `/mcp` returns 401 + `WWW-Authenticate: Bearer resource_metadata=...` (never a redirect). Rate limiting via `mcp_request_log`. Manage/revoke connected apps at `/settings/mcp`.
+ 
+-Build as a **separate, optional module** — core CRM must work without it. Tokens stored in `freeagent_config` table. Auto-refresh before expiry. Category mappings in `freeagent_category_mappings` table. Implement last.
++Deployment notes: set `APP_URL`; ensure the web server doesn't intercept `/.well-known/` or strip the `Authorization` header.
+ 
+ ## Design Guidelines
+ 
+@@ -90,11 +123,8 @@ Build as a **separate, optional module** — core CRM must work without it. Toke
+ - Desktop-first but mobile-friendly
+ - `prose` class for long-text areas
+ 
+-## Build Order
++## Conventions for New Code
+ 
+-1. Migrations + seed data
+-2. Clients + Servers (CRUD)
+-3. Domains, client_sites, service_packages
+-4. Projects + Expenses
+-5. Dashboard (requires all underlying data)
+-6. FreeAgent integration (final phase)
++- New browser-form POST endpoints must call `csrfCheck()` and render `csrfField()` in their forms (legacy forms predate this; `/mcp`, `/oauth/token`, `/oauth/register` are correctly CSRF-exempt — no session semantics)
++- Never echo decrypted secrets into HTML (masked placeholder + empty value instead)
++- Next migration number: 029
+
+commit c83064f5d31c8acc9dfb1aacfc6ca05d6011348f
+Author: Claude
+Date:   2026-06-09 19:18:24 +0000
+
+    Add application-level auth (password + TOTP 2FA) and encrypt API secrets
+    
+    The CRM previously relied solely on nginx basic auth + VPN. To support
+    exposing it on the public internet, this adds defence-in-depth at the app layer.
+    
+    Authentication & sessions:
+    - Single-user login with password (bcrypt) and mandatory TOTP 2FA (RFC 6238,
+      pure-PHP, no new dependencies). First-run /setup enrols credentials + 2FA.
+    - Global router `before` guard protects all routes; auth endpoints and static
+      assets are allowlisted.
+    - Hardened sessions: HttpOnly + SameSite=Lax cookies (Secure under HTTPS),
+      session-id regeneration on login, idle (2h) and absolute (12h) timeouts.
+    - Brute-force throttle: lockout after repeated failures; CSRF tokens on auth forms.
+    - Baseline security headers (CSP, X-Frame-Options, nosniff, Referrer-Policy, HSTS).
+    
+    Secrets at rest:
+    - New Services\Secrets (libsodium) encrypts FreeAgent/Ploi/Cloudflare tokens and
+      TOTP seeds. Values prefixed `enc:v1:`; decrypt tolerates legacy plaintext.
+    - Key from APP_KEY env, falling back to auto-created data/app.key (gitignored).
+    - Token read/write sites wrapped to encrypt/decrypt transparently.
+    - scripts/encrypt-existing-secrets.php migrates existing plaintext (idempotent);
+      scripts/gen-key.php for explicit key management.
+    
+    Includes migration 024_auth.sql (users table) and updated CLAUDE.md.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 365e754..540c860 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -35,7 +35,15 @@ No test suite currently. There are no linting commands configured.
+ - **Backend:** PHP 8.2+, no framework — uses a slim router (e.g. Bramus/Router)
+ - **Database:** SQLite, stored at `data/crm.db` (gitignored)
+ - **Frontend:** Tailwind CSS + vanilla JS (`fetch()` for AJAX, no frameworks)
+-- **Auth:** None — sits behind a VPN/local network
++- **Auth:** Single-user login with password + mandatory TOTP 2FA. Enforced by a
++  global `before` guard in `src/routes.php`; flow lives in `AuthController` and
++  `src/Views/auth/`. Sessions use HttpOnly/SameSite (Secure under HTTPS) cookies
++  with idle/absolute timeouts. First run redirects to `/setup`.
++- **Secrets at rest:** API tokens (FreeAgent/Ploi/Cloudflare) and TOTP seeds are
++  encrypted via `Services\Secrets` (libsodium). Key from `APP_KEY` env, falling back
++  to `data/app.key` (auto-created, gitignored). Encrypted values are prefixed
++  `enc:v1:`; decrypt tolerates legacy plaintext. Run `scripts/encrypt-existing-secrets.php`
++  once to migrate existing plaintext tokens.
+ - **Accounting:** FreeAgent API (OAuth2) — optional, final phase
+ 
+ ## Architecture
+
+commit c2d42b28c33eb07df4201a898f41e902e84744d3
+Author: Author 1 [f5e956]
+Date:   2026-04-07 23:27:32 +0100
+
+    Initial commit
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..365e754
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,92 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project Overview
++
++A self-hosted CRM for Coysh Digital (freelance web dev / digital consultancy). **Low-maintenance by design** — set up once, updated only when client details change. No time tracking. Provides an overview of each client's technical setup, billing, and P&L.
++
++## Commands
++
++```bash
++# Start development server (from project root)
++php -S localhost:8080 -t public/
++
++# Run database migrations
++php scripts/migrate.php
++
++# Seed sample data
++php scripts/seed.php
++
++# Install PHP dependencies
++composer install
++
++# Build Tailwind CSS (dev, with watch)
++npx tailwindcss -i public/css/app.css -o public/css/app.css --watch
++
++# Build Tailwind CSS (production)
++npx tailwindcss -i public/css/app.css -o public/css/app.css --minify
++```
++
++No test suite currently. There are no linting commands configured.
++
++## Tech Stack
++
++- **Backend:** PHP 8.2+, no framework — uses a slim router (e.g. Bramus/Router)
++- **Database:** SQLite, stored at `data/crm.db` (gitignored)
++- **Frontend:** Tailwind CSS + vanilla JS (`fetch()` for AJAX, no frameworks)
++- **Auth:** None — sits behind a VPN/local network
++- **Accounting:** FreeAgent API (OAuth2) — optional, final phase
++
++## Architecture
++
++Request flow: `public/index.php` (front controller) → `src/bootstrap.php` (DB + autoload) → `src/routes.php` → `src/Controllers/` → `src/Models/` → `src/Views/`
++
++- Controllers handle HTTP requests and delegate to models
++- Models interact with SQLite via PDO
++- Views are plain PHP templates; `src/Views/layouts/main.php` wraps all pages
++- Migrations are numbered SQL files in `migrations/` run in order by `scripts/migrate.php`
++- No ORM — raw PDO queries
++
++## Data Model Key Points
++
++**Relationships:** clients → domains, client_sites (links client + domain + server), service_packages, projects, expenses
++
++**Cost apportionment** (calculated dynamically, never stored):
++- Server cost per client = `server.monthly_cost / count(active client_sites on that server)`
++- Domain cost per client = `domain.annual_cost / 12`
++
++**Per-client P&L:**
++- Revenue = monthly service packages + project income (period)
++- Costs = apportioned server cost + direct expenses + apportioned domain costs
++- Profit = Revenue − Costs
++
++**Billing normalisation:** annual fees ÷ 12 to compare with monthly figures
++
++**Enum-style TEXT columns** (enforce at app layer, not DB):
++- `clients.status`: `active` | `archived`
++- `service_packages.billing_cycle`: `monthly` | `annual`
++- `projects.income_category`: `web_design` | `web_development` | `consultancy` | `hosting` | `email_hosting` | `domain`
++- `projects.status`: `active` | `completed` | `cancelled`
++- `expenses.category`: `domain_registration` | `email_hosting` | `hosting_costs` | `plugin_licenses`
++- `expenses.billing_cycle`: `one_off` | `monthly` | `annual`
++
++## FreeAgent Integration
++
++Build as a **separate, optional module** — core CRM must work without it. Tokens stored in `freeagent_config` table. Auto-refresh before expiry. Category mappings in `freeagent_category_mappings` table. Implement last.
++
++## Design Guidelines
++
++- Slate/gray Tailwind palette with a single accent colour
++- Compact tables, simple forms — no decorative elements, no gradients
++- Desktop-first but mobile-friendly
++- `prose` class for long-text areas
++
++## Build Order
++
++1. Migrations + seed data
++2. Clients + Servers (CRUD)
++3. Domains, client_sites, service_packages
++4. Projects + Expenses
++5. Dashboard (requires all underlying data)
++6. FreeAgent integration (final phase)

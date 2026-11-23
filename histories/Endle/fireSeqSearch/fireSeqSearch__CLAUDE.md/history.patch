@@ -1,0 +1,437 @@
+commit 1594f5e24dc6493c74eba21a3b547e983e28cf2c
+Author: Author 1 [f70086]
+Date:   2026-07-11 21:51:31 -0400
+
+    Add llama.cpp to macOS
+    
+    * Rename LlmFlavor -> LlmFlavour for British-spelling consistency
+    
+    CLAUDE.md and the note_intake code already use "flavour"; align the LLM
+    backend to match. Renames the LlmFlavor enum, the flavour fields on
+    EndpointSource/EndpointHandle, locals, comments, and tests.
+    
+    Breaking CLI change: --chat-flavor is now --chat-flavour (clap derives it
+    from the renamed chat_flavour field). Only present on this unreleased
+    branch.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * CLI: kebab-case flags, --notebook flavour, grouped help, --chat presets
+    
+    Ergonomics pass on the server CLI (no behaviour change to defaults):
+    
+    - Rename the last snake_case flags --notebook_path/--notebook_name to
+      kebab-case; replace the --obsidian-md bool with a positive
+      --notebook <logseq|obsidian> (default logseq), mapped from a CLI-local
+      NotebookFlavour so note_intake keeps no clap dependency.
+    - Group --help into Notebook / Chat backend / Embedding / Server & tuning.
+    - Add --chat <PRESET> shorthand: local (spawn), ollama[:MODEL],
+      openai[:MODEL]. A :MODEL suffix sets --chat-model-name. Mutually
+      exclusive with the granular --chat-endpoint/--chat-flavour; unknown
+      preset and local:MODEL are startup errors. parse_chat_preset + tests.
+    
+    Breaking CLI: --notebook_path -> --notebook-path (and _name), --obsidian-md
+    -> --notebook obsidian. Only on this unreleased branch; live scripts, agents,
+    and CLAUDE.md updated to match. Historical docs/ left as shipped records.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: flag possible llamafile-only embedding backend as undecided
+    
+    Note in build_llm_config (embed resolution) and on the --embed-model flag
+    that we may enforce a llamafile-only embed backend and drop --embed-model.
+    No decision made yet; both the BYO-GGUF/llamafile and default-llamafile
+    paths remain.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * tests: split Obsidian smoke test into chat-provisioner + flavour-agnostic runner
+    
+    - part 1: chat_llamacpp.sh / chat_ollama.sh start a chat backend and print
+      its endpoint+flavour (flavour lives here, one per backend)
+    - part 2: obsidian_smoke.sh boots fireSeqSearch against a committed
+      astro-wiki-lite fixture, asserts walker/URI/snippet/summary invariants
+    - run_smoke.sh composes them; flavour and test are orthogonal
+    
+    The tiny committed fixture keeps the whole workflow test under ~90s cold even
+    with CPU-only embedding; fixtures/ (full-vault clone, DB, logs) stays ignored.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * add license claim to astro-wiki-lite
+    
+    * agents: obsidian-smoke drives tests/run_smoke.sh instead of hand-booting
+    
+    The scripts landed in the previous commit automate everything the agent used
+    to do by hand: boot, index-wait, walker parity, %2F URI resolution, teardown,
+    and hard pass/fail. Collapse the 7-step procedure to "run the script, judge the
+    output" — the agent's remaining job is snippet/summary *quality*, which no
+    assertion can cover.
+    
+    Also fix the root debug_server.sh: 645d44b kebab-cased the CLI and updated
+    fire_seq_search_server/debug_server.sh but missed this one, so it still passed
+    --notebook_path and failed at startup. fsq-smoke and ask-smoke both boot
+    through it.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * repo layout: scripts/ + tests/, drop docker scaffolding
+    
+    Move Containerfile + build_llama_server.sh under scripts/, the addon
+    packer next to the addon, and debug_server.sh to tests/run_logseq.sh.
+    debug_obsidian.sh is gone — tests/run_smoke.sh covers the Obsidian path.
+    Drop the unused Dockerfile / docker-compose.yml / example.env.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * tests: obsidian smoke gains lite/full modes; full mode grades ranking + /ask
+    
+    The astro-wiki-lite fixture has 2 notes, so it can only prove the plumbing —
+    walker parity, URI integrity, summary health. It cannot say whether the right
+    page WINS, because there is nothing to outrank. Add a full mode that runs the
+    same smoke against the real AstroWiki_2.0 vault (~366 notes, shallow-cloned and
+    cached under ~/.cache/fire_seq_search, pinned to the revision the gold set was
+    tuned against), where every gold query has a near-miss neighbour: Compton vs.
+    Inverse-Compton vs. Thomson, Oort Cloud vs. Oort Constants.
+    
+      bash tests/run_smoke.sh [llamacpp|ollama] [lite|full] [query]
+    
+    Vault selection becomes a part-0 provisioner (vault_lite.sh / vault_full.sh),
+    mirroring the existing chat provisioners. Grading reuses eval_retrieval.py,
+    which now takes --set/--base so an eval set can live outside the author's
+    Logseq corpus. Right page but outranked is a WARN, right page missing from
+    top-k is a FAIL.
+    
+    Two fixes fell out of running it for real:
+    
+    - The index wait watched indexed_chunks, which pipeline.rs only writes when a
+      scan *finishes*. On a cold scan it reads 0 throughout, so the plateau
+      heuristic fired ~10s in and every assertion ran against a nearly-empty index.
+      Invisible on a 2-note fixture; on the full vault it failed 11 of 13 gold
+      queries for no reason. Wait on in_flight, track progress with indexed_notes,
+      and refuse to grade a gold set the index never finished building.
+    - chat_llamacpp.sh defaulted to a chat model that isn't the one the server
+      defaults to (main.rs: Qwen3.5-9B-UD-Q4_K_XL). Track it, and find llama-server
+      on PATH.
+    
+    Baseline on the full vault: 13/13 gold pass, 3/3 /ask answers sourced and cited,
+    with 2 standing ranking slips recorded in the eval set.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * gitignore
+    
+    Signed-off-by: Author 1 [f70086]
+    
+    * repo layout: move the Python test harnesses into tests/
+    
+    test_endpoints.py, test_ask.py and eval_retrieval.py were the last loose
+    scripts in the repo root. All three are the same species — manual HTTP
+    clients against a live server on 127.0.0.1:3030, with no filesystem
+    dependencies and no CI job invoking them — so they belong next to the
+    shell harnesses in tests/, which f727806 established as the home for
+    this.
+    
+    eval_retrieval.py in particular was split from its own data: the gold set
+    it grades against (tests/astro_wiki_eval.json) already lived in tests/.
+    obsidian_smoke.sh gets simpler for it, since it already computes
+    SCRIPT_DIR and no longer has to reach up to REPO_ROOT.
+    
+    Reference sites updated: the smoke agents invoke the scripts from the
+    repo root, so `./test_endpoints.py` becomes `tests/test_endpoints.py`;
+    CLAUDE.md's eval-set entry and the min_score doc comment in main.rs point
+    at the new path. CLAUDE.md's Running section gains an entry for
+    test_endpoints.py / test_ask.py, which weren't documented at all.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    ---------
+    
+    Signed-off-by: Author 1 [f70086]
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 687cc1c..f450ba5 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -38,7 +38,7 @@ glance.
+ - **`CHUNKER_VERSION`** in `store.rs` — bump it when chunker logic changes.
+   Stale chunks otherwise hash-match and skip re-embedding forever.
+ 
+-### Chunking (flavour-aware via `--obsidian-md`)
++### Chunking (flavour-aware via `--notebook obsidian`)
+ 
+ - **Logseq:** top-level bullets are the boundary unit; stub-only `-`/`*`
+   lines dropped; adjacent bullets greedy-packed to `CAP_TOKENS = 600`;
+@@ -73,7 +73,11 @@ glance.
+   `/v1/chat/completions`.
+ - **Backend:** subprocess `llama-server` by default; `--embed-endpoint` /
+   `--chat-endpoint` point at a pre-running server (Ollama, remote llama) as
+-  a first-class alternative.
++  a first-class alternative. `--chat <preset>` is shorthand for the common
++  hosted cases — `local` (spawn), `ollama[:MODEL]`, `openai[:MODEL]` — and
++  expands to the endpoint + flavour + model-name; it's mutually exclusive with
++  the granular `--chat-endpoint`/`--chat-flavour` flags. Preset grammar +
++  parsing live in `main.rs` (`parse_chat_preset`).
+ - **Embed model is zero-config:** with no `--embed-model` and no
+   `--embed-endpoint`, the server auto-downloads a pinned `bge-m3` llamafile
+   (URL + SHA-256 in `llm_backend/model_fetch.rs`) into
+@@ -89,7 +93,7 @@ glance.
+   512-token ubatch rejects packed chunks with HTTP 500.
+ - **GPU:** Vulkan, not ROCm. gfx1102 + ROCm 6.4 on Fedora is rough; Vulkan
+   works on stock Mesa 25.3+. We build llama-server in podman/Fedora 43
+-  (`Containerfile`, `build_llama_server.sh`).
++  (`scripts/Containerfile`, `scripts/build_llama_server.sh`).
+ 
+ ### Summarization
+ 
+@@ -127,8 +131,8 @@ glance.
+   covers the use case.
+ - **Server-side HTML rendering** of results. The browser extension renders.
+ - **BM25 hybrid / reranker.** Bringing tantivy back doubles complexity for
+-  unproven gain. Revisit only if `eval_retrieval.py` shows dense failing on
+-  a class of queries.
++  unproven gain. Revisit only if `tests/eval_retrieval.py` shows dense failing
++  on a class of queries.
+ - **Per-chunk LLM context blurbs** (Anthropic-style contextual retrieval).
+   Page summaries cover most of the same value at a fraction of indexing cost.
+ - **Late chunking** (Jina). Requires per-token hidden states that
+@@ -145,9 +149,32 @@ glance.
+ 
+ ## Running
+ 
+-- **Logseq:** `bash debug_server.sh`
+-- **Obsidian:** `bash debug_obsidian.sh` (points at `~/Documents/AstroWiki_2.0-main`; edit for other vaults)
++- **Logseq:** `bash tests/run_logseq.sh` (defaults to `~/logseq`; override with
++  `FIRE_SEQ_LOGSEQ_PATH`)
+ - **Tests:** `cd fire_seq_search_server && cargo test --all-targets`
+-- **/query smoke:** `.claude/agents/fsq-smoke.md` (Logseq), `.claude/agents/obsidian-smoke.md` (Obsidian)
++- **/query smoke:** `.claude/agents/fsq-smoke.md` (Logseq, boots
++  `tests/run_logseq.sh` against `~/logseq`). Obsidian is scripted:
++  `bash tests/run_smoke.sh [llamacpp|ollama] [lite|full] [query]` composes a vault
++  provisioner (`tests/vault_*.sh`) + a chat provisioner (`tests/chat_*.sh`, one per
++  flavour) with the flavour-agnostic `tests/obsidian_smoke.sh`.
++  - **lite** — committed `tests/astro-wiki-lite` fixture (2 notes). Fast and hermetic;
++    asserts walker parity, URI integrity, summary health. Proves the plumbing only:
++    with 2 notes there is nothing to outrank, so it says nothing about ranking.
++  - **full** — the real `AstroWiki_2.0` vault (~366 notes), cloned + cached under
++    `~/.cache/fire_seq_search`, pinned to the revision `tests/astro_wiki_eval.json`
++    was tuned against. The **only** mode that can grade score priority and `/ask`
++    answers: every gold query has a near-miss neighbour in the corpus (Compton vs.
++    Inverse-Compton, Oort Cloud vs. Oort Constants). Grading runs through
++    `tests/eval_retrieval.py --set`; a right-page-but-outranked result is a WARN,
++    a right-page-missing result is a FAIL.
++
++  `.claude/agents/obsidian-smoke.md` drives both and judges snippet and summary
++  *quality* — the part the script can't assert.
+ - **/ask smoke:** `.claude/agents/ask-smoke.md`
+-- **Eval regression set:** `./eval_retrieval.py`
++- **Eval regression set:** `tests/eval_retrieval.py` (built-in set = the author's
++  Logseq corpus; `--set FILE --base URL` runs a portable set, e.g.
++  `tests/astro_wiki_eval.json` for the Obsidian full smoke)
++- **Manual HTTP clients** (both take a live server on `127.0.0.1:3030`):
++  `tests/test_endpoints.py <query>` renders `/query` hits, `--ask <q>` traces the
++  `/ask` SSE stream; `tests/test_ask.py [<q>]` asserts the `/ask` wire contract
++  and server-side invariants, exiting non-zero on any failure.
+
+commit 92a0fde4b552958f82750fdf9d39e880e8f9621b
+Author: Claude
+Date:   2026-06-26 01:37:56 +0000
+
+    Auto-download pinned bge-m3 llamafile for zero-config embedding
+    
+    Embedding is no longer the user's problem. With no --embed-model and no
+    --embed-endpoint, the server now auto-downloads a pinned, self-contained
+    bge-m3 llamafile (~723 MB) into ~/.cache/fire_seq_search, verifies it by
+    SHA-256, and spawns it. The only model a user picks is the chat model.
+    
+    - New llm_backend/model_fetch.rs: streaming download with on-the-fly
+      SHA-256, atomic temp-file install, idempotent cache check (a verified
+      cache is returned without touching the network; a corrupt/stale file is
+      re-fetched). Pinned by URL + hash so an auto-download can never silently
+      swap the embedding model out from under an existing index.
+    - --embed-model becomes Option<PathBuf>; None triggers the auto-fetch, an
+      explicit path is used verbatim (BYO GGUF/llamafile). The .llamafile
+      extension switches process.rs into llamafile mode.
+    - Pin: github.com/Endle/bge-m3-llamafile release 20260625.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_014kxWidEJc871LeF4vFpudu
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7932efb..687cc1c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -74,6 +74,12 @@ glance.
+ - **Backend:** subprocess `llama-server` by default; `--embed-endpoint` /
+   `--chat-endpoint` point at a pre-running server (Ollama, remote llama) as
+   a first-class alternative.
++- **Embed model is zero-config:** with no `--embed-model` and no
++  `--embed-endpoint`, the server auto-downloads a pinned `bge-m3` llamafile
++  (URL + SHA-256 in `llm_backend/model_fetch.rs`) into
++  `~/.cache/fire_seq_search` and spawns it. The `.llamafile` extension is what
++  switches `process.rs` into llamafile mode (no `--model` arg). An explicit
++  `--embed-model PATH` overrides; bump all three pin constants together.
+ - **One chat backend, shared between summarizer and `/ask`.** Deliberate —
+   one process to warm, one set of args to tune. If quality demands more, the
+   lever is `--chat-endpoint` pointed at a bigger server, which upgrades both
+
+commit 4d075e1b03d9c2092ced8c4af269123b8d0da730
+Author: Author 1 [f70086]
+Date:   2026-05-23 19:07:32 -0400
+
+    Add Obsidian support (#162)
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..7932efb
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,147 @@
++# fireSeqSearch
++
++Local search server + browser extension that appends hits from your
++Logseq/Obsidian notebook to Google search results. Architecture is **LLM-first**:
++dense semantic retrieval over the user's notes plus per-page LLM-generated
++summaries, with the goal of making search results explain themselves at a
++glance.
++
++## Surface area
++
++- `/query/:term` — semantic search, sub-second. Returns ranked `PageHit`s
++  (`title`, `logseq_uri`, `score`, `chunk_id`, `top_snippet`, `summary`,
++  `summary_status`).
++- `POST /ask` — deliberate Q&A. Body `{question, k?}`; SSE `meta` (sources +
++  `confidence`) → `delta*` → `done` (`{cited, invalid, chars, answered,
++  confidence}`) or `error`. Cited `[N]` markers validated against the retrieved
++  set; anything invented lands in `done.invalid`.
++- `POST /reindex` — manual rescan trigger.
++- `/server_info` — config + indexer/summarizer counts + crate version +
++  capabilities. Addon hard-floors on `MIN_BACKEND_VERSION` and soft-gates UI
++  on `capabilities`.
++- `POST /highlight` — dormant; kept as scaffolding for a future "explain this
++  card" action.
++
++## Locked decisions — don't relitigate without strong evidence
++
++### Retrieval
++
++- **Embedding:** `bge-m3` (1024-dim, multilingual, 8K context), Q4_K_M GGUF.
++  Chosen to take retrieval quality off the debug list.
++- **Index:** flat in-memory `Vec<(ChunkId, [f32; 1024])>`, brute-force cosine.
++  No ANN, no vector DB. ~10K chunks fits under 50ms.
++- **Storage:** SQLite (`notes` + `chunks`, raw f32 LE BLOBs). Storage, not a
++  search index — all rows hydrate into the in-memory vec on startup.
++- **Change detection:** mtime as fast filter, Blake3 `content_hash` as truth.
++- **Dual signal:** `note_score = max(best_chunk · query, summary · query)`.
++  Pages whose *gist* matches rise even when no individual chunk does.
++- **`CHUNKER_VERSION`** in `store.rs` — bump it when chunker logic changes.
++  Stale chunks otherwise hash-match and skip re-embedding forever.
++
++### Chunking (flavour-aware via `--obsidian-md`)
++
++- **Logseq:** top-level bullets are the boundary unit; stub-only `-`/`*`
++  lines dropped; adjacent bullets greedy-packed to `CAP_TOKENS = 600`;
++  oversized units split at descendant-bullet boundaries. Strips `key:: value`,
++  `#+BEGIN_QUERY ... #+END_QUERY`, SCHEDULED/DEADLINE/CLOSED continuation
++  lines, and "Journal Template" parent bullets.
++- **Obsidian:** single chunk per note when total ≤ `CAP_TOKENS` (notes are
++  concept-granular; splitting them fragments retrieval). Big notes fall back
++  to splitting at `#` ATX headings, then paragraph-splitting oversized
++  sections. `#tag` (no space) is not a heading.
++- **Both:** YAML frontmatter stripped, image embeds stripped (`![[…]]` +
++  `![…](…)`), chunk text is `# {page_title}\n\n{body}` so the title
++  participates in retrieval.
++
++### Walker (flavour-aware)
++
++- **Logseq:** `pages/` + `journals/` only. `logseq/` and `assets/` skipped by
++  construction.
++- **Obsidian:** recursive walk over the vault; skips any dot-prefixed
++  directory (`.obsidian/`, `.git/`, `.stversions/`, …) and `trash/`.
++
++### URI generation
++
++- **Logseq:** derived from page title (flat layout — basename is enough).
++- **Obsidian:** derived from `rel_path` (minus `.md`). The `file=` query
++  param MUST carry the directory prefix as `%2F` segments — otherwise
++  `obsidian://open` fails on nested notes or opens a basename collision.
++
++### LLM serving
++
++- **Transport:** OpenAI-compat HTTP. Embed `/v1/embeddings`, chat
++  `/v1/chat/completions`.
++- **Backend:** subprocess `llama-server` by default; `--embed-endpoint` /
++  `--chat-endpoint` point at a pre-running server (Ollama, remote llama) as
++  a first-class alternative.
++- **One chat backend, shared between summarizer and `/ask`.** Deliberate —
++  one process to warm, one set of args to tune. If quality demands more, the
++  lever is `--chat-endpoint` pointed at a bigger server, which upgrades both
++  paths at once. Don't fork the chat path.
++- **Embed backend args:** `--embedding -ub 8192 -b 8192 -c 8192 -ngl 99`
++  injected by default. `-ub 8192` is required — llama-server's default
++  512-token ubatch rejects packed chunks with HTTP 500.
++- **GPU:** Vulkan, not ROCm. gfx1102 + ROCm 6.4 on Fedora is rough; Vulkan
++  works on stock Mesa 25.3+. We build llama-server in podman/Fedora 43
++  (`Containerfile`, `build_llama_server.sh`).
++
++### Summarization
++
++- One sentence per page, background worker, status lifecycle in
++  `notes.summary_status`: `NONE → QUEUED_LOW → QUEUED_HIGH → IN_PROGRESS →
++  OK | FAILED`.
++- **Deterministic content gate** (`is_summarizable`) — pages below
++  `SUMMARIZABLE_MIN_CHARS` (16 narrative chars post-strip) skip the LLM call
++  entirely. NOT a prompt instruction: models ignore those, and the rule
++  must not depend on swappable chat backends.
++- **Junk-summary defense** (`is_junk_summary`) — `"Empty."`, `"Summary:"`,
++  `"空页面"` and friends are dropped post-LLM, not embedded.
++- **Lazy-eval bump** — `/query` promotes pending top-10 pages to the
++  high-priority queue, so what users actually search for gets summarized
++  first.
++- Summary text + embedding written atomically; queries never see a
++  half-applied state.
++
++### Indexing lifecycle
++
++- Cold start is non-blocking — HTTP up immediately, indexer hydrates from
++  SQLite, then `scan_once` in a background task.
++- Refresh: 10-min periodic + `POST /reindex`. No filesystem-watch dep.
++- **Transactional**: `upsert_note` only fires after embeddings succeed for
++  all of a note's chunks. Prior versions committed `content_hash` before
++  chunks, leaving orphan rows whose hash-match fast-path then skipped
++  re-embedding forever.
++
++## Don't propose these
++
++- **ANN indexing** (HNSW, faiss). Brute-force cosine over ~10K vectors beats
++  maintaining an ANN structure at this scale.
++- **Vector database** (Qdrant, Chroma). SQLite + in-memory Vec is enough.
++- **Filesystem-watching** (notify, inotify). 10-min periodic + `/reindex`
++  covers the use case.
++- **Server-side HTML rendering** of results. The browser extension renders.
++- **BM25 hybrid / reranker.** Bringing tantivy back doubles complexity for
++  unproven gain. Revisit only if `eval_retrieval.py` shows dense failing on
++  a class of queries.
++- **Per-chunk LLM context blurbs** (Anthropic-style contextual retrieval).
++  Page summaries cover most of the same value at a fraction of indexing cost.
++- **Late chunking** (Jina). Requires per-token hidden states that
++  llama-server's `/v1/embeddings` doesn't expose.
++- **Forking the chat path** into separate summarizer / `/ask` models.
++
++## Where things live
++
++- Indexer + chunker + summarizer + store: `fire_seq_search_server/src/indexer/`
++- Query path: `fire_seq_search_server/src/query_engine/semantic_query.rs`
++- /ask: `fire_seq_search_server/src/http_client/ask.rs`
++- URI generation: `fire_seq_search_server/src/post_query/`
++- Browser extension: `fireSeqSearch_addon/main.js`
++
++## Running
++
++- **Logseq:** `bash debug_server.sh`
++- **Obsidian:** `bash debug_obsidian.sh` (points at `~/Documents/AstroWiki_2.0-main`; edit for other vaults)
++- **Tests:** `cd fire_seq_search_server && cargo test --all-targets`
++- **/query smoke:** `.claude/agents/fsq-smoke.md` (Logseq), `.claude/agents/obsidian-smoke.md` (Obsidian)
++- **/ask smoke:** `.claude/agents/ask-smoke.md`
++- **Eval regression set:** `./eval_retrieval.py`

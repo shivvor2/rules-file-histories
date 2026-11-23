@@ -1,0 +1,548 @@
+commit dee7d1f88c2dd41fa52740d8a1ebd4550c8efe26
+Author: Author 1 [c5de3c]
+Date:   2026-08-17 18:21:44 +0200
+
+    fix: apply the 10 confirmed findings of the branch review
+    
+    CLI: LipDub builds its pipeline from the parsed --model instead of a
+    hardcoded .distilled; --frames auto is refused for LTX-2.3 at validation
+    time instead of after the full model load; dev-checkpoint routing states
+    its distilled-LoRA assumption out loud and honors --steps by taking the
+    single-stage path with the LoRA fused (an explicit error replaces the
+    silent drop on distilled models); profiling metadata records the real
+    step count.
+    
+    Audio: the checkpoint resolves before any audio component loads, so a
+    standalone loadAudioModels() and the --ltx-weights override (which now
+    preserves the resolved audioBundle) both find the BigVGAN vocoder; the
+    24 kHz fallback prints a loud warning instead of a debug-only log; split
+    checkpoints load their own audio_vae.* tensors (prefix-stripped, with an
+    empty-load guard) instead of the LTX-2-era file.
+    
+    Downloads: enhancer/VLM caches count as complete only when every listed
+    file exists, so an interrupted download heals on rerun instead of
+    poisoning the cache behind a config.json check.
+    
+    Catalog: the 2.5 spatial/pixel upscalers and distilled LoRA are marked
+    supported (the shipped pipelines use them); only the temporal upscaler
+    remains notImplemented; CLAUDE.md stops claiming validateRunnable
+    refuses 2.5.
+    
+    Correctness: duration snapping is extracted pure and always returns
+    8k+1 even for windows containing no grid point (unit-tested); IC-LoRA
+    upscale refuses reference_downscale_factor > 2 up front instead of
+    crashing at the stage-2 re-noise; both tokenizer paths keep the FIRST
+    1024 tokens (HF truncation default) and warn on truncation — the Gemma 3
+    path used to keep the tail, silently encoding the wrong half.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01R5MVAS3KqJhk1Cpqd7DAhk
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c7dbc3f..9ffc787 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -47,8 +47,8 @@ MLX products used: `MLX`, `MLXNN`, `MLXRandom`, `Transformers`
+ **Model variants** — see `ltx-video models`, backed by `LTXModelCatalog.swift`:
+ - `distilled` / `dev` (LTX-2.3, ~46 GB, open repo, Gemma 3 encoder) — runnable
+ - `2.5-distilled` / `2.5-dev` (LTX-2.5, ~70 GB, **gated** repo, Gemma 4 encoder) —
+-  catalogued only; `validateRunnable()` refuses them until the Gemma 4 text
+-  encoder lands. What 2.5 changes is measured in
++  fully runnable (t2v/i2v, audio, `--frames auto`, upscale chain, dev
++  single-stage). What 2.5 changes is measured in
+   [docs/knowledge](docs/knowledge/investigations/ltx-2.5-checkpoint-diff-2026-08.md).
+ 
+ Every checkpoint and auxiliary model (upscalers, LoRAs) carries its licence,
+
+commit 7d0f883e05fb321be6ce3d9e2ca190a537ba473b
+Author: Author 1 [c5de3c]
+Date:   2026-08-12 07:41:59 +0200
+
+    feat(models): catalog LTX-2.5 with licensing/gating, fix two dead download URLs
+    
+    LTX-2.5 shipped 11 Aug 2026 behind a gated repo. Before scoping the port, every
+    2.5 component's safetensors header was read by range request and diffed against
+    2.3 — recorded in docs/knowledge. The finding: the DiT differs by two config
+    keys, and the conv video VAE, audio VAE + vocoder and latent spatial upscaler
+    are tensor-for-tensor identical. The port cost is the Gemma 4 text encoder.
+    
+    This commit lands the model-catalog half.
+    
+    - LTXModelCatalog.swift: licence, gating, HuggingFace URL, text-encoder
+      requirement, weights layout and implementation status for every checkpoint
+      and auxiliary artefact (upscalers, distilled LoRAs, Dub-It IC-LoRA), modelled
+      on the flux-2-swift-mlx registry. `validateRunnable()` refuses a catalogued
+      but unimplemented variant at the weight-resolution funnel instead of after a
+      40 GB download.
+    - LTXModel gains `2.5-distilled` / `2.5-dev`; `ltx-video models` now reports
+      status, gating, text encoder and licence, and lists auxiliary models.
+    - LTXTransformerConfig gains `ffBias` (threaded to the FFN Linears) and
+      `keyframesAbsPosEmbedding`, with a `.ltx25` preset: 2.5 sets `ff_bias: false`
+      and ships no FFN biases, so building them would leave 96 randomly-initialised
+      vectors in the forward pass.
+    - ModelDownloader: two downloads had been broken for anyone without a warm
+      cache — the LipDub IC-LoRA repo and file were renamed to Dub-It, and spatial
+      upscaler 1.0 was withdrawn in favour of 1.1. Filenames now come from the
+      catalog, the cache still accepts previously-shipped names, and 401/403/404
+      map to messages naming the repo and its licence page.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ff05a3a..c7dbc3f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -44,10 +44,17 @@ MLX products used: `MLX`, `MLXNN`, `MLXRandom`, `Transformers`
+ 
+ **Resolution**: Must be divisible by 32. Recommended: 512x512, 768x512, 512x768, 832x480, 1024x576
+ 
+-**Model variants** (from HuggingFace Acelogic):
+-- `distilledFP8` (~12GB RAM) - Fastest, FP8 quantized
+-- `distilled` (~16GB RAM) - Balanced
+-- `dev` (~25GB RAM) - Full quality
++**Model variants** — see `ltx-video models`, backed by `LTXModelCatalog.swift`:
++- `distilled` / `dev` (LTX-2.3, ~46 GB, open repo, Gemma 3 encoder) — runnable
++- `2.5-distilled` / `2.5-dev` (LTX-2.5, ~70 GB, **gated** repo, Gemma 4 encoder) —
++  catalogued only; `validateRunnable()` refuses them until the Gemma 4 text
++  encoder lands. What 2.5 changes is measured in
++  [docs/knowledge](docs/knowledge/investigations/ltx-2.5-checkpoint-diff-2026-08.md).
++
++Every checkpoint and auxiliary model (upscalers, LoRAs) carries its licence,
++gating and HuggingFace URL in the catalog. Gated repos need the licence
++accepted on the model page plus a token (`--hf-token`, `$HF_TOKEN`, or
++`~/.cache/huggingface/token`).
+ 
+ ## Engineering Knowledge Base
+ 
+
+commit 36a070efec33a7ef83275754805465235e348dc8
+Author: Author 1 [c5de3c]
+Date:   2026-07-26 20:41:19 +0200
+
+    fix: address ultrareview findings on the tail-clip recipe and the span warning
+    
+    Two nits from the cloud review, both real.
+    
+    1. The tail-clip recipe used 'N' with two incompatible meanings on one line:
+       a placeholder in select='gte(n,N-9)' and ffmpeg's own per-frame variable in
+       setpts=N/24/TB. A reader substituting both — the natural reading of a
+       templated recipe — breaks the clip. Verified locally, and the symptom is
+       worse than the review reported: instead of the -11832 the doc warns about,
+       ffmpeg here emits a 124-frame clip whose frame 0 IS readable at t=0. Since
+       loadVideoFrames samples its 9 frames uniformly across the clip's whole
+       duration, the anchor would then be built from frames spread over the entire
+       segment instead of its last 0.375 s — silently wrong, no error.
+    
+       Now select='gte(n,NFRAMES-9)' with setpts=PTS-STARTPTS: one placeholder,
+       no name collision with a filter variable. Verified against the real
+       zero-tolerance AVAssetImageGenerator (9 frames, first PTS 0.000, reads OK)
+       and the content confirmed to start on frame NFRAMES-9 (MAE 0.40 vs that
+       frame, >= 1.23 vs its neighbours). Synced across all four locations: CLI
+       help, encodeContinuationTail doc comment, README, pitfall doc — which also
+       gains the anti-pattern table so the trap is recorded, not just avoided.
+    
+    2. The span WARNING named continuationTailPath unconditionally, but video mode
+       throws on that parameter by design (continuity there comes from slicing the
+       source). A video-mode caller following the advice hit the throw on the next
+       run. The message now branches on isImageMode, and the README, CLAUDE.md and
+       segment-bound pitfall carry the same qualification.
+    
+    Tests: full suite green (225 tests).
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01KMXA6L9mQJ6im21UYvh4LF
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 5de71af..ff05a3a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -40,7 +40,7 @@ MLX products used: `MLX`, `MLXNN`, `MLXRandom`, `Transformers`
+ 
+ ## Model Constraints
+ 
+-**Frame count**: Must be `8n + 1` (valid: 9, 17, 25, ..., 481). Max 481 = 20 s at 24 fps, the RoPE positional range (`maxPos[0]` = 20 s). **LipDub is capped lower — ~233 frames per segment**: its audio reference sits at negative RoPE positions, so the audio stream spans twice the segment duration. Chain longer dialogue with `continuationTailPath`.
++**Frame count**: Must be `8n + 1` (valid: 9, 17, 25, ..., 481). Max 481 = 20 s at 24 fps, the RoPE positional range (`maxPos[0]` = 20 s). **LipDub is capped lower — ~233 frames per segment**: its audio reference sits at negative RoPE positions, so the audio stream spans twice the segment duration. Chain longer dialogue with `continuationTailPath` (image mode); in video mode, slice the reference video and re-run per slice.
+ 
+ **Resolution**: Must be divisible by 32. Recommended: 512x512, 768x512, 512x768, 832x480, 1024x576
+ 
+
+commit 95bdf37f1c328450f6878ec2dd5a1f9a728d01b8
+Author: Author 1 [c5de3c]
+Date:   2026-07-26 13:40:48 +0200
+
+    LipDub: the 233-frame segment bound, the tail-clip encoding contract, and the custom-voice attribution
+    
+    Findings from a four-day campaign debugging custom-voice LipDub with the
+    Fluxforge app. Two of them contradict what the framework currently tells
+    callers.
+    
+    1. LipDub segments cap at ~233 frames, not 481. buildAudioReference places
+       the reference at NEGATIVE RoPE positions, so the audio stream spans
+       [-(refDur + 0.04), targetDur] — roughly twice the segment duration —
+       against the same audioMaxPos = 20 s window. Measured with everything else
+       held constant: 377 frames (15.7 s) lip-syncs with a constant ~0.75 s lag,
+       233 frames (9.7 s) is in sync. 481 remains correct for generate/retake;
+       only LipDub pays the doubled span. generateLipDub now prints a WARNING
+       naming the largest safe frame count.
+    
+    2. The continuation-tail recipe shipped with PR #40 does not work. Frames are
+       read by a zero-tolerance AVAssetImageGenerator asking for t=0.0 exactly;
+       an input seek (ffmpeg -sseof) leaves the first frame off zero and the read
+       fails with -11832. Tested four codecs — the seek is the variable, not the
+       codec. The working form (select filter + setpts + all-intra) replaces it
+       in the CLI help, the doc comment and the README.
+    
+    3. The prompt rule is stronger than documented: the dialogue must be the
+       VERBATIM transcript of the target audio, because the generated speech
+       follows the prompt. A reconstructed prompt made the model speak its own
+       text and voided a day of timing measurements.
+    
+    4. The LTX audio decoder is cleared. Energy above 8 kHz −21.3 → −21.8 dB,
+       F0-vs-H2 −15.1 → −14.5 dB, per-run spectral deltas inconsistent: it
+       transmits the timbre it is given. The lost voice was upstream, in Voxtral
+       enrollment (mlx-voxtral-swift#44: a 64-tap FIR could not resolve a 70 Hz
+       corner and cut the male fundamental by 24–27 dB).
+    
+    Knowledge bundle: two new pitfalls, one investigation record, the 481
+    decision and the lip-sync playbook updated (the playbook now starts with a
+    transcript check and a segment-length check, and ends with an F0-vs-H2
+    timbre section). README and CLAUDE.md carry the LipDub bound.
+    
+    Tests: full LTXVideoTests suite green via xcodebuild.
+    
+    Co-Authored-By: Claude Opus 5 (1M context) <noreply@anthropic.com>
+    Claude-Session: https://claude.ai/code/session_01KMXA6L9mQJ6im21UYvh4LF
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b71b3d0..5de71af 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -40,7 +40,7 @@ MLX products used: `MLX`, `MLXNN`, `MLXRandom`, `Transformers`
+ 
+ ## Model Constraints
+ 
+-**Frame count**: Must be `8n + 1` (valid: 9, 17, 25, ..., 481). Max 481 = 20 s at 24 fps, the RoPE positional range (`maxPos[0]` = 20 s).
++**Frame count**: Must be `8n + 1` (valid: 9, 17, 25, ..., 481). Max 481 = 20 s at 24 fps, the RoPE positional range (`maxPos[0]` = 20 s). **LipDub is capped lower — ~233 frames per segment**: its audio reference sits at negative RoPE positions, so the audio stream spans twice the segment duration. Chain longer dialogue with `continuationTailPath`.
+ 
+ **Resolution**: Must be divisible by 32. Recommended: 512x512, 768x512, 512x768, 832x480, 1024x576
+ 
+
+commit 14d85f549f20bf85d69311b0faecfa65342c8a89
+Author: Author 1 [c5de3c]
+Date:   2026-07-16 13:55:21 +0200
+
+    docs: bootstrap OKF engineering knowledge bundle (docs/knowledge/) (#37)
+    
+    Open Knowledge Format v0.1 bundle mirroring the flux-2-swift-mlx pattern:
+    durable, measured maintenance knowledge as markdown + YAML frontmatter,
+    readable by humans and agents.
+    
+    Initial concepts (16):
+    - 1 benchmark: M3 Max generation baselines with known variance sources
+    - 4 decisions: frame cap 481 (RoPE derivation), speech-window thresholds
+      (incl. the rejected peak-relative alternative), LipDub fusion reuse
+      policy, unloadAfterUse gating semantics
+    - 9 pitfalls: SPM-binary metallib crash, Release-test testability, LoRA
+      double-delta corruption paths, affine-free norms, stereo audio contract,
+      LipDub prompt format, keyframe append-not-inject, connector GELU
+      root cause, decoder D2S residual root cause
+    - 2 investigations: cross-modal AdaLN sigma swap (May 2026, with refuted
+      hypotheses and quantitative validation), LipDub segmentation campaign
+      (July 2026, what each validation layer caught)
+    - 1 playbook: lip-sync offset diagnosis (ordered 4-step checklist)
+    
+    CLAUDE.md points agents at the bundle before debugging those areas
+    (layered pattern: capability layer -> knowledge layer).
+    
+    Co-authored-by: Author 1 [c5de3c]
+    Co-authored-by: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 0c89c3a..b71b3d0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -49,6 +49,18 @@ MLX products used: `MLX`, `MLXNN`, `MLXRandom`, `Transformers`
+ - `distilled` (~16GB RAM) - Balanced
+ - `dev` (~25GB RAM) - Full quality
+ 
++## Engineering Knowledge Base
++
++`docs/knowledge/` is an [OKF](https://github.com/GoogleCloudPlatform/knowledge-catalog/blob/main/okf/SPEC.md)
++bundle of measured, durable engineering knowledge: benchmarks, decisions with
++rationale, verified pitfalls, investigation records, diagnostic playbooks.
++**Read [docs/knowledge/index.md](docs/knowledge/index.md) before debugging
++performance, LipDub quality, weight loading, or build/test tooling** — most
++traps in those areas have already been root-caused and documented there.
++When you root-cause something new or measure something durable, add a concept
++to the bundle (and a line to its `log.md`) instead of leaving it in a PR
++description.
++
+ ## Implementation Notes
+ 
+ - Use MLX lazy evaluation to minimize memory usage
+
+commit 715789bc0ca109517c895c62b629e2ac5632a44b
+Author: Author 1 [c5de3c]
+Date:   2026-07-16 13:06:35 +0200
+
+    LipDub app-integration asks: frame cap 481, noise-floor speech detection, fused-LoRA reuse, expected-missing norms (#36)
+    
+    * feat: address LipDub integration asks from app feedback (B1/B2/B4/B6)
+    
+    Four fixes from real-world LipDub integration diagnostics (Fluxforge):
+    
+    B1 — Raise the frame cap from 257 to 481. The old bound (~10.7 s) was an
+    arbitrary "reasonable bounds" from the initial commit. The transformer's
+    RoPE temporal coordinates are seconds (pixel frame / fps) normalized by
+    maxPos[0] = 20 s: the positional design covers exactly 481 frames at
+    24 fps. Documented in validate(), README and CLAUDE.md.
+    
+    B2 — Speech-window detection now uses the stricter of the absolute
+    -35 dBFS floor and the waveform's own noise floor (10th-percentile frame
+    RMS) + 10 dB. Enrolled TTS voices reproduce their reference's noise
+    floor (measured -32.5 dB > the absolute threshold), so every frame
+    counted as speech and silence-aware alignment silently failed → lip-sync
+    offset. Quiet noise-only clips keep the old full-clip behavior via the
+    absolute floor.
+    
+    B4 — Stop reporting the 384 block-norm weights as "missing" at load.
+    Verified against the official checkpoint: no norm1/2/3, audio_norm1/2/3,
+    audio_to_video_norm or video_to_audio_norm weights exist for any block
+    (affine-free RMSNorms — modulation comes from the AdaLN
+    scale_shift_table; only attention q_norm/k_norm carry weights). The
+    MLXNN default weight=1 is correct; these keys are now filtered from the
+    missing report.
+    
+    B6 — Consecutive generateLipDub runs with the same IC-LoRA reuse the
+    fused transformer instead of requiring a full 22B reload per segment
+    (needs memoryOptimization.unloadAfterUse == false to survive between
+    runs). Switching LoRA, or calling generateVideo/generateRetake while
+    fused, now throws instead of silently corrupting output. New
+    fusedLipDubLoRAPath exposes the state to host apps. Also fixed the
+    misleading fusion log: modifiedLayerCount now counts LoRA layer-pairs,
+    not saved tensors (quantized layers save weight+scales+biases → the old
+    "4032 / 1344 (300.0%)").
+    
+    B3 (segmentation continuity) is answered in #35: video-reference mode
+    needs no framework work (segment the source video too); image mode gets
+    a continuation-conditioning proposal.
+    
+    Tests: full suite via xcodebuild TEST SUCCEEDED; new regression tests
+    for the noise-floor case and the 481 bound.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    
+    * test: gated E2E for fused-LoRA reuse + PR #36 validation protocol
+    
+    The B6 reuse behavior cannot be exercised through the CLI (one process per
+    run → reload regardless), so LipDubReuseE2ETests drives two consecutive
+    generateLipDub calls in-process and asserts the full state machine (fuse →
+    reuse → guards throw). Gated behind LTX_E2E_LIPDUB=1; run via xcodebuild
+    with TEST_RUNNER_-prefixed env vars.
+    
+    docs/testing/PR36-validation-protocol.md is the complete manual+automated
+    validation protocol for B1/B2/B4/B6 with exact commands and PASS/FAIL
+    criteria per step.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    
+    * docs: E2E run command needs ENABLE_TESTABILITY=YES + dedicated derived data in Release
+    
+    Also generalize .gitignore to .xcodebuild*/ (covers -tests and -tests-rel).
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    
+    * fix: keep Gemma resident with unloadAfterUse == false (E2E-caught segmentation blocker)
+    
+    The gated E2E immediately caught a second consecutive-runs blocker beyond
+    the LoRA fusion: all three pipelines unloaded Gemma + tokenizer
+    UNCONDITIONALLY after text encoding, so the second segment failed with
+    "Tokenizer not loaded" before reaching the reuse path. All four Gemma
+    unload sites are now gated on memoryOptimization.unloadAfterUse — the
+    same semantics as the transformer unload (the .disabled preset means
+    "keep everything resident"). Default presets are unchanged.
+    
+    The E2E test needed loadAudioModels(includeEncoder: true) (video-reference
+    LipDub encodes the source audio track, matching the CLI).
+    
+    Also clear the MLX workspace cache at the end of generateLipDub: with
+    unloadAfterUse == false nothing else clears it, and decode buffers
+    accumulating across segments degraded later runs (E2E measured run 2 at
+    2.2x run 1 before this).
+    
+    E2E verdict: TEST SUCCEEDED — fuse 1344/1344 layer-pairs (100.0%),
+    run 2 logs "LoRA already fused (same file) — reusing fused transformer",
+    generateVideo/generateRetake/different-LoRA all throw while fused.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    
+    * fix: address code-review findings (10 findings, 9 fixed)
+    
+    Correctness:
+    - detectSpeechWindow: only trust the 10th-percentile noise floor when it
+      sits ≥15 dB below the loudest frame. On tightly-trimmed clips (<10%
+      silence) the percentile lands on quiet speech and the derived threshold
+      regressed clean recordings to the full-clip fallback; the dynamic-range
+      gate falls back to the absolute threshold there (regression test added).
+    - generateRetake (dev): gate the mid-run loadModels() on gemmaModel ==
+      nil — with unloadAfterUse == false Gemma was never unloaded and the
+      unconditional reload rebuilt the full stack on top of the resident one.
+    - Cross-guard the two LoRA state machines: generateLipDub refuses when a
+      generic LoRA is fused (unfuseLoRA would partially wipe the IC-LoRA
+      delta), and fuseLoRA() refuses while the IC-LoRA is fused (it would
+      capture contaminated originals).
+    - exportQuantizedTransformer refuses while the IC-LoRA is fused —
+      exporting would persist the destructive delta to disk as base weights.
+    - LTX_LIPDUB_SKIP_LORA=1 now throws on a still-fused transformer instead
+      of silently running the A/B diagnostic on fused weights.
+    - LipDub fusion identity: canonical path (symlinks resolved) + mtime
+      recorded at fusion; same file spelled differently reuses, file
+      overwritten in place throws instead of silently running stale weights.
+    - LTXPipeline.fuseLoRA returns modifiedLayerCount (layer-pairs), not
+      originals.count (up to 3 tensors per quantized layer); CLI log wording
+      updated accordingly.
+    - LTXDebug save/restore around fusion moved to defer (a throw previously
+      left debug mode force-enabled for the rest of the process).
+    
+    Efficiency / cleanup:
+    - LoRAApplicationResult carries totalLayerCount, deleting the 2.5 GB
+      probe LoRALoader.load that existed only to count layer-pairs.
+    - Factored 4 inline Gemma-unload blocks into unloadGemmaIfConfigured()
+      and the 2 copy-pasted lipdub guards into ensureNoLipDubLoRAFused(...).
+    - Stale doc/error strings still citing 121/241 as the frame max → 481.
+    
+    Not fixed (documented): actor-reentrancy window on the fused guard —
+    concurrent generations on one pipeline are unsupported; tracked as a
+    known limitation.
+    
+    Full suite via xcodebuild: TEST SUCCEEDED.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Author 1 [c5de3c]
+    Co-authored-by: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 397dff3..0c89c3a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -40,7 +40,7 @@ MLX products used: `MLX`, `MLXNN`, `MLXRandom`, `Transformers`
+ 
+ ## Model Constraints
+ 
+-**Frame count**: Must be `8n + 1` (valid: 9, 17, 25, 33, 41, 49, 57, 65, 73, 81, 89, 97)
++**Frame count**: Must be `8n + 1` (valid: 9, 17, 25, ..., 481). Max 481 = 20 s at 24 fps, the RoPE positional range (`maxPos[0]` = 20 s).
+ 
+ **Resolution**: Must be divisible by 32. Recommended: 512x512, 768x512, 512x768, 832x480, 1024x576
+ 
+
+commit bba45d2fb9a0dbfc808c2d6059044c93b7a97494
+Author: Author 1 [c5de3c]
+Date:   2026-03-13 08:08:57 +0100
+
+    Fix docs: Mermaid diagrams, clickable video thumbnails, macOS 26.3
+    
+    - Replace ASCII pipeline diagrams with Mermaid flowcharts (README + examples)
+    - Replace <video> tags with clickable thumbnail images (GitHub doesn't
+      render <video> inline)
+    - Update macOS version to 26.3 (Tahoe) across all docs
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 09d3c8d..397dff3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -53,5 +53,5 @@ MLX products used: `MLX`, `MLXNN`, `MLXRandom`, `Transformers`
+ 
+ - Use MLX lazy evaluation to minimize memory usage
+ - The Python reference uses JAX-style operations; MLX has similar APIs
+-- Target platform: macOS 15+ (Apple Silicon)
++- Target platform: macOS 26.3+ (Tahoe, Apple Silicon)
+ - Reference: INSTRUCTIONS.md contains detailed API signatures and implementation guidance
+
+commit 80315317b747700a604bbe660ab2cbd847f29138
+Author: Author 1 [c5de3c]
+Date:   2026-02-13 12:07:44 +0100
+
+    Initial commit: LTX-2 text-to-video generation for Apple Silicon
+    
+    Swift implementation of LTX-2 (Lightricks Text-to-Video 2) using MLX,
+    ported from the Python LTX-2-MLX reference. All core components are
+    implemented and validated against the Python output:
+    
+    - Gemma 3 12B text encoder (4-bit quantized via mlx-swift-lm)
+    - Feature extractor + 1D connector with RoPE
+    - LTX-2 transformer (48 blocks, 3D RoPE, flow-matching)
+    - VAE decoder (SimpleVideoDecoder architecture)
+    - Flow-matching scheduler with distilled sigma schedule
+    - CLI with generate, download, info, validate commands
+    - MP4 export via ffmpeg
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..09d3c8d
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,57 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project Overview
++
++Swift Package implementing LTX-2 (Lightricks Text-to-Video 2) video generation optimized for Apple Silicon using MLX. This is a port of the Python implementation at https://github.com/Acelogic/LTX-2-MLX.
++
++## Build & Test Commands
++
++```bash
++# Build the package
++swift build
++
++# Run tests
++swift test
++
++# Run a specific test
++swift test --filter testVersion
++```
++
++## Architecture
++
++The package follows a modular design:
++
++- **Pipeline/** - `LTXPipeline` orchestrates the generation flow: text encoding → latent generation → VAE decoding → video export
++- **Models/** - Neural network components:
++  - `DiT3D` - 3D Diffusion Transformer (spatial + temporal attention)
++  - `VAE3D` - Video VAE for encoding/decoding frames to/from latent space
++  - `TextEncoder` - T5 encoder for text prompts
++- **Scheduler/** - `LTXScheduler` implements flow-matching diffusion sampling
++- **Utils/** - Video encoding (MP4) and HuggingFace model downloading
++
++## Key Dependencies
++
++- `mlx-swift` (v0.30.0+) - MLX framework for Apple Silicon ML
++- `swift-transformers` (v1.1.0+) - HuggingFace Transformers for Swift
++
++MLX products used: `MLX`, `MLXNN`, `MLXRandom`, `Transformers`
++
++## Model Constraints
++
++**Frame count**: Must be `8n + 1` (valid: 9, 17, 25, 33, 41, 49, 57, 65, 73, 81, 89, 97)
++
++**Resolution**: Must be divisible by 32. Recommended: 512x512, 768x512, 512x768, 832x480, 1024x576
++
++**Model variants** (from HuggingFace Acelogic):
++- `distilledFP8` (~12GB RAM) - Fastest, FP8 quantized
++- `distilled` (~16GB RAM) - Balanced
++- `dev` (~25GB RAM) - Full quality
++
++## Implementation Notes
++
++- Use MLX lazy evaluation to minimize memory usage
++- The Python reference uses JAX-style operations; MLX has similar APIs
++- Target platform: macOS 15+ (Apple Silicon)
++- Reference: INSTRUCTIONS.md contains detailed API signatures and implementation guidance

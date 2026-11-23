@@ -1,0 +1,477 @@
+commit a6c71551ecaf67114f79d981b77eda137182e34b
+Author: Author 1 [ce42b1]
+Date:   2026-05-07 21:23:31 -0400
+
+    Organization and Cleanup (#50)
+    
+    * Split parser_test and type_checker_test into topical files
+    
+    parser_test.cpp (1962 lines, 130 cases) and type_checker_test.cpp (2944
+    lines, 235 cases) had grown unwieldy. Each split file uses its own
+    TEST_SUITE name following the codegen.* convention, with matching
+    add_test entries in CMakeLists.txt.
+    
+    parser_test.cpp           -> bust.parser.core (literals, fns, let, exprs)
+    parser_types_test.cpp     -> bust.parser.types (chars, casts, extern, tuples, dot)
+    parser_loops_test.cpp     -> bust.parser.loops (while, break)
+    
+    type_checker_test.cpp           -> bust.type_checker.basics
+    type_checker_inference_test.cpp -> bust.type_checker.inference
+    type_checker_blocks_test.cpp    -> bust.type_checker.blocks
+    type_checker_types_test.cpp     -> bust.type_checker.types
+    type_checker_loops_test.cpp     -> bust.type_checker.loops
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * Make blip optional via BUILD_BLIP; add per-component READMEs
+    
+    The lean default (mp, mp-release) builds only core+bust, since blip is no
+    longer actively developed and shouldn't slow the everyday dev loop. Full
+    variants (mp-full, mp-release-full) add blip and use separate build dirs
+    (build-full/, build-release-full/) so they coexist with the lean ones.
+    
+    The pre-push hook now uses mp-full, so blip still gets fully built and
+    tested before any push.
+    
+    Also adds landing READMEs for core/, bust/, and blip/ describing each
+    component, its layout, and how to build/test it.
+    
+    Note: CMakeUserPresets.json is gitignored; the README's user-presets
+    template has been updated to cover the four mp variants.
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    * Generalize on other build dirs
+    
+    * Update CLAUDE.md to reflect bust focus and lean preset default
+    
+    The file still described the project as two components (core + blip) and
+    pointed all build/test examples at blip. Rewritten to:
+    
+    - list bust as a third component and the active focus
+    - mark blip as opt-in (BUILD_BLIP=ON), with a note not to touch it unless
+      asked
+    - show `mp` (lean: core + bust) as the everyday preset, with mp-full /
+      release variants summarized in one line
+    - replace the blip-only test suite enumeration with `ctest -N` plus a
+      pointer to the topical naming scheme (the list rotted between commits)
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.7 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 64519a9..1d617b8 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -2,57 +2,46 @@
+ 
+ This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+ 
++## Components
++
++Three subprojects, each with its own README for details:
++
++- **`core/`** — header-only `INTERFACE` library; shared compiler primitives (Token, LexerInterface, SourceLocation, CompilerException). Always built.
++- **`bust/`** — the active language. Rust-flavored, HM type inference, monomorphization, LLVM IR codegen.
++- **`blip/`** — older s-expression interpreter, kept for reference. **Opt-in via `BUILD_BLIP=ON`** — disabled by default.
++
++**Default focus is bust.** Don't touch blip unless explicitly asked.
++
+ ## Build Commands
+ 
+ Requires a local `CMakeUserPresets.json` (gitignored) — see README.md for the template.
+ 
+ ```bash
+-cmake --preset mp                  # configure (run once, or after CMake changes)
+-cmake --build --preset mp          # build
+-ctest --preset mp                  # run all tests
+-ctest --preset mp -R blip.lexer    # run a single test suite by name
++cmake --preset mp                          # lean: only core + bust (everyday)
++cmake --build --preset mp
++ctest --preset mp
++ctest --preset mp -R bust.type_checker     # filter by regex
++ctest --preset mp -N                       # list all registered suites
+ ```
+ 
+-Test suite names: `blip.token`, `blip.lexer`, `blip.parser`, `blip.ast_printer`.
++`mp-full` (`build-full/`) also builds blip and is what `.githooks/pre-push` runs, so blip still gets verified before any push. Release variants: `mp-release`, `mp-release-full`.
+ 
+-To run the blip REPL directly after building:
++To run the bust CLI:
+ 
+ ```bash
+-./build/blip/blip          # interactive
+-./build/blip/blip file.bl  # run a script
++./build/bust/bust            # interactive
++./build/bust/bust file.bu    # run a script
+ ```
+ 
+-## Architecture
+-
+-Two components:
+-
+-**`core/` — header-only INTERFACE library, namespace `core::`**
+-Minimal compiler infrastructure, all templates:
+-- `Token<TT>` / `TokenOf<TT, V>` — token class templates parameterized on a token type enum
+-- `LexerInterface<TT>` — abstract lexer interface, returns `Token<TT>`
+-- `SourceLocation` — filename, line, column tracking
+-- `CompilerException` — exception type with phase name and source location
+-
+-**`blip/` — executable + static library, namespace `blip::`**
+-The blip language interpreter. Defines:
+-- `enum class TokenType` — all token types (structural, literals, keywords) in one place
+-- Type aliases: `Token`, `TokenString`, `TokenInt`, etc. instantiating core templates
+-- Lexer implementation (hidden behind `blip::make_lexer()` factory)
+-- Parser (recursive descent for s-expressions)
+-- AST nodes (all in `blip::` — literals, identifiers, special forms)
+-- Visitor pattern (`AstVisitor`) and `AstPrinter`
+-
+ ## Testing
+ 
+-Tests use **DocTest** (assertions) + **RapidCheck** (property-based). All tests live in `blip/test/`.
+-
+-Individual test suites are invoked via the `-ts=` flag on the `blip-test` binary, which is what the named CTest targets wrap.
++DocTest (assertions) + RapidCheck (property-based). Each language has its own test binary (`bust-test`, `blip-test`); each `TEST_SUITE` is registered individually via `add_test`, so topical names like `bust.parser.core` and `bust.type_checker.basics` show up as separate ctest targets. Source files for bust tests live in `bust/test/`; blip tests in `blip/test/`.
+ 
+ ## Key Design Decisions
+ 
+-- The lexer is in an anonymous namespace — only accessible via `blip::make_lexer()`, keeping the implementation hidden.
+-- Core is header-only (CMake INTERFACE library) — all templates, no compiled sources.
+-- `Token<TT>` is parameterized on the token type, so blip gets full `enum class` type safety with exhaustiveness warnings in switch statements.
+-- `CMAKE_EXPORT_COMPILE_COMMANDS=ON` is set globally, so `build/compile_commands.json` is always generated for clangd.
+-- Dependencies (DocTest, RapidCheck) are fetched via `FetchContent` through custom Find modules in `cmake/FindDocTest.cmake` and `cmake/FindRapidCheck.cmake`.
+-- `cmake/Platform.cmake` patches the libc++ path for MacPorts clang versions 16–18. Not needed for clang 21+, but kept for compatibility.
++- `core` is header-only (CMake `INTERFACE` library) — all templates, no compiled sources.
++- `Token<TT>` is parameterized on the token-type enum, so each language gets full `enum class` exhaustiveness warnings in switches.
++- Lexers are hidden behind factory functions (`blip::make_lexer()`, `bust::make_lexer()`); implementations live in anonymous namespaces.
++- `CMAKE_EXPORT_COMPILE_COMMANDS=ON` is set globally; clangd may need pointing at `build/compile_commands.json` vs `build-full/compile_commands.json` depending on which preset was last configured.
++- Dependencies (DocTest, RapidCheck) are fetched via `FetchContent` through custom Find modules in `cmake/Find*.cmake`.
++- `cmake/Platform.cmake` patches the libc++ path for MacPorts clang 16–18. Not needed for clang 21+, kept for compatibility.
+
+commit db49e11f83e3932bdb0504c27ede93ee416168bc
+Author: Author 1 [ce42b1]
+Date:   2026-03-30 14:37:53 -0400
+
+    Consolidate core into header-only template library (#19)
+    
+    * Consolidate core into header-only template library, move implementation to blip
+    
+    Restructure the codebase so core is a minimal, header-only INTERFACE library
+    providing class templates (Token<TT>, TokenOf<TT,V>, LexerInterface<TT>),
+    SourceLocation, and CompilerException. All concrete implementation — lexer,
+    AST nodes, visitor, token types, and tests — now lives in blip.
+    
+    Key changes:
+    - Parameterize Token/LexerInterface on token type enum for type safety
+    - Rename sc:: namespace to core::, flatten core/inc/sc/ to core/inc/
+    - Merge core and blip AST visitors into single blip::AstVisitor
+    - Move lexer implementation to blip behind make_lexer() factory
+    - Define enum class TokenType in blip with type aliases for token classes
+    - Move all tests (token, lexer) from core to blip
+    
+    Closes #12
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+    
+    * Fix enum enumeration warning
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c90aedd..64519a9 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -10,10 +10,10 @@ Requires a local `CMakeUserPresets.json` (gitignored) — see README.md for the
+ cmake --preset mp                  # configure (run once, or after CMake changes)
+ cmake --build --preset mp          # build
+ ctest --preset mp                  # run all tests
+-ctest --preset mp -R core.lexer    # run a single test suite by name
++ctest --preset mp -R blip.lexer    # run a single test suite by name
+ ```
+ 
+-Test suite names: `core.token`, `core.lexer`.
++Test suite names: `blip.token`, `blip.lexer`, `blip.parser`, `blip.ast_printer`.
+ 
+ To run the blip REPL directly after building:
+ 
+@@ -26,27 +26,33 @@ To run the blip REPL directly after building:
+ 
+ Two components:
+ 
+-**`core/` — static library (`libcore`), namespace `sc::`**
+-The foundational compiler infrastructure. Provides:
+-- `Token` / `TokenOf<T>` — typed tokens carrying a `SourceLocation`
+-- `LexerInterface` — abstract interface with `get_next_token()`
+-- `CoreLexer` — full lexer implementation, hidden behind a factory function `sc::make_lexer()` in `sc/sc.hpp`. Accepts a caller-supplied keyword map so it's reusable across languages.
+-- `CompilerException` — exception type that includes source location
++**`core/` — header-only INTERFACE library, namespace `core::`**
++Minimal compiler infrastructure, all templates:
++- `Token<TT>` / `TokenOf<TT, V>` — token class templates parameterized on a token type enum
++- `LexerInterface<TT>` — abstract lexer interface, returns `Token<TT>`
++- `SourceLocation` — filename, line, column tracking
++- `CompilerException` — exception type with phase name and source location
+ 
+ **`blip/` — executable + static library, namespace `blip::`**
+-The blip language interpreter, built on top of `core`. Currently only lexes — `Blip::rep()` tokenizes input and dumps tokens. Parsing and evaluation are not yet implemented.
+-
+-The `blip` keywords (`IF`, `WHILE`, `SET`, `BEGIN`, `PRINT`, `DEFINE`) suggest an s-expression syntax. See `PARSER_PLAN.md` for the planned parser implementation.
++The blip language interpreter. Defines:
++- `enum class TokenType` — all token types (structural, literals, keywords) in one place
++- Type aliases: `Token`, `TokenString`, `TokenInt`, etc. instantiating core templates
++- Lexer implementation (hidden behind `blip::make_lexer()` factory)
++- Parser (recursive descent for s-expressions)
++- AST nodes (all in `blip::` — literals, identifiers, special forms)
++- Visitor pattern (`AstVisitor`) and `AstPrinter`
+ 
+ ## Testing
+ 
+-Tests use **DocTest** (assertions) + **RapidCheck** (property-based). Test infrastructure lives in `core/test/inc/core_test_lib.hpp`, which provides `rc::Arbitrary` implementations for `SourceLocation` and `Token`.
++Tests use **DocTest** (assertions) + **RapidCheck** (property-based). All tests live in `blip/test/`.
+ 
+-Individual test suites are invoked via the `-ts=` flag on the `core-test` binary, which is what the named CTest targets wrap.
++Individual test suites are invoked via the `-ts=` flag on the `blip-test` binary, which is what the named CTest targets wrap.
+ 
+ ## Key Design Decisions
+ 
+-- `CoreLexer` is in an anonymous namespace — it's only accessible via `sc::make_lexer()`, keeping the implementation hidden.
++- The lexer is in an anonymous namespace — only accessible via `blip::make_lexer()`, keeping the implementation hidden.
++- Core is header-only (CMake INTERFACE library) — all templates, no compiled sources.
++- `Token<TT>` is parameterized on the token type, so blip gets full `enum class` type safety with exhaustiveness warnings in switch statements.
+ - `CMAKE_EXPORT_COMPILE_COMMANDS=ON` is set globally, so `build/compile_commands.json` is always generated for clangd.
+ - Dependencies (DocTest, RapidCheck) are fetched via `FetchContent` through custom Find modules in `cmake/FindDocTest.cmake` and `cmake/FindRapidCheck.cmake`.
+ - `cmake/Platform.cmake` patches the libc++ path for MacPorts clang versions 16–18. Not needed for clang 21+, but kept for compatibility.
+
+commit 2cc65e16af86238bcf3531684972f0b32017fb7a
+Author: Author 1 [ce42b1]
+Date:   2026-03-30 13:34:17 -0400
+
+    Remove example files from core library (#16)
+    
+    Closes #11
+    
+    Co-authored-by: Claude Opus 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index c17877d..c90aedd 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -13,7 +13,7 @@ ctest --preset mp                  # run all tests
+ ctest --preset mp -R core.lexer    # run a single test suite by name
+ ```
+ 
+-Test suite names: `core.example`, `core.token`, `core.lexer`.
++Test suite names: `core.token`, `core.lexer`.
+ 
+ To run the blip REPL directly after building:
+ 
+
+commit c95d642c942ba5401dd1b38d84f63112fd70a3ae
+Author: Author 1 [ce42b1]
+Date:   2026-03-30 09:36:35 -0400
+
+    Parser Implementation (#9)
+    
+    * Add parser planning document
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * Formalize blip grammar and document AST design decisions
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+    
+    * Add AST node stubs and parser header
+    
+    Core AST base class (AstNode) and IntLiteral example in core/.
+    Blip-specific IfNode example and special form stubs in blip/.
+    Empty Parser class shell in blip/.
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+    
+    * Add basic AstNodes and blip specific ones to get started
+    
+    * Add basic private interface to Parser class
+    
+    * Simple parse() stub
+    
+    * Add parser source stub, test scaffolding, and CMake wiring
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+    
+    * Start parsing literals
+    
+    * Try out templated lambda, somewhat clunky but still cleaner in this case
+    
+    * Fix small bug of referring to wrong token; remove dead code path
+    
+    * Begin expanding testing
+    
+    * Parse identifier and throw on unexpected ')'
+    
+    * Reorg blip in order to better access TokenTypes and the Blip extensions
+    
+    * Begin scoping out the parsing of lists, start with print
+    
+    * Parse BEGIN blocks
+    
+    * Add parser tests for remaining special forms and function calls
+    
+    Tests for set, begin, if (with/without else), while, define variable,
+    define function, function call (with/without args), nested expressions,
+    and begin-empty error case.
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+    
+    * Add token_type_to_string for readable parser error messages
+    
+    Core provides sc::token_type_to_string for base token types, blip
+    extends it for keyword tokens and delegates to core for the rest.
+    Unknown types print as UNKNOWN(<N>) for debuggability. Updated all
+    parser error sites to use the new function.
+    
+    Also adds PARSER_TODO.md and fixes preset name in CLAUDE.md (mp, not
+    macports).
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+    
+    * Missed the closing parend for BEGIN
+    
+    * Don't commit PARSER_TODO
+    
+    * Add IF parsing
+    
+    * Add WHILE and SET parsing
+    
+    * Parse function definition
+    
+    * Parse DefineVar and CallNode
+    
+    * Wire the parser into the repl to at least count expressions
+    
+    ---------
+    
+    Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 5d201ee..c17877d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,10 +7,10 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ Requires a local `CMakeUserPresets.json` (gitignored) — see README.md for the template.
+ 
+ ```bash
+-cmake --preset macports                  # configure (run once, or after CMake changes)
+-cmake --build --preset macports          # build
+-ctest --preset macports                  # run all tests
+-ctest --preset macports -R core.lexer    # run a single test suite by name
++cmake --preset mp                  # configure (run once, or after CMake changes)
++cmake --build --preset mp          # build
++ctest --preset mp                  # run all tests
++ctest --preset mp -R core.lexer    # run a single test suite by name
+ ```
+ 
+ Test suite names: `core.example`, `core.token`, `core.lexer`.
+
+commit b8d36d74ca3af6afd493d4d60bef69270d761781
+Author: Author 1 [ce42b1]
+Date:   2026-03-26 14:19:49 -0400
+
+    Some CMake Changes and Githhooks (#8)
+    
+    * Add CMake presets and build infrastructure improvements
+    
+    - Add CMakePresets.json with shared base/default presets
+    - Add build/ and CMakeUserPresets.json to .gitignore
+    - Enable CMAKE_EXPORT_COMPILE_COMMANDS for tooling (clangd, etc.)
+    - Fix clang-18 libc++ path in Platform.cmake
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * Update README for CMake presets and clang-21
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * Add CLAUDE.md with build commands and architecture notes
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * Remove stale llvm-17 RPATH from core CMakeLists.txt
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+    
+    * Add pre-commit hook for clang-format and document git hooks setup
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+    
+    * Add LLVM .clang-format config
+    
+    Co-Authored-By: Claude Opus 4.6 <noreply@anthropic.com>
+    
+    * Remove Platform if unused; cannot go to C++23 yet, rapidcheck stuck on C++20
+    
+    ---------
+    
+    Co-authored-by: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..5d201ee
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,52 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Build Commands
++
++Requires a local `CMakeUserPresets.json` (gitignored) — see README.md for the template.
++
++```bash
++cmake --preset macports                  # configure (run once, or after CMake changes)
++cmake --build --preset macports          # build
++ctest --preset macports                  # run all tests
++ctest --preset macports -R core.lexer    # run a single test suite by name
++```
++
++Test suite names: `core.example`, `core.token`, `core.lexer`.
++
++To run the blip REPL directly after building:
++
++```bash
++./build/blip/blip          # interactive
++./build/blip/blip file.bl  # run a script
++```
++
++## Architecture
++
++Two components:
++
++**`core/` — static library (`libcore`), namespace `sc::`**
++The foundational compiler infrastructure. Provides:
++- `Token` / `TokenOf<T>` — typed tokens carrying a `SourceLocation`
++- `LexerInterface` — abstract interface with `get_next_token()`
++- `CoreLexer` — full lexer implementation, hidden behind a factory function `sc::make_lexer()` in `sc/sc.hpp`. Accepts a caller-supplied keyword map so it's reusable across languages.
++- `CompilerException` — exception type that includes source location
++
++**`blip/` — executable + static library, namespace `blip::`**
++The blip language interpreter, built on top of `core`. Currently only lexes — `Blip::rep()` tokenizes input and dumps tokens. Parsing and evaluation are not yet implemented.
++
++The `blip` keywords (`IF`, `WHILE`, `SET`, `BEGIN`, `PRINT`, `DEFINE`) suggest an s-expression syntax. See `PARSER_PLAN.md` for the planned parser implementation.
++
++## Testing
++
++Tests use **DocTest** (assertions) + **RapidCheck** (property-based). Test infrastructure lives in `core/test/inc/core_test_lib.hpp`, which provides `rc::Arbitrary` implementations for `SourceLocation` and `Token`.
++
++Individual test suites are invoked via the `-ts=` flag on the `core-test` binary, which is what the named CTest targets wrap.
++
++## Key Design Decisions
++
++- `CoreLexer` is in an anonymous namespace — it's only accessible via `sc::make_lexer()`, keeping the implementation hidden.
++- `CMAKE_EXPORT_COMPILE_COMMANDS=ON` is set globally, so `build/compile_commands.json` is always generated for clangd.
++- Dependencies (DocTest, RapidCheck) are fetched via `FetchContent` through custom Find modules in `cmake/FindDocTest.cmake` and `cmake/FindRapidCheck.cmake`.
++- `cmake/Platform.cmake` patches the libc++ path for MacPorts clang versions 16–18. Not needed for clang 21+, but kept for compatibility.

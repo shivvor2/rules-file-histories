@@ -1,0 +1,1109 @@
+commit ec9a9e287ecf651f57107c69f8bd6096ee00dbcd
+Author: Author 1 [65211c]
+Date:   2026-06-04 13:18:06 -0500
+
+    docs: restore chezmoi templating guidance
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e975fd0..ae4d936 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -65,6 +65,7 @@ nvim-lazyvim
+ Files with `.tmpl` extension are processed as Go templates. Key variables:
+ - `{{ .chezmoi.os }}` - OS detection (`darwin` or `linux`)
+ - `{{ .chezmoi.hostname }}` - Machine hostname for machine-specific configuration
++- Conditional blocks are used for OS-specific and hostname-specific config
+ 
+ Example:
+ ```tmpl
+@@ -77,26 +78,61 @@ Example:
+ {{ end -}}
+ ```
+ 
++Machine-specific configuration is determined directly in templates with `{{ .chezmoi.hostname }}`. There is no separate machine settings file in this public repo.
++
+ ### ZSH Configuration
+ 
++**Structure**:
+ - `.zshenv` - environment variables, sourced first
+ - `.zprofile` - login shell configuration
+-- `.zshrc` - interactive shell setup
++- `.zshrc` - interactive shell setup, sources `aliases.zsh`
+ - `aliases.zsh` - shell aliases and functions
+ 
++**Plugin management**: Zinit/Zplug-era shell config and plugin setup live here.
++
++**Key integrations**:
++- `fzf` - fuzzy finder
++- `zoxide` - smart directory jumping
++- `sesh` - tmux session manager
++
+ ### Neovim Configurations
+ 
+ - `dot_config/nvim-custom/` - kickstart.nvim-based setup
+ - `dot_config/nvim-lazyvim/` - LazyVim setup
+ 
++Switch between configs using `vv` or by setting `NVIM_APPNAME`.
++
+ ## Development Workflow
+ 
++### Making Changes to Dotfiles
++
+ 1. Navigate to the chezmoi source: `moicd` or `edit`
+ 2. Edit files in the source directory
+ 3. For templated files, edit the `.tmpl` source file
+ 4. Apply changes: `ma`
+ 5. Commit changes: `gmoi add . && gmoi commit`
+ 
++### Adding New Configuration Files
++
++```bash
++# Add a file to chezmoi management
++chezmoi add ~/.config/newapp/config.yml
++
++# Add with auto-template generation
++chezmoi add --autotemplate ~/.gitconfig
++```
++
++### Machine-Specific Configuration
++
++Use `{{ .chezmoi.hostname }}` for machine-specific config and `{{ .chezmoi.os }}` for OS-specific config.
++
++Example:
++```tmpl
++{{ if eq .chezmoi.hostname "GVXPDWWKWG" -}}
++# Work machine only
++{{ end -}}
++```
++
+ ## File Naming Conventions
+ 
+ Chezmoi uses special prefixes in the source directory:
+@@ -105,6 +141,11 @@ Chezmoi uses special prefixes in the source directory:
+ - `executable_` → make file executable
+ - `private_` → set file permissions to `0600`
+ 
++Examples:
++- `dot_config/nvim/init.lua` → `~/.config/nvim/init.lua`
++- `dot_zsh/dot_zprofile.tmpl` → `~/.zsh/.zprofile`
++- `dot_tmux.conf` → `~/.tmux.conf`
++
+ ## Important Paths
+ 
+ - Chezmoi source: `$HOME/.local/share/chezmoi`
+
+commit 2454d90e72d33de067ce5d8171c3fcfc81a07028
+Author: Author 1 [65211c]
+Date:   2026-06-04 13:08:24 -0500
+
+    chore: remove machine automation files
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b695f3f..e975fd0 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,23 +1,18 @@
+ # CLAUDE.md
+ 
+-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++This file provides guidance to Claude Code (claude.ai/code) when working in this repository.
+ 
+ ## Repository Overview
+ 
+-This is a dotfiles repository managed by [Chezmoi](https://www.chezmoi.io/). It contains personal configuration files for a cross-platform development environment (macOS, Linux/WSL) with automated setup via Ansible.
++This is a public dotfiles repository managed by [Chezmoi](https://www.chezmoi.io/). It contains shell, editor, terminal, and desktop configuration intended to be safe to keep in a public repo.
+ 
+ ## Key Technologies
+ 
+-- **Chezmoi**: Dotfile manager with templating support (.tmpl files)
+-- **Ansible**: Automated system setup and package installation
+-- **ZSH**: Shell with Zplug for plugin management
+-- **Neovim**: Terminal editor using kickstart.nvim (nvim-custom) and LazyVim (nvim-lazyvim)
+-- **Tmux**: Terminal multiplexer with TPM for plugins
+-- **Hammerspoon**: macOS desktop automation (Lua-based)
+-
+-### Ansible Design Decisions
+-
+-@./ansible/README.md
++- **Chezmoi**: Dotfile manager with templating support (`.tmpl`)
++- **ZSH**: Shell configuration and aliases
++- **Neovim**: `nvim-custom` and `nvim-lazyvim`
++- **Tmux**: Terminal multiplexer and theme config
++- **Hammerspoon**: macOS desktop automation
+ 
+ ## Common Commands
+ 
+@@ -42,34 +37,6 @@ gmoi <git-command>
+ moi_add_nvim
+ ```
+ 
+-### Ansible Playbook
+-
+-```bash
+-# Run full ansible playbook to configure system
+-dotansible
+-
+-# Interactive tag selection with fzf
+-dotansible -i
+-
+-# Run specific ansible tasks by tag
+-dotansible brew      # Install/update Homebrew packages only
+-dotansible packages  # Install all packages (brew or apt)
+-dotansible zsh       # Configure ZSH only
+-dotansible tmux      # Configure tmux only
+-
+-# List available tags
+-dotansible tags
+-
+-# For WSL (prompts for sudo password)
+-dotansible --ask-become
+-
+-# First-time setup scripts
+-./ansible/mac-setup.sh      # macOS
+-./ansible/fedora-setup.sh   # Fedora Linux
+-```
+-
+-The `dotansible` function automatically uses hostname-specific inventory files when available (e.g., `ansible/inventory/GVXPDWWKWG.yml`), falling back to `main.yml`.
+-
+ ### Shell Management
+ 
+ ```bash
+@@ -87,15 +54,8 @@ catrc
+ vv
+ 
+ # Current default config (set via NVIM_APPNAME)
+-nvim-custom  # kickstart.nvim based
+-nvim-lazyvim # LazyVim distribution
+-```
+-
+-### Tmux
+-
+-```bash
+-# Session manager (uses sesh + fzf)
+-# Bound to Alt+s in tmux
++nvim-custom
++nvim-lazyvim
+ ```
+ 
+ ## Architecture
+@@ -103,167 +63,59 @@ nvim-lazyvim # LazyVim distribution
+ ### Chezmoi Template System
+ 
+ Files with `.tmpl` extension are processed as Go templates. Key variables:
+-- `{{ .chezmoi.os }}` - OS detection ("darwin" or "linux")
++- `{{ .chezmoi.os }}` - OS detection (`darwin` or `linux`)
+ - `{{ .chezmoi.hostname }}` - Machine hostname for machine-specific configuration
+-- Conditional blocks enable OS-specific and hostname-specific configuration
+ 
+-Example from dot_zshrc.tmpl:
+-```
++Example:
++```tmpl
+ {{ if eq .chezmoi.os "darwin" -}}
+ # macOS specific configuration
+ {{ end -}}
+ 
+ {{ if eq .chezmoi.hostname "GVXPDWWKWG" -}}
+-# Zendesk work machine configuration
++# Work machine configuration
+ {{ end -}}
+ ```
+ 
+-### Ansible Structure
+-
+-**Main playbook**: `ansible/main.yml`
+-- Targets: localhost (127.0.0.1)
+-- Roles: zsh, hammerspoon (macOS only)
+-- Tasks: apt/homebrew package management, nodenv, tmux, vundle
+-
+-**Inventory files**: `ansible/inventory/`
+-- Machine-specific configs named by hostname
+-- `main.yml` is the default inventory
+-
+-**Tasks**: `ansible/tasks/`
+-- apt.yml - Debian/Ubuntu packages
+-- homebrew.yml - macOS packages
+-- nodenv.yml - Node.js version management
+-- tmux.yml - Tmux plugin manager setup
+-- vundle.yml - Vim plugin setup
+-
+-**Roles**: `ansible/roles/`
+-- zsh/ - ZSH installation and configuration
+-- hammerspoon/ - macOS window management (macOS only)
+-- Additional roles: desktop-background, emacs, lastpass, lock-screen, music, pacman
+-
+ ### ZSH Configuration
+ 
+-**Structure**:
+-- `.zshenv` - Environment variables, sourced first
+-- `.zprofile` - Login shell configuration
+-- `.zshrc` - Interactive shell setup, sources aliases.zsh
+-- `aliases.zsh` - All shell aliases and functions
+-
+-**Plugin management**: Zplug
+-- Plugins: vi-mode, agnoster theme, zsh-autosuggestions, zsh-syntax-highlighting
+-- Custom keybinds: `fd` for vi command mode, `lk` to accept suggestions
+-
+-**Key integrations**:
+-- fzf - fuzzy finder
+-- zoxide - smart directory jumping
+-- sesh - tmux session manager (Alt+s keybind)
++- `.zshenv` - environment variables, sourced first
++- `.zprofile` - login shell configuration
++- `.zshrc` - interactive shell setup
++- `aliases.zsh` - shell aliases and functions
+ 
+ ### Neovim Configurations
+ 
+-**nvim-custom**: Kickstart.nvim fork
+-- Single-file init.lua with extensive documentation
+-- Uses lazy.nvim for plugin management
+-- Located: `dot_config/nvim-custom/`
+-
+-**nvim-lazyvim**: LazyVim distribution
+-- More opinionated, feature-complete setup
+-- Located: `dot_config/nvim-lazyvim/`
+-
+-Switch between configs using the `vv` function or by setting `NVIM_APPNAME`.
++- `dot_config/nvim-custom/` - kickstart.nvim-based setup
++- `dot_config/nvim-lazyvim/` - LazyVim setup
+ 
+ ## Development Workflow
+ 
+-### Making Changes to Dotfiles
+-
+-1. Navigate to chezmoi source: `moicd` or `edit`
++1. Navigate to the chezmoi source: `moicd` or `edit`
+ 2. Edit files in the source directory
+-3. For templated files, edit the `.tmpl` version
+-4. Apply changes: `ma` (applies and reloads shell)
+-5. Commit changes: `gmoi add .` and `gmoi commit`
+-
+-### Adding New Configuration Files
+-
+-```bash
+-# Add a file to chezmoi management
+-chezmoi add ~/.config/newapp/config.yml
+-
+-# Add with auto-template generation
+-chezmoi add --autotemplate ~/.gitconfig
+-```
+-
+-### Ansible Customization
+-
+-Create machine-specific inventory:
+-```bash
+-cp ansible/inventory/main.yml ansible/inventory/$(hostname).yml
+-```
+-
+-Edit the new inventory file, then run:
+-```bash
+-ansible-playbook ansible/main.yml -i ansible/inventory/$(hostname).yml
+-```
+-
+-### Machine-Specific Configuration
+-
+-Machine-specific configurations are determined by hostname using chezmoi's built-in `{{ .chezmoi.hostname }}` variable in templates. No additional configuration files are needed.
+-
+-**Using hostname in templates**:
+-```
+-{{ if eq .chezmoi.hostname "GVXPDWWKWG" -}}
+-# Zendesk work machine configuration (zetup, zendesk tooling, SSH keys, etc.)
+-{{ end -}}
+-```
+-
+-**To add configuration for a new machine**:
+-1. Get the hostname: `hostname`
+-2. Add conditionals to templates based on the hostname
+-3. Use `{{ .chezmoi.os }}` for OS-specific configuration (darwin/linux)
+-4. Combine conditions as needed for specific machine + OS combinations
+-
+-This hostname-based approach:
+-- Requires no manual configuration files
+-- Makes machine identity explicit in templates
+-- Works automatically when dotfiles are applied to any machine
+-- Easy to add new machines by adding hostname checks to templates
+-
+-### Platform-Specific Notes
+-
+-**macOS**:
+-- Homebrew packages managed via `ansible/tasks/homebrew.yml`
+-- Hammerspoon requires manual first-time setup
+-- rbenv path: `~/.rbenv/versions/3.3.3/bin`
+-
+-**Linux/WSL**:
+-- APT packages managed via `ansible/tasks/apt.yml`
+-- Alacritty settings in Windows: `C:\Users\Patrick\AppData\Roaming\Alacritty\`
+-- Use `alacritty_settings_update` to sync config to Windows (WSL only)
+-- rbenv path: `~/.rbenv/versions/3.3.4/bin`
++3. For templated files, edit the `.tmpl` source file
++4. Apply changes: `ma`
++5. Commit changes: `gmoi add . && gmoi commit`
+ 
+ ## File Naming Conventions
+ 
+ Chezmoi uses special prefixes in the source directory:
+-- `dot_` → `.` at any level (e.g., `dot_zshrc` → `.zshrc`, `dot_config/` → `.config/`)
++- `dot_` → `.` at any level
+ - `.tmpl` suffix → Go template processing
+-- `executable_` → Make file executable
+-- `private_` → Set file permissions to 0600
+-
+-Examples of the directory structure mapping:
+-- `dot_config/nvim/init.lua` → `~/.config/nvim/init.lua`
+-- `dot_zsh/dot_zprofile.tmpl` → `~/.zsh/.zprofile` (templated)
+-- `dot_tmux.conf` → `~/.tmux.conf`
+-
+-The `dot_` prefix is used every time a dot is needed in the path, whether for directories or files.
++- `executable_` → make file executable
++- `private_` → set file permissions to `0600`
+ 
+ ## Important Paths
+ 
+ - Chezmoi source: `$HOME/.local/share/chezmoi`
+-- Global Claude instructions (tracked in private dotfiles): `~/code/dotfiles-private/dot_claude/CLAUDE.md` - this is the primary place for user preferences that apply across all projects
+ - Config files: `~/.config/`
+ - Local binaries: `~/.local/bin`
+ - ZSH configs: `$ZDOTDIR` (usually `~/.zsh/`)
+ - Tmux plugins: `~/.tmux/plugins/`
+-- Node versions: `~/.nodenv/versions/`
+-- never use emojis in commit messages, nor co-authoring from claude, nor mentions of it being generated by claude
+-- always update the links in the readme toc when adding/removing files in docs/
+-- Ansible should not report tasks as "changed" when they haven't changed the state of the machine.
+-- NEVER create dotfiles directly on the system (e.g. in `~/.emacs.d.han/`, `~/.config/`, etc.). Always create them in the chezmoi source directory (`~/.local/share/chezmoi/`) so they are tracked and deployed properly via `chezmoi apply`.
++- Global Claude instructions source: `~/code/dotfiles-private/dot_claude/CLAUDE.md`
++
++## Repo Rules
++
++- Never use emojis in commit messages or mention Claude authorship
++- Always update links in the README table of contents when adding/removing docs
++- Never create dotfiles directly in `~/.config`, `~/.zsh`, `~/.emacs.d`, etc. Always create them in the chezmoi source directory and deploy via `chezmoi apply`
+
+commit b0af4196a599a3aff24bad8d4c28254bb3ef453f
+Author: Author 1 [65211c]
+Date:   2026-04-11 21:50:01 -0500
+
+    Remove outdated docs and update important paths reference
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index a3f698b..b695f3f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -257,7 +257,7 @@ The `dot_` prefix is used every time a dot is needed in the path, whether for di
+ ## Important Paths
+ 
+ - Chezmoi source: `$HOME/.local/share/chezmoi`
+-- Global Claude instructions (tracked in dotfiles): `~/.local/share/chezmoi/private_dot_claude/CLAUDE.md` - this is the primary place for user preferences that apply across all projects
++- Global Claude instructions (tracked in private dotfiles): `~/code/dotfiles-private/dot_claude/CLAUDE.md` - this is the primary place for user preferences that apply across all projects
+ - Config files: `~/.config/`
+ - Local binaries: `~/.local/bin`
+ - ZSH configs: `$ZDOTDIR` (usually `~/.zsh/`)
+
+commit edd1590b83a1bf5710ab109099874ef9b69226d1
+Author: Author 1 [65211c]
+Date:   2026-03-10 00:33:51 -0500
+
+    Add kanata with Colemak-DH matrix layout and homerow mods
+    
+    - Full Colemak-DH matrix layout managed by kanata (OS set to QWERTY)
+    - Homerow mods: Alt/Ctrl/Gui/Shift on ARST and NEIO
+    - App bundle at /Applications/Kanata.app for Input Monitoring permission
+    - Ansible task manages sudoers, app bundle, and LaunchDaemon
+    - kanata_enabled variable gates install/uninstall per machine
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 9249b71..a3f698b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -257,6 +257,7 @@ The `dot_` prefix is used every time a dot is needed in the path, whether for di
+ ## Important Paths
+ 
+ - Chezmoi source: `$HOME/.local/share/chezmoi`
++- Global Claude instructions (tracked in dotfiles): `~/.local/share/chezmoi/private_dot_claude/CLAUDE.md` - this is the primary place for user preferences that apply across all projects
+ - Config files: `~/.config/`
+ - Local binaries: `~/.local/bin`
+ - ZSH configs: `$ZDOTDIR` (usually `~/.zsh/`)
+
+commit e3dd5c7de208cc1a9357b0768dabb726a84646b1
+Author: Author 1 [65211c]
+Date:   2026-02-28 14:01:17 -0600
+
+    Add rule to always create dotfiles via chezmoi source dir
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7f64a2c..9249b71 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -265,3 +265,4 @@ The `dot_` prefix is used every time a dot is needed in the path, whether for di
+ - never use emojis in commit messages, nor co-authoring from claude, nor mentions of it being generated by claude
+ - always update the links in the readme toc when adding/removing files in docs/
+ - Ansible should not report tasks as "changed" when they haven't changed the state of the machine.
++- NEVER create dotfiles directly on the system (e.g. in `~/.emacs.d.han/`, `~/.config/`, etc.). Always create them in the chezmoi source directory (`~/.local/share/chezmoi/`) so they are tracked and deployed properly via `chezmoi apply`.
+
+commit 09ea1e8c09717d50c42bc1196514cefab70627ce
+Author: Author 1 [65211c]
+Date:   2026-02-22 09:13:29 -0600
+
+    removed hammerspoon from  claude md
+    
+    i dont use hammerspoon anymore
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7a78e9f..7f64a2c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -171,22 +171,6 @@ Example from dot_zshrc.tmpl:
+ 
+ Switch between configs using the `vv` function or by setting `NVIM_APPNAME`.
+ 
+-### Hammerspoon (macOS)
+-
+-**Structure**:
+-- `init.lua` - Main configuration, loads modules
+-- `src/` - Custom modules (application, window, help)
+-- `Spoons/` - Hammerspoon plugins
+-- `bookmarks/` - Custom bookmarks configuration
+-
+-**Key features**:
+-- Application launching/focusing keybinds
+-- Window management and tiling
+-- Google Calendar integration (requires setup)
+-- Modifiers defined: hyper (cmd+alt), meh (alt+shift+ctrl), leader (alt)
+-
+-**Reload**: Bound to cmd+alt+r
+-
+ ## Development Workflow
+ 
+ ### Making Changes to Dotfiles
+@@ -280,4 +264,4 @@ The `dot_` prefix is used every time a dot is needed in the path, whether for di
+ - Node versions: `~/.nodenv/versions/`
+ - never use emojis in commit messages, nor co-authoring from claude, nor mentions of it being generated by claude
+ - always update the links in the readme toc when adding/removing files in docs/
+-- Ansible should not report tasks as "changed" when they haven't changed the state of the machine.
+\ No newline at end of file
++- Ansible should not report tasks as "changed" when they haven't changed the state of the machine.
+
+commit 346041eb1fe4790fd5a4904329443e1f6f44185c
+Author: Author 1 [65211c]
+Date:   2025-12-23 23:47:35 -0600
+
+    Refactor dotansible to function with hostname-based inventory
+    
+    - Replace multiple dotansible_* aliases with single dotansible function
+    - Auto-select inventory based on hostname (falls back to main.yml)
+    - Add interactive tag selection with fzf (-i flag)
+    - Add tag listing (dotansible tags)
+    - Echo command before execution for visibility
+    - Create GVXPDWWKWG.yml inventory for work machine (is_work_machine: true)
+    - Update docs to reflect new usage
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6887910..7a78e9f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -45,23 +45,31 @@ moi_add_nvim
+ ### Ansible Playbook
+ 
+ ```bash
+-# Run full ansible playbook to configure system (macOS)
++# Run full ansible playbook to configure system
+ dotansible
+ 
+-# For WSL (prompts for sudo password)
+-dotansible_wsl
++# Interactive tag selection with fzf
++dotansible -i
+ 
+ # Run specific ansible tasks by tag
+-dotansible_brew      # Install/update Homebrew packages only
+-dotansible_packages  # Install all packages (brew or apt)
+-dotansible_zsh       # Configure ZSH only
+-dotansible_tmux      # Configure tmux only
++dotansible brew      # Install/update Homebrew packages only
++dotansible packages  # Install all packages (brew or apt)
++dotansible zsh       # Configure ZSH only
++dotansible tmux      # Configure tmux only
++
++# List available tags
++dotansible tags
++
++# For WSL (prompts for sudo password)
++dotansible --ask-become
+ 
+ # First-time setup scripts
+ ./ansible/mac-setup.sh      # macOS
+ ./ansible/fedora-setup.sh   # Fedora Linux
+ ```
+ 
++The `dotansible` function automatically uses hostname-specific inventory files when available (e.g., `ansible/inventory/GVXPDWWKWG.yml`), falling back to `main.yml`.
++
+ ### Shell Management
+ 
+ ```bash
+
+commit 8ed93d92a15fee17bdded65258fda3d4539ec239
+Author: Author 1 [65211c]
+Date:   2025-12-23 12:43:38 -0600
+
+    Optimize Ansible playbook performance with hash-based caching
+    
+    Implemented hash-based package checking and time-based update strategies
+    to dramatically reduce ansible execution time on subsequent runs.
+    
+    Key improvements:
+    - Hash-based caching for Homebrew packages (skips 21s of checks when unchanged)
+    - Time-based update throttling (brew/git updates max once per 24 hours)
+    - Proper idempotency with changed_when declarations
+    - Progressive disclosure in CLAUDE.md via @./ansible/README.md
+    - brew-ansible-sync automatically rehashes after modifications
+    
+    Performance results:
+    - Baseline: ~52-53 seconds (both runs)
+    - First run: 62 seconds (hash calculation overhead)
+    - Second run: 28 seconds (46% improvement)
+    - Target: <10 seconds (future optimization needed)
+    
+    Remaining bottlenecks:
+    - Git repository checks: ~8-12s
+    - Node.js LTS version check: ~5-8s
+    - Claude plugins sync: ~5-10s (not idempotent)
+    
+    Future work documented in ansible/README.md and wiki.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 34d63c6..6887910 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -15,6 +15,10 @@ This is a dotfiles repository managed by [Chezmoi](https://www.chezmoi.io/). It
+ - **Tmux**: Terminal multiplexer with TPM for plugins
+ - **Hammerspoon**: macOS desktop automation (Lua-based)
+ 
++### Ansible Design Decisions
++
++@./ansible/README.md
++
+ ## Common Commands
+ 
+ ### Chezmoi Operations
+@@ -267,4 +271,5 @@ The `dot_` prefix is used every time a dot is needed in the path, whether for di
+ - Tmux plugins: `~/.tmux/plugins/`
+ - Node versions: `~/.nodenv/versions/`
+ - never use emojis in commit messages, nor co-authoring from claude, nor mentions of it being generated by claude
+-- always update the links in the readme toc when adding/removing files in docs/
+\ No newline at end of file
++- always update the links in the readme toc when adding/removing files in docs/
++- Ansible should not report tasks as "changed" when they haven't changed the state of the machine.
+\ No newline at end of file
+
+commit bf232da271740bac1aa78ecc63fcad7d1eba500e
+Author: Author 1 [65211c]
+Date:   2025-11-17 09:56:03 -0600
+
+    Refactor machine-specific config to use hostname instead of machine_profile
+    
+    The machine_profile variable required manual configuration per machine, which
+    was error-prone and caused template errors on new machines. Using hostname
+    directly in templates simplifies setup and makes machine identity explicit.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 224a26a..34d63c6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -92,18 +92,17 @@ nvim-lazyvim # LazyVim distribution
+ 
+ Files with `.tmpl` extension are processed as Go templates. Key variables:
+ - `{{ .chezmoi.os }}` - OS detection ("darwin" or "linux")
+-- `{{ .chezmoi.hostname }}` - Machine hostname
+-- `{{ .machine_profile }}` - Machine profile (e.g., "personal-mac", "zendesk-mac", "personal-linux", "zendesk-linux")
+-- Conditional blocks enable OS-specific and profile-specific configuration
++- `{{ .chezmoi.hostname }}` - Machine hostname for machine-specific configuration
++- Conditional blocks enable OS-specific and hostname-specific configuration
+ 
+-Example from dot_gitconfig.tmpl:
++Example from dot_zshrc.tmpl:
+ ```
+ {{ if eq .chezmoi.os "darwin" -}}
+-# macOS specific git config
++# macOS specific configuration
+ {{ end -}}
+ 
+-{{ if or (eq .machine_profile "zendesk-mac") (eq .machine_profile "zendesk-linux") -}}
+-# Zendesk-specific configuration
++{{ if eq .chezmoi.hostname "GVXPDWWKWG" -}}
++# Zendesk work machine configuration
+ {{ end -}}
+ ```
+ 
+@@ -210,41 +209,26 @@ ansible-playbook ansible/main.yml -i ansible/inventory/$(hostname).yml
+ 
+ ### Machine-Specific Configuration
+ 
+-Chezmoi supports custom data variables via `~/.config/chezmoi/chezmoi.toml`. This repo includes a template at `dot_config/chezmoi/chezmoi.toml.tmpl` with:
++Machine-specific configurations are determined by hostname using chezmoi's built-in `{{ .chezmoi.hostname }}` variable in templates. No additional configuration files are needed.
+ 
+-```toml
+-[data]
+-    # Machine profile determines which configuration to load
+-    # Examples: "personal-mac", "zendesk-mac", "personal-linux", "zendesk-linux"
+-    # You can create profiles for different employers/contexts
+-    machine_profile = "personal-mac"
++**Using hostname in templates**:
+ ```
+-
+-**To configure your machine**: After applying chezmoi, manually edit `~/.config/chezmoi/chezmoi.toml` and set the appropriate profile:
+-- `"personal-mac"` - Personal macOS machine (default)
+-- `"zendesk-mac"` - Zendesk macOS machine (includes zetup, zendesk tooling, work SSH keys, etc.)
+-- `"personal-linux"` - Personal Linux/WSL machine
+-- `"zendesk-linux"` - Zendesk Linux/WSL machine
+-- Or create custom profiles for other employers/contexts (e.g., "acme-corp-mac", "home-server")
+-
+-This file is NOT tracked by git (it's applied from the template but overrides persist locally).
+-
+-**Using in templates**: Reference the variable with `{{ .machine_profile }}`:
+-```
+-{{ if or (eq .machine_profile "zendesk-mac") (eq .machine_profile "zendesk-linux") -}}
+-# Zendesk-specific configuration (zetup, zendesk tooling, SSH keys, etc.)
+-{{ end -}}
+-
+-{{ if eq .machine_profile "personal-mac" -}}
+-# Personal macOS-only configuration
++{{ if eq .chezmoi.hostname "GVXPDWWKWG" -}}
++# Zendesk work machine configuration (zetup, zendesk tooling, SSH keys, etc.)
+ {{ end -}}
+ ```
+ 
+-This flexible profile system allows:
+-- Different package sets per machine type
+-- Employer/context-specific configuration (zendesk, other-company, etc.)
+-- Platform-specific customizations within each context
+-- Easy addition of new profiles for different work contexts or machine roles
++**To add configuration for a new machine**:
++1. Get the hostname: `hostname`
++2. Add conditionals to templates based on the hostname
++3. Use `{{ .chezmoi.os }}` for OS-specific configuration (darwin/linux)
++4. Combine conditions as needed for specific machine + OS combinations
++
++This hostname-based approach:
++- Requires no manual configuration files
++- Makes machine identity explicit in templates
++- Works automatically when dotfiles are applied to any machine
++- Easy to add new machines by adding hostname checks to templates
+ 
+ ### Platform-Specific Notes
+ 
+@@ -270,7 +254,6 @@ Chezmoi uses special prefixes in the source directory:
+ Examples of the directory structure mapping:
+ - `dot_config/nvim/init.lua` → `~/.config/nvim/init.lua`
+ - `dot_zsh/dot_zprofile.tmpl` → `~/.zsh/.zprofile` (templated)
+-- `dot_config/chezmoi/chezmoi.toml.tmpl` → `~/.config/chezmoi/chezmoi.toml` (templated)
+ - `dot_tmux.conf` → `~/.tmux.conf`
+ 
+ The `dot_` prefix is used every time a dot is needed in the path, whether for directories or files.
+
+commit 097ba865db33182dd4b46ef1686dcca2bbf72e15
+Author: Author 1 [65211c]
+Date:   2025-11-17 00:20:15 -0600
+
+    Update global Claude instructions to maintain README TOC links
+    
+    Ensure documentation links in README table of contents stay synchronized
+    when files are added or removed from the docs/ directory.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b668cc6..224a26a 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -283,4 +283,5 @@ The `dot_` prefix is used every time a dot is needed in the path, whether for di
+ - ZSH configs: `$ZDOTDIR` (usually `~/.zsh/`)
+ - Tmux plugins: `~/.tmux/plugins/`
+ - Node versions: `~/.nodenv/versions/`
+-- never use emojis in commit messages, nor co-authoring from claude, nor mentions of it being generated by claude
+\ No newline at end of file
++- never use emojis in commit messages, nor co-authoring from claude, nor mentions of it being generated by claude
++- always update the links in the readme toc when adding/removing files in docs/
+\ No newline at end of file
+
+commit 91c2bec32460ba13dd86f092626d6bf94489d93c
+Author: Author 1 [65211c]
+Date:   2025-11-16 15:57:04 -0600
+
+    Replace boolean zendesk_machine with flexible machine_profile system
+    
+    Introduces a scalable machine profile configuration that supports
+    multiple employers and contexts, not just a single work/personal split.
+    
+    Changes:
+    - Updates chezmoi.toml.tmpl to use machine_profile variable with
+      employer-specific naming (e.g., zendesk-mac, acme-corp-mac)
+    - Refactors all ZSH config templates (.zprofile, .zshrc, aliases.zsh)
+      to use profile-based conditionals instead of boolean checks
+    - Updates CLAUDE.md and README.md with new profile system documentation
+    
+    Benefits:
+    - Supports multiple work machines from different employers
+    - Profile names like zendesk-mac/zendesk-linux are explicit about context
+    - Easier to add new employers without generic work/work2/work3 naming
+    - Clearer semantics than boolean flags
+    - Better separation of platform (mac/linux) and employer context
+    
+    Zendesk-specific configuration (zetup, Zendesk tools, SSH keys, AWS creds)
+    now loads when profile matches zendesk-mac or zendesk-linux, allowing the
+    same flexibility across both platforms while supporting future addition of
+    other employer profiles.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 10ac477..b668cc6 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -93,13 +93,18 @@ nvim-lazyvim # LazyVim distribution
+ Files with `.tmpl` extension are processed as Go templates. Key variables:
+ - `{{ .chezmoi.os }}` - OS detection ("darwin" or "linux")
+ - `{{ .chezmoi.hostname }}` - Machine hostname
+-- Conditional blocks enable OS-specific configuration
++- `{{ .machine_profile }}` - Machine profile (e.g., "personal-mac", "zendesk-mac", "personal-linux", "zendesk-linux")
++- Conditional blocks enable OS-specific and profile-specific configuration
+ 
+ Example from dot_gitconfig.tmpl:
+ ```
+ {{ if eq .chezmoi.os "darwin" -}}
+ # macOS specific git config
+ {{ end -}}
++
++{{ if or (eq .machine_profile "zendesk-mac") (eq .machine_profile "zendesk-linux") -}}
++# Zendesk-specific configuration
++{{ end -}}
+ ```
+ 
+ ### Ansible Structure
+@@ -209,19 +214,37 @@ Chezmoi supports custom data variables via `~/.config/chezmoi/chezmoi.toml`. Thi
+ 
+ ```toml
+ [data]
+-    zendesk_machine = false  # Set to true on Zendesk work machines
++    # Machine profile determines which configuration to load
++    # Examples: "personal-mac", "zendesk-mac", "personal-linux", "zendesk-linux"
++    # You can create profiles for different employers/contexts
++    machine_profile = "personal-mac"
+ ```
+ 
+-**To configure a Zendesk machine**: After applying chezmoi, manually edit `~/.config/chezmoi/chezmoi.toml` and set `zendesk_machine = true`. This file is NOT tracked by git (it's applied from the template but overrides persist locally).
++**To configure your machine**: After applying chezmoi, manually edit `~/.config/chezmoi/chezmoi.toml` and set the appropriate profile:
++- `"personal-mac"` - Personal macOS machine (default)
++- `"zendesk-mac"` - Zendesk macOS machine (includes zetup, zendesk tooling, work SSH keys, etc.)
++- `"personal-linux"` - Personal Linux/WSL machine
++- `"zendesk-linux"` - Zendesk Linux/WSL machine
++- Or create custom profiles for other employers/contexts (e.g., "acme-corp-mac", "home-server")
++
++This file is NOT tracked by git (it's applied from the template but overrides persist locally).
+ 
+-**Using in templates**: Reference the variable with `{{ .zendesk_machine }}`:
++**Using in templates**: Reference the variable with `{{ .machine_profile }}`:
+ ```
+-{{ if .zendesk_machine -}}
+-# Zendesk-specific configuration
++{{ if or (eq .machine_profile "zendesk-mac") (eq .machine_profile "zendesk-linux") -}}
++# Zendesk-specific configuration (zetup, zendesk tooling, SSH keys, etc.)
++{{ end -}}
++
++{{ if eq .machine_profile "personal-mac" -}}
++# Personal macOS-only configuration
+ {{ end -}}
+ ```
+ 
+-This allows separating Zendesk-specific config (like zetup, zendesk tooling) from general macOS config.
++This flexible profile system allows:
++- Different package sets per machine type
++- Employer/context-specific configuration (zendesk, other-company, etc.)
++- Platform-specific customizations within each context
++- Easy addition of new profiles for different work contexts or machine roles
+ 
+ ### Platform-Specific Notes
+ 
+
+commit 3045b6fd84719859dd0b0d4cbd98f9c8eef15300
+Author: Author 1 [65211c]
+Date:   2025-11-16 15:36:55 -0600
+
+    Add CLAUDE.md with repository context for AI assistance
+    
+    Provides comprehensive documentation for Claude Code including:
+    - Repository architecture and key technologies
+    - Common commands and workflows
+    - Chezmoi template system and naming conventions
+    - Ansible structure and customization
+    - ZSH, Neovim, and Hammerspoon configuration details
+    - Platform-specific notes and machine-specific configuration
+    
+    This enables better AI-assisted development and serves as reference
+    documentation for the repository structure.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..10ac477
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,263 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Repository Overview
++
++This is a dotfiles repository managed by [Chezmoi](https://www.chezmoi.io/). It contains personal configuration files for a cross-platform development environment (macOS, Linux/WSL) with automated setup via Ansible.
++
++## Key Technologies
++
++- **Chezmoi**: Dotfile manager with templating support (.tmpl files)
++- **Ansible**: Automated system setup and package installation
++- **ZSH**: Shell with Zplug for plugin management
++- **Neovim**: Terminal editor using kickstart.nvim (nvim-custom) and LazyVim (nvim-lazyvim)
++- **Tmux**: Terminal multiplexer with TPM for plugins
++- **Hammerspoon**: macOS desktop automation (Lua-based)
++
++## Common Commands
++
++### Chezmoi Operations
++
++```bash
++# Apply changes and reload shell
++ma
++
++# Edit dotfiles (opens chezmoi source dir in editor)
++edit
++
++# Navigate to chezmoi source directory
++moicd
++# or
++cd ~/.local/share/chezmoi
++
++# Run git commands on dotfiles repo from anywhere
++gmoi <git-command>
++
++# Add nvim config to chezmoi (removes lazy-lock.json)
++moi_add_nvim
++```
++
++### Ansible Playbook
++
++```bash
++# Run full ansible playbook to configure system (macOS)
++dotansible
++
++# For WSL (prompts for sudo password)
++dotansible_wsl
++
++# Run specific ansible tasks by tag
++dotansible_brew      # Install/update Homebrew packages only
++dotansible_packages  # Install all packages (brew or apt)
++dotansible_zsh       # Configure ZSH only
++dotansible_tmux      # Configure tmux only
++
++# First-time setup scripts
++./ansible/mac-setup.sh      # macOS
++./ansible/fedora-setup.sh   # Fedora Linux
++```
++
++### Shell Management
++
++```bash
++# Reload zsh configuration
++sz
++
++# View zsh configuration
++catrc
++```
++
++### Neovim Configurations
++
++```bash
++# Switch between neovim configs interactively
++vv
++
++# Current default config (set via NVIM_APPNAME)
++nvim-custom  # kickstart.nvim based
++nvim-lazyvim # LazyVim distribution
++```
++
++### Tmux
++
++```bash
++# Session manager (uses sesh + fzf)
++# Bound to Alt+s in tmux
++```
++
++## Architecture
++
++### Chezmoi Template System
++
++Files with `.tmpl` extension are processed as Go templates. Key variables:
++- `{{ .chezmoi.os }}` - OS detection ("darwin" or "linux")
++- `{{ .chezmoi.hostname }}` - Machine hostname
++- Conditional blocks enable OS-specific configuration
++
++Example from dot_gitconfig.tmpl:
++```
++{{ if eq .chezmoi.os "darwin" -}}
++# macOS specific git config
++{{ end -}}
++```
++
++### Ansible Structure
++
++**Main playbook**: `ansible/main.yml`
++- Targets: localhost (127.0.0.1)
++- Roles: zsh, hammerspoon (macOS only)
++- Tasks: apt/homebrew package management, nodenv, tmux, vundle
++
++**Inventory files**: `ansible/inventory/`
++- Machine-specific configs named by hostname
++- `main.yml` is the default inventory
++
++**Tasks**: `ansible/tasks/`
++- apt.yml - Debian/Ubuntu packages
++- homebrew.yml - macOS packages
++- nodenv.yml - Node.js version management
++- tmux.yml - Tmux plugin manager setup
++- vundle.yml - Vim plugin setup
++
++**Roles**: `ansible/roles/`
++- zsh/ - ZSH installation and configuration
++- hammerspoon/ - macOS window management (macOS only)
++- Additional roles: desktop-background, emacs, lastpass, lock-screen, music, pacman
++
++### ZSH Configuration
++
++**Structure**:
++- `.zshenv` - Environment variables, sourced first
++- `.zprofile` - Login shell configuration
++- `.zshrc` - Interactive shell setup, sources aliases.zsh
++- `aliases.zsh` - All shell aliases and functions
++
++**Plugin management**: Zplug
++- Plugins: vi-mode, agnoster theme, zsh-autosuggestions, zsh-syntax-highlighting
++- Custom keybinds: `fd` for vi command mode, `lk` to accept suggestions
++
++**Key integrations**:
++- fzf - fuzzy finder
++- zoxide - smart directory jumping
++- sesh - tmux session manager (Alt+s keybind)
++
++### Neovim Configurations
++
++**nvim-custom**: Kickstart.nvim fork
++- Single-file init.lua with extensive documentation
++- Uses lazy.nvim for plugin management
++- Located: `dot_config/nvim-custom/`
++
++**nvim-lazyvim**: LazyVim distribution
++- More opinionated, feature-complete setup
++- Located: `dot_config/nvim-lazyvim/`
++
++Switch between configs using the `vv` function or by setting `NVIM_APPNAME`.
++
++### Hammerspoon (macOS)
++
++**Structure**:
++- `init.lua` - Main configuration, loads modules
++- `src/` - Custom modules (application, window, help)
++- `Spoons/` - Hammerspoon plugins
++- `bookmarks/` - Custom bookmarks configuration
++
++**Key features**:
++- Application launching/focusing keybinds
++- Window management and tiling
++- Google Calendar integration (requires setup)
++- Modifiers defined: hyper (cmd+alt), meh (alt+shift+ctrl), leader (alt)
++
++**Reload**: Bound to cmd+alt+r
++
++## Development Workflow
++
++### Making Changes to Dotfiles
++
++1. Navigate to chezmoi source: `moicd` or `edit`
++2. Edit files in the source directory
++3. For templated files, edit the `.tmpl` version
++4. Apply changes: `ma` (applies and reloads shell)
++5. Commit changes: `gmoi add .` and `gmoi commit`
++
++### Adding New Configuration Files
++
++```bash
++# Add a file to chezmoi management
++chezmoi add ~/.config/newapp/config.yml
++
++# Add with auto-template generation
++chezmoi add --autotemplate ~/.gitconfig
++```
++
++### Ansible Customization
++
++Create machine-specific inventory:
++```bash
++cp ansible/inventory/main.yml ansible/inventory/$(hostname).yml
++```
++
++Edit the new inventory file, then run:
++```bash
++ansible-playbook ansible/main.yml -i ansible/inventory/$(hostname).yml
++```
++
++### Machine-Specific Configuration
++
++Chezmoi supports custom data variables via `~/.config/chezmoi/chezmoi.toml`. This repo includes a template at `dot_config/chezmoi/chezmoi.toml.tmpl` with:
++
++```toml
++[data]
++    zendesk_machine = false  # Set to true on Zendesk work machines
++```
++
++**To configure a Zendesk machine**: After applying chezmoi, manually edit `~/.config/chezmoi/chezmoi.toml` and set `zendesk_machine = true`. This file is NOT tracked by git (it's applied from the template but overrides persist locally).
++
++**Using in templates**: Reference the variable with `{{ .zendesk_machine }}`:
++```
++{{ if .zendesk_machine -}}
++# Zendesk-specific configuration
++{{ end -}}
++```
++
++This allows separating Zendesk-specific config (like zetup, zendesk tooling) from general macOS config.
++
++### Platform-Specific Notes
++
++**macOS**:
++- Homebrew packages managed via `ansible/tasks/homebrew.yml`
++- Hammerspoon requires manual first-time setup
++- rbenv path: `~/.rbenv/versions/3.3.3/bin`
++
++**Linux/WSL**:
++- APT packages managed via `ansible/tasks/apt.yml`
++- Alacritty settings in Windows: `C:\Users\Patrick\AppData\Roaming\Alacritty\`
++- Use `alacritty_settings_update` to sync config to Windows (WSL only)
++- rbenv path: `~/.rbenv/versions/3.3.4/bin`
++
++## File Naming Conventions
++
++Chezmoi uses special prefixes in the source directory:
++- `dot_` → `.` at any level (e.g., `dot_zshrc` → `.zshrc`, `dot_config/` → `.config/`)
++- `.tmpl` suffix → Go template processing
++- `executable_` → Make file executable
++- `private_` → Set file permissions to 0600
++
++Examples of the directory structure mapping:
++- `dot_config/nvim/init.lua` → `~/.config/nvim/init.lua`
++- `dot_zsh/dot_zprofile.tmpl` → `~/.zsh/.zprofile` (templated)
++- `dot_config/chezmoi/chezmoi.toml.tmpl` → `~/.config/chezmoi/chezmoi.toml` (templated)
++- `dot_tmux.conf` → `~/.tmux.conf`
++
++The `dot_` prefix is used every time a dot is needed in the path, whether for directories or files.
++
++## Important Paths
++
++- Chezmoi source: `$HOME/.local/share/chezmoi`
++- Config files: `~/.config/`
++- Local binaries: `~/.local/bin`
++- ZSH configs: `$ZDOTDIR` (usually `~/.zsh/`)
++- Tmux plugins: `~/.tmux/plugins/`
++- Node versions: `~/.nodenv/versions/`
++- never use emojis in commit messages, nor co-authoring from claude, nor mentions of it being generated by claude
+\ No newline at end of file

@@ -1,0 +1,314 @@
+commit 61fc867655878611ae316ea78fae6ac09345477e
+Author: Author 1 [f82565]
+Date:   2026-07-11 15:50:54 -0400
+
+    chore(frontend): gate de typecheck (tsc -b) en pre-push — cierra el hueco que rompió deploys
+    
+    El review verificaba el frontend con 'tsc --noEmit', que sobre el tsconfig
+    solution-style (files:[] + references) ignora las references en no-build y da
+    verde vacío — no typecheaba nada. El deploy usa 'tsc -b' y sí falla. Un mock mal
+    tipado (6.7) tumbó todo deploy del frontend 3 días sin que ningún gate lo pescara.
+    
+    - frontend/package.json: script 'typecheck' = 'tsc -b' (fuente única del gate)
+    - .githooks/pre-push: corre el typecheck y bloquea el push si falla
+      (activar en clon nuevo: git config core.hooksPath .githooks)
+    - CLAUDE.md: gotcha documentado (nunca 'tsc --noEmit' para verificar el front)
+    - deferred-work: RADAR + pendiente de actualizar la guía de los skills de review
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index daced9b..d36684d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -62,4 +62,17 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
+ 
+ ---
+ 
++## Project gotchas (verificar antes de declarar "frontend verde")
++
++- **El typecheck del frontend es `npm run typecheck` (= `tsc -b`), NUNCA `tsc --noEmit`.**
++  `frontend/tsconfig.json` es solution-style (`files: []` + `references`): en modo
++  no-build, `tsc --noEmit` ignora las references y da verde vacío sin chequear nada
++  (incluidos los `.test.tsx`). El deploy de Render usa `tsc -b` y sí falla. Un mock
++  mal tipado tumbó todo deploy del frontend 3 días (story 6.7) porque los reviews
++  verificaban con el comando no-op. `vitest` tampoco typechea (usa esbuild).
++- **Hook de pre-push**: `.githooks/pre-push` corre ese typecheck y bloquea el push si
++  falla. En un clon nuevo hay que activarlo una vez: `git config core.hooksPath .githooks`.
++
++---
++
+ **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+
+commit e54665c456ef293bd4e323642227c00d22c63ad5
+Author: Author 1 [f82565]
+Date:   2026-04-30 21:05:05 -0400
+
+    docs(arch): Epic 9 cerrado — arquitectura c4 + 12 stories preparadas
+    
+    - Winston entregó architecture-c4.md (~5500 palabras + 10 Qs).
+      Ary cerró 9/10; Q4 (FX) en parking para sesión dedicada.
+    - Bob preparó Epic 9 "Migración a Beancount" — 12 stories
+      (9.0-9.11, 11 ready-for-dev + 1 blocked-by-q4).
+    - Reorganización: Epic 4 done-with-sunk-cost (4.0 preserva
+      registries, 4.1/4.1a/4.1b/4.2/4.3 superseded por 9.x).
+      Epic 5 superseded-by-epic-9.
+    - Decisiones clave: smart_importer + Patrón B (flag !/* threshold
+      0.85) + regla supra 30 correcciones; TC como Liabilities;
+      Equity:Reconciliation:Discrepancias como absorbente de pad;
+      Fava editor con wrapper bean-check; cron Laudus sábados 23:59.
+    - 3 PRD-update needed flagged para John (PM) en sesión separada.
+    - STATUS.md eliminado (legacy pre-sanctum).
+    
+    Co-Authored-By: Claude Opus 4.7 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..daced9b
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,65 @@
++# CLAUDE.md
++
++Behavioral guidelines to reduce common LLM coding mistakes. Merge with project-specific instructions as needed.
++
++**Tradeoff:** These guidelines bias toward caution over speed. For trivial tasks, use judgment.
++
++## 1. Think Before Coding
++
++**Don't assume. Don't hide confusion. Surface tradeoffs.**
++
++Before implementing:
++- State your assumptions explicitly. If uncertain, ask.
++- If multiple interpretations exist, present them - don't pick silently.
++- If a simpler approach exists, say so. Push back when warranted.
++- If something is unclear, stop. Name what's confusing. Ask.
++
++## 2. Simplicity First
++
++**Minimum code that solves the problem. Nothing speculative.**
++
++- No features beyond what was asked.
++- No abstractions for single-use code.
++- No "flexibility" or "configurability" that wasn't requested.
++- No error handling for impossible scenarios.
++- If you write 200 lines and it could be 50, rewrite it.
++
++Ask yourself: "Would a senior engineer say this is overcomplicated?" If yes, simplify.
++
++## 3. Surgical Changes
++
++**Touch only what you must. Clean up only your own mess.**
++
++When editing existing code:
++- Don't "improve" adjacent code, comments, or formatting.
++- Don't refactor things that aren't broken.
++- Match existing style, even if you'd do it differently.
++- If you notice unrelated dead code, mention it - don't delete it.
++
++When your changes create orphans:
++- Remove imports/variables/functions that YOUR changes made unused.
++- Don't remove pre-existing dead code unless asked.
++
++The test: Every changed line should trace directly to the user's request.
++
++## 4. Goal-Driven Execution
++
++**Define success criteria. Loop until verified.**
++
++Transform tasks into verifiable goals:
++- "Add validation" → "Write tests for invalid inputs, then make them pass"
++- "Fix the bug" → "Write a test that reproduces it, then make it pass"
++- "Refactor X" → "Ensure tests pass before and after"
++
++For multi-step tasks, state a brief plan:
++```
++1. [Step] → verify: [check]
++2. [Step] → verify: [check]
++3. [Step] → verify: [check]
++```
++
++Strong success criteria let you loop independently. Weak criteria ("make it work") require constant clarification.
++
++---
++
++**These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+
+commit efba9bd365dd363d916b03914b3ed3f25201d802
+Author: Author 1 [f82565]
+Date:   2026-04-12 02:14:47 -0400
+
+    feat: agregar estructura completa de backend y frontend (Epics 1-3)
+    
+    Incluye API FastAPI con auth, sync, dashboard y audit; frontend React/Vite
+    con layout, hooks, servicios y tipos; Dockerfiles y configuración de entorno.
+    
+    Co-Authored-By: Claude Sonnet 4.6 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+deleted file mode 100644
+index 174ddb9..0000000
+--- a/CLAUDE.md
++++ /dev/null
+@@ -1,74 +0,0 @@
+-# CLAUDE.md
+-
+-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+-
+-## What This Project Does
+-
+-Synchronizes accounting data (Balance Sheet and General Ledger) from the **Laudus ERP API** into **Google Sheets**. It supports incremental syncs (new records only) and bulk historical backfills, with duplicate prevention via in-memory upsert keyed on primary key fields.
+-
+-## Running the Project
+-
+-```bash
+-# Install dependencies
+-pip install -r requirements.txt
+-
+-# Incremental sync (runs balance sheet + ledger for recent dates)
+-python sync.py
+-
+-# One-time bulk historical load (Jan 2021 → present)
+-python backfill_data.py
+-
+-# Test Google Sheets connectivity
+-python test_gspread.py
+-```
+-
+-No test framework is configured. Manual validation is done via `test_gspread.py`.
+-
+-## Environment Setup
+-
+-Create a `.env` file in the project root with:
+-
+-```
+-LAUDUS_USERNAME=...
+-LAUDUS_PASSWORD=...
+-LAUDUS_COMPANYVATID=...
+-GOOGLE_APPLICATION_CREDENTIALS=config/serviceAccountKey.json
+-GOOGLE_SHEET_ID=...
+-```
+-
+-Place the Google Service Account JSON at `config/serviceAccountKey.json`. The target Google Sheet must be shared with the service account email.
+-
+-## Architecture
+-
+-The project uses a layered architecture:
+-
+-```
+-sync.py / backfill_data.py      ← Orchestrators (entry points)
+-        │
+-        ├── config/
+-        │   ├── laudus_config.py    ← Laudus API credentials + endpoint builder
+-        │   └── gspread_config.py   ← Google Sheets client initialization
+-        │
+-        ├── services/
+-        │   ├── laudus_service.py       ← HTTP client: token cache, auto-retry on 401
+-        │   ├── balance_sheet_service.py ← Balance sheet endpoint wrapper
+-        │   └── ledger_service.py       ← Ledger endpoint wrapper
+-        │
+-        └── utils/
+-            ├── dates.py           ← Month-end date calculations, incremental ranges
+-            └── gspread_utils.py   ← In-memory upsert logic (download → merge → clear → upload)
+-```
+-
+-### Key Design Decisions
+-
+-**Token management** (`services/laudus_service.py`): Token is requested lazily on first call and cached globally. On any 401 response, the token is cleared and the request is retried once.
+-
+-**Upsert logic** (`utils/gspread_utils.py`): Reads all existing rows from a sheet, builds an in-memory dict keyed by a caller-provided primary key function, merges new records (overwriting on key collision), then clears and batch-uploads the full dataset. Uses `USER_ENTERED` input mode to preserve numeric and date types.
+-
+-**Sync tracking**: A `date_range` worksheet stores the last synced `dateTo`. On each incremental run, `sync.py` reads this value and sets `dateFrom = last_date + 1 day`. If `dateFrom > today`, the sync is skipped.
+-
+-**Primary keys used:**
+-- Balance Sheet: `{account_id}_{query_date}`
+-- Ledger: `{journalentryid}_{lineid}`
+-
+-**`is_latest` flag**: After every balance sheet upsert, the code recalculates which `query_date` is the most recent per account and sets `is_latest = TRUE` only for those rows.
+
+commit 60c94724afd1c595a9d6a44329cd88f64eb6ec8c
+Author: Author 1 [f82565]
+Date:   2026-04-05 17:56:23 -0400
+
+    Initial commit
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..174ddb9
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,74 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## What This Project Does
++
++Synchronizes accounting data (Balance Sheet and General Ledger) from the **Laudus ERP API** into **Google Sheets**. It supports incremental syncs (new records only) and bulk historical backfills, with duplicate prevention via in-memory upsert keyed on primary key fields.
++
++## Running the Project
++
++```bash
++# Install dependencies
++pip install -r requirements.txt
++
++# Incremental sync (runs balance sheet + ledger for recent dates)
++python sync.py
++
++# One-time bulk historical load (Jan 2021 → present)
++python backfill_data.py
++
++# Test Google Sheets connectivity
++python test_gspread.py
++```
++
++No test framework is configured. Manual validation is done via `test_gspread.py`.
++
++## Environment Setup
++
++Create a `.env` file in the project root with:
++
++```
++LAUDUS_USERNAME=...
++LAUDUS_PASSWORD=...
++LAUDUS_COMPANYVATID=...
++GOOGLE_APPLICATION_CREDENTIALS=config/serviceAccountKey.json
++GOOGLE_SHEET_ID=...
++```
++
++Place the Google Service Account JSON at `config/serviceAccountKey.json`. The target Google Sheet must be shared with the service account email.
++
++## Architecture
++
++The project uses a layered architecture:
++
++```
++sync.py / backfill_data.py      ← Orchestrators (entry points)
++        │
++        ├── config/
++        │   ├── laudus_config.py    ← Laudus API credentials + endpoint builder
++        │   └── gspread_config.py   ← Google Sheets client initialization
++        │
++        ├── services/
++        │   ├── laudus_service.py       ← HTTP client: token cache, auto-retry on 401
++        │   ├── balance_sheet_service.py ← Balance sheet endpoint wrapper
++        │   └── ledger_service.py       ← Ledger endpoint wrapper
++        │
++        └── utils/
++            ├── dates.py           ← Month-end date calculations, incremental ranges
++            └── gspread_utils.py   ← In-memory upsert logic (download → merge → clear → upload)
++```
++
++### Key Design Decisions
++
++**Token management** (`services/laudus_service.py`): Token is requested lazily on first call and cached globally. On any 401 response, the token is cleared and the request is retried once.
++
++**Upsert logic** (`utils/gspread_utils.py`): Reads all existing rows from a sheet, builds an in-memory dict keyed by a caller-provided primary key function, merges new records (overwriting on key collision), then clears and batch-uploads the full dataset. Uses `USER_ENTERED` input mode to preserve numeric and date types.
++
++**Sync tracking**: A `date_range` worksheet stores the last synced `dateTo`. On each incremental run, `sync.py` reads this value and sets `dateFrom = last_date + 1 day`. If `dateFrom > today`, the sync is skipped.
++
++**Primary keys used:**
++- Balance Sheet: `{account_id}_{query_date}`
++- Ledger: `{journalentryid}_{lineid}`
++
++**`is_latest` flag**: After every balance sheet upsert, the code recalculates which `query_date` is the most recent per account and sets `is_latest = TRUE` only for those rows.

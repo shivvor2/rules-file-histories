@@ -1,0 +1,168 @@
+commit c62b4835651fea2c275026ea8b7a0179e08fa7e7
+Author: Author 1 [c10e16]
+Date:   2026-07-28 11:54:49 +0200
+
+    refactor!: rename the project to overgrowth
+    
+    npm refused `nodeprune` with E403 — its name-similarity check strips
+    punctuation, so the name collides with the existing `node-prune` package.
+    `overgrowth` is clear on the registry and has no near-collisions.
+    
+    Renames the published surface and everything behind it: the Rust crates
+    (`overgrowth-core`, `overgrowth-engine`), both workspace packages, the
+    `OVERGROWTH_ENGINE`/`OVERGROWTH_CACHE` env vars, the cache directory, the TUI
+    chrome and help text, and all six docs. Platform packages publish under the
+    new `@overgrowth` scope.
+    
+    Also enriches the generated manifests, which previously carried no links:
+    repository/bugs/homepage/keywords on the launcher, and README plus LICENSE
+    copied into its tarball so the npm page is not bare.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 4d59c0d..329c6bc 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,6 +1,6 @@
+ # CLAUDE.md
+ 
+-`nodeprune` reclaims disk space from heavy build artifacts (`node_modules` by
++`overgrowth` reclaims disk space from heavy build artifacts (`node_modules` by
+ default). It is an Nx monorepo with two layers: a **TypeScript orchestrator**
+ (`packages/cli` + `packages/core`, on Bun) that parses args, runs the terminal
+ UI, and moves matches to trash, and a **native Rust engine** (`native/`) that
+@@ -26,7 +26,7 @@ file is just the quick-start.
+   (`reduceEvent`, `parseSize`, `validateEngineEvent`) and the fake-engine seam in
+   `packages/core/test/spawn.test.ts` exist to make this cheap. `bun test` and
+   `bun run typecheck` must both be green before a change is done.
+-- **Respect the package boundary.** `@nodeprune/core` must not import
++- **Respect the package boundary.** `@overgrowth/core` must not import
+   `@opentui/core`; TUI code belongs in `packages/cli`, which imports core through
+   its single entry point.
+ - **YAGNI.** No speculative abstraction — add one only when a second real caller
+
+commit ac5f5e0073cc8691b69ca4c789747f287697b9fa
+Author: Author 1 [c10e16]
+Date:   2026-07-27 21:41:26 +0200
+
+    docs: document the monorepo architecture, protocol, and release flow
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index cd081dc..4d59c0d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,31 +1,38 @@
+ # CLAUDE.md
+ 
+ `nodeprune` reclaims disk space from heavy build artifacts (`node_modules` by
+-default). It has two layers: a **TypeScript orchestrator** (`src/`, on Bun) that
+-parses args, runs the terminal UI, and moves matches to trash, and a **native Zig
+-engine** (`native/`) that does the filesystem scanning/sizing/deletion and streams
+-JSONL events the orchestrator reacts to.
++default). It is an Nx monorepo with two layers: a **TypeScript orchestrator**
++(`packages/cli` + `packages/core`, on Bun) that parses args, runs the terminal
++UI, and moves matches to trash, and a **native Rust engine** (`native/`) that
++does the filesystem scanning/sizing/deletion and streams JSONL events the
++orchestrator reacts to.
+ 
+-**Read [AGENTS.md](./AGENTS.md) for the full guide** — architecture, the module
+-map, the JSONL protocol, and how to add a new engine event. This file is just the
+-quick-start.
++**Read [AGENTS.md](./AGENTS.md) first** — it links into `docs/` for the
++architecture, the workspace map, the JSONL protocol, and the release flow. This
++file is just the quick-start.
+ 
+ ## Quick commands
+ 
+-- `bun test` — run the test suite.
+-- `bun run typecheck` — `tsc --noEmit`, must stay clean.
++- `bun test` — run every TypeScript suite (`nx run-many -t test`).
++- `bun run typecheck` — `tsc --noEmit` across all packages, must stay clean.
++- `bun run lint` — `cargo clippy --all-targets -- -D warnings`, must stay clean.
+ - `bun run dev` — run the app (TUI) against the current directory.
+-- `bun run build:native` — build the Zig engine (needs `zig` on PATH).
++- `bun run build:native` — build the Rust engine (needs `cargo` on PATH); run its
++  own tests with `nx test native`.
+ 
+ ## Rules that matter most
+ 
+ - **TDD first.** Write the failing test, then the code. The pure core
+   (`reduceEvent`, `parseSize`, `validateEngineEvent`) and the fake-engine seam in
+-  `test/spawn.test.ts` exist to make this cheap. `bun test` and `bun run
+-  typecheck` must both be green before a change is done.
++  `packages/core/test/spawn.test.ts` exist to make this cheap. `bun test` and
++  `bun run typecheck` must both be green before a change is done.
++- **Respect the package boundary.** `@nodeprune/core` must not import
++  `@opentui/core`; TUI code belongs in `packages/cli`, which imports core through
++  its single entry point.
+ - **YAGNI.** No speculative abstraction — add one only when a second real caller
+-  needs it (see `AGENTS.md` for the principles the codebase follows).
++  needs it (see `docs/contributing.md` for the principles the codebase follows).
+ - **Honor strict TypeScript.** `strict`, `noUncheckedIndexedAccess`, and
+   `exactOptionalPropertyTypes` are on. Model the types; don't reach for `any`/`!`.
+ - **Never weaken the deletion guards.** Every delete path goes through
+-  `validateDeletionTarget` in `src/delete/trash.ts`, with a test for the new case.
++  `validateDeletionTarget` in `packages/core/src/delete/trash.ts`, with a test for
++  the new case.
+
+commit 7e28c2d3fb200c690083b785d5759255322c169a
+Author: Author 1 [c10e16]
+Date:   2026-07-22 00:28:37 +0200
+
+    v0.1.0, speed improvements, increased test coverage
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1e48ad6..cd081dc 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,6 +1,6 @@
+ # CLAUDE.md
+ 
+-`node-cleanup` reclaims disk space from heavy build artifacts (`node_modules` by
++`nodeprune` reclaims disk space from heavy build artifacts (`node_modules` by
+ default). It has two layers: a **TypeScript orchestrator** (`src/`, on Bun) that
+ parses args, runs the terminal UI, and moves matches to trash, and a **native Zig
+ engine** (`native/`) that does the filesystem scanning/sizing/deletion and streams
+
+commit c9381512368021a680047086dc2e6d328a482460
+Author: Author 1 [c10e16]
+Date:   2026-07-01 00:54:14 +0200
+
+    0.0.2 version, speed improvements, redesigned tui
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..1e48ad6
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,31 @@
++# CLAUDE.md
++
++`node-cleanup` reclaims disk space from heavy build artifacts (`node_modules` by
++default). It has two layers: a **TypeScript orchestrator** (`src/`, on Bun) that
++parses args, runs the terminal UI, and moves matches to trash, and a **native Zig
++engine** (`native/`) that does the filesystem scanning/sizing/deletion and streams
++JSONL events the orchestrator reacts to.
++
++**Read [AGENTS.md](./AGENTS.md) for the full guide** — architecture, the module
++map, the JSONL protocol, and how to add a new engine event. This file is just the
++quick-start.
++
++## Quick commands
++
++- `bun test` — run the test suite.
++- `bun run typecheck` — `tsc --noEmit`, must stay clean.
++- `bun run dev` — run the app (TUI) against the current directory.
++- `bun run build:native` — build the Zig engine (needs `zig` on PATH).
++
++## Rules that matter most
++
++- **TDD first.** Write the failing test, then the code. The pure core
++  (`reduceEvent`, `parseSize`, `validateEngineEvent`) and the fake-engine seam in
++  `test/spawn.test.ts` exist to make this cheap. `bun test` and `bun run
++  typecheck` must both be green before a change is done.
++- **YAGNI.** No speculative abstraction — add one only when a second real caller
++  needs it (see `AGENTS.md` for the principles the codebase follows).
++- **Honor strict TypeScript.** `strict`, `noUncheckedIndexedAccess`, and
++  `exactOptionalPropertyTypes` are on. Model the types; don't reach for `any`/`!`.
++- **Never weaken the deletion guards.** Every delete path goes through
++  `validateDeletionTarget` in `src/delete/trash.ts`, with a test for the new case.

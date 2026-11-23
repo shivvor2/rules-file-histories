@@ -1,0 +1,2013 @@
+commit dc9c799a60844fdd99f9f632f989a839016d0b4e
+Author: Author 1 [52cdf0]
+Date:   2026-10-21 14:45:15 +0300
+
+    feat: name the tests that a test method creates after it (MP-13)
+    
+    A @ParameterizedTest invocation, a @RepeatedTest repetition and a
+    @TestFactory dynamic test get the display names of their method, and of
+    any dynamic containers between them, in front: "add(int, int) [1] 1, 2",
+    "factory() group inner". CTRF tools often show the name alone and track
+    history by it, so "[1] 1, 2" said nothing and mixed tests. The method is
+    the outermost container with a method source; a name that already
+    starts with its display name as a whole word keeps it once. testId and
+    suite are unchanged.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 3c7b45c..bdf8936 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -117,6 +117,10 @@ The project uses GitHub Actions for automated releases to Maven Central:
+ 
+ Each test appears once in the report, as its final attempt. Earlier attempts with the same `testId` (the JUnit unique ID) go into `retryAttempts`, numbered from 1, and `retries` is their count. A test is marked as `flaky: true` only if its final attempt passed after at least one failed attempt; `summary.flaky` counts such tests. Entries from older reports without a `testId` are grouped by file path and name among themselves, never by name alone, and never joined to entries that have a `testId`. A class failure (initializationError/teardownError) followed by the class's success in a later round becomes a passed, flaky entry (HP-11); a class entry that a JVM exit interrupted (`other`, CB-8) becomes passed, not flaky.
+ 
++### Names
++
++A test's `name` is its display name. A test that a test method creates (a `@ParameterizedTest` invocation, a `@RepeatedTest` repetition, a `@TestFactory` dynamic test) has the display names of that method and of any containers between them in front: `add(int, int) [1] 1, 2`, `factory() group inner` (MP-13). The method is the outermost ancestor that is a container with a `MethodSource`, so tests that no test method created keep their names, in other engines too. A name that already starts with the method's display name as a whole word, as `{displayName}` makes it, doesn't repeat it. `TestIdentifierAdapter.getName()` holds the rule; it names a failed dynamic container too. `testId` doesn't change.
++
+ ### Suites
+ 
+ Each test's `suite` is the display names of its ancestors, outermost first, without the engine. The listener walks the `TestPlan`, and `TestIdentifierAdapter`'s `getSuite()` and `getSuiteOfChildren()` hold the rule. Under `@Suite`, the listener leaves out every engine, the suite engine and the one it runs, by the last unique-ID segment's type, so the `@Suite` class comes first. With no other container, the suite is the nearest engine's name. A class's `initializationError` or `teardownError` uses `getSuiteOfChildren()`, so it ends with the class's own name and never falls back to the engine. `AttemptFolder` and `ReportMerger` carry it through retries and HP-11 recoveries, and the integration validator checks it against JUnit's own event log.
+
+commit b725ddba199cca47f451c155926d65915fa0be43
+Author: Author 1 [52cdf0]
+Date:   2026-10-20 16:58:30 +0300
+
+    feat: attach the files that tests publish (MP-10, #80)
+    
+    A file that a test publishes with JUnit's TestReporter.publishFile (JUnit
+    5.12 and later) is attached to its entry, whatever its status: its name, its
+    media type or application/octet-stream, and the absolute path that JUnit
+    wrote it to. Nothing is copied. Directories, from publishDirectory, are left
+    out. Retry attempts keep their own attachments, entries written when the JVM
+    exits keep theirs, and a container that doesn't fail drops its files with
+    its output: dropOutput, never released, is now dropPublished.
+    
+    JUnit 5.12 added fileEntryPublished and FileEntry, and the reporter still
+    compiles against JUnit 5.10. A new source set, src/junitStubs, has a
+    compile-only stand-in for FileEntry with the methods the reporter calls; the
+    jar doesn't contain it. CtrfListener.fileEntryPublished isn't marked
+    @Override: JUnit 5.12 and later call it with their own FileEntry, and 5.10
+    and 5.11 never call it. compat on JUnit 5.10.5 shows that the listener still
+    loads.
+    
+    The model gets an Attachment class, Test.attachments becomes a
+    List<Attachment>, and RetryAttempt gets attachments. The golden JSON's
+    attachment changes on purpose, from arbitrary values to an attachment object,
+    for a field the reporter never filled before.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2b579ff..3c7b45c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -27,7 +27,7 @@ JUnit CTRF Reporter is a Java library that generates test reports following the
+ ./gradlew :testOnJava17 :testOnJava21
+ 
+ # Run checkstyle
+-./gradlew checkstyleMain checkstyleTest
++./gradlew checkstyleMain checkstyleTest checkstyleJunitStubs
+ 
+ # Clean build
+ ./gradlew clean build
+
+commit 82709d4bb5307b08d17e1b52683133035c5f179f
+Author: Author 1 [52cdf0]
+Date:   2026-10-20 13:19:15 +0300
+
+    feat: report the tests of a JVM that exits mid-run (CB-8)
+    
+    The report was written only when the test plan finished, so a JVM that ended
+    mid-run, through System.exit in a test or a SIGTERM from the build tool, lost
+    all its tests. Now a shutdown hook writes what the run recorded:
+    - a test that was running: other, "The JVM exited while this test was running";
+    - a class or parameterized test running code outside any test, such as
+      @BeforeAll or a @MethodSource: an entry as other, named as if it had failed;
+    - a test that never started: skipped, "The JVM exited before this test started".
+    
+    Other, not failed: the JVM interrupted these tests, and with Gradle's failFast
+    or a cancel most of them did nothing wrong.
+    
+    The listener adds the hook for each test plan whose run it owns and removes it
+    when the plan finishes. Its callbacks hold a read lock and the hook the write
+    lock, so the hook waits for the callbacks in progress, the normal write
+    included, and the callbacks after it record nothing. The run is written even
+    if finding the tests that never started fails. HP-11 also recovers a container
+    entry that the exit interrupted: passed, not flaky.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 55526b5..2b579ff 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -115,7 +115,7 @@ The project uses GitHub Actions for automated releases to Maven Central:
+ 
+ ### Retries and Flaky Tests
+ 
+-Each test appears once in the report, as its final attempt. Earlier attempts with the same `testId` (the JUnit unique ID) go into `retryAttempts`, numbered from 1, and `retries` is their count. A test is marked as `flaky: true` only if its final attempt passed after at least one failed attempt; `summary.flaky` counts such tests. Entries from older reports without a `testId` are grouped by file path and name among themselves, never by name alone, and never joined to entries that have a `testId`. A class failure (initializationError/teardownError) followed by the class's success in a later round becomes a passed, flaky entry (HP-11).
++Each test appears once in the report, as its final attempt. Earlier attempts with the same `testId` (the JUnit unique ID) go into `retryAttempts`, numbered from 1, and `retries` is their count. A test is marked as `flaky: true` only if its final attempt passed after at least one failed attempt; `summary.flaky` counts such tests. Entries from older reports without a `testId` are grouped by file path and name among themselves, never by name alone, and never joined to entries that have a `testId`. A class failure (initializationError/teardownError) followed by the class's success in a later round becomes a passed, flaky entry (HP-11); a class entry that a JVM exit interrupted (`other`, CB-8) becomes passed, not flaky.
+ 
+ ### Suites
+ 
+
+commit 7a0ff94aac9db8f050fb3f1672a6bc5e01e7bab9
+Author: Author 1 [52cdf0]
+Date:   2026-10-19 22:31:40 +0300
+
+    docs: CtrfListener is the one entry point
+    
+    The README describes one setup. Its CtrfExtension section becomes a
+    short "Upgrading from CtrfExtension" note with the two migration
+    steps; an explicit recommended-ctrflistener anchor keeps the link in
+    0.5.2's deprecation warning working. The nested-run and @Suite notes
+    lose their extension sentences.
+    
+    ARCHITECTURE.md, CLAUDE.md, INTEGRATION_TESTS.md, DEVELOPMENT.md and
+    CONTRIBUTING.md no longer describe the extension or its integration
+    module, and call the project the JUnit CTRF Reporter, not the
+    JUnit CTRF Extension.
+    
+    The published POM, which Maven Central shows, is named "JUnit CTRF
+    Reporter" and describes a JUnit Platform listener, not an extension.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 60c6f6b..55526b5 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ 
+ ## Project Overview
+ 
+-JUnit CTRF Reporter is a Java library that generates test reports following the CTRF (Common Test Report Format) specification. It provides both a JUnit Jupiter Extension and a JUnit Platform TestExecutionListener for JUnit 5 tests.
++JUnit CTRF Reporter is a Java library that generates test reports following the CTRF (Common Test Report Format) specification. It reports through a JUnit Platform `TestExecutionListener`, `CtrfListener`, for JUnit 5 and 6 tests.
+ 
+ **Key Facts:**
+ - Requires Java 17+ at run time. The build compiles with JDK 25 and `--release 17` (main and test code), and tests on Java 25, 17 and 21
+@@ -35,16 +35,12 @@ JUnit CTRF Reporter is a Java library that generates test reports following the
+ 
+ ### Integration Tests
+ 
+-Integration tests are split across three modules and must be run sequentially:
++Integration tests are split across two modules and must be run in order:
+ 
+ ```bash
+ # Generate the listener's report and validate it (no flags: the validator expects a plain local run)
+ ./gradlew clean :integration-tests-listener:test :integration-ctrf-validator:test
+ 
+-# The same for the extension
+-./gradlew clean :integration-tests-extension:test :integration-ctrf-validator:test \
+-  -Dctrf.report.path=../integration-tests-extension/build/test-results/ctrf-report.json
+-
+ # Exactly as CI: the same flags reach both tasks, and the validator expects them
+ ENV_HEALTHY=false ./gradlew clean :integration-tests-listener:test :integration-ctrf-validator:test \
+   -Dforks=2 -Dthreads=2 \
+@@ -90,8 +86,8 @@ The architecture and the project structure are in `ARCHITECTURE.md`, for human c
+ - Run with: `./gradlew test`
+ 
+ **Integration Tests:**
+-- Separated into three modules for isolation
+-- `integration-tests-extension` and `integration-tests-listener` contain fake tests that generate reports
++- Separated into two modules for isolation
++- `integration-tests-listener` contains fake tests that generate a report through `CtrfListener`
+ - `integration-ctrf-validator` validates generated reports against CTRF schema and logical correctness
+ - Fake tests intentionally have different outcomes (success, failure, skipped) to verify report accuracy
+ 
+@@ -123,7 +119,7 @@ Each test appears once in the report, as its final attempt. Earlier attempts wit
+ 
+ ### Suites
+ 
+-Each test's `suite` is the display names of its ancestors, outermost first, without the engine. The listener walks the `TestPlan`, the extension the `ExtensionContext` parents, and `TestContextAdapter`'s default `getSuite()` and `getSuiteOfChildren()` hold the rule. Under `@Suite`, the listener leaves out every engine, the suite engine and the one it runs, by the last unique-ID segment's type, so the `@Suite` class comes first; the extension can't see above Jupiter's engine, so its suites start at the class. With no other container, the suite is the nearest engine's name. A class's `initializationError` or `teardownError` uses `getSuiteOfChildren()`, so it ends with the class's own name and never falls back to the engine. `AttemptFolder` and `ReportMerger` carry it through retries and HP-11 recoveries, and the integration validator checks it against JUnit's own event log.
++Each test's `suite` is the display names of its ancestors, outermost first, without the engine. The listener walks the `TestPlan`, and `TestIdentifierAdapter`'s `getSuite()` and `getSuiteOfChildren()` hold the rule. Under `@Suite`, the listener leaves out every engine, the suite engine and the one it runs, by the last unique-ID segment's type, so the `@Suite` class comes first. With no other container, the suite is the nearest engine's name. A class's `initializationError` or `teardownError` uses `getSuiteOfChildren()`, so it ends with the class's own name and never falls back to the engine. `AttemptFolder` and `ReportMerger` carry it through retries and HP-11 recoveries, and the integration validator checks it against JUnit's own event log.
+ 
+ ### Rerun Support
+ 
+
+commit c292639e86afe8405064a815510b1167e7aadb7b
+Author: Author 1 [52cdf0]
+Date:   2026-10-16 22:03:03 +0300
+
+    docs: move the architecture into ARCHITECTURE.md (DI-2)
+    
+    CLAUDE.md's Architecture Overview and Project Structure already
+    describe the design DI-2 asked for: the listener first, attempts
+    keyed by testId, and one report merged under a lock. They move, word
+    for word, into ARCHITECTURE.md, where human contributors look for
+    them; CLAUDE.md imports it with @ARCHITECTURE.md, so Claude Code
+    still loads it, and there is one copy to keep current.
+    
+    DEVELOPMENT.md's "Automated Release Process" gets its missing heading,
+    and its project structure lists the integration modules, compat,
+    schema and the checkstyle config. CONTRIBUTING.md and the README link
+    to ARCHITECTURE.md.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 9b6a04d..60c6f6b 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -67,176 +67,11 @@ ENV_HEALTHY=false ./gradlew clean :integration-tests-listener:test :integration-
+ ./gradlew :test --tests "io.github.alexshamrai.CtrfReportManagerTest.onTestSuccess_processesResult"
+ ```
+ 
+-## Architecture Overview
++## Architecture
+ 
+-### Entry Points
++The architecture and the project structure are in `ARCHITECTURE.md`, for human contributors too, and imported here:
+ 
+-The library provides two ways to enable CTRF reporting. A project uses one of them, never both.
+-
+-1. **CtrfListener** (`launcher/CtrfListener.java`), recommended
+-   - JUnit Platform `TestExecutionListener`, registered by the user through `META-INF/services` or programmatically
+-   - The jar doesn't register it itself: that would switch reporting on for every project with the jar on its test classpath, and take over the reporting of `CtrfExtension` users (the listener's test plan owns the run, so the extension's run start is refused)
+-   - Sees classes skipped as a whole, failed containers of every kind, other engines (Vintage) and dynamic tests
+-   - JUnit's launcher catches and logs exceptions from listener callbacks, so the listener needs no guard of its own
+-2. **CtrfExtension** (`jupiter/CtrfExtension.java`)
+-   - JUnit Jupiter extension, `@ExtendWith(CtrfExtension.class)`; implements `TestRunExtension`, `AfterAllCallback`, `BeforeEachCallback` and `TestWatcher`
+-   - The end of the run is a `RunEndResource` in the root store, which is both `CloseableResource` and `AutoCloseable`
+-   - Every reporter call goes through a guard: an error is logged and never becomes a test failure; a `VirtualMachineError` propagates
+-
+-Both report through `CtrfReportManager`. Each has a package-private constructor that takes the manager, for tests.
+-
+-### Run Ownership
+-
+-`CtrfReportManager` keeps at most one active `TestRun`: its owner, generator, start time and recorded state.
+-- The owner is the listener's `TestPlan` or the extension's root `ExtensionContext`, compared by identity.
+-- `startTestRun(owner, generator)` returns false while another owner's run is active. The entry point then ignores all its events, so a JUnit run started from inside a test (CB-2) neither ends the outer run nor adds its tests.
+-- `finishTestRun(owner)` acts only for the owner. Results recorded while no run is active are dropped.
+-- `startTestRun(String)` and `finishTestRun()` remain, with an owner of their own.
+-
+-### What the Singleton Is For
+-
+-`CtrfReportManager.getInstance()` is the JVM's default manager. `createDefault()` builds its collaborators from one `ConfigReader` and passes them to the package-private constructor, which the tests use too: test processor, file service, a composer factory per generator, run id and initial health.
+-
+-The singleton remains because JUnit creates `CtrfListener` and `CtrfExtension` itself, through their no-argument constructors, and `EnvironmentHealthTracker`'s static API must reach the same manager as they do. Environment health is JVM-wide, not per run.
+-
+-### Core Data Flow
+-
+-```
+-Test Execution
+-    ↓
+-[CtrfExtension | CtrfListener] (observers)
+-    ↓
+-CtrfReportManager (coordinator; getInstance() is the default instance)
+-    ├─ Keeps the active TestRun: owner, generator, start time and its TestStateTracker
+-    ├─ Delegates to AttemptFolder to fold retry attempts into one test
+-    ├─ Delegates to RunIdResolver to decide which JVMs share one report
+-    └─ At the end, CtrfReportFileService.update → ReportMerger → CtrfJsonComposer
+-    ↓
+-TestProcessor (converts test data)
+-    └─ Creates CTRF Test objects from JUnit execution data
+-    ↓
+-CtrfReportFileService.update (under a JVM lock and a lock on <report>.lock)
+-    ├─ Reads the report's runId; reads the whole report, streaming, only if it's the same run
+-    ├─ ReportMerger: same runId → unfold its tests, append this execution's attempts and recoveries, fold;
+-    │                otherwise this execution alone
+-    └─ Streams a temp file and moves it over the report (default: ctrf-report.json)
+-```
+-
+-### Key Components
+-
+-| Component                       | Responsibility                                                                                        |
+-|---------------------------------|-------------------------------------------------------------------------------------------------------|
+-| **CtrfReportManager**           | Coordinator: keeps the active `TestRun` and writes it at the end; `getInstance()` is the default instance, built in `createDefault()` |
+-| **TestRun**                     | One run: owner (`TestPlan` or root `ExtensionContext`), generator, start time and its `TestStateTracker` |
+-| **TestStateTracker**            | One run's attempts (ConcurrentLinkedQueue), container successes and in-progress test details (ConcurrentHashMap)            |
+-| **AttemptFolder**               | Stateless; folds attempts into one test per testId (retries, retryAttempts, flaky) and unfolds a report's tests back into attempts |
+-| **RunIdResolver**               | Resolves the runId: ctrf.run.id, a CI variable, the nearest ancestor JVM, or this JVM                 |
+-| **ReportMerger**                | Pure; merges an execution into the report of the same run, replaces another run's report; HP-11 recoveries |
+-| **EnvironmentHealthTracker**    | Public API for tracking test environment health status                                                |
+-| **TestProcessor**               | Converts JUnit test execution data (status, duration, failures) into CTRF Test objects                |
+-| **CtrfJsonComposer**            | Assembles final CTRF JSON structure with metadata (tool, environment, summary)                        |
+-| **CtrfReportFileService**       | `update`: locked read of the same run's report, merge function, atomic streaming write                |
+-| **CtrfJsonMapper**              | Streams the model to and from JSON without a library (`JsonWriter`, `JsonReader`); ignores unknown fields |
+-| **ConfigReader**                | Reads the configuration once: system property → env var (exact name, then `CTRF_X_Y` for `ctrf.*` keys) → `ctrf.properties` (UTF-8) → default; `${...}` references; an invalid number or boolean warns and uses the default |
+-| **StartupDurationProcessor**    | Optionally calculates test suite startup duration                                                     |
+-
+-### CTRF Model Classes
+-
+-All model classes in `io.github.alexshamrai.ctrf.model` use:
+-- **Lombok**: `@Data`, `@Builder` for boilerplate reduction
+-- **Jackson annotations** (`@JsonInclude(NON_NULL)`, `@JsonAlias`, `@JsonValue`), compile-only: they serve users who read the model with their own Jackson. The library writes and reads JSON itself, with `io.github.alexshamrai.json.CtrfJsonMapper`, which applies the same rules. It streams: it reads from a `Reader` and writes to a `Writer`, so it never holds a whole report as text or as a tree. `JsonGoldenTest` pins its output to the JSON 0.5.0 wrote with Jackson 2 (`src/test/resources/json/golden-report.json` and a few short cases inline), and checks its reader against Jackson 3. The tests use only Jackson 3 (`tools.jackson`), which the schema validator needs too; the 2.x annotations, shared by Jackson 2 and 3, come from the Jackson 3 BOM. To change the JSON output on purpose, update the golden JSON and say why in the commit
+-
+-**Schema:** reports must validate against the official CTRF schema, pinned at `schema/ctrf.schema.json`. It is version 0.2.0, and `schema/README.md` has its source tag and commit. The test helper `CtrfSchema` loads it as a test resource for `CtrfSchemaConformanceTest` and for every scenario test's report, which `ScenarioRunner` rejects if it breaks the schema; the integration validator loads it too; it is not in the published jar. To move to a new CTRF version, replace the file and change `CtrfJson.SPEC_VERSION` in the same commit. Field names follow the spec exactly, for example `filePath`; `buildNumber` is an integer, and a non-numeric `ctrf.build.number` goes to `buildId`.
+-
+-Hierarchy:
+-```
+-CtrfJson (root)
+-├─ results: Results
+-│  ├─ tool: Tool (JUnit metadata)
+-│  ├─ summary: Summary (test counts, duration)
+-│  ├─ tests: List<Test> (individual test results)
+-│  ├─ environment: Environment (build, repo, OS info)
+-│  └─ extra: Extra (custom fields)
+-```
+-
+-**Test Status Mapping:**
+-- JUnit SUCCESSFUL → CTRF "passed"
+-- JUnit FAILED → CTRF "failed"
+-- JUnit ABORTED → CTRF "skipped"
+-- JUnit SKIPPED → CTRF "skipped"
+-
+-### Concurrency Design
+-
+-The library handles parallel test execution using thread-safe collections managed by **TestStateTracker**:
+-
+-- `ConcurrentLinkedQueue<Test>` for attempts and `ConcurrentLinkedQueue<ContainerSuccess>` for containers that finished without failing (O(1) adds from any thread; merged once when the execution finishes)
+-- `ConcurrentHashMap<String, TestDetails>` for in-progress test tracking
+-- `AtomicReference<TestRun>` for the active run: compare-and-set to start it and to finish it, so one owner at a time
+-
+-While tests run, thread safety comes from concurrent data structures and atomic operations. Writing the report is the one locked section: `CtrfReportFileService.update` takes a JVM-wide lock and an exclusive file lock on `<report>.lock`, so the JVMs of one run (forks, retry rounds) merge one after another. **ReportMerger** and **AttemptFolder** are stateless and run inside that section.
+-
+-`CtrfReportManagerConcurrencyTest` pins this from many threads at once (whole test lifecycles, and concurrent finishes of one run), and `ParallelExecutionScenarioTest` runs JUnit's parallel execution on 8 threads through both entry points.
+-
+-### Configuration
+-
+-Configuration priority (highest to lowest):
+-1. System properties (`-Dctrf.report.path=...`)
+-2. Environment variables: the exact key, then the `CTRF_REPORT_PATH` form for `ctrf.*` keys
+-3. `src/test/resources/ctrf.properties` file, read as UTF-8
+-4. Defaults
+-
+-**Key Properties:**
+-- `ctrf.report.path` - Output file location (default: `ctrf-report.json`; a blank or invalid value warns and uses it, and a directory gets `ctrf-report.json` inside it)
+-- `ctrf.max.message.length` - Max error message length (default: 500)
+-- `ctrf.max.trace.length` - Max stack trace length; keeps whole lines and every `Caused by:` line (default: 20000, 0 = no limit)
+-- `ctrf.calculate.startup.duration` - Enable startup duration calculation (default: false)
+-- `ctrf.run.id` - Run identifier shared by the JVMs of one build (default: a CI variable, the nearest ancestor JVM, or this JVM)
+-- `junit.version` - JUnit version for metadata
+-- Environment metadata: `ctrf.app.name`, `ctrf.build.number`, `ctrf.repository.url`, `ctrf.os.platform`, etc.
+-
+-**Note:** When using system properties in Gradle, ensure they're passed to the test task:
+-```groovy
+-test {
+-    systemProperties += System.properties.findAll { k, v -> k.toString().startsWith("ctrf") }
+-}
+-```
+-
+-## Project Structure
+-
+-```
+-src/main/java/io/github/alexshamrai/
+-├── adapter/                       # TestContextAdapter and its listener and extension implementations
+-├── jupiter/
+-│   ├── ClassState.java            # What the extension tracks about one running test class
+-│   ├── CtrfExtension.java         # JUnit Jupiter Extension entry point
+-│   ├── RunEndResource.java        # End-of-run hook: CloseableResource and AutoCloseable
+-│   └── TestRunExtension.java      # Lifecycle hooks interface
+-├── launcher/
+-│   └── CtrfListener.java          # JUnit Platform Listener entry point
+-├── ctrf/model/                    # CTRF model classes (CtrfJson, Test, Summary, etc.)
+-├── config/                        # Configuration loading (ConfigReader)
+-├── json/                          # Own JSON writer, parser and model binding (internal)
+-├── model/
+-│   └── TestDetails.java           # Internal DTO for test data
+-├── util/                          # Utilities (SummaryUtil)
+-├── CtrfReportManager.java         # Coordinator: the active TestRun; getInstance() is the default instance
+-├── TestStateTracker.java          # Manages test state collections
+-├── TestRun.java                   # One run's owner and state
+-├── AttemptFolder.java             # Folds retry attempts into one test
+-├── RunIdResolver.java             # Resolves the runId
+-├── ReportMerger.java              # Merges an execution into its run's report
+-├── ContainerSuccess.java          # A container that finished without failing (HP-11)
+-├── EnvironmentHealthTracker.java  # Public API for environment health tracking
+-├── CtrfJsonComposer.java          # JSON structure assembly
+-├── CtrfReportFileService.java     # File I/O operations
+-├── TestProcessor.java             # Test result processing
+-└── StartupDurationProcessor.java  # Optional startup duration calculation
+-
+-schema/                            # Pinned official CTRF schema (test resource only)
+-integration-tests-extension/       # Integration tests using CtrfExtension
+-integration-tests-listener/        # Integration tests using CtrfListener
+-integration-ctrf-validator/        # Schema and logic validation tests
+-```
+[email]
+ 
+ ## Development Guidelines
+ 
+
+commit 811cc4ad721907e77e34c45c042427f66ee6479d
+Author: Author 1 [52cdf0]
+Date:   2026-10-16 21:20:49 +0300
+
+    test: pin the reporter's thread safety under parallel execution (TI-1)
+    
+    CtrfReportManagerConcurrencyTest drives the real processor, composer
+    and file service from 8 threads released at once:
+    - 4,000 test lifecycles (passed, failed, aborted, skipped), with one
+      thread marking the environment unhealthy: each test is reported once,
+      with its status, name and file, and the summary and health match;
+    - 200 rounds of 8 threads finishing the same run: each round writes
+      the report exactly once.
+    
+    ParallelExecutionScenarioTest runs JUnit's parallel execution on 8
+    threads in a forked JVM, through the listener and the extension:
+    802 tests, including a nested class that aborts in @AfterAll after
+    its tests ran. Each test is reported once, with JUnit's counts, on
+    more than one thread, and the health a test set.
+    
+    Swapping in unsafe collections or a plain get-then-set was caught:
+    the attempts queue 20/20 runs, the start records 19/20, the finish
+    compare-and-set 20/20, and the listener's reported-id set 3/10.
+    The unit tests passed 100 runs in a row, the scenarios 20. CLAUDE.md
+    names the tests in its concurrency section.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d64e989..9b6a04d 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -175,6 +175,8 @@ The library handles parallel test execution using thread-safe collections manage
+ 
+ While tests run, thread safety comes from concurrent data structures and atomic operations. Writing the report is the one locked section: `CtrfReportFileService.update` takes a JVM-wide lock and an exclusive file lock on `<report>.lock`, so the JVMs of one run (forks, retry rounds) merge one after another. **ReportMerger** and **AttemptFolder** are stateless and run inside that section.
+ 
++`CtrfReportManagerConcurrencyTest` pins this from many threads at once (whole test lifecycles, and concurrent finishes of one run), and `ParallelExecutionScenarioTest` runs JUnit's parallel execution on 8 threads through both entry points.
++
+ ### Configuration
+ 
+ Configuration priority (highest to lowest):
+
+commit 3fa6e30fb5cd01a965691b4d922aab169b0761c7
+Author: Author 1 [52cdf0]
+Date:   2026-10-16 21:03:51 +0300
+
+    fix: handle a blank, invalid or directory ctrf.report.path (MP-4)
+    
+    A blank ctrf.report.path, also one that expands to nothing, made the
+    service treat the working directory as the report: about a second of
+    retries, a warning without a reason, no report, and a lock file in the
+    parent directory. An invalid one threw InvalidPathException out of
+    update. ConfigReader now warns and uses the default for both, as it
+    does for other values it can't use.
+    
+    A path that names a directory gets ctrf-report.json inside it, with a
+    warning, instead of retries and no report. The path is resolved inside
+    the service's error guard, and a warning whose exception message is
+    only a path adds the exception's type, such as
+    FileAlreadyExistsException for a path under a regular file.
+    
+    The move-retry test now blocks the move with a directory where the
+    report would go, since a directory as the path no longer fails.
+    README and CLAUDE.md describe the fallbacks.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e6e5888..d64e989 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -184,7 +184,7 @@ Configuration priority (highest to lowest):
+ 4. Defaults
+ 
+ **Key Properties:**
+-- `ctrf.report.path` - Output file location (default: `ctrf-report.json`)
++- `ctrf.report.path` - Output file location (default: `ctrf-report.json`; a blank or invalid value warns and uses it, and a directory gets `ctrf-report.json` inside it)
+ - `ctrf.max.message.length` - Max error message length (default: 500)
+ - `ctrf.max.trace.length` - Max stack trace length; keeps whole lines and every `Caused by:` line (default: 20000, 0 = no limit)
+ - `ctrf.calculate.startup.duration` - Enable startup duration calculation (default: false)
+
+commit 77dce2e5897ee5a64f0964866237327b284af024
+Author: Author 1 [52cdf0]
+Date:   2026-10-16 18:58:06 +0300
+
+    test: check every scenario's report against the official CTRF schema (TI-5)
+    
+    ScenarioRunner now validates the report the scenario JVMs wrote before
+    parsing it, and fails the scenario with the schema errors, the report's
+    path and the JVMs' output when it breaks the schema. Every scenario
+    reads its report through it, so all of them are checked: forks, retry
+    rounds, reruns, class errors, skipped containers and recoveries. They
+    all pass. HeapGuardScenarioTest, which reads its own 100,000-test
+    report, is left out.
+    
+    The schema loader moves from CtrfSchemaConformanceTest to a test
+    helper, CtrfSchema, which both use. ScenarioRunnerTest checks the
+    runner rejects a report with "filepath" and reads a valid one.
+    CLAUDE.md and schema/README.md name the new users of the schema.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index af9a21c..e6e5888 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -146,7 +146,7 @@ All model classes in `io.github.alexshamrai.ctrf.model` use:
+ - **Lombok**: `@Data`, `@Builder` for boilerplate reduction
+ - **Jackson annotations** (`@JsonInclude(NON_NULL)`, `@JsonAlias`, `@JsonValue`), compile-only: they serve users who read the model with their own Jackson. The library writes and reads JSON itself, with `io.github.alexshamrai.json.CtrfJsonMapper`, which applies the same rules. It streams: it reads from a `Reader` and writes to a `Writer`, so it never holds a whole report as text or as a tree. `JsonGoldenTest` pins its output to the JSON 0.5.0 wrote with Jackson 2 (`src/test/resources/json/golden-report.json` and a few short cases inline), and checks its reader against Jackson 3. The tests use only Jackson 3 (`tools.jackson`), which the schema validator needs too; the 2.x annotations, shared by Jackson 2 and 3, come from the Jackson 3 BOM. To change the JSON output on purpose, update the golden JSON and say why in the commit
+ 
+-**Schema:** reports must validate against the official CTRF schema, pinned at `schema/ctrf.schema.json`. It is version 0.2.0, and `schema/README.md` has its source tag and commit. `CtrfSchemaConformanceTest` and the integration validator load it as a test resource; it is not in the published jar. To move to a new CTRF version, replace the file and change `CtrfJson.SPEC_VERSION` in the same commit. Field names follow the spec exactly, for example `filePath`; `buildNumber` is an integer, and a non-numeric `ctrf.build.number` goes to `buildId`.
++**Schema:** reports must validate against the official CTRF schema, pinned at `schema/ctrf.schema.json`. It is version 0.2.0, and `schema/README.md` has its source tag and commit. The test helper `CtrfSchema` loads it as a test resource for `CtrfSchemaConformanceTest` and for every scenario test's report, which `ScenarioRunner` rejects if it breaks the schema; the integration validator loads it too; it is not in the published jar. To move to a new CTRF version, replace the file and change `CtrfJson.SPEC_VERSION` in the same commit. Field names follow the spec exactly, for example `filePath`; `buildNumber` is an integer, and a non-numeric `ctrf.build.number` goes to `buildId`.
+ 
+ Hierarchy:
+ ```
+
+commit 398476051e9e8e8a1c41b161f5e0993dadf9f4fc
+Author: Author 1 [52cdf0]
+Date:   2026-10-16 19:09:24 +0300
+
+    docs: fix CLAUDE.md's single-test commands and stale class names (DI-3)
+    
+    Both "Running Single Tests" commands failed. Without the colon, Gradle
+    applied the --tests filter to every module and failed with "No tests
+    found for given includes" in the integration modules, and the method
+    example named testOnTestSuccess, which no longer exists. They now run
+    :test, with onTestSuccess_processesResult as the example.
+    
+    SuiteExecutionErrorHandler, removed by CB-5, is gone from the component
+    table and the project tree. The tree no longer names TestDetailsUtil,
+    removed when TestDetails became a record, and lists the adapter package
+    and the extension's ClassState.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f757a63..af9a21c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -61,10 +61,10 @@ ENV_HEALTHY=false ./gradlew clean :integration-tests-listener:test :integration-
+ 
+ ```bash
+ # Run a specific test class
+-./gradlew test --tests "io.github.alexshamrai.CtrfReportManagerTest"
++./gradlew :test --tests "io.github.alexshamrai.CtrfReportManagerTest"
+ 
+ # Run a specific test method
+-./gradlew test --tests "io.github.alexshamrai.CtrfReportManagerTest.testOnTestSuccess"
++./gradlew :test --tests "io.github.alexshamrai.CtrfReportManagerTest.onTestSuccess_processesResult"
+ ```
+ 
+ ## Architecture Overview
+@@ -138,7 +138,6 @@ CtrfReportFileService.update (under a JVM lock and a lock on <report>.lock)
+ | **CtrfReportFileService**       | `update`: locked read of the same run's report, merge function, atomic streaming write                |
+ | **CtrfJsonMapper**              | Streams the model to and from JSON without a library (`JsonWriter`, `JsonReader`); ignores unknown fields |
+ | **ConfigReader**                | Reads the configuration once: system property → env var (exact name, then `CTRF_X_Y` for `ctrf.*` keys) → `ctrf.properties` (UTF-8) → default; `${...}` references; an invalid number or boolean warns and uses the default |
+-| **SuiteExecutionErrorHandler**  | Captures suite-level initialization/execution failures                                                |
+ | **StartupDurationProcessor**    | Optionally calculates test suite startup duration                                                     |
+ 
+ ### CTRF Model Classes
+@@ -204,7 +203,9 @@ test {
+ 
+ ```
+ src/main/java/io/github/alexshamrai/
++├── adapter/                       # TestContextAdapter and its listener and extension implementations
+ ├── jupiter/
++│   ├── ClassState.java            # What the extension tracks about one running test class
+ │   ├── CtrfExtension.java         # JUnit Jupiter Extension entry point
+ │   ├── RunEndResource.java        # End-of-run hook: CloseableResource and AutoCloseable
+ │   └── TestRunExtension.java      # Lifecycle hooks interface
+@@ -215,7 +216,7 @@ src/main/java/io/github/alexshamrai/
+ ├── json/                          # Own JSON writer, parser and model binding (internal)
+ ├── model/
+ │   └── TestDetails.java           # Internal DTO for test data
+-├── util/                          # Utilities (SummaryUtil, TestDetailsUtil)
++├── util/                          # Utilities (SummaryUtil)
+ ├── CtrfReportManager.java         # Coordinator: the active TestRun; getInstance() is the default instance
+ ├── TestStateTracker.java          # Manages test state collections
+ ├── TestRun.java                   # One run's owner and state
+@@ -227,7 +228,6 @@ src/main/java/io/github/alexshamrai/
+ ├── CtrfJsonComposer.java          # JSON structure assembly
+ ├── CtrfReportFileService.java     # File I/O operations
+ ├── TestProcessor.java             # Test result processing
+-├── SuiteExecutionErrorHandler.java # Suite-level error handling
+ └── StartupDurationProcessor.java  # Optional startup duration calculation
+ 
+ schema/                            # Pinned official CTRF schema (test resource only)
+
+commit c793e51678a1229148ad2d8aac5a41dcf8372ad8
+Author: Author 1 [52cdf0]
+Date:   2026-10-16 17:13:59 +0300
+
+    test: check every entry's suite against JUnit's own event log
+    
+    JunitEvents now records each started node's display name and parent,
+    and gives the suite an entry must have by HP-12's rule, from JUnit's
+    names rather than the library's. Like the listener, it leaves out every
+    engine, also the one a @Suite class runs, and falls back to the nearest
+    engine's name. JunitCrossCheckTest compares every entry with it in both
+    integration modules, and CtrfLogicTest checks that every entry has a
+    suite, including the tests of skipped classes, which JUnit's log
+    doesn't list. Both modules get PaymentsTest, nested tests under a
+    @DisplayName; the pinned summary counts grow by its 3 passing tests.
+    compat checks the suites of its Jupiter and Vintage consumers.
+    
+    README, CLAUDE.md and INTEGRATION_TESTS.md describe the suite, and
+    what it holds under @Suite.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 965cf30..f757a63 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -284,6 +284,10 @@ The project uses GitHub Actions for automated releases to Maven Central:
+ 
+ Each test appears once in the report, as its final attempt. Earlier attempts with the same `testId` (the JUnit unique ID) go into `retryAttempts`, numbered from 1, and `retries` is their count. A test is marked as `flaky: true` only if its final attempt passed after at least one failed attempt; `summary.flaky` counts such tests. Entries from older reports without a `testId` are grouped by file path and name among themselves, never by name alone, and never joined to entries that have a `testId`. A class failure (initializationError/teardownError) followed by the class's success in a later round becomes a passed, flaky entry (HP-11).
+ 
++### Suites
++
++Each test's `suite` is the display names of its ancestors, outermost first, without the engine. The listener walks the `TestPlan`, the extension the `ExtensionContext` parents, and `TestContextAdapter`'s default `getSuite()` and `getSuiteOfChildren()` hold the rule. Under `@Suite`, the listener leaves out every engine, the suite engine and the one it runs, by the last unique-ID segment's type, so the `@Suite` class comes first; the extension can't see above Jupiter's engine, so its suites start at the class. With no other container, the suite is the nearest engine's name. A class's `initializationError` or `teardownError` uses `getSuiteOfChildren()`, so it ends with the class's own name and never falls back to the engine. `AttemptFolder` and `ReportMerger` carry it through retries and HP-11 recoveries, and the integration validator checks it against JUnit's own event log.
++
+ ### Rerun Support
+ 
+ Nothing is read when a run starts. At the end of each execution, `CtrfReportFileService.update` reads the report's root `runId` under a lock. Only if it matches is the whole report read, and `ReportMerger` unfolds its tests and appends this execution's attempts, so forks, retry rounds in new JVMs and reruns in the same JVM all end up in one report. A report of another run is replaced without being read further, and `HeapGuardScenarioTest` keeps the heap a report of 100,000 tests needs under a fixed limit.
+
+commit 6083b2fdb472c9c54d95befabd096c67e5bcc0ca
+Author: Author 1 [52cdf0]
+Date:   2026-10-16 13:58:52 +0300
+
+    test: keep the heap that a large report needs from growing again
+    
+    A forked JVM records 100,000 tests through the manager's public API
+    under a maximum heap of 176 MB: for a first write, for a rerun that
+    replaces another run's report, and for two forks merged into one
+    report. The limit is the most this code needs on Java 17, 21 or 25,
+    plus about 25%. 0.5.1 needed 280 to 328 MB and fails it. The JVMs use
+    G1, the collector the limit was measured with, so that a machine with
+    one CPU or little memory doesn't choose another one.
+    
+    CLAUDE.md describes the streaming and the runId check.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2b2d7b4..965cf30 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -116,10 +116,10 @@ TestProcessor (converts test data)
+     └─ Creates CTRF Test objects from JUnit execution data
+     ↓
+ CtrfReportFileService.update (under a JVM lock and a lock on <report>.lock)
+-    ├─ Reads the report fresh
++    ├─ Reads the report's runId; reads the whole report, streaming, only if it's the same run
+     ├─ ReportMerger: same runId → unfold its tests, append this execution's attempts and recoveries, fold;
+     │                otherwise this execution alone
+-    └─ Writes a temp file and moves it over the report (default: ctrf-report.json)
++    └─ Streams a temp file and moves it over the report (default: ctrf-report.json)
+ ```
+ 
+ ### Key Components
+@@ -135,8 +135,8 @@ CtrfReportFileService.update (under a JVM lock and a lock on <report>.lock)
+ | **EnvironmentHealthTracker**    | Public API for tracking test environment health status                                                |
+ | **TestProcessor**               | Converts JUnit test execution data (status, duration, failures) into CTRF Test objects                |
+ | **CtrfJsonComposer**            | Assembles final CTRF JSON structure with metadata (tool, environment, summary)                        |
+-| **CtrfReportFileService**       | `update`: locked fresh read, merge function, atomic write                                             |
+-| **CtrfJsonMapper**              | Writes and reads the model as JSON without a library (`JsonWriter`, `JsonParser`); ignores unknown fields |
++| **CtrfReportFileService**       | `update`: locked read of the same run's report, merge function, atomic streaming write                |
++| **CtrfJsonMapper**              | Streams the model to and from JSON without a library (`JsonWriter`, `JsonReader`); ignores unknown fields |
+ | **ConfigReader**                | Reads the configuration once: system property → env var (exact name, then `CTRF_X_Y` for `ctrf.*` keys) → `ctrf.properties` (UTF-8) → default; `${...}` references; an invalid number or boolean warns and uses the default |
+ | **SuiteExecutionErrorHandler**  | Captures suite-level initialization/execution failures                                                |
+ | **StartupDurationProcessor**    | Optionally calculates test suite startup duration                                                     |
+@@ -145,7 +145,7 @@ CtrfReportFileService.update (under a JVM lock and a lock on <report>.lock)
+ 
+ All model classes in `io.github.alexshamrai.ctrf.model` use:
+ - **Lombok**: `@Data`, `@Builder` for boilerplate reduction
+-- **Jackson annotations** (`@JsonInclude(NON_NULL)`, `@JsonAlias`, `@JsonValue`), compile-only: they serve users who read the model with their own Jackson. The library writes and reads JSON itself, with `io.github.alexshamrai.json.CtrfJsonMapper`, which applies the same rules. `JsonGoldenTest` pins its output to the JSON 0.5.0 wrote with Jackson 2 (`src/test/resources/json/golden-report.json` and a few short cases inline), and checks its reader against Jackson 3. The tests use only Jackson 3 (`tools.jackson`), which the schema validator needs too; the 2.x annotations, shared by Jackson 2 and 3, come from the Jackson 3 BOM. To change the JSON output on purpose, update the golden JSON and say why in the commit
++- **Jackson annotations** (`@JsonInclude(NON_NULL)`, `@JsonAlias`, `@JsonValue`), compile-only: they serve users who read the model with their own Jackson. The library writes and reads JSON itself, with `io.github.alexshamrai.json.CtrfJsonMapper`, which applies the same rules. It streams: it reads from a `Reader` and writes to a `Writer`, so it never holds a whole report as text or as a tree. `JsonGoldenTest` pins its output to the JSON 0.5.0 wrote with Jackson 2 (`src/test/resources/json/golden-report.json` and a few short cases inline), and checks its reader against Jackson 3. The tests use only Jackson 3 (`tools.jackson`), which the schema validator needs too; the 2.x annotations, shared by Jackson 2 and 3, come from the Jackson 3 BOM. To change the JSON output on purpose, update the golden JSON and say why in the commit
+ 
+ **Schema:** reports must validate against the official CTRF schema, pinned at `schema/ctrf.schema.json`. It is version 0.2.0, and `schema/README.md` has its source tag and commit. `CtrfSchemaConformanceTest` and the integration validator load it as a test resource; it is not in the published jar. To move to a new CTRF version, replace the file and change `CtrfJson.SPEC_VERSION` in the same commit. Field names follow the spec exactly, for example `filePath`; `buildNumber` is an integer, and a non-numeric `ctrf.build.number` goes to `buildId`.
+ 
+@@ -286,7 +286,7 @@ Each test appears once in the report, as its final attempt. Earlier attempts wit
+ 
+ ### Rerun Support
+ 
+-Nothing is read when a run starts. At the end of each execution, `CtrfReportFileService.update` reads the report under a lock. If its root `runId` matches, `ReportMerger` unfolds its tests and appends this execution's attempts, so forks, retry rounds in new JVMs and reruns in the same JVM all end up in one report. A report of another run is replaced.
++Nothing is read when a run starts. At the end of each execution, `CtrfReportFileService.update` reads the report's root `runId` under a lock. Only if it matches is the whole report read, and `ReportMerger` unfolds its tests and appends this execution's attempts, so forks, retry rounds in new JVMs and reruns in the same JVM all end up in one report. A report of another run is replaced without being read further, and `HeapGuardScenarioTest` keeps the heap a report of 100,000 tests needs under a fixed limit.
+ 
+ ### Thread Identification
+ 
+
+commit 6ff69d5417a3317e9d205e8640164cdb9e651bdb
+Author: Author 1 [52cdf0]
+Date:   2026-10-16 10:53:16 +0300
+
+    test: remove Jackson 2; pin the JSON output with golden JSON
+    
+    Jackson 2 leaves the build: no module uses jackson-databind or
+    jackson-core 2.x any more. Since 0.5.0 the library writes and reads
+    JSON itself, with CtrfJsonMapper. Jackson 2 was left only in the tests,
+    as the reference for CtrfJsonMapper's output and to read reports, next
+    to the Jackson 3 that the schema validator brings.
+    
+    Jackson 3 can't become the new reference, because it writes JSON
+    differently: for example, it sorts properties alphabetically by
+    default. So the reference is now the JSON that Jackson 2 wrote, kept in
+    the tests.
+    
+    - JsonGoldenTest replaces JacksonDifferentialTest. Its golden JSON was
+      checked to be byte-identical to Jackson 2's output before Jackson 2
+      was removed. The full report, which holds every field, all kinds of
+      numbers, nested values and tricky text, is json/golden-report.json.
+      The short cases are inline strings. The writer must write exactly
+      that JSON, and the reader must read it as Jackson 3 does.
+    - All test code, and the integration validator, read JSON with
+      Jackson 3's JsonMapper.
+    - The model's Jackson annotations stay compile-only. Jackson 2 and 3
+      share them (com.fasterxml.jackson.annotation), so their version now
+      comes from the Jackson 3 BOM.
+    - The compat consumers also check that Jackson 3 is not on their test
+      classpath.
+    - build.gradle drops the comments that repeat the code.
+    
+    The published jar and its POM, which has no dependencies, are unchanged.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 57add58..2b2d7b4 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -145,7 +145,7 @@ CtrfReportFileService.update (under a JVM lock and a lock on <report>.lock)
+ 
+ All model classes in `io.github.alexshamrai.ctrf.model` use:
+ - **Lombok**: `@Data`, `@Builder` for boilerplate reduction
+-- **Jackson annotations** (`@JsonInclude(NON_NULL)`, `@JsonAlias`, `@JsonValue`), compile-only: they serve users who read the model with their own Jackson. The library writes and reads JSON itself, with `io.github.alexshamrai.json.CtrfJsonMapper`, which applies the same rules; `JacksonDifferentialTest` keeps its output byte-identical to Jackson's
++- **Jackson annotations** (`@JsonInclude(NON_NULL)`, `@JsonAlias`, `@JsonValue`), compile-only: they serve users who read the model with their own Jackson. The library writes and reads JSON itself, with `io.github.alexshamrai.json.CtrfJsonMapper`, which applies the same rules. `JsonGoldenTest` pins its output to the JSON 0.5.0 wrote with Jackson 2 (`src/test/resources/json/golden-report.json` and a few short cases inline), and checks its reader against Jackson 3. The tests use only Jackson 3 (`tools.jackson`), which the schema validator needs too; the 2.x annotations, shared by Jackson 2 and 3, come from the Jackson 3 BOM. To change the JSON output on purpose, update the golden JSON and say why in the commit
+ 
+ **Schema:** reports must validate against the official CTRF schema, pinned at `schema/ctrf.schema.json`. It is version 0.2.0, and `schema/README.md` has its source tag and commit. `CtrfSchemaConformanceTest` and the integration validator load it as a test resource; it is not in the published jar. To move to a new CTRF version, replace the file and change `CtrfJson.SPEC_VERSION` in the same commit. Field names follow the spec exactly, for example `filePath`; `buildNumber` is an integer, and a non-numeric `ctrf.build.number` goes to `buildId`.
+ 
+
+commit 6776c2eec81c3263646bc2e8879c6bfe78b5e128
+Author: Author 1 [52cdf0]
+Date:   2026-10-16 10:02:52 +0300
+
+    chore: build with JDK 25, keep Java 17, test on Java 17, 21 and 25
+    
+    The build moves to JDK 25 while the library stays usable on Java 17.
+    
+    - The toolchain is JDK 25. Every compile task, main and test, uses
+      --release 17, so class files are version 61 and javac rejects any API
+      newer than Java 17. Test code had only -source 17 before, which let it
+      use newer APIs.
+    - testOnJava17 and testOnJava21 run the unit tests and scenarios on those
+      versions, and check depends on them. The scenario JVMs start from the
+      same JDK. Each task writes its own CTRF report, so the same tests on
+      two JDKs don't fold into retries.
+    - The foojay toolchain resolver downloads a JDK the build asks for when
+      it isn't installed.
+    - CI installs JDKs 17, 21 and 25 and runs the three test tasks. The
+      compat workflow runs the consumers on Java 17, 21 and 25 for each JUnit
+      version, nine jobs: the published jar is checked on every Java users
+      run.
+    - DEVELOPMENT.md and CLAUDE.md describe the setup; the JDK step names
+      in the other workflows say 25.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index f74b00c..57add58 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -7,7 +7,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
+ JUnit CTRF Reporter is a Java library that generates test reports following the CTRF (Common Test Report Format) specification. It provides both a JUnit Jupiter Extension and a JUnit Platform TestExecutionListener for JUnit 5 tests.
+ 
+ **Key Facts:**
+-- Requires Java 17+ (development requires Java 21+)
++- Requires Java 17+ at run time. The build compiles with JDK 25 and `--release 17` (main and test code), and tests on Java 25, 17 and 21
+ - Published to Maven Central as `io.github.alexshamrai:junit-ctrf-reporter`
+ - Uses Gradle for build management
+ - Current version: `releaseVersion` (the last release) and `projectVersion` (development) in `build.gradle`
+@@ -20,9 +20,12 @@ JUnit CTRF Reporter is a Java library that generates test reports following the
+ # Build the project
+ ./gradlew build
+ 
+-# Run unit tests only
++# Run unit tests only (on JDK 25)
+ ./gradlew :test
+ 
++# The same tests on Java 17 and 21 (part of :build)
++./gradlew :testOnJava17 :testOnJava21
++
+ # Run checkstyle
+ ./gradlew checkstyleMain checkstyleTest
+ 
+@@ -332,7 +335,7 @@ void testWithUnhealthyEnvironment() {
+ 
+ ## Important Notes
+ 
+-- **Java Version**: Requires Java 17+ runtime, Java 21+ for development (toolchain configured in build.gradle)
++- **Java Version**: Requires Java 17+ at run time. The toolchain in build.gradle is JDK 25; every compile task uses `--release 17`, so main and test code can't use an API newer than Java 17 and class files are version 61. `testOnJava17` and `testOnJava21` run the unit tests and scenarios on those versions, and the compat workflow runs the consumers on Java 17, 21 and 25
+ - **Lombok**: All model classes use Lombok annotations; ensure annotation processing is enabled in your IDE
+ - **Thread Safety**: The library is designed for parallel test execution; avoid modifying shared state
+ - **Integration Test Order**: Always run report generation before validation in integration tests
+
+commit 61df632bba229c466a4f8e357ebfe8de8a094834
+Author: Author 1 [52cdf0]
+Date:   2026-10-15 23:47:21 +0300
+
+    refactor: inject the manager's collaborators; README recommends the listener (HP-10, HP-1)
+    
+    CtrfReportManager built its collaborators itself, and a second, test-only
+    constructor took a fixed composer. So the default instance rebuilt a
+    composer at every finish, while tests ran another code path. Now one
+    package-private constructor takes the test processor, the file service,
+    a composer factory per generator, the run id and the initial health.
+    getInstance() is the default instance built from them. It stays, because
+    JUnit creates the entry points through their no-argument constructors,
+    and EnvironmentHealthTracker must reach the same manager. CtrfListener
+    gets a package-private constructor taking the manager, as CtrfExtension
+    has.
+    
+    The README's new "Choosing a setup" section:
+    - recommends CtrfListener, and lists what the extension can't see;
+    - says never to register both;
+    - explains why the jar doesn't register the listener itself;
+    - shows the registration for Gradle and Maven.
+    
+    CLAUDE.md describes run ownership and what the singleton is still for.
+    CtrfListener's Javadoc no longer suggests system properties that JUnit
+    doesn't have.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index dbb0df9..f74b00c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -66,21 +66,35 @@ ENV_HEALTHY=false ./gradlew clean :integration-tests-listener:test :integration-
+ 
+ ## Architecture Overview
+ 
+-### Entry Points (Dual Integration Model)
++### Entry Points
+ 
+-The library provides two ways to enable CTRF reporting:
++The library provides two ways to enable CTRF reporting. A project uses one of them, never both.
+ 
+-1. **CtrfExtension** (`jupiter/CtrfExtension.java`)
+-   - JUnit Jupiter Extension using `@ExtendWith(CtrfExtension.class)` annotation
+-   - Implements `TestWatcher`, `BeforeEachCallback`, and `TestRunExtension`
+-   - Best for per-class or per-test configuration
++1. **CtrfListener** (`launcher/CtrfListener.java`), recommended
++   - JUnit Platform `TestExecutionListener`, registered by the user through `META-INF/services` or programmatically
++   - The jar doesn't register it itself: that would switch reporting on for every project with the jar on its test classpath, and take over the reporting of `CtrfExtension` users (the listener's test plan owns the run, so the extension's run start is refused)
++   - Sees classes skipped as a whole, failed containers of every kind, other engines (Vintage) and dynamic tests
++   - JUnit's launcher catches and logs exceptions from listener callbacks, so the listener needs no guard of its own
++2. **CtrfExtension** (`jupiter/CtrfExtension.java`)
++   - JUnit Jupiter extension, `@ExtendWith(CtrfExtension.class)`; implements `TestRunExtension`, `AfterAllCallback`, `BeforeEachCallback` and `TestWatcher`
++   - The end of the run is a `RunEndResource` in the root store, which is both `CloseableResource` and `AutoCloseable`
++   - Every reporter call goes through a guard: an error is logged and never becomes a test failure; a `VirtualMachineError` propagates
+ 
+-2. **CtrfListener** (`launcher/CtrfListener.java`)
+-   - JUnit Platform `TestExecutionListener`
+-   - Registered via `META-INF/services` or programmatically with `LauncherFactory`
+-   - Best for global, project-wide reporting
++Both report through `CtrfReportManager`. Each has a package-private constructor that takes the manager, for tests.
+ 
+-Both delegate to the **singleton CtrfReportManager** for core functionality.
++### Run Ownership
++
++`CtrfReportManager` keeps at most one active `TestRun`: its owner, generator, start time and recorded state.
++- The owner is the listener's `TestPlan` or the extension's root `ExtensionContext`, compared by identity.
++- `startTestRun(owner, generator)` returns false while another owner's run is active. The entry point then ignores all its events, so a JUnit run started from inside a test (CB-2) neither ends the outer run nor adds its tests.
++- `finishTestRun(owner)` acts only for the owner. Results recorded while no run is active are dropped.
++- `startTestRun(String)` and `finishTestRun()` remain, with an owner of their own.
++
++### What the Singleton Is For
++
++`CtrfReportManager.getInstance()` is the JVM's default manager. `createDefault()` builds its collaborators from one `ConfigReader` and passes them to the package-private constructor, which the tests use too: test processor, file service, a composer factory per generator, run id and initial health.
++
++The singleton remains because JUnit creates `CtrfListener` and `CtrfExtension` itself, through their no-argument constructors, and `EnvironmentHealthTracker`'s static API must reach the same manager as they do. Environment health is JVM-wide, not per run.
+ 
+ ### Core Data Flow
+ 
+@@ -89,8 +103,8 @@ Test Execution
+     ↓
+ [CtrfExtension | CtrfListener] (observers)
+     ↓
+-CtrfReportManager (singleton coordinator)
+-    ├─ Delegates to TestStateTracker for state management
++CtrfReportManager (coordinator; getInstance() is the default instance)
++    ├─ Keeps the active TestRun: owner, generator, start time and its TestStateTracker
+     ├─ Delegates to AttemptFolder to fold retry attempts into one test
+     ├─ Delegates to RunIdResolver to decide which JVMs share one report
+     └─ At the end, CtrfReportFileService.update → ReportMerger → CtrfJsonComposer
+@@ -109,8 +123,9 @@ CtrfReportFileService.update (under a JVM lock and a lock on <report>.lock)
+ 
+ | Component                       | Responsibility                                                                                        |
+ |---------------------------------|-------------------------------------------------------------------------------------------------------|
+-| **CtrfReportManager**           | Singleton coordinator; delegates test lifecycle events to specialized components (simplified from 195 to 186 lines) |
+-| **TestStateTracker**            | Collects attempts (ConcurrentLinkedQueue) and in-progress test details (ConcurrentHashMap)            |
++| **CtrfReportManager**           | Coordinator: keeps the active `TestRun` and writes it at the end; `getInstance()` is the default instance, built in `createDefault()` |
++| **TestRun**                     | One run: owner (`TestPlan` or root `ExtensionContext`), generator, start time and its `TestStateTracker` |
++| **TestStateTracker**            | One run's attempts (ConcurrentLinkedQueue), container successes and in-progress test details (ConcurrentHashMap)            |
+ | **AttemptFolder**               | Stateless; folds attempts into one test per testId (retries, retryAttempts, flaky) and unfolds a report's tests back into attempts |
+ | **RunIdResolver**               | Resolves the runId: ctrf.run.id, a CI variable, the nearest ancestor JVM, or this JVM                 |
+ | **ReportMerger**                | Pure; merges an execution into the report of the same run, replaces another run's report; HP-11 recoveries |
+@@ -154,7 +169,7 @@ The library handles parallel test execution using thread-safe collections manage
+ 
+ - `ConcurrentLinkedQueue<Test>` for attempts and `ConcurrentLinkedQueue<ContainerSuccess>` for containers that finished without failing (O(1) adds from any thread; merged once when the execution finishes)
+ - `ConcurrentHashMap<String, TestDetails>` for in-progress test tracking
+-- `AtomicBoolean` for ensuring single execution of startup/shutdown logic
++- `AtomicReference<TestRun>` for the active run: compare-and-set to start it and to finish it, so one owner at a time
+ 
+ While tests run, thread safety comes from concurrent data structures and atomic operations. Writing the report is the one locked section: `CtrfReportFileService.update` takes a JVM-wide lock and an exclusive file lock on `<report>.lock`, so the JVMs of one run (forks, retry rounds) merge one after another. **ReportMerger** and **AttemptFolder** are stateless and run inside that section.
+ 
+@@ -188,6 +203,7 @@ test {
+ src/main/java/io/github/alexshamrai/
+ ├── jupiter/
+ │   ├── CtrfExtension.java         # JUnit Jupiter Extension entry point
++│   ├── RunEndResource.java        # End-of-run hook: CloseableResource and AutoCloseable
+ │   └── TestRunExtension.java      # Lifecycle hooks interface
+ ├── launcher/
+ │   └── CtrfListener.java          # JUnit Platform Listener entry point
+@@ -197,8 +213,9 @@ src/main/java/io/github/alexshamrai/
+ ├── model/
+ │   └── TestDetails.java           # Internal DTO for test data
+ ├── util/                          # Utilities (SummaryUtil, TestDetailsUtil)
+-├── CtrfReportManager.java         # Singleton coordinator (delegates to specialized classes)
++├── CtrfReportManager.java         # Coordinator: the active TestRun; getInstance() is the default instance
+ ├── TestStateTracker.java          # Manages test state collections
++├── TestRun.java                   # One run's owner and state
+ ├── AttemptFolder.java             # Folds retry attempts into one test
+ ├── RunIdResolver.java             # Resolves the runId
+ ├── ReportMerger.java              # Merges an execution into its run's report
+
+commit 8f91c541a71bf565a52b7b1e72e0f236e918b750
+Author: Author 1 [52cdf0]
+Date:   2026-10-15 23:20:28 +0300
+
+    fix: message is the exception summary; cap trace by ctrf.max.trace.length (MP-8)
+    
+    message held the first ctrf.max.message.length characters of the printed
+    stack trace, so it repeated the start of trace, and a long assertion
+    message pushed out the frames. trace had no limit: one deep or recursive
+    stack could add megabytes per test to the report.
+    
+    message is now throwable.toString(), the class and message, cut with
+    "..." as before. trace is the printed stack trace. Over the new
+    ctrf.max.trace.length (default 20,000; 0 means no limit), it keeps the
+    whole lines that fit, a "... N characters truncated" line, and every
+    "Caused by:" line of the cut part, so the root cause stays visible. A
+    failure whose toString() throws is reported with its class name instead
+    of being lost.
+    
+    Aborted and skipped tests keep their reason as message.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 575fafb..dbb0df9 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -169,6 +169,7 @@ Configuration priority (highest to lowest):
+ **Key Properties:**
+ - `ctrf.report.path` - Output file location (default: `ctrf-report.json`)
+ - `ctrf.max.message.length` - Max error message length (default: 500)
++- `ctrf.max.trace.length` - Max stack trace length; keeps whole lines and every `Caused by:` line (default: 20000, 0 = no limit)
+ - `ctrf.calculate.startup.duration` - Enable startup duration calculation (default: false)
+ - `ctrf.run.id` - Run identifier shared by the JVMs of one build (default: a CI variable, the nearest ancestor JVM, or this JVM)
+ - `junit.version` - JUnit version for metadata
+
+commit 037e2530d4af4f028f63d18711811c2a86526cc5
+Author: Author 1 [52cdf0]
+Date:   2026-10-15 23:04:36 +0300
+
+    fix: write and read reports with our own JSON code; drop Jackson (MP-9)
+    
+    jackson-databind was the reporter's last runtime dependency, on every
+    user's test classpath. The new internal package io.github.alexshamrai.json
+    replaces it:
+    
+    - JsonWriter writes compact JSON, byte for byte as Jackson wrote it: the same escapes, including every surrogate as a \uXXXX escape, so a character outside the Basic Multilingual Plane, such as an emoji, is written as the escapes of its two surrogates.
+    - JsonParser is a recursive-descent parser: numbers become Integer,
+      Long, BigInteger or Double, as with Jackson; any whitespace and a byte
+      order mark are accepted; nesting is capped at 100 levels, so a corrupt
+      report can't overflow the stack.
+    - CtrfJsonMapper binds the model by reflection, with the rules of its
+      Jackson annotations. It ignores unknown fields instead of discarding
+      the whole report.
+    
+    A differential test keeps the writer byte-identical to Jackson, and the
+    reader equal to Jackson's, on a corpus with every field, nulls, control
+    characters, Unicode and big numbers.
+    
+    TestStatus is lower-cased with Locale.ROOT: under a Turkish default
+    locale, "FAILED" was written as "faıled", which no CTRF consumer reads.
+    
+    jackson-databind moves to testImplementation and jackson-annotations to
+    compileOnly, so the model keeps its annotations and the published POM
+    has no dependencies. The compat consumers check that neither Jackson nor
+    owner is on their test classpath, and compat/run.sh fails if the POM or
+    the Gradle module metadata declares a dependency.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 592f7c7..575fafb 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -118,6 +118,7 @@ CtrfReportFileService.update (under a JVM lock and a lock on <report>.lock)
+ | **TestProcessor**               | Converts JUnit test execution data (status, duration, failures) into CTRF Test objects                |
+ | **CtrfJsonComposer**            | Assembles final CTRF JSON structure with metadata (tool, environment, summary)                        |
+ | **CtrfReportFileService**       | `update`: locked fresh read, merge function, atomic write                                             |
++| **CtrfJsonMapper**              | Writes and reads the model as JSON without a library (`JsonWriter`, `JsonParser`); ignores unknown fields |
+ | **ConfigReader**                | Reads the configuration once: system property → env var (exact name, then `CTRF_X_Y` for `ctrf.*` keys) → `ctrf.properties` (UTF-8) → default; `${...}` references; an invalid number or boolean warns and uses the default |
+ | **SuiteExecutionErrorHandler**  | Captures suite-level initialization/execution failures                                                |
+ | **StartupDurationProcessor**    | Optionally calculates test suite startup duration                                                     |
+@@ -126,7 +127,7 @@ CtrfReportFileService.update (under a JVM lock and a lock on <report>.lock)
+ 
+ All model classes in `io.github.alexshamrai.ctrf.model` use:
+ - **Lombok**: `@Data`, `@Builder` for boilerplate reduction
+-- **Jackson**: `@JsonInclude(NON_NULL)` to omit null fields from JSON output
++- **Jackson annotations** (`@JsonInclude(NON_NULL)`, `@JsonAlias`, `@JsonValue`), compile-only: they serve users who read the model with their own Jackson. The library writes and reads JSON itself, with `io.github.alexshamrai.json.CtrfJsonMapper`, which applies the same rules; `JacksonDifferentialTest` keeps its output byte-identical to Jackson's
+ 
+ **Schema:** reports must validate against the official CTRF schema, pinned at `schema/ctrf.schema.json`. It is version 0.2.0, and `schema/README.md` has its source tag and commit. `CtrfSchemaConformanceTest` and the integration validator load it as a test resource; it is not in the published jar. To move to a new CTRF version, replace the file and change `CtrfJson.SPEC_VERSION` in the same commit. Field names follow the spec exactly, for example `filePath`; `buildNumber` is an integer, and a non-numeric `ctrf.build.number` goes to `buildId`.
+ 
+@@ -191,6 +192,7 @@ src/main/java/io/github/alexshamrai/
+ │   └── CtrfListener.java          # JUnit Platform Listener entry point
+ ├── ctrf/model/                    # CTRF model classes (CtrfJson, Test, Summary, etc.)
+ ├── config/                        # Configuration loading (ConfigReader)
++├── json/                          # Own JSON writer, parser and model binding (internal)
+ ├── model/
+ │   └── TestDetails.java           # Internal DTO for test data
+ ├── util/                          # Utilities (SummaryUtil, TestDetailsUtil)
+
+commit d888754a18e922037e1ebb423f99b654261c730a
+Author: Author 1 [52cdf0]
+Date:   2026-10-15 22:55:41 +0300
+
+    fix: read configuration with our own loader; CTRF_* variables work (MP-9)
+    
+    owner 1.0.12, last released in 2020, read the configuration. It ignored
+    CTRF_* environment variables, threw from inside JUnit callbacks on values
+    it couldn't convert (" 300 ", "yes"), and overflowed the stack on a
+    ${a} -> ${b} -> ${a} reference. It was also one more dependency on every
+    user's test classpath, sharing its package with owner 2.0.
+    
+    ConfigReader now reads the sources itself, once, when it is created:
+    system property; environment variable with the exact key, then CTRF_X_Y
+    for ctrf.* keys; ctrf.properties through the context class loader, then
+    the library's own, read as UTF-8 like owner did, or as ISO-8859-1 when
+    it isn't valid UTF-8; the default. ${...} references expand through the
+    same lookup, defaults included, as with owner; a cycle warns and expands
+    to an empty string. Numbers and booleans may have surrounding spaces. An
+    invalid number or boolean, or a negative length, warns once and uses the
+    default.
+    
+    The project's integration workflows renamed their CTRF_REPORT_PATH
+    variable to REPORT_FILE: it is meant for their publish and validator
+    steps, and the reporter now reads it.
+    
+    Every public getter stays. CtrfConfig and ConfigReader(CtrfConfig) are
+    removed; ConfigReader(Map, Map, Map) takes explicit sources instead.
+    owner is removed from the build and from the published POM.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 184ae54..592f7c7 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -118,7 +118,7 @@ CtrfReportFileService.update (under a JVM lock and a lock on <report>.lock)
+ | **TestProcessor**               | Converts JUnit test execution data (status, duration, failures) into CTRF Test objects                |
+ | **CtrfJsonComposer**            | Assembles final CTRF JSON structure with metadata (tool, environment, summary)                        |
+ | **CtrfReportFileService**       | `update`: locked fresh read, merge function, atomic write                                             |
+-| **ConfigReader/CtrfConfig**     | Configuration facade using owner library; loads from system properties → env vars → `ctrf.properties` |
++| **ConfigReader**                | Reads the configuration once: system property → env var (exact name, then `CTRF_X_Y` for `ctrf.*` keys) → `ctrf.properties` (UTF-8) → default; `${...}` references; an invalid number or boolean warns and uses the default |
+ | **SuiteExecutionErrorHandler**  | Captures suite-level initialization/execution failures                                                |
+ | **StartupDurationProcessor**    | Optionally calculates test suite startup duration                                                     |
+ 
+@@ -161,8 +161,9 @@ While tests run, thread safety comes from concurrent data structures and atomic
+ 
+ Configuration priority (highest to lowest):
+ 1. System properties (`-Dctrf.report.path=...`)
+-2. Environment variables
+-3. `src/test/resources/ctrf.properties` file
++2. Environment variables: the exact key, then the `CTRF_REPORT_PATH` form for `ctrf.*` keys
++3. `src/test/resources/ctrf.properties` file, read as UTF-8
++4. Defaults
+ 
+ **Key Properties:**
+ - `ctrf.report.path` - Output file location (default: `ctrf-report.json`)
+@@ -189,7 +190,7 @@ src/main/java/io/github/alexshamrai/
+ ├── launcher/
+ │   └── CtrfListener.java          # JUnit Platform Listener entry point
+ ├── ctrf/model/                    # CTRF model classes (CtrfJson, Test, Summary, etc.)
+-├── config/                        # Configuration handling (ConfigReader, CtrfConfig)
++├── config/                        # Configuration loading (ConfigReader)
+ ├── model/
+ │   └── TestDetails.java           # Internal DTO for test data
+ ├── util/                          # Utilities (SummaryUtil, TestDetailsUtil)
+
+commit 635b4e672803cc2b33421a5188cc79e7c6f21c83
+Author: Author 1 [52cdf0]
+Date:   2026-10-15 21:00:15 +0300
+
+    chore: fix the release workflow's README update and the release docs after 0.5.0
+    
+    The 0.5.0 release left README.md's Gradle snippet at 0.4.5: the
+    Prepare Release workflow matched "implementation '...", but since CB-4
+    the README says "testImplementation '...". Its Maven <version> line was
+    updated.
+    
+    - README: the Gradle snippet says 0.5.0.
+    - prepare-release.yml: update the Gradle coordinate whatever its
+      configuration name, and fail before pushing anything if either README
+      snippet still has another version. Its PR text and summary no longer
+      claim the release was published: a push made with GITHUB_TOKEN can't
+      start other workflows, so Publish to Maven Central is run by hand.
+    - DEVELOPMENT.md and CLAUDE.md: describe that manual publish step. The
+      local snapshot instructions pass -PpublishVersion with projectVersion;
+      without it, publishToMavenLocal publishes the local build as the last
+      released version. CLAUDE.md points to build.gradle for the current
+      versions instead of naming 0.4.1.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index cbee4e2..184ae54 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -10,7 +10,7 @@ JUnit CTRF Reporter is a Java library that generates test reports following the
+ - Requires Java 17+ (development requires Java 21+)
+ - Published to Maven Central as `io.github.alexshamrai:junit-ctrf-reporter`
+ - Uses Gradle for build management
+-- Current version: 0.4.1 (release), 0.4.2-SNAPSHOT (development)
++- Current version: `releaseVersion` (the last release) and `projectVersion` (development) in `build.gradle`
+ 
+ ## Common Commands
+ 
+@@ -238,19 +238,19 @@ integration-ctrf-validator/        # Schema and logic validation tests
+ 
+ The project uses GitHub Actions for automated releases to Maven Central:
+ 
+-1. **Prepare Release**: Run "Prepare Release" workflow with version number (e.g., 0.4.0)
++1. **Prepare Release**: Run "Prepare Release" workflow with version number (e.g., 0.5.0)
+    - Creates `release/X.Y.Z` branch
+-   - Updates `releaseVersion` in `build.gradle`
+-   - Updates version in `README.md`
++   - Updates `releaseVersion` and `projectVersion` (the next development version) in `build.gradle`
++   - Updates the Gradle and Maven dependency versions in `README.md`, and fails before pushing if either wasn't updated
+    - Opens PR to `master`
+ 
+-2. **Publish**: Automatically triggered when PR from `release/*` is opened
++2. **Publish**: Run the "Publish to Maven Central" workflow on `release/X.Y.Z` yourself. The release branch is pushed with `GITHUB_TOKEN`, which can't start other workflows, so publishing never starts on its own
+    - Builds and signs artifact with GPG
+    - Publishes to Maven Central
+ 
+-3. **Merge**: Review and merge PR to finalize release
++3. **Merge**: Merge the PR once the artifact is on Maven Central (15-30 min sync time)
+ 
+-4. **Post-Release**: Verify publication on Maven Central (15-30 min sync time)
++4. **Post-Release**: Create the GitHub Release `vX.Y.Z` on `master`
+ 
+ **Manual release alternative:** Update versions → `./gradlew build` → `./gradlew publishAllPublicationsToMavenCentralRepository`
+ 
+
+commit 059992b7c0f3fe235a65b6855ce8a2b0cff9ae21
+Author: Author 1 [52cdf0]
+Date:   2026-10-15 20:23:30 +0300
+
+    test: cross-check the integration reports against JUnit's event log (TI-4)
+    
+    The integration validator compared each report only with numbers
+    written by hand, let some assertions pass when their test was missing
+    (findFirst().ifPresent with a substring match), and only passed with
+    CI's exact command line: a sentence as its default path, exactly 2
+    threads, build name system-build, and ENV_HEALTHY=false.
+    
+    - The integration modules write JUnit's own event log (Open Test
+      Reporting), one file per JVM, and give each build its own
+      ctrf.run.id, so the log and the report cover the same run.
+    - JunitCrossCheckTest checks every report entry against that log by
+      testId: presence, final status, retries and flaky; failed containers
+      are entries, and tests of skipped containers (or a skipped test
+      method's own entry) must be skipped. A truncated log from a JVM that
+      died is read up to its last complete event and named in the failure.
+      On 58e36f0 (before CB-6), with 2 forks, it names the tests the forks
+      lost.
+    - The validator takes its expectations from the run that wrote the
+      report: the same -Dthreads, -Dctrf.build.* and ENV_HEALTHY, or the
+      module's ctrf.properties. Its default report is the listener's, and
+      ./gradlew clean :integration-tests-listener:test
+      :integration-ctrf-validator:test passes with no flags.
+    - CtrfLogicTest looks tests up by testId and fails when one is missing;
+      statuses are left to the cross-check.
+    - CI passes the same flags to the report step and the validator.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index ff4ee31..cbee4e2 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -35,31 +35,24 @@ JUnit CTRF Reporter is a Java library that generates test reports following the
+ Integration tests are split across three modules and must be run sequentially:
+ 
+ ```bash
+-# Generate CTRF report using listener-based tests
+-./gradlew clean :integration-tests-listener:test
++# Generate the listener's report and validate it (no flags: the validator expects a plain local run)
++./gradlew clean :integration-tests-listener:test :integration-ctrf-validator:test
+ 
+-# Or using extension-based tests
+-./gradlew clean :integration-tests-extension:test
++# The same for the extension
++./gradlew clean :integration-tests-extension:test :integration-ctrf-validator:test \
++  -Dctrf.report.path=../integration-tests-extension/build/test-results/ctrf-report.json
+ 
+-# Validate the generated report (runs after either above)
+-./gradlew :integration-ctrf-validator:test
+-
+-# Run with parallel execution
+-./gradlew :integration-tests-listener:test -Dthreads=4
+-
+-# Run exactly as CI (with all parameters)
+-./gradlew clean :integration-tests-listener:test -Dthreads=2 \
++# Exactly as CI: the same flags reach both tasks, and the validator expects them
++ENV_HEALTHY=false ./gradlew clean :integration-tests-listener:test :integration-ctrf-validator:test \
++  -Dforks=2 -Dthreads=2 \
+   -Dctrf.build.name=system-build \
+   -Dctrf.build.number=777 \
+   -Dctrf.build.url=https://github.com/alexshamrai/junit-ctrf-reporter/actions/runs/12345678
+-
+-./gradlew :integration-ctrf-validator:test \
+-  -Dctrf.report.path=../integration-tests-listener/build/test-results/ctrf-report.json
+ ```
+ 
+ **Important:** Integration tests use a two-phase process:
+-1. Generate report by running fake tests that are designed to succeed, fail, or be skipped
+-2. Validate the generated CTRF JSON against schema and logical correctness
++1. Generate the report by running fake tests that are designed to succeed, fail, or be skipped. The same run writes JUnit's own event log to `build/test-results/junit-platform/`
++2. Validate the report: against the official schema, against JUnit's event log by `testId` (`JunitCrossCheckTest`), and for what JUnit can't know (`CtrfLogicTest`). The validator takes its expectations from the same `-Dthreads`, `-Dctrf.build.*` and `ENV_HEALTHY` as the run; see `INTEGRATION_TESTS.md`
+ 
+ ### Running Single Tests
+ 
+
+commit 291f21d883e653805244d24ec38a80b18897cb0f
+Author: Author 1 [52cdf0]
+Date:   2026-10-15 16:12:44 +0300
+
+    fix: conform reports to the official CTRF 0.2.0 schema (HP-5)
+    
+    Against the official schema (ctrf-io/ctrf v0.2.0), master's listener
+    report had 29 errors and the extension report 23. Every test wrote
+    "filepath" where the spec has "filePath", and environment.buildNumber
+    was a string where the spec has an integer. specVersion said 0.0.0. The
+    integration validator missed all of it: its bundled schema was a looser
+    copy, checked by a draft-04 library.
+    
+    - Test.filepath is now filePath, in Java and JSON. Reports with
+      "filepath" still read.
+    - ctrf.build.number goes to buildNumber when it is a whole number, and
+      to the new environment.buildId otherwise, with a warning.
+    - specVersion is 0.2.0 (CtrfJson.SPEC_VERSION), summary.duration is
+      written, and Test.suite is a list (still unset; HP-12 fills it).
+    - The official schema is pinned at schema/ctrf.schema.json. A unit test
+      validates a fully populated report against it, and the integration
+      validator checks the listener and extension reports, both with
+      networknt json-schema-validator in draft-07 mode, in tests only.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e039634..ff4ee31 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -135,6 +135,8 @@ All model classes in `io.github.alexshamrai.ctrf.model` use:
+ - **Lombok**: `@Data`, `@Builder` for boilerplate reduction
+ - **Jackson**: `@JsonInclude(NON_NULL)` to omit null fields from JSON output
+ 
++**Schema:** reports must validate against the official CTRF schema, pinned at `schema/ctrf.schema.json`. It is version 0.2.0, and `schema/README.md` has its source tag and commit. `CtrfSchemaConformanceTest` and the integration validator load it as a test resource; it is not in the published jar. To move to a new CTRF version, replace the file and change `CtrfJson.SPEC_VERSION` in the same commit. Field names follow the spec exactly, for example `filePath`; `buildNumber` is an integer, and a non-numeric `ctrf.build.number` goes to `buildId`.
++
+ Hierarchy:
+ ```
+ CtrfJson (root)
+@@ -211,6 +213,7 @@ src/main/java/io/github/alexshamrai/
+ ├── SuiteExecutionErrorHandler.java # Suite-level error handling
+ └── StartupDurationProcessor.java  # Optional startup duration calculation
+ 
++schema/                            # Pinned official CTRF schema (test resource only)
+ integration-tests-extension/       # Integration tests using CtrfExtension
+ integration-tests-listener/        # Integration tests using CtrfListener
+ integration-ctrf-validator/        # Schema and logic validation tests
+
+commit 9084a83b6fade16fbf9ce0b492c88bdee899db90
+Author: Author 1 [52cdf0]
+Date:   2026-10-14 20:27:36 +0300
+
+    fix: one report per run across forks, retries and reruns (CB-6, HP-11)
+    
+    The report was read when a run started, cached for the life of the JVM,
+    and rewritten at the end. Parallel forks overwrote each other (2 forks:
+    16 of 28 tests), a later build was folded into the previous build's
+    report, a second execution in the same JVM (Surefire's
+    rerunFailingTestsCount) dropped the first, and a JVM killed mid-write
+    left a truncated file.
+    
+    Each JVM now resolves a runId (ctrf.run.id, a CI variable, the nearest
+    ancestor JVM, or itself) and writes it at the root of the report. At the
+    end of each execution it locks <report>.lock, reads the report fresh,
+    merges into it when it has the same runId and replaces it otherwise, and
+    moves a complete temp file over it, retrying the move briefly on Windows
+    file-sharing errors. ReportOrchestrator and TestRerunHandler are gone;
+    ReportMerger holds the merge rule.
+    
+    A class whose setup or teardown fails in one round and succeeds in a
+    later one is now reported as passed and flaky instead of failed (HP-11).
+    
+    Tests: RunIdResolver, ReportMerger and file service unit tests, manager
+    tests, forked-JVM scenarios for forks, new builds, same-JVM reruns and
+    recovered class failures through the listener and the extension, the
+    listener integration run with 2 forks in CI, and Maven compat consumers
+    with forkCount=2 and rerunFailingTestsCount=1.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 7bbf2c2..e039634 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -99,18 +99,17 @@ Test Execution
+ CtrfReportManager (singleton coordinator)
+     ├─ Delegates to TestStateTracker for state management
+     ├─ Delegates to AttemptFolder to fold retry attempts into one test
+-    ├─ Delegates to TestRerunHandler for rerun scenarios
+-    └─ Delegates to ReportOrchestrator for report generation
++    ├─ Delegates to RunIdResolver to decide which JVMs share one report
++    └─ At the end, CtrfReportFileService.update → ReportMerger → CtrfJsonComposer
+     ↓
+ TestProcessor (converts test data)
+     └─ Creates CTRF Test objects from JUnit execution data
+     ↓
+-ReportOrchestrator (generates report)
+-    ├─ Uses CtrfJsonComposer for JSON structure
+-    └─ Uses CtrfReportFileService for file I/O
+-    ↓
+-CtrfReportFileService (filesystem I/O)
+-    └─ Writes JSON to configured path (default: ctrf-report.json)
++CtrfReportFileService.update (under a JVM lock and a lock on <report>.lock)
++    ├─ Reads the report fresh
++    ├─ ReportMerger: same runId → unfold its tests, append this execution's attempts and recoveries, fold;
++    │                otherwise this execution alone
++    └─ Writes a temp file and moves it over the report (default: ctrf-report.json)
+ ```
+ 
+ ### Key Components
+@@ -120,12 +119,12 @@ CtrfReportFileService (filesystem I/O)
+ | **CtrfReportManager**           | Singleton coordinator; delegates test lifecycle events to specialized components (simplified from 195 to 186 lines) |
+ | **TestStateTracker**            | Collects attempts (ConcurrentLinkedQueue) and in-progress test details (ConcurrentHashMap)            |
+ | **AttemptFolder**               | Stateless; folds attempts into one test per testId (retries, retryAttempts, flaky) and unfolds a report's tests back into attempts |
+-| **TestRerunHandler**            | Loads existing test data from previous runs; manages rerun scenarios                                  |
+-| **ReportOrchestrator**          | Coordinates report generation; delegates to CtrfJsonComposer and CtrfReportFileService                |
++| **RunIdResolver**               | Resolves the runId: ctrf.run.id, a CI variable, the nearest ancestor JVM, or this JVM                 |
++| **ReportMerger**                | Pure; merges an execution into the report of the same run, replaces another run's report; HP-11 recoveries |
+ | **EnvironmentHealthTracker**    | Public API for tracking test environment health status                                                |
+ | **TestProcessor**               | Converts JUnit test execution data (status, duration, failures) into CTRF Test objects                |
+ | **CtrfJsonComposer**            | Assembles final CTRF JSON structure with metadata (tool, environment, summary)                        |
+-| **CtrfReportFileService**       | Handles file I/O; supports reading existing reports for test reruns                                   |
++| **CtrfReportFileService**       | `update`: locked fresh read, merge function, atomic write                                             |
+ | **ConfigReader/CtrfConfig**     | Configuration facade using owner library; loads from system properties → env vars → `ctrf.properties` |
+ | **SuiteExecutionErrorHandler**  | Captures suite-level initialization/execution failures                                                |
+ | **StartupDurationProcessor**    | Optionally calculates test suite startup duration                                                     |
+@@ -157,11 +156,11 @@ CtrfJson (root)
+ 
+ The library handles parallel test execution using thread-safe collections managed by **TestStateTracker**:
+ 
+-- `ConcurrentLinkedQueue<Test>` for attempts (O(1) adds from any thread; folded once when the run finishes)
++- `ConcurrentLinkedQueue<Test>` for attempts and `ConcurrentLinkedQueue<ContainerSuccess>` for containers that finished without failing (O(1) adds from any thread; merged once when the execution finishes)
+ - `ConcurrentHashMap<String, TestDetails>` for in-progress test tracking
+ - `AtomicBoolean` for ensuring single execution of startup/shutdown logic
+ 
+-**No explicit locks are used.** Thread safety is achieved through concurrent data structures and atomic operations. **AttemptFolder** is stateless and runs once, in finishTestRun, on a snapshot of the attempts.
++While tests run, thread safety comes from concurrent data structures and atomic operations. Writing the report is the one locked section: `CtrfReportFileService.update` takes a JVM-wide lock and an exclusive file lock on `<report>.lock`, so the JVMs of one run (forks, retry rounds) merge one after another. **ReportMerger** and **AttemptFolder** are stateless and run inside that section.
+ 
+ ### Configuration
+ 
+@@ -174,6 +173,7 @@ Configuration priority (highest to lowest):
+ - `ctrf.report.path` - Output file location (default: `ctrf-report.json`)
+ - `ctrf.max.message.length` - Max error message length (default: 500)
+ - `ctrf.calculate.startup.duration` - Enable startup duration calculation (default: false)
++- `ctrf.run.id` - Run identifier shared by the JVMs of one build (default: a CI variable, the nearest ancestor JVM, or this JVM)
+ - `junit.version` - JUnit version for metadata
+ - Environment metadata: `ctrf.app.name`, `ctrf.build.number`, `ctrf.repository.url`, `ctrf.os.platform`, etc.
+ 
+@@ -201,8 +201,9 @@ src/main/java/io/github/alexshamrai/
+ ├── CtrfReportManager.java         # Singleton coordinator (delegates to specialized classes)
+ ├── TestStateTracker.java          # Manages test state collections
+ ├── AttemptFolder.java             # Folds retry attempts into one test
+-├── TestRerunHandler.java          # Handles test rerun scenarios
+-├── ReportOrchestrator.java        # Orchestrates report generation
++├── RunIdResolver.java             # Resolves the runId
++├── ReportMerger.java              # Merges an execution into its run's report
++├── ContainerSuccess.java          # A container that finished without failing (HP-11)
+ ├── EnvironmentHealthTracker.java  # Public API for environment health tracking
+ ├── CtrfJsonComposer.java          # JSON structure assembly
+ ├── CtrfReportFileService.java     # File I/O operations
+@@ -261,11 +262,11 @@ The project uses GitHub Actions for automated releases to Maven Central:
+ 
+ ### Retries and Flaky Tests
+ 
+-Each test appears once in the report, as its final attempt. Earlier attempts with the same `testId` (the JUnit unique ID) go into `retryAttempts`, numbered from 1, and `retries` is their count. A test is marked as `flaky: true` only if its final attempt passed after at least one failed attempt; `summary.flaky` counts such tests. Entries from older reports without a `testId` are grouped by file path and name among themselves, never by name alone, and never joined to entries that have a `testId`.
++Each test appears once in the report, as its final attempt. Earlier attempts with the same `testId` (the JUnit unique ID) go into `retryAttempts`, numbered from 1, and `retries` is their count. A test is marked as `flaky: true` only if its final attempt passed after at least one failed attempt; `summary.flaky` counts such tests. Entries from older reports without a `testId` are grouped by file path and name among themselves, never by name alone, and never joined to entries that have a `testId`. A class failure (initializationError/teardownError) followed by the class's success in a later round becomes a passed, flaky entry (HP-11).
+ 
+ ### Rerun Support
+ 
+-`CtrfReportFileService` reads existing reports on startup, allowing incremental report building across multiple test runs. Their tests are unfolded into attempts, so a retry round in a new JVM extends each test's `retryAttempts`.
++Nothing is read when a run starts. At the end of each execution, `CtrfReportFileService.update` reads the report under a lock. If its root `runId` matches, `ReportMerger` unfolds its tests and appends this execution's attempts, so forks, retry rounds in new JVMs and reruns in the same JVM all end up in one report. A report of another run is replaced.
+ 
+ ### Thread Identification
+ 
+@@ -285,7 +286,7 @@ The library tracks the health status of the test environment, allowing tests to
+   - `isEnvironmentHealthy()`: Returns current health status
+ - **CtrfReportManager**: Stores health state in `AtomicBoolean` for thread safety
+   - Initialized by checking `ENV_HEALTHY` environment variable during startup
+-  - Health state is preserved across test reruns via `CtrfReportFileService`
++  - Health is merged across the JVMs of one run by `ReportMerger`: unhealthy if any was
+ - **CtrfJsonComposer**: Includes health status in `Environment.healthy` field
+ 
+ **Initialization Methods:**
+@@ -295,7 +296,7 @@ The library tracks the health status of the test environment, allowing tests to
+ **Behavior:**
+ - Default state: `true` (healthy)
+ - Once marked unhealthy, remains unhealthy for entire test run
+-- State persists across reruns when using same report file
++- State is merged within one run and not passed on to a later run
+ - Thread-safe for parallel test execution
+ - Included in CTRF report as `results.environment.healthy`
+ 
+
+commit 56518bdc2d1e422d73c1ab51306517ccc207e4ad
+Author: Author 1 [52cdf0]
+Date:   2026-10-14 13:57:10 +0300
+
+    fix: report each test once, folding retries into retryAttempts (HP-6)
+    
+    Every attempt of a retried test was a separate entry. A build that is
+    green after retries still had summary.failed > 0, so CTRF consumers showed
+    the run as failed, and the second copy carried retries: 1 without
+    retryAttempts, which the CTRF spec forbids. Every result also scanned all
+    earlier results and copied the whole result list (MP-3).
+    
+    Each test now appears once, as its final attempt. Earlier attempts go into
+    retryAttempts, numbered from 1; retries is their count; flaky is set only
+    when the final attempt passed after a failed one; summary.flaky counts
+    flaky tests. Attempts are recorded in O(1) and folded once when the run
+    finishes, by AttemptFolder, which replaces FlakyTestDetector. Tests read
+    from an existing report are unfolded first, so a retry round in a new JVM
+    extends each test's history. The optional startup duration also counts
+    the starts of earlier attempts.
+    
+    Tests: AttemptFolder unit tests, manager and state tracker tests,
+    forked-JVM scenarios with two and three retry rounds through the listener
+    and the extension, and integration validator checks.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 20c7d30..7bbf2c2 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -98,7 +98,7 @@ Test Execution
+     ↓
+ CtrfReportManager (singleton coordinator)
+     ├─ Delegates to TestStateTracker for state management
+-    ├─ Delegates to FlakyTestDetector for flaky test detection
++    ├─ Delegates to AttemptFolder to fold retry attempts into one test
+     ├─ Delegates to TestRerunHandler for rerun scenarios
+     └─ Delegates to ReportOrchestrator for report generation
+     ↓
+@@ -118,8 +118,8 @@ CtrfReportFileService (filesystem I/O)
+ | Component                       | Responsibility                                                                                        |
+ |---------------------------------|-------------------------------------------------------------------------------------------------------|
+ | **CtrfReportManager**           | Singleton coordinator; delegates test lifecycle events to specialized components (simplified from 195 to 186 lines) |
+-| **TestStateTracker**            | Manages test state collections (CopyOnWriteArrayList, ConcurrentHashMap); thread-safe test storage    |
+-| **FlakyTestDetector**           | Stateless utility for detecting flaky tests based on retry patterns and previous failures             |
++| **TestStateTracker**            | Collects attempts (ConcurrentLinkedQueue) and in-progress test details (ConcurrentHashMap)            |
++| **AttemptFolder**               | Stateless; folds attempts into one test per testId (retries, retryAttempts, flaky) and unfolds a report's tests back into attempts |
+ | **TestRerunHandler**            | Loads existing test data from previous runs; manages rerun scenarios                                  |
+ | **ReportOrchestrator**          | Coordinates report generation; delegates to CtrfJsonComposer and CtrfReportFileService                |
+ | **EnvironmentHealthTracker**    | Public API for tracking test environment health status                                                |
+@@ -157,11 +157,11 @@ CtrfJson (root)
+ 
+ The library handles parallel test execution using thread-safe collections managed by **TestStateTracker**:
+ 
+-- `CopyOnWriteArrayList<Test>` for test results (read-heavy workload, optimized for concurrent reads)
++- `ConcurrentLinkedQueue<Test>` for attempts (O(1) adds from any thread; folded once when the run finishes)
+ - `ConcurrentHashMap<String, TestDetails>` for in-progress test tracking
+ - `AtomicBoolean` for ensuring single execution of startup/shutdown logic
+ 
+-**No explicit locks are used.** Thread safety is achieved through concurrent data structures and atomic operations. **FlakyTestDetector** is stateless with pure functions, making it inherently thread-safe.
++**No explicit locks are used.** Thread safety is achieved through concurrent data structures and atomic operations. **AttemptFolder** is stateless and runs once, in finishTestRun, on a snapshot of the attempts.
+ 
+ ### Configuration
+ 
+@@ -200,7 +200,7 @@ src/main/java/io/github/alexshamrai/
+ ├── util/                          # Utilities (SummaryUtil, TestDetailsUtil)
+ ├── CtrfReportManager.java         # Singleton coordinator (delegates to specialized classes)
+ ├── TestStateTracker.java          # Manages test state collections
+-├── FlakyTestDetector.java         # Detects flaky tests
++├── AttemptFolder.java             # Folds retry attempts into one test
+ ├── TestRerunHandler.java          # Handles test rerun scenarios
+ ├── ReportOrchestrator.java        # Orchestrates report generation
+ ├── EnvironmentHealthTracker.java  # Public API for environment health tracking
+@@ -259,13 +259,13 @@ The project uses GitHub Actions for automated releases to Maven Central:
+ 
+ ## Special Features
+ 
+-### Flaky Test Detection
++### Retries and Flaky Tests
+ 
+-A test is marked as `flaky: true` only if it passed after at least one failed attempt. Earlier attempts are matched by `testId` (the JUnit unique ID); entries from older reports without a `testId` fall back to file path and name, never to the name alone.
++Each test appears once in the report, as its final attempt. Earlier attempts with the same `testId` (the JUnit unique ID) go into `retryAttempts`, numbered from 1, and `retries` is their count. A test is marked as `flaky: true` only if its final attempt passed after at least one failed attempt; `summary.flaky` counts such tests. Entries from older reports without a `testId` are grouped by file path and name among themselves, never by name alone, and never joined to entries that have a `testId`.
+ 
+ ### Rerun Support
+ 
+-`CtrfReportFileService` reads existing reports on startup, allowing incremental report building across multiple test runs.
++`CtrfReportFileService` reads existing reports on startup, allowing incremental report building across multiple test runs. Their tests are unfolded into attempts, so a retry round in a new JVM extends each test's `retryAttempts`.
+ 
+ ### Thread Identification
+ 
+
+commit af822eb15982d46d30c16cb178cf9e07b2905fd7
+Author: Author 1 [52cdf0]
+Date:   2026-10-12 10:50:35 +0300
+
+    fix: identify tests by JUnit unique ID instead of display name (CB-7)
+    
+    FlakyTestDetector treated every earlier report entry with the same display
+    name as a previous attempt. Display names collide constantly ("[1] 1" for
+    every parameterized test, "repetition 1 of 2", common method names), so in
+    a single run without retries, passing tests were reported with retries=1
+    and flaky=true because an unrelated test in another class had failed.
+    It also marked a test flaky whenever it had retries, even if it never
+    failed.
+    
+    - Add the CTRF testId field and fill it with the JUnit unique ID, which
+      stays the same across runs and retry rounds. A failed class is
+      identified by the class's own unique ID (CB-5), so a class that fails in
+      setup on one attempt and in teardown on the next is still one test.
+    - Match earlier attempts by testId; entries from older reports without a
+      testId fall back to file path and name, never to the name alone
+    - A test is flaky only when it passes after at least one failed attempt
+    - CLAUDE.md describes the new flaky rule
+    
+    Tests: forked-JVM scenarios for display-name collisions across classes
+    and parameterized tests; the integration validator checks that every
+    entry has a testId and that initializationError and teardownError
+    entries are identified by their class.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1621960..20c7d30 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -261,7 +261,7 @@ The project uses GitHub Actions for automated releases to Maven Central:
+ 
+ ### Flaky Test Detection
+ 
+-A test is marked as `flaky: true` if it passed but had previous failed attempts or retries > 0.
++A test is marked as `flaky: true` only if it passed after at least one failed attempt. Earlier attempts are matched by `testId` (the JUnit unique ID); entries from older reports without a `testId` fall back to file path and name, never to the name alone.
+ 
+ ### Rerun Support
+ 
+
+commit c6b26509a9c0d24ecbb1aa27904f095477cc3bf3
+Author: Author 1 [52cdf0]
+Date:   2025-11-22 22:24:59 +0200
+
+    refactor: break up CtrfReportManager god class into focused components
+    
+    Refactored CtrfReportManager into smaller, single-responsibility
+    classes following SOLID principles. The manager now delegates to specialized
+    components instead of handling multiple concerns directly.
+    
+    New classes created:
+    - TestStateTracker: Manages test state collections (CopyOnWriteArrayList,ConcurrentHashMap) with thread-safe operations
+    - FlakyTestDetector: Stateless utility for detecting flaky tests based on retry patterns and previous failures
+    - TestRerunHandler: Handles test rerun scenarios by loading data from
+    previous test runs
+    - ReportOrchestrator: Coordinates final report generation, delegating to CtrfJsonComposer and CtrfReportFileService
+    
+    Benefits:
+    - Improved maintainability: Each class has clear, focused responsibility
+    - Better testability: Components can be tested independently
+    - Reduced complexity: CtrfReportManager simplified from 195 to 186 lines
+    - Enhanced thread safety: Concurrent collections properly encapsulated
+    - Preserved functionality: All existing tests pass
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index e651670..1621960 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -97,14 +97,17 @@ Test Execution
+ [CtrfExtension | CtrfListener] (observers)
+     ↓
+ CtrfReportManager (singleton coordinator)
+-    ├─ Stores test details in ConcurrentHashMap during execution
+-    ├─ Processes test results into CTRF Test objects
+-    └─ Triggers report composition on test run completion
++    ├─ Delegates to TestStateTracker for state management
++    ├─ Delegates to FlakyTestDetector for flaky test detection
++    ├─ Delegates to TestRerunHandler for rerun scenarios
++    └─ Delegates to ReportOrchestrator for report generation
+     ↓
+-CtrfJsonComposer (assembles JSON structure)
+-    ├─ Composes Tool metadata (JUnit version)
+-    ├─ Composes Environment metadata (build, repo, OS info)
+-    └─ Creates CtrfJson with Summary
++TestProcessor (converts test data)
++    └─ Creates CTRF Test objects from JUnit execution data
++    ↓
++ReportOrchestrator (generates report)
++    ├─ Uses CtrfJsonComposer for JSON structure
++    └─ Uses CtrfReportFileService for file I/O
+     ↓
+ CtrfReportFileService (filesystem I/O)
+     └─ Writes JSON to configured path (default: ctrf-report.json)
+@@ -114,7 +117,11 @@ CtrfReportFileService (filesystem I/O)
+ 
+ | Component                       | Responsibility                                                                                        |
+ |---------------------------------|-------------------------------------------------------------------------------------------------------|
+-| **CtrfReportManager**           | Singleton orchestrator; manages test lifecycle events and triggers report generation                  |
++| **CtrfReportManager**           | Singleton coordinator; delegates test lifecycle events to specialized components (simplified from 195 to 186 lines) |
++| **TestStateTracker**            | Manages test state collections (CopyOnWriteArrayList, ConcurrentHashMap); thread-safe test storage    |
++| **FlakyTestDetector**           | Stateless utility for detecting flaky tests based on retry patterns and previous failures             |
++| **TestRerunHandler**            | Loads existing test data from previous runs; manages rerun scenarios                                  |
++| **ReportOrchestrator**          | Coordinates report generation; delegates to CtrfJsonComposer and CtrfReportFileService                |
+ | **EnvironmentHealthTracker**    | Public API for tracking test environment health status                                                |
+ | **TestProcessor**               | Converts JUnit test execution data (status, duration, failures) into CTRF Test objects                |
+ | **CtrfJsonComposer**            | Assembles final CTRF JSON structure with metadata (tool, environment, summary)                        |
+@@ -148,13 +155,13 @@ CtrfJson (root)
+ 
+ ### Concurrency Design
+ 
+-The library handles parallel test execution using thread-safe collections:
++The library handles parallel test execution using thread-safe collections managed by **TestStateTracker**:
+ 
+-- `CopyOnWriteArrayList<Test>` for test results (read-heavy workload)
++- `CopyOnWriteArrayList<Test>` for test results (read-heavy workload, optimized for concurrent reads)
+ - `ConcurrentHashMap<String, TestDetails>` for in-progress test tracking
+ - `AtomicBoolean` for ensuring single execution of startup/shutdown logic
+ 
+-**No explicit locks are used.** Thread safety is achieved through concurrent data structures and atomic operations.
++**No explicit locks are used.** Thread safety is achieved through concurrent data structures and atomic operations. **FlakyTestDetector** is stateless with pure functions, making it inherently thread-safe.
+ 
+ ### Configuration
+ 
+@@ -191,7 +198,11 @@ src/main/java/io/github/alexshamrai/
+ ├── model/
+ │   └── TestDetails.java           # Internal DTO for test data
+ ├── util/                          # Utilities (SummaryUtil, TestDetailsUtil)
+-├── CtrfReportManager.java         # Singleton coordinator
++├── CtrfReportManager.java         # Singleton coordinator (delegates to specialized classes)
++├── TestStateTracker.java          # Manages test state collections
++├── FlakyTestDetector.java         # Detects flaky tests
++├── TestRerunHandler.java          # Handles test rerun scenarios
++├── ReportOrchestrator.java        # Orchestrates report generation
+ ├── EnvironmentHealthTracker.java  # Public API for environment health tracking
+ ├── CtrfJsonComposer.java          # JSON structure assembly
+ ├── CtrfReportFileService.java     # File I/O operations
+
+commit 613c67fcc9ef65839fbb9e4dd7dfd53492f41d05
+Author: Author 1 [52cdf0]
+Date:   2025-11-14 22:58:34 +0200
+
+    feat: add environment health tracking to CTRF reports
+    
+      Add feature to track and report environment health status during test
+      execution, helping identify tests affected by degraded infrastructure.
+    
+      Introduces EnvironmentHealthTracker public API with markEnvironmentUnhealthy()
+      and isEnvironmentHealthy() methods. Health can be set via ENV_HEALTHY
+      environment variable (for CI/CD) or programmatically at runtime. Status is
+      included in report as results.environment.healthy, preserved across test
+      reruns, and thread-safe for parallel execution.
+    
+      Extended CtrfReportManager, CtrfJsonComposer, and CtrfReportFileService to
+      support health state management and persistence. Added comprehensive unit
+      and integration tests demonstrating both initialization methods, plus
+      documentation in README.md, CLAUDE.md, and INTEGRATION_TESTS.md.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 2e79107..e651670 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -112,15 +112,16 @@ CtrfReportFileService (filesystem I/O)
+ 
+ ### Key Components
+ 
+-| Component                      | Responsibility                                                                                        |
+-|--------------------------------|-------------------------------------------------------------------------------------------------------|
+-| **CtrfReportManager**          | Singleton orchestrator; manages test lifecycle events and triggers report generation                  |
+-| **TestProcessor**              | Converts JUnit test execution data (status, duration, failures) into CTRF Test objects                |
+-| **CtrfJsonComposer**           | Assembles final CTRF JSON structure with metadata (tool, environment, summary)                        |
+-| **CtrfReportFileService**      | Handles file I/O; supports reading existing reports for test reruns                                   |
+-| **ConfigReader/CtrfConfig**    | Configuration facade using owner library; loads from system properties → env vars → `ctrf.properties` |
+-| **SuiteExecutionErrorHandler** | Captures suite-level initialization/execution failures                                                |
+-| **StartupDurationProcessor**   | Optionally calculates test suite startup duration                                                     |
++| Component                       | Responsibility                                                                                        |
++|---------------------------------|-------------------------------------------------------------------------------------------------------|
++| **CtrfReportManager**           | Singleton orchestrator; manages test lifecycle events and triggers report generation                  |
++| **EnvironmentHealthTracker**    | Public API for tracking test environment health status                                                |
++| **TestProcessor**               | Converts JUnit test execution data (status, duration, failures) into CTRF Test objects                |
++| **CtrfJsonComposer**            | Assembles final CTRF JSON structure with metadata (tool, environment, summary)                        |
++| **CtrfReportFileService**       | Handles file I/O; supports reading existing reports for test reruns                                   |
++| **ConfigReader/CtrfConfig**     | Configuration facade using owner library; loads from system properties → env vars → `ctrf.properties` |
++| **SuiteExecutionErrorHandler**  | Captures suite-level initialization/execution failures                                                |
++| **StartupDurationProcessor**    | Optionally calculates test suite startup duration                                                     |
+ 
+ ### CTRF Model Classes
+ 
+@@ -191,6 +192,7 @@ src/main/java/io/github/alexshamrai/
+ │   └── TestDetails.java           # Internal DTO for test data
+ ├── util/                          # Utilities (SummaryUtil, TestDetailsUtil)
+ ├── CtrfReportManager.java         # Singleton coordinator
++├── EnvironmentHealthTracker.java  # Public API for environment health tracking
+ ├── CtrfJsonComposer.java          # JSON structure assembly
+ ├── CtrfReportFileService.java     # File I/O operations
+ ├── TestProcessor.java             # Test result processing
+@@ -262,6 +264,43 @@ Each test tracks its execution thread via `Thread.currentThread().getName()` in
+ 
+ When `ctrf.calculate.startup.duration=true`, the library calculates test suite initialization overhead as: `earliest_test_start - suite_start_time`
+ 
++### Environment Health Tracking
++
++The library tracks the health status of the test environment, allowing tests to signal when they're running in degraded or problematic conditions.
++
++**Implementation:**
++- **EnvironmentHealthTracker**: Public API class providing static methods:
++  - `markEnvironmentUnhealthy()`: Marks environment as unhealthy (irreversible)
++  - `isEnvironmentHealthy()`: Returns current health status
++- **CtrfReportManager**: Stores health state in `AtomicBoolean` for thread safety
++  - Initialized by checking `ENV_HEALTHY` environment variable during startup
++  - Health state is preserved across test reruns via `CtrfReportFileService`
++- **CtrfJsonComposer**: Includes health status in `Environment.healthy` field
++
++**Initialization Methods:**
++1. **Environment Variable**: Set `ENV_HEALTHY=false` before test execution
++2. **Programmatic API**: Call `EnvironmentHealthTracker.markEnvironmentUnhealthy()` from test code
++
++**Behavior:**
++- Default state: `true` (healthy)
++- Once marked unhealthy, remains unhealthy for entire test run
++- State persists across reruns when using same report file
++- Thread-safe for parallel test execution
++- Included in CTRF report as `results.environment.healthy`
++
++**Usage Example:**
++```java
++import static io.github.alexshamrai.EnvironmentHealthTracker.markEnvironmentUnhealthy;
++
++@Test
++void testWithUnhealthyEnvironment() {
++    if (!externalService.isAvailable()) {
++        markEnvironmentUnhealthy();
++    }
++    // Continue test...
++}
++```
++
+ ## Important Notes
+ 
+ - **Java Version**: Requires Java 17+ runtime, Java 21+ for development (toolchain configured in build.gradle)
+
+commit 56063802a81e5d30e9b7474b783fe1217690fa31
+Author: Author 1 [52cdf0]
+Date:   2025-11-14 22:27:58 +0200
+
+    docs: add CLAUDE.md for project guidance
+    
+    Introduced a new `CLAUDE.md` file detailing project overview, architecture, common commands, and development guidelines. This serves as a comprehensive reference for contributors and ensures consistency in usage and development practices.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..2e79107
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,271 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project Overview
++
++JUnit CTRF Reporter is a Java library that generates test reports following the CTRF (Common Test Report Format) specification. It provides both a JUnit Jupiter Extension and a JUnit Platform TestExecutionListener for JUnit 5 tests.
++
++**Key Facts:**
++- Requires Java 17+ (development requires Java 21+)
++- Published to Maven Central as `io.github.alexshamrai:junit-ctrf-reporter`
++- Uses Gradle for build management
++- Current version: 0.4.1 (release), 0.4.2-SNAPSHOT (development)
++
++## Common Commands
++
++### Building and Testing
++
++```bash
++# Build the project
++./gradlew build
++
++# Run unit tests only
++./gradlew :test
++
++# Run checkstyle
++./gradlew checkstyleMain checkstyleTest
++
++# Clean build
++./gradlew clean build
++```
++
++### Integration Tests
++
++Integration tests are split across three modules and must be run sequentially:
++
++```bash
++# Generate CTRF report using listener-based tests
++./gradlew clean :integration-tests-listener:test
++
++# Or using extension-based tests
++./gradlew clean :integration-tests-extension:test
++
++# Validate the generated report (runs after either above)
++./gradlew :integration-ctrf-validator:test
++
++# Run with parallel execution
++./gradlew :integration-tests-listener:test -Dthreads=4
++
++# Run exactly as CI (with all parameters)
++./gradlew clean :integration-tests-listener:test -Dthreads=2 \
++  -Dctrf.build.name=system-build \
++  -Dctrf.build.number=777 \
++  -Dctrf.build.url=https://github.com/alexshamrai/junit-ctrf-reporter/actions/runs/12345678
++
++./gradlew :integration-ctrf-validator:test \
++  -Dctrf.report.path=../integration-tests-listener/build/test-results/ctrf-report.json
++```
++
++**Important:** Integration tests use a two-phase process:
++1. Generate report by running fake tests that are designed to succeed, fail, or be skipped
++2. Validate the generated CTRF JSON against schema and logical correctness
++
++### Running Single Tests
++
++```bash
++# Run a specific test class
++./gradlew test --tests "io.github.alexshamrai.CtrfReportManagerTest"
++
++# Run a specific test method
++./gradlew test --tests "io.github.alexshamrai.CtrfReportManagerTest.testOnTestSuccess"
++```
++
++## Architecture Overview
++
++### Entry Points (Dual Integration Model)
++
++The library provides two ways to enable CTRF reporting:
++
++1. **CtrfExtension** (`jupiter/CtrfExtension.java`)
++   - JUnit Jupiter Extension using `@ExtendWith(CtrfExtension.class)` annotation
++   - Implements `TestWatcher`, `BeforeEachCallback`, and `TestRunExtension`
++   - Best for per-class or per-test configuration
++
++2. **CtrfListener** (`launcher/CtrfListener.java`)
++   - JUnit Platform `TestExecutionListener`
++   - Registered via `META-INF/services` or programmatically with `LauncherFactory`
++   - Best for global, project-wide reporting
++
++Both delegate to the **singleton CtrfReportManager** for core functionality.
++
++### Core Data Flow
++
++```
++Test Execution
++    ↓
++[CtrfExtension | CtrfListener] (observers)
++    ↓
++CtrfReportManager (singleton coordinator)
++    ├─ Stores test details in ConcurrentHashMap during execution
++    ├─ Processes test results into CTRF Test objects
++    └─ Triggers report composition on test run completion
++    ↓
++CtrfJsonComposer (assembles JSON structure)
++    ├─ Composes Tool metadata (JUnit version)
++    ├─ Composes Environment metadata (build, repo, OS info)
++    └─ Creates CtrfJson with Summary
++    ↓
++CtrfReportFileService (filesystem I/O)
++    └─ Writes JSON to configured path (default: ctrf-report.json)
++```
++
++### Key Components
++
++| Component                      | Responsibility                                                                                        |
++|--------------------------------|-------------------------------------------------------------------------------------------------------|
++| **CtrfReportManager**          | Singleton orchestrator; manages test lifecycle events and triggers report generation                  |
++| **TestProcessor**              | Converts JUnit test execution data (status, duration, failures) into CTRF Test objects                |
++| **CtrfJsonComposer**           | Assembles final CTRF JSON structure with metadata (tool, environment, summary)                        |
++| **CtrfReportFileService**      | Handles file I/O; supports reading existing reports for test reruns                                   |
++| **ConfigReader/CtrfConfig**    | Configuration facade using owner library; loads from system properties → env vars → `ctrf.properties` |
++| **SuiteExecutionErrorHandler** | Captures suite-level initialization/execution failures                                                |
++| **StartupDurationProcessor**   | Optionally calculates test suite startup duration                                                     |
++
++### CTRF Model Classes
++
++All model classes in `io.github.alexshamrai.ctrf.model` use:
++- **Lombok**: `@Data`, `@Builder` for boilerplate reduction
++- **Jackson**: `@JsonInclude(NON_NULL)` to omit null fields from JSON output
++
++Hierarchy:
++```
++CtrfJson (root)
++├─ results: Results
++│  ├─ tool: Tool (JUnit metadata)
++│  ├─ summary: Summary (test counts, duration)
++│  ├─ tests: List<Test> (individual test results)
++│  ├─ environment: Environment (build, repo, OS info)
++│  └─ extra: Extra (custom fields)
++```
++
++**Test Status Mapping:**
++- JUnit SUCCESSFUL → CTRF "passed"
++- JUnit FAILED → CTRF "failed"
++- JUnit ABORTED → CTRF "skipped"
++- JUnit SKIPPED → CTRF "skipped"
++
++### Concurrency Design
++
++The library handles parallel test execution using thread-safe collections:
++
++- `CopyOnWriteArrayList<Test>` for test results (read-heavy workload)
++- `ConcurrentHashMap<String, TestDetails>` for in-progress test tracking
++- `AtomicBoolean` for ensuring single execution of startup/shutdown logic
++
++**No explicit locks are used.** Thread safety is achieved through concurrent data structures and atomic operations.
++
++### Configuration
++
++Configuration priority (highest to lowest):
++1. System properties (`-Dctrf.report.path=...`)
++2. Environment variables
++3. `src/test/resources/ctrf.properties` file
++
++**Key Properties:**
++- `ctrf.report.path` - Output file location (default: `ctrf-report.json`)
++- `ctrf.max.message.length` - Max error message length (default: 500)
++- `ctrf.calculate.startup.duration` - Enable startup duration calculation (default: false)
++- `junit.version` - JUnit version for metadata
++- Environment metadata: `ctrf.app.name`, `ctrf.build.number`, `ctrf.repository.url`, `ctrf.os.platform`, etc.
++
++**Note:** When using system properties in Gradle, ensure they're passed to the test task:
++```groovy
++test {
++    systemProperties += System.properties.findAll { k, v -> k.toString().startsWith("ctrf") }
++}
++```
++
++## Project Structure
++
++```
++src/main/java/io/github/alexshamrai/
++├── jupiter/
++│   ├── CtrfExtension.java         # JUnit Jupiter Extension entry point
++│   └── TestRunExtension.java      # Lifecycle hooks interface
++├── launcher/
++│   └── CtrfListener.java          # JUnit Platform Listener entry point
++├── ctrf/model/                    # CTRF model classes (CtrfJson, Test, Summary, etc.)
++├── config/                        # Configuration handling (ConfigReader, CtrfConfig)
++├── model/
++│   └── TestDetails.java           # Internal DTO for test data
++├── util/                          # Utilities (SummaryUtil, TestDetailsUtil)
++├── CtrfReportManager.java         # Singleton coordinator
++├── CtrfJsonComposer.java          # JSON structure assembly
++├── CtrfReportFileService.java     # File I/O operations
++├── TestProcessor.java             # Test result processing
++├── SuiteExecutionErrorHandler.java # Suite-level error handling
++└── StartupDurationProcessor.java  # Optional startup duration calculation
++
++integration-tests-extension/       # Integration tests using CtrfExtension
++integration-tests-listener/        # Integration tests using CtrfListener
++integration-ctrf-validator/        # Schema and logic validation tests
++```
++
++## Development Guidelines
++
++### Code Style
++
++- The project uses Checkstyle with configuration in `config/checkstyle/checkstyle.xml`
++- IntelliJ IDEA code style is available at `config/checkstyle/intellij_idea_codestyle.xml`
++- Import the IntelliJ style via: Settings → Editor → Code Style → Java → Scheme gear → Import Scheme
++
++### Testing Strategy
++
++**Unit Tests:**
++- Located in `src/test/java`
++- Mirror the package structure of source code
++- Use Mockito for mocking, AssertJ for assertions
++- Run with: `./gradlew test`
++
++**Integration Tests:**
++- Separated into three modules for isolation
++- `integration-tests-extension` and `integration-tests-listener` contain fake tests that generate reports
++- `integration-ctrf-validator` validates generated reports against CTRF schema and logical correctness
++- Fake tests intentionally have different outcomes (success, failure, skipped) to verify report accuracy
++
++### Release Process
++
++The project uses GitHub Actions for automated releases to Maven Central:
++
++1. **Prepare Release**: Run "Prepare Release" workflow with version number (e.g., 0.4.0)
++   - Creates `release/X.Y.Z` branch
++   - Updates `releaseVersion` in `build.gradle`
++   - Updates version in `README.md`
++   - Opens PR to `master`
++
++2. **Publish**: Automatically triggered when PR from `release/*` is opened
++   - Builds and signs artifact with GPG
++   - Publishes to Maven Central
++
++3. **Merge**: Review and merge PR to finalize release
++
++4. **Post-Release**: Verify publication on Maven Central (15-30 min sync time)
++
++**Manual release alternative:** Update versions → `./gradlew build` → `./gradlew publishAllPublicationsToMavenCentralRepository`
++
++## Special Features
++
++### Flaky Test Detection
++
++A test is marked as `flaky: true` if it passed but had previous failed attempts or retries > 0.
++
++### Rerun Support
++
++`CtrfReportFileService` reads existing reports on startup, allowing incremental report building across multiple test runs.
++
++### Thread Identification
++
++Each test tracks its execution thread via `Thread.currentThread().getName()` in the `threadId` field.
++
++### Startup Duration
++
++When `ctrf.calculate.startup.duration=true`, the library calculates test suite initialization overhead as: `earliest_test_start - suite_start_time`
++
++## Important Notes
++
++- **Java Version**: Requires Java 17+ runtime, Java 21+ for development (toolchain configured in build.gradle)
++- **Lombok**: All model classes use Lombok annotations; ensure annotation processing is enabled in your IDE
++- **Thread Safety**: The library is designed for parallel test execution; avoid modifying shared state
++- **Integration Test Order**: Always run report generation before validation in integration tests
++- **Configuration Precedence**: System properties override properties file; useful for CI/CD environments
+\ No newline at end of file

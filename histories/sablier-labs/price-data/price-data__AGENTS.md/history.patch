@@ -1,0 +1,136 @@
+commit a943d466f27ef97ca8185fe2e2b4eba15db77701
+Author: Author 1 [2fbc68]
+Date:   2026-09-08 15:03:41 +0300
+
+    fix(forex): replace CurrencyFreaks with ECB
+    
+    - Fetch GBP/USD through Frankfurter with a seven-day backward-only fallback and strict validation
+    - Preserve saved observations and backfill August 26–31, 2026
+    - Fail incomplete fetches and remove the unused cron API key dependency
+    
+    Agent-Session: codex/01a080b3-6571-7580-9a47-1d7202ec529f
+
+diff --git a/AGENTS.md b/AGENTS.md
+index a90a015..d26bbd6 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -6,7 +6,7 @@ This document contains instructions for AI agents working on the Sablier Price D
+ 
+ This repo provides centralized cryptocurrency and forex exchange rate data used across Sablier projects. The data is
+ stored in TSV format and sourced from [CoinGecko](https://coingecko.com/api) (crypto prices) and
+-[CurrencyFreaks](https://currencyfreaks.com/) (forex rates).
++[Frankfurter](https://frankfurter.dev/) with `providers=ECB` (forex rates; no API key required).
+ 
+ ## Development
+ 
+@@ -18,7 +18,7 @@ stored in TSV format and sourced from [CoinGecko](https://coingecko.com/api) (cr
+ - `just tsv-check` - Validate TSV files against schema
+ - `ni <package>` - Install dependency (`ni -D` for dev dependency)
+ - `just fetch-crypto --currency <symbol>` - Fetch crypto prices from CoinGecko
+-- `just fetch-forex` - Fetch GBP/USD rates from CurrencyFreaks
++- `just fetch-forex` - Append missing GBP/USD rates from Frankfurter (ECB)
+ 
+ ## TSV Format
+ 
+@@ -28,3 +28,13 @@ stored in TSV format and sourced from [CoinGecko](https://coingecko.com/api) (cr
+ - **Price format**: Decimal number (high precision), no quotes
+ - **Structure**: `id` (date) and `output` (price) columns
+ - **Validation**: Use `just tsv-check` to validate TSV files
++
++## Forex provider policy
++
++`fetch-forex` preserves existing observations and fills missing dates only. CurrencyFreaks observations through
++2026-08-25 remain unchanged; new observations use ECB via Frankfurter v2. GBP is the base, USD is the quote.
++Weekend/holiday dates use the nearest earlier ECB observation, at most seven days before the requested date. Never use a
++future observation, change provider implicitly, or turn an API failure into a successful partial month. Only HTTP 404
++triggers backward lookup; other errors fail the command. Current-month runs stop at yesterday in UTC.
++
++Run provider tests with `node --import tsx --test src/cli/fetch-forex/frankfurter-client.test.ts`.
+
+commit 01d660d9df6a84f2308cd09b1fcd12031d6ee417
+Author: Author 1 [2fbc68]
+Date:   2026-04-29 14:08:16 +0300
+
+    ai: rename to AGENTS.md
+
+diff --git a/CLAUDE.md b/AGENTS.md
+similarity index 100%
+copy from CLAUDE.md
+copy to AGENTS.md
+
+commit 362426c332d1171c0a3828ebb0dba5ff8359cd6e
+Author: Author 1 [2fbc68]
+Date:   2026-01-21 11:25:27 +0200
+
+    refactor: migrate justfile fetch recipes to arg attribute
+    
+    Convert fetch-crypto, fetch-crypto-recent, and fetch-forex recipes to
+    use Just's [arg()] attribute for CLI-style argument handling.
+    
+    Changes:
+    - Add [arg("param", long)] attributes to all recipe parameters
+    - Update CI workflow to use --currency flag syntax
+    - Update documentation and command examples
+    - Fix ESM module detection in CLI scripts (require.main → import.meta.url)
+    
+    Default values preserved:
+    - fetch-crypto: year=YEAR, month="all"
+    - fetch-crypto-recent: currency="all", days="3"
+    - fetch-forex: year=YEAR, month="all", *args
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index bff351e..a90a015 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -17,7 +17,7 @@ stored in TSV format and sourced from [CoinGecko](https://coingecko.com/api) (cr
+ - `just tsc-check` - TypeScript type checking only
+ - `just tsv-check` - Validate TSV files against schema
+ - `ni <package>` - Install dependency (`ni -D` for dev dependency)
+-- `just fetch-crypto <currency>` - Fetch crypto prices from CoinGecko
++- `just fetch-crypto --currency <symbol>` - Fetch crypto prices from CoinGecko
+ - `just fetch-forex` - Fetch GBP/USD rates from CurrencyFreaks
+ 
+ ## TSV Format
+
+commit 46f288dee69c33a5933c445a54740db7c02b7ce7
+Author: Author 1 [2fbc68]
+Date:   2025-10-11 20:18:51 +0300
+
+    Initial commit
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 0000000..bff351e
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,30 @@
++# Sablier Price Data
++
++This document contains instructions for AI agents working on the Sablier Price Data repository.
++
++## Context
++
++This repo provides centralized cryptocurrency and forex exchange rate data used across Sablier projects. The data is
++stored in TSV format and sourced from [CoinGecko](https://coingecko.com/api) (crypto prices) and
++[CurrencyFreaks](https://currencyfreaks.com/) (forex rates).
++
++## Development
++
++**WORKFLOW**: After code changes → `just full-check` → `just full-write` (if errors) → fix remaining issues manually
++
++**COMMON COMMANDS**:
++
++- `just tsc-check` - TypeScript type checking only
++- `just tsv-check` - Validate TSV files against schema
++- `ni <package>` - Install dependency (`ni -D` for dev dependency)
++- `just fetch-crypto <currency>` - Fetch crypto prices from CoinGecko
++- `just fetch-forex` - Fetch GBP/USD rates from CurrencyFreaks
++
++## TSV Format
++
++**REQUIREMENT**: All data files use tab-separated values (TSV) format.
++
++- **Date format**: ISO 8601 (`YYYY-MM-DD`) wrapped in double quotes
++- **Price format**: Decimal number (high precision), no quotes
++- **Structure**: `id` (date) and `output` (price) columns
++- **Validation**: Use `just tsv-check` to validate TSV files

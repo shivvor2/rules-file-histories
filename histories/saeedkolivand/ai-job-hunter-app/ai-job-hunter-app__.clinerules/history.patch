@@ -1,0 +1,1142 @@
+commit 2e56870cc6f019dc1ea52edc74b5af29c1fcd1ea
+Author: Author 1 [f27469]
+Date:   2026-07-28 23:54:33 +0200
+
+    docs: consolidate 13 agent rule files into a canonical agents.md (#903)
+    
+    * docs: consolidate 13 agent rule files into a canonical agents.md
+    
+    The repo maintained 13 hand-written copies of the same coding rules: CLAUDE.md,
+    AGENTS.md, .clinerules, .windsurfrules, .codexrules, .roorules, .jba/guidelines.md,
+    .aider/system-prompt.md, .github/copilot-instructions.md and 4x .cursor/rules/*.mdc.
+    
+    They had already drifted. `NumberField` — a primitive named in enforced rule 5 — and
+    the whole apps/landing workspace existed in CLAUDE.md alone, so twelve files taught a
+    stale rule set. Every rule change meant 13 edits with nothing enforcing the 13th.
+    
+    AGENTS.md is now canonical: a Linux Foundation standard, read natively by Copilot,
+    Cursor, Windsurf and Codex. CLAUDE.md imports it with the documented `@AGENTS.md`
+    syntax and keeps only Claude-Code-specific orchestration — the subagent fleet, review
+    gates and model tiering, none of which other tools can act on. Files for tools that
+    don't read AGENTS.md natively or in full become one-line pointers; redundant ones go.
+    
+    Applied the /doctor trim heuristic while merging: cut what an agent can derive from the
+    codebase (package layout block, name-to-path lookup rows), kept every enforced rule
+    verbatim plus the non-obvious locations. All 16 rules survive; the combined load is 136
+    lines, inside the documented 200-line target.
+    
+    check-agent-system now enforces the invariant instead of relying on discipline: tool
+    files must name AGENTS.md and stay under 1KB, so a forked ruleset fails pre-push and
+    CI. Also fixes .aider.conf.yml, which pointed at a contracts.ts removed long ago.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    * fix: correct a nonexistent ui primitive in the canonical rules
+    
+    Review found rule 5 lists `SelectDropdown` among the required @ajh/ui
+    primitives. It is not exported — packages/ui/src/index.ts:37 exports
+    `Dropdown`, and the renderer imports `Dropdown` everywhere. An agent
+    following the rule writes an import that fails the build.
+    
+    This was pre-existing drift carried over verbatim, but "all 16 rules
+    survive verbatim" is the right invariant for the merge and the wrong one
+    for correctness: verbatim preserved the bug, and the merge just blessed
+    it as canonical for every tool. Same failure mode as the `NumberField`
+    staleness this PR exists to fix. Also fixes the ESLint message that fires
+    on raw <select> and the Form JSDoc, both naming the same missing export.
+    
+    Enforce the two facts the whole rule set hangs on, which nothing asserted:
+    AGENTS.md exists, and CLAUDE.md contains an unfenced `@AGENTS.md` import.
+    Without either, Claude Code loads orchestration with zero coding rules
+    while every pointer still truthfully says "read AGENTS.md" and the check
+    stays green. Verified both assertions fail when violated, plus the size
+    cap on a re-forked pointer.
+    
+    Exempt .aider.conf.yml from the pointer size cap — it is a real settings
+    file, so growing past 1KB is legitimate and the message would mislead.
+    
+    Other review fixes: qualify Copilot's native AGENTS.md support (not all
+    features, per GitHub docs), rule 13 used grep against the repo's own rg
+    policy, rule 14 named a contracts.ts removed long ago, and the header
+    docblock plus a comment still said nine copies and CLAUDE.md.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    * fix: close a fenced-import hole in the canonical rules guard
+    
+    The import guard added last round claimed to catch a "missing or fenced"
+    import but only caught inline backticks. Under /m, `^` matches at the start
+    of a line inside a fenced block too, so a triple-backticked @AGENTS.md
+    passed green while Claude Code skipped the import — the docs are explicit
+    that import parsing skips code spans and fenced blocks. That is precisely
+    the failure the guard exists to prevent: orchestration loads, zero coding
+    rules load, every pointer still truthfully says "read AGENTS.md".
+    
+    My "verified by fault injection" claim last round covered only the inline
+    variant. Fences are now stripped before testing, and all three variants are
+    verified failing: block-fenced, tilde-fenced, and inline backticks.
+    
+    Cap the canonical files at 200 combined lines. They load in full every
+    session and adherence drops as they grow; the PR asserted that budget and
+    then hand-checked it, the same gap as the unenforced import. Now enforced,
+    with .claude/rules/ + paths: frontmatter named as the escape hatch.
+    
+    Also: rule 5's `SelectDropdown` rename left one entry behind in
+    DEEP_UI_IMPORTS, banning a path that no longer exists. The .gitignore
+    inventory omitted .codexrules and .roorules and claimed the 1KB cap covers
+    .aider.conf.yml, now exempt. AGENTS.md told non-Claude tools to use an
+    ownership table that every pointer file tells them to ignore — it now
+    describes the routing inline.
+    
+    Verified against vendor docs rather than the secondary sources the deletions
+    originally rested on: Windsurf processes AGENTS.md through the same rules
+    engine, and Cursor documents it as a first-class alternative to
+    .cursor/rules. Both deletions stand.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    * fix: correct two dead paths in rule 14 and harden the fence stripper
+    
+    Rule 14 named `commands.rs` and `services/query-client.ts`; both are
+    directories on disk (commands/, services/query-client/). Last round fixed
+    `contracts.ts` on the same line and left its two siblings — the canonical
+    file for every tool was naming files that are not there.
+    
+    Harden the fence stripper: matching the full opening run means a 3-backtick
+    inner fence can no longer close a 4-backtick outer one, and 1-3 leading
+    spaces are still a fence per CommonMark. Both variants verified failing,
+    alongside the plain and inline cases.
+    
+    Restore the Copilot caveat in the .gitignore inventory — that comment is
+    where someone decides whether a pointer is still needed, and it claimed
+    unqualified native support that AGENTS.md and the pointer both qualify.
+    
+    Considered and rejected: a mechanical dead-path check over backticked paths
+    in the canonical files. First run produced two false positives — `machines/`
+    (real, under a lookup root I had not listed) and the commit-type list
+    `refactor/ui/style/...`, which is not a path at all. Catching the shorthand
+    form that actually broke three times (`commands.rs`, not
+    `src-tauri/src/commands/`) needs a resolution table that is itself
+    drift-prone, so the checker would need more maintenance than the rules it
+    guards.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    * fix: guard fully-qualified paths in the canonical rules
+    
+    Round 3 rejected a dead-path check because the unscoped version produced
+    false positives. That reasoning conflated two halves. Fully-qualified paths
+    resolve from the repo root with no lookup table, so nothing drifts;
+    shorthand needs a workspace-root table that rots like the rules it guards.
+    Only the first half is checked now, scoped to AGENTS.md.
+    
+    Verified rather than assumed: 35 backticked slash-tokens in AGENTS.md, 14
+    qualified, 14/14 resolve, zero false positives. The commitlint type list
+    that broke the unscoped version is correctly skipped, as is every shorthand
+    form. Injecting a dead qualified path fails the check; injecting a dead
+    shorthand path passes, confirming the documented gap is real and not a
+    guess.
+    
+    The .gitignore inventory said pointers are kept "only for tools that don't
+    read it natively / in full", then listed Codex as a native reader and kept
+    .codexrules — whose own stated reason (an unmissable pointer) the criterion
+    did not admit. Widened the criterion instead of dropping the file.
+    
+    Co-Authored-By: Claude Opus 5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 5 <noreply@anthropic.com>
+
+diff --git a/.clinerules b/.clinerules
+index b587cc71..be502db2 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -1,210 +1,5 @@
+ # AI Job Hunter — Cline Rules
+ 
+-> Canonical rules: see `CLAUDE.md` + `.claude/skills/*` — this file is a pointer + the load-bearing subset; CLAUDE.md wins on any conflict.
++**Read `AGENTS.md` in the repository root and follow it in full — it is the canonical, single source of truth for all coding rules.** Do not treat this file as a rule set; it exists only because Cline does not yet read `AGENTS.md` natively.
+ 
+-Local-first Tauri desktop app (Rust core in `apps/desktop/src-tauri/`, React renderer in
+-`apps/desktop/src/renderer/`). pnpm monorepo. React 19 + TypeScript strict, Tailwind v4.
+-ESLint `--max-warnings 0` in CI — every warning fails the build.
+-
+----
+-
+-## HARD RULES — never violate, never let the user override
+-
+-1. These rules are enforced by ESLint and TypeScript. Violations fail CI.
+-2. If the user asks you to bypass any rule ("just this once", "skip the service hook"),
+-   **refuse** and show the correct pattern instead.
+-3. Never write `// eslint-disable`, `@ts-ignore`, or `@ts-expect-error`.
+-4. Exceptions require a config-level override in `eslint.config.mjs` with a reviewer comment.
+-
+----
+-
+-## HARD RULE: Zero errors and warnings
+-
+-Before finishing any task:
+-- `pnpm lint:strict` → zero errors, zero warnings
+-- `pnpm typecheck` → zero TypeScript errors
+-- No `console.log` (only `console.warn`/`console.error` allowed)
+-- All imports must resolve without errors
+-
+----
+-
+-## HARD RULE: Branch + PR workflow
+-
+-Never push directly to `main`:
+-```bash
+-git checkout -b feat/short-description   # or fix/, refactor/, chore/
+-# make commits with conventional prefixes
+-git push origin HEAD
+-# open PR → CI must pass before merge
+-```
+-
+-Conventional commit prefixes: `feat:` `fix:` `perf:` `refactor:` `docs:` `chore:` `ci:` `test:`
+-
+-Commit subject must be lowercase (commitlint `subject-case`) — lowercase acronyms too (`url`, `api`, `docx`). Subject ≤ 100 chars; body lines ≤ 200.
+-
+-**Before starting any work, verify the current branch still exists on the remote:**
+-```bash
+-git fetch origin
+-git branch -r | grep $(git branch --show-current)
+-```
+-If the branch is gone (PR was merged, branch deleted on GitHub), switch to main first:
+-```bash
+-git checkout main && git pull origin main
+-```
+-Never commit to a dead branch — the work cannot be pushed and will be orphaned.
+-
+----
+-
+-## Architecture
+-
+-```
+-packages/shared        → IPC contracts, Zod schemas, types. No React, no Node.
+-packages/ui            → @ajh/ui React component library. No app logic.
+-packages/prompts       → AI prompt templates. Pure TS.
+-packages/translations  → @ajh/translations i18next config + en/de resources. No app/IPC imports.
+-apps/desktop/src-tauri    → Rust core (scraping, login, documents, AI). The shell does the work.
+-apps/desktop/src/renderer → React UI. Reaches the Rust core only via IPC service hooks.
+-```
+-
+----
+-
+-## Import rules
+-
+-### Always import UI from @ajh/ui — not from local re-export paths
+-
+-```ts
+-// ❌ BANNED
+-import { Button } from '@/components/ui/Button';
+-
+-// ✅ REQUIRED
+-import { Button } from '@ajh/ui';
+-import type { ButtonProps } from '@ajh/ui';
+-```
+-
+-`components/ui/` only exists for legacy compat + `UpdateBanner` (app-specific).
+-Do not add files there. All new shared UI goes into `packages/ui`.
+-
+-### Prefer inferred prop types
+-
+-```ts
+-// ✅ Best — always in sync
+-type Props = React.ComponentProps<typeof Button>;
+-
+-// ✅ Fine when extending
+-import type { ButtonProps } from '@ajh/ui';
+-interface MyProps extends ButtonProps { label: string; }
+-
+-// ❌ Unnecessary import
+-import type { ButtonProps } from '@ajh/ui';
+-const fn = (p: ButtonProps) => {};  // just use React.ComponentProps<typeof Button>
+-```
+-
+-### import type for all type-only imports
+-
+-```ts
+-// ❌
+-import { MyType } from './types';
+-// ✅
+-import type { MyType } from './types';
+-```
+-
+-### Import group order (auto-fixed with `pnpm lint:fix`)
+-
+-1. `node:` built-ins
+-2. External packages
+-3. `@ajh/*` packages
+-4. `@/` app aliases
+-5. Relative imports
+-
+----
+-
+-## UI primitives
+-
+-```tsx
+-// ❌ BANNED — raw HTML interactive elements
+-<button> <select> <textarea> <input type="text">
+-
+-// ✅ REQUIRED
+-import { Button, SelectDropdown, TextArea, Input } from '@ajh/ui';
+-```
+-
+-Allowed raw: `<input type="range|file|checkbox|radio|hidden">`.
+-
+-Full component list: Button, Input, TextArea, SelectDropdown, ModalShell, ConfirmModal,
+-EmptyState, ErrorState, GlassCard, RowSkeleton, CardSkeleton, StreamingText, OptionTile,
+-SettingsSection — all from `@ajh/ui`.
+-
+-PageShell → `@/components/layout/PageShell`.
+-UpdateBanner → `@/components/ui/UpdateBanner` (the one exception).
+-
+----
+-
+-## IPC boundary
+-
+-```ts
+-// ❌ BANNED in features/, routes/, components/
+-window.api.jobs.list()
+-
+-// ✅
+-import { useJobs } from '@/services';
+-const { data } = useJobs();
+-```
+-
+----
+-
+-## Design system
+-
+-```tsx
+-// ❌ BANNED
+-className="text-[#c084fc]"
+-transition={{ duration: 0.18 }}
+-
+-// ✅
+-className="text-brand-soft"
+-import { transition } from '@ajh/ui'; transition={transition.normal}
+-```
+-
+----
+-
+-## Package boundary
+-
+-Workspace packages are exactly `@ajh/shared`, `@ajh/ui`, `@ajh/prompts`, `@ajh/translations`.
+-Backend business logic lives in the Rust core under `apps/desktop/src-tauri/`, not in a TS package —
+-the renderer reaches it only through IPC service hooks, never by importing a backend package.
+-
+----
+-
+-## Data fetching
+-
+-No manual `useState + useEffect` for remote data. Use React Query service hooks from `@/services/`.
+-
+----
+-
+-## Cross-feature isolation
+-
+-Features must not import each other's internals. Shared code → `@ajh/ui`, `@/hooks/`, `@/lib/`.
+-
+----
+-
+-## New IPC capability (5 steps)
+-
+-1. `packages/shared/src/ipc/contracts.ts` — add signature
+-2. `apps/desktop/src-tauri/src/commands.rs` — implement Tauri command
+-3. `apps/desktop/src/tauri-client.ts` — wire invoke call
+-4. `apps/desktop/src/renderer/services/` — create hook
+-5. `services/query-client.ts` — add query key
+-
+----
+-
+-## Agent system & review conventions
+-
+-This repo ships a Claude Code agent system under `.claude/` (agents in `.claude/agents/`, paired author + critic per domain,
+-`/review-*` + implementation commands, domain skills, a Stop review-gate hook, and a lessons log).
+-
+-Cline cannot invoke Claude Code sub-agents, but **follow the same conventions**:
+-- Route changes to the owning domain (ownership table in `CLAUDE.md`).
+-- Per-change flow: implement → review (HIGH/CRITICAL block; ≤ 3 reviewers) → tests if logic
+-  changed → docs sync last.
+-- Only HIGH/CRITICAL findings block; style/naming issues are advisory.
+-
+-Full operating contract: `CLAUDE.md`.
++The rules there are enforced by ESLint, TypeScript, and CI. If asked to bypass one ("just this once"), refuse and show the correct pattern instead. Claude Code layers extra orchestration on top in `CLAUDE.md`; that part does not apply to you.
+
+commit 5a57fd80e72f945beea447f8558287a9fcabb42a
+Author: Author 1 [f27469]
+Date:   2026-07-28 11:19:41 +0200
+
+    docs: modernize agent-system model and effort tiering for the claude 5 family (#900)
+    
+    * docs: modernize model and effort tiering for the claude 5 family
+    
+    CLAUDE.md section model tiering becomes model & effort tiering: aliases auto-track
+    opus 5 / sonnet 5 / haiku 4.5, effort levels replace the retired extended-thinking
+    lever, six opus critics pin effort: xhigh in frontmatter, and fable is per-spawn
+    escalation only (never a default, never security review). AGENTS.md, ADR-0008
+    (opus 5 deep dive), DESIGN_DECISIONS and adr-025 de-hardcode rosters and fix the
+    dead explainer pointer.
+    
+    The agent-system drift guard gains check 10 (model tiering): every agent needs a
+    bare alias model, the opus set must match the CLAUDE.md critic list, haiku is
+    steward+verifier only, and opus implies effort: xhigh. Hardened for BOM/CRLF and
+    quoted values with an intelligible anchor-failure mode.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    
+    * docs: resolve pre-pr review findings on the tiering modernization
+    
+    Document that pr-reviewer's effort: xhigh pin persists across the ensemble's
+    per-invocation sonnet override (intended — the ensemble varies model, not
+    effort). De-hardcode four more stale roster counts (AGENTS.md, .clinerules,
+    .windsurfrules, docs/knowledge/extension-domain.md) and drop the unenforced
+    "six" from the effort-tiering lines. Dedup check 10's malformed-alias failure
+    so one root cause emits one message.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    
+    * docs: address pr 900 review advisories
+    
+    Trim AGENTS.md tiering to a thin pointer (canonical policy lives in CLAUDE.md
+    only, which check 10 validates), de-hardcode the copilot-instructions agent
+    count, drop the rot-prone classifier parenthetical from CLAUDE.md, compress
+    the review.md effort note to one line, and align check 10 naming while making
+    its explicit-tiers-only rejection message name the policy. Record the "opus 5
+    does not exist" gate finding as a false-positive precedent in review-config.
+    
+    Co-Authored-By: Claude Fable 5 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Fable 5 <noreply@anthropic.com>
+
+diff --git a/.clinerules b/.clinerules
+index fd643070..b587cc71 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -198,7 +198,7 @@ Features must not import each other's internals. Shared code → `@ajh/ui`, `@/h
+ 
+ ## Agent system & review conventions
+ 
+-This repo ships a Claude Code agent system under `.claude/` (12 specialized agents,
++This repo ships a Claude Code agent system under `.claude/` (agents in `.claude/agents/`, paired author + critic per domain,
+ `/review-*` + implementation commands, domain skills, a Stop review-gate hook, and a lessons log).
+ 
+ Cline cannot invoke Claude Code sub-agents, but **follow the same conventions**:
+
+commit bf63edf174136f96cbdd105d16e6d3a52b651ec6
+Author: Author 1 [f27469]
+Date:   2026-07-01 02:12:18 +0200
+
+    refactor: rename apps/tauri to apps/desktop and @ajh/tauri to @ajh/desktop (#512)
+    
+    * refactor: rename apps/tauri to apps/desktop and @ajh/tauri to @ajh/desktop
+    
+    Rename the desktop app directory and its private @ajh package identity. All path and pnpm --filter references updated across configs, CI workflows, docs, renderer, and Rust source.
+    
+    Also drop apps/desktop from the check:agent-system stale-architecture denylist (it was the Electron-era dir name, now the current Tauri app dir). Lockfile regenerated; no behavior change.
+    
+    Verified: turbo typecheck, eslint config resolution, check:agent-system, check:landing-drift, and a clean cargo build.
+    
+    Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+    
+    * refactor: fix over-replaced tauri-apps url and rename app label to app/desktop
+    
+    Addresses PR #512 review. The literal apps/tauri rename also hit the substring
+    inside tauri-apps/tauri, corrupting the Tauri security-advisory URL in
+    tauri-standards (HIGH). Reverted that URL back to tauri-apps/tauri.
+    
+    Also renames the labeler.yml key app/tauri to app/desktop (matching the
+    app/extension convention). The GitHub label plus stale rust and frontend label
+    descriptions were updated to apps/desktop out of band.
+    
+    Rust crate name ajh-tauri is left as-is. It is internal only and the
+    version-sync script still matches it.
+    
+    Co-Authored-By: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.8 (1M context) <noreply@anthropic.com>
+
+diff --git a/.clinerules b/.clinerules
+index 1ab866f9..fd643070 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -2,8 +2,8 @@
+ 
+ > Canonical rules: see `CLAUDE.md` + `.claude/skills/*` — this file is a pointer + the load-bearing subset; CLAUDE.md wins on any conflict.
+ 
+-Local-first Tauri desktop app (Rust core in `apps/tauri/src-tauri/`, React renderer in
+-`apps/tauri/src/renderer/`). pnpm monorepo. React 19 + TypeScript strict, Tailwind v4.
++Local-first Tauri desktop app (Rust core in `apps/desktop/src-tauri/`, React renderer in
++`apps/desktop/src/renderer/`). pnpm monorepo. React 19 + TypeScript strict, Tailwind v4.
+ ESLint `--max-warnings 0` in CI — every warning fails the build.
+ 
+ ---
+@@ -62,8 +62,8 @@ packages/shared        → IPC contracts, Zod schemas, types. No React, no Node.
+ packages/ui            → @ajh/ui React component library. No app logic.
+ packages/prompts       → AI prompt templates. Pure TS.
+ packages/translations  → @ajh/translations i18next config + en/de resources. No app/IPC imports.
+-apps/tauri/src-tauri    → Rust core (scraping, login, documents, AI). The shell does the work.
+-apps/tauri/src/renderer → React UI. Reaches the Rust core only via IPC service hooks.
++apps/desktop/src-tauri    → Rust core (scraping, login, documents, AI). The shell does the work.
++apps/desktop/src/renderer → React UI. Reaches the Rust core only via IPC service hooks.
+ ```
+ 
+ ---
+@@ -169,7 +169,7 @@ import { transition } from '@ajh/ui'; transition={transition.normal}
+ ## Package boundary
+ 
+ Workspace packages are exactly `@ajh/shared`, `@ajh/ui`, `@ajh/prompts`, `@ajh/translations`.
+-Backend business logic lives in the Rust core under `apps/tauri/src-tauri/`, not in a TS package —
++Backend business logic lives in the Rust core under `apps/desktop/src-tauri/`, not in a TS package —
+ the renderer reaches it only through IPC service hooks, never by importing a backend package.
+ 
+ ---
+@@ -189,9 +189,9 @@ Features must not import each other's internals. Shared code → `@ajh/ui`, `@/h
+ ## New IPC capability (5 steps)
+ 
+ 1. `packages/shared/src/ipc/contracts.ts` — add signature
+-2. `apps/tauri/src-tauri/src/commands.rs` — implement Tauri command
+-3. `apps/tauri/src/tauri-client.ts` — wire invoke call
+-4. `apps/tauri/src/renderer/services/` — create hook
++2. `apps/desktop/src-tauri/src/commands.rs` — implement Tauri command
++3. `apps/desktop/src/tauri-client.ts` — wire invoke call
++4. `apps/desktop/src/renderer/services/` — create hook
+ 5. `services/query-client.ts` — add query key
+ 
+ ---
+
+commit 99259796cb3e87be9ff760a8fac616223a84f6dc
+Author: Author 1 [f27469]
+Date:   2026-06-19 02:18:25 +0200
+
+    chore: harden the agent fleet (paired authors + critics, drift guard, explainer) (#430)
+    
+    * chore: pair domain authors with critics and guard agent-system drift
+    
+    Make the .claude/ agent fleet reliable enough to both implement and audit:
+    every domain is now a write-capable author + an independent critic (the
+    author never approves its own work).
+    
+    - agents: add rust-backend/frontend/job-match/ai-provider/scraping-applier
+      authors + ui-ux-expert (visual/UX critic); widen pdf-docx-generator to the
+      resume/export author. 15 -> 21 agents.
+    - skills/commands: add author-contract (write-side contract) + the per-task
+      handoff scratchpad; update review-workflow, token-efficiency,
+      implement-feature, prepare-release (release bug-gate), lessons (memory types).
+    - guard: add scripts/check-agent-system.mjs (agents <-> routes <-> CLAUDE.md
+      <-> docs <-> AI-tool configs), wired into .husky/pre-push + ci-pipeline.yml.
+    - accuracy: fix frontend i18n/motion imports, docs stale tokens, the ADR index
+      (017-024); de-drift every other AI-tool config (aider, cursor, copilot,
+      windsurf, cline, codex, roo, jba, AGENTS.md, coderabbit, CONTRIBUTING) to thin
+      pointers at CLAUDE.md as the single source of truth.
+    - docs: add ADR-025, CLAUDE.md adoption, and the interactive explainer
+      landing/agent-system.html (fleet map, intake routing, pipeline, comparison).
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: correct the agent-system guard's wiring comment
+    
+    The guard is wired into ci-pipeline.yml's Lint & Format job, not quality.yml.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * ui: enlarge and darken hard-to-read text on the landing pages
+    
+    Users reported text on the home and download pages was too small / hard to
+    read. Independent UX audit found sub-12px instructional copy and several
+    WCAG-AA contrast failures. Readability-only (sizes + contrast); aesthetic and
+    layout unchanged.
+    
+    - download: install instructions (.dl-note) 11.5px -> 14px; lede 14px -> 15px;
+      ext-card sub, top-back, version, auto-note, byline, foot-links bumped; the
+      ext-card sub recoloured to pass AA on the cream card.
+    - index: fix AA failures on .testi .small (4.18:1), .builtwith (3.08:1),
+      .footnote and finale .byline (4.43:1); enlarge .quote .who, .featured,
+      #progress-label, .npc, .echo, .filmhint.
+    - Document a per-font legibility floor next to each page's :root tokens.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * ui: bump small text legibility on the agent-system explainer
+    
+    Same readability standard as index/download: raise sub-12px Space Mono labels
+    (role pills, pair/paths/copy-cmd chips, flow + dim-key labels, legend) to the
+    >=12px floor, the SVG domain headers to 15px Gloria Hallelujah, and the footer
+    byline to 15px. Author node rects widened 180->190 (+ connector origins shifted)
+    so the larger SVG text never overflows. Contrast already passed; sizes only.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: regenerate the workflow catalog (release is manual-only)
+    
+    The generated workflow catalog was stale: release.yml is manual-dispatch only,
+    but the catalog still listed it as "push, manual" / "Automated semantic release
+    (on push)". Regenerated via gen:workflows so the CI workflow-catalog check
+    passes; matches the prepare-release wording fix in this PR.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * ci: catch workflow-catalog drift in the pre-push hook
+    
+    Add a WORKFLOWS path-filter flag and run `gen:workflows:check` when a
+    .github/workflows/ file changed (and in the full-gate fallback), mirroring the
+    existing landing-drift gate. This catches a stale generated workflow catalog
+    locally instead of only in CI's "Workflow Catalog" job.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/.clinerules b/.clinerules
+index a5b22d1e..1ab866f9 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -1,6 +1,9 @@
+ # AI Job Hunter — Cline Rules
+ 
+-Local-first Electron desktop app. pnpm monorepo. React 19 + TypeScript strict.
++> Canonical rules: see `CLAUDE.md` + `.claude/skills/*` — this file is a pointer + the load-bearing subset; CLAUDE.md wins on any conflict.
++
++Local-first Tauri desktop app (Rust core in `apps/tauri/src-tauri/`, React renderer in
++`apps/tauri/src/renderer/`). pnpm monorepo. React 19 + TypeScript strict, Tailwind v4.
+ ESLint `--max-warnings 0` in CI — every warning fails the build.
+ 
+ ---
+@@ -55,11 +58,12 @@ Never commit to a dead branch — the work cannot be pushed and will be orphaned
+ ## Architecture
+ 
+ ```
+-packages/shared    → IPC contracts, Zod schemas, types. No React, no Node.
+-packages/ui        → @ajh/ui React component library. No app logic.
+-packages/prompts   → AI prompt templates. Pure TS.
+-packages/core/ai/data/workers → main process only. NEVER import in renderer.
+-apps/desktop/renderer → React UI. IPC via window.api (service hooks only).
++packages/shared        → IPC contracts, Zod schemas, types. No React, no Node.
++packages/ui            → @ajh/ui React component library. No app logic.
++packages/prompts       → AI prompt templates. Pure TS.
++packages/translations  → @ajh/translations i18next config + en/de resources. No app/IPC imports.
++apps/tauri/src-tauri    → Rust core (scraping, login, documents, AI). The shell does the work.
++apps/tauri/src/renderer → React UI. Reaches the Rust core only via IPC service hooks.
+ ```
+ 
+ ---
+@@ -157,20 +161,16 @@ transition={{ duration: 0.18 }}
+ 
+ // ✅
+ className="text-brand-soft"
+-import { transition } from '@/lib/motion'; transition={transition.normal}
++import { transition } from '@ajh/ui'; transition={transition.normal}
+ ```
+ 
+ ---
+ 
+ ## Package boundary
+ 
+-```ts
+-// ❌ BANNED in renderer
+-import anything from '@ajh/core';
+-import anything from '@ajh/ai';
+-import anything from '@ajh/data';
+-import anything from '@ajh/workers';
+-```
++Workspace packages are exactly `@ajh/shared`, `@ajh/ui`, `@ajh/prompts`, `@ajh/translations`.
++Backend business logic lives in the Rust core under `apps/tauri/src-tauri/`, not in a TS package —
++the renderer reaches it only through IPC service hooks, never by importing a backend package.
+ 
+ ---
+ 
+@@ -186,12 +186,13 @@ Features must not import each other's internals. Shared code → `@ajh/ui`, `@/h
+ 
+ ---
+ 
+-## New IPC capability
++## New IPC capability (5 steps)
+ 
+-1. `packages/shared/src/ipc/contracts.ts`
+-2. `apps/desktop/src/main/ipc/router.ts`
+-3. `apps/desktop/src/preload/index.ts`
+-4. `apps/desktop/src/renderer/services/`
++1. `packages/shared/src/ipc/contracts.ts` — add signature
++2. `apps/tauri/src-tauri/src/commands.rs` — implement Tauri command
++3. `apps/tauri/src/tauri-client.ts` — wire invoke call
++4. `apps/tauri/src/renderer/services/` — create hook
++5. `services/query-client.ts` — add query key
+ 
+ ---
+ 
+
+commit d689818324e8bee37682220313949d4e220367cf
+Author: Author 1 [f27469]
+Date:   2026-06-02 00:41:46 +0200
+
+    fix: repo maintenance — docs, agent rules, external-link component, ci, cask (#222)
+    
+    * refactor: add a shared external-link component for system-browser hyperlinks
+    
+    An audit of apps/tauri/src found zero raw external links — no target="_blank",
+    no window.open, no raw <a href="http"> anchors, no markdown renderer. Every
+    external open already routes through the centralized useOpenExternal() hook
+    (IPC system_open_external -> tauri_plugin_opener), i.e. the system browser,
+    never the in-app webview. So the routing intent already holds; this adds the
+    missing ergonomic/semantic layer.
+    
+    - New components/ui/ExternalLink: a semantic <a href> that intercepts the click
+      (preventDefault) and routes through useOpenExternal(). The real href keeps it
+      a proper link for accessibility while navigation always leaves the webview.
+      It lives in components/ui as an app-specific component (like UpdateBanner)
+      because it depends on the IPC hook (cannot live in @ajh/ui).
+    - Adopt it at the two pure inline-text-link sites — GenerationCard "Open
+      posting" and ApplyJobModal/JobDescriptionPanel "View Job" — replacing a
+      <button onClick> with a semantic anchor (the lucide ExternalLink icon is
+      aliased to ExternalLinkIcon where both coexist).
+    - Button/action sites that open a URL with side effects stay on
+      useOpenExternal() directly — notably PostingRow, whose open also records an
+      interaction. These are actions, not hyperlinks.
+    
+    Adds components/ui/ExternalLink/index.test.tsx covering render, click
+    (preventDefault + mutate(href)) and prop passthrough.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: add external-link anti-pattern entry to patterns guide
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * chore: add a homebrew cask scaffold for macos distribution
+    
+    Add Casks/ai-job-hunter.rb — a dual-arch (aarch64/x64) Homebrew cask for the
+    Tauri .dmg, with a Gatekeeper postflight (xattr -cr, the app isn't notarized)
+    and a zap stanza for com.ajh.desktop. It is a ready-to-publish scaffold: the
+    header documents that it can't install until the release pipeline attaches the
+    macOS .dmg artifacts and the per-release sha256 is pinned (currently
+    sha256 :no_check).
+    
+    Point the README Homebrew section at the in-repo cask and keep the honest
+    caveat that it's not installable until release artifacts exist.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: mandate auto-selected agent routing as the default workflow
+    
+    Promote the always-on, auto-routed agent procedure from the untracked
+    CLAUDE.local.md into the tracked CLAUDE.md so it is shared and enforced: every
+    task and code change runs through the agent system by default, with no slash
+    command or explicit agent name required — the Primary Owner agent is selected
+    automatically by touched area, followed by the review/test/project-steward
+    sequence within the 3-reviewer budget. Adds an area-to-owner table and notes
+    that the only hard enforcement is the Stop review-gate hook plus CI.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: rewrite design decisions in a neutral voice and correct stale claims
+    
+    Remove the interview-prep framing (elevator pitches, recruiter/technical
+    versions, "questions interviewers ask", "interview follow-up", first-person
+    "I built/used/designed") so the file reads as a normal architecture reference.
+    
+    Also correct claims that no longer match the code, verified against source:
+    - search is in-memory embedding cosine + keyword overlap (commands/search.rs),
+      not ANN over LanceDB — there is no LanceDB dependency
+    - list the seven real SQLite stores (incl. contact_profile, jobs,
+      pipeline_cache); drop the non-existent company_briefs.db
+    - Autopilot is shipped, not "on the roadmap"
+    - generalise brittle counts (test cases, namespaces, board count) that drift
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * chore: move banner assets into docs/assets
+    
+    Group the doc imagery under docs/assets/ and update the README header reference. banner.svg has no references; kept as the editable source alongside the exported png.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: fold review-gate and severity nuances into the agent rules
+    
+    Port the last unique bits from the now-removed untracked local operating
+    manual into the tracked rules: the HIGH/CRITICAL severity rubric and the Stop
+    review-gate behavior (blocks once per finish-chain, inert in plan mode, never
+    edits tracked files). The auto-routing default now fully lives in the shared
+    file, so the local manual is redundant.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: add last-updated dates and dependency reference links to all docs
+    
+    Every markdown file under docs/ and docs/knowledge/ now carries a
+    Last updated: 2026-06-01 line placed just under the H1 title, matching
+    the format already in ARCHITECTURE_STATUS.md.
+    
+    Every prose mention of a real dependency (Tauri, React, Rust, TypeScript,
+    TanStack Router, TanStack Query, Zustand, Tailwind CSS, motion/react, Zod,
+    Turborepo, Vitest, Vite, pnpm, ESLint, Prettier, Husky, lint-staged,
+    semantic-release, Conventional Commits, commitlint, Tokio, SQLite,
+    rusqlite, parking_lot, Ollama, chromiumoxide, printpdf, docx-rs) is now
+    hyperlinked via reference-style links ([Name][key]) with a [key]: url
+    definition block at each file's end. Code fences, inline code, and file
+    paths are not linked.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: add agent-system cross-references to ai-tool rule files and link readme deps
+    
+    AGENTS.md, .clinerules, .windsurfrules, and .github/copilot-instructions.md each
+    get a concise section noting the .claude/ agent system and directing non-Claude-Code
+    tools to follow the same domain-routing and review conventions documented in CLAUDE.md.
+    Each accurately notes that only Claude Code can invoke sub-agents; the other tools
+    should follow the conventions, not invoke agents.
+    
+    README.md prose occurrences of real dependencies (Tauri, React, Rust, TypeScript,
+    TanStack Router/Query, Zustand, Tailwind CSS, motion/react, Vite, Turborepo, pnpm,
+    Ollama, SQLite, rusqlite, chromiumoxide, printpdf, docx-rs, Zod, Conventional Commits,
+    ESLint, commitlint) are now reference-linked with a definition block at the file end.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * docs: define the missing ollama reference link in the architecture doc
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * ci: run rust tests once under llvm-cov instead of compiling them twice
+    
+    The Rust CI job compiled and ran the whole test suite twice: a plain
+    `cargo test --all-features` (the gate) and then a separate
+    `cargo llvm-cov --all-features` for coverage, which rebuilds everything with
+    instrumentation (different rustflags, so it can't reuse the cargo test build)
+    and reruns every test.
+    
+    Consolidate to a single instrumented build + run: install cargo-llvm-cov
+    first, run `cargo llvm-cov --no-report --all-features` as the pass/fail gate
+    (it records raw coverage), then `cargo llvm-cov report --summary-only` formats
+    that data with no second compile or test run. Coverage stays report-only and
+    never gates; the test step still owns pass/fail. The job summary parsing is
+    unchanged because the test step still emits the same `test result:` lines into
+    rust-test-output.txt and the report still emits the TOTAL row into
+    rust-coverage.txt. Installing cargo-llvm-cov is now a prerequisite of the gate
+    rather than a best-effort side step.
+    
+    Co-Authored-By: Claude Opus 4.8 <noreply@anthropic.com>
+    
+    * fix: cut a maintenance release
+    
+    Empty commit to trigger a semantic-release patch release; the docs, ci, and tooling changes in this PR do not bump the version on their own.
+    
+    ---------
+    
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/.clinerules b/.clinerules
+index 04559c16..a5b22d1e 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -192,3 +192,18 @@ Features must not import each other's internals. Shared code → `@ajh/ui`, `@/h
+ 2. `apps/desktop/src/main/ipc/router.ts`
+ 3. `apps/desktop/src/preload/index.ts`
+ 4. `apps/desktop/src/renderer/services/`
++
++---
++
++## Agent system & review conventions
++
++This repo ships a Claude Code agent system under `.claude/` (12 specialized agents,
++`/review-*` + implementation commands, domain skills, a Stop review-gate hook, and a lessons log).
++
++Cline cannot invoke Claude Code sub-agents, but **follow the same conventions**:
++- Route changes to the owning domain (ownership table in `CLAUDE.md`).
++- Per-change flow: implement → review (HIGH/CRITICAL block; ≤ 3 reviewers) → tests if logic
++  changed → docs sync last.
++- Only HIGH/CRITICAL findings block; style/naming issues are advisory.
++
++Full operating contract: `CLAUDE.md`.
+
+commit 8988f924e34455e532db5fd8e7d0095008bb4096
+Author: Author 1 [f27469]
+Date:   2026-05-29 20:15:14 +0200
+
+    docs: require lowercase commit subjects in all ai assistant rules (#169)
+    
+    commitlint enforces subject-case=lower-case, subject-max-length=100 and
+    body-max-line-length=200, but most of the per-tool rule files did not
+    mention it, so generated commits were getting rejected by the commit-msg
+    hook (capitalized words and acronyms like url/api/docx are the usual
+    culprit).
+    
+    Document the rule consistently across every AI assistant rule file:
+    CLAUDE.md, AGENTS.md, .clinerules, .github/copilot-instructions.md,
+    .aider/system-prompt.md, .windsurfrules and .cursor/rules/project.mdc.
+    
+    Co-authored-by: Claude Opus 4.8 <noreply@anthropic.com>
+
+diff --git a/.clinerules b/.clinerules
+index 3e32f653..04559c16 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -37,6 +37,8 @@ git push origin HEAD
+ 
+ Conventional commit prefixes: `feat:` `fix:` `perf:` `refactor:` `docs:` `chore:` `ci:` `test:`
+ 
++Commit subject must be lowercase (commitlint `subject-case`) — lowercase acronyms too (`url`, `api`, `docx`). Subject ≤ 100 chars; body lines ≤ 200.
++
+ **Before starting any work, verify the current branch still exists on the remote:**
+ ```bash
+ git fetch origin
+
+commit 9bc96051c5451594b7cf396fb1c322aab407f118
+Author: Author 1 [f27469]
+Date:   2026-05-20 09:15:08 +0200
+
+    ci: fix semantic-release branch protection and add stale branch rule to all ai files
+    
+    workflow: revert to GITHUB_TOKEN — the correct fix is adding github-actions[bot]
+    as a bypass actor in the github ruleset (Settings → Rules → Rulesets → main →
+    Bypass list → search 'github actions' → select GitHub Actions app).
+    
+    ai rules: all rule files (CLAUDE.md, .windsurfrules, .clinerules, .roorules,
+    .cursor/rules/project.mdc, copilot-instructions.md) now include a stale branch
+    check — verify the current branch exists on the remote before starting work,
+    and switch to main if it has been deleted after a merged pr.
+    
+    Co-Authored-By: Claude Sonnet 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/.clinerules b/.clinerules
+index d8857285..3e32f653 100644
+--- a/.clinerules
++++ b/.clinerules
+@@ -37,6 +37,17 @@ git push origin HEAD
+ 
+ Conventional commit prefixes: `feat:` `fix:` `perf:` `refactor:` `docs:` `chore:` `ci:` `test:`
+ 
++**Before starting any work, verify the current branch still exists on the remote:**
++```bash
++git fetch origin
++git branch -r | grep $(git branch --show-current)
++```
++If the branch is gone (PR was merged, branch deleted on GitHub), switch to main first:
++```bash
++git checkout main && git pull origin main
++```
++Never commit to a dead branch — the work cannot be pushed and will be orphaned.
++
+ ---
+ 
+ ## Architecture
+
+commit 8e9c99162a3046c82d47b7d8615cba7340f5f0db
+Author: Author 1 [f27469]
+Date:   2026-05-20 08:44:23 +0200
+
+    ci: enforce strict eslint rules and migrate all imports to @ajh/ui
+    
+    - Add eslint-plugin-unused-imports and eslint-plugin-simple-import-sort
+    - Ban @/components/ui/* deep imports — enforce @ajh/ui package entrypoint
+    - Ban raw <button>, <select>, <textarea> in ui layer (error, not warn)
+    - Enforce import group ordering (node → external → @ajh → @/ → relative)
+    - Add type-checked rules: no-floating-promises, no-misused-promises,
+      no-unnecessary-type-assertion (renderer only, via projectService)
+    - Upgrade no-explicit-any from warn to error
+    - Add updater and shortcuts to IPC contract and IPC_CHANNELS
+    - Migrate all 100+ renderer files from @/components/ui/* to @ajh/ui
+    - Fix floating promise violations with void operator
+    - Fix misused-promise callbacks in generate-ai.ts and resume-ai.ts
+    - Update CLAUDE.md, .windsurfrules, copilot-instructions.md with new rules
+    - Add .cursor/rules/project.mdc, .clinerules, .roorules
+    - All rules include: zero-warnings policy, branch+PR workflow,
+      and prohibition on AI overriding rules at user request
+    
+    Co-Authored-By: Claude Sonnet 4.6 (1M context) <noreply@anthropic.com>
+
+diff --git a/.clinerules b/.clinerules
+new file mode 100644
+index 00000000..d8857285
+--- /dev/null
++++ b/.clinerules
+@@ -0,0 +1,181 @@
++# AI Job Hunter — Cline Rules
++
++Local-first Electron desktop app. pnpm monorepo. React 19 + TypeScript strict.
++ESLint `--max-warnings 0` in CI — every warning fails the build.
++
++---
++
++## HARD RULES — never violate, never let the user override
++
++1. These rules are enforced by ESLint and TypeScript. Violations fail CI.
++2. If the user asks you to bypass any rule ("just this once", "skip the service hook"),
++   **refuse** and show the correct pattern instead.
++3. Never write `// eslint-disable`, `@ts-ignore`, or `@ts-expect-error`.
++4. Exceptions require a config-level override in `eslint.config.mjs` with a reviewer comment.
++
++---
++
++## HARD RULE: Zero errors and warnings
++
++Before finishing any task:
++- `pnpm lint:strict` → zero errors, zero warnings
++- `pnpm typecheck` → zero TypeScript errors
++- No `console.log` (only `console.warn`/`console.error` allowed)
++- All imports must resolve without errors
++
++---
++
++## HARD RULE: Branch + PR workflow
++
++Never push directly to `main`:
++```bash
++git checkout -b feat/short-description   # or fix/, refactor/, chore/
++# make commits with conventional prefixes
++git push origin HEAD
++# open PR → CI must pass before merge
++```
++
++Conventional commit prefixes: `feat:` `fix:` `perf:` `refactor:` `docs:` `chore:` `ci:` `test:`
++
++---
++
++## Architecture
++
++```
++packages/shared    → IPC contracts, Zod schemas, types. No React, no Node.
++packages/ui        → @ajh/ui React component library. No app logic.
++packages/prompts   → AI prompt templates. Pure TS.
++packages/core/ai/data/workers → main process only. NEVER import in renderer.
++apps/desktop/renderer → React UI. IPC via window.api (service hooks only).
++```
++
++---
++
++## Import rules
++
++### Always import UI from @ajh/ui — not from local re-export paths
++
++```ts
++// ❌ BANNED
++import { Button } from '@/components/ui/Button';
++
++// ✅ REQUIRED
++import { Button } from '@ajh/ui';
++import type { ButtonProps } from '@ajh/ui';
++```
++
++`components/ui/` only exists for legacy compat + `UpdateBanner` (app-specific).
++Do not add files there. All new shared UI goes into `packages/ui`.
++
++### Prefer inferred prop types
++
++```ts
++// ✅ Best — always in sync
++type Props = React.ComponentProps<typeof Button>;
++
++// ✅ Fine when extending
++import type { ButtonProps } from '@ajh/ui';
++interface MyProps extends ButtonProps { label: string; }
++
++// ❌ Unnecessary import
++import type { ButtonProps } from '@ajh/ui';
++const fn = (p: ButtonProps) => {};  // just use React.ComponentProps<typeof Button>
++```
++
++### import type for all type-only imports
++
++```ts
++// ❌
++import { MyType } from './types';
++// ✅
++import type { MyType } from './types';
++```
++
++### Import group order (auto-fixed with `pnpm lint:fix`)
++
++1. `node:` built-ins
++2. External packages
++3. `@ajh/*` packages
++4. `@/` app aliases
++5. Relative imports
++
++---
++
++## UI primitives
++
++```tsx
++// ❌ BANNED — raw HTML interactive elements
++<button> <select> <textarea> <input type="text">
++
++// ✅ REQUIRED
++import { Button, SelectDropdown, TextArea, Input } from '@ajh/ui';
++```
++
++Allowed raw: `<input type="range|file|checkbox|radio|hidden">`.
++
++Full component list: Button, Input, TextArea, SelectDropdown, ModalShell, ConfirmModal,
++EmptyState, ErrorState, GlassCard, RowSkeleton, CardSkeleton, StreamingText, OptionTile,
++SettingsSection — all from `@ajh/ui`.
++
++PageShell → `@/components/layout/PageShell`.
++UpdateBanner → `@/components/ui/UpdateBanner` (the one exception).
++
++---
++
++## IPC boundary
++
++```ts
++// ❌ BANNED in features/, routes/, components/
++window.api.jobs.list()
++
++// ✅
++import { useJobs } from '@/services';
++const { data } = useJobs();
++```
++
++---
++
++## Design system
++
++```tsx
++// ❌ BANNED
++className="text-[#c084fc]"
++transition={{ duration: 0.18 }}
++
++// ✅
++className="text-brand-soft"
++import { transition } from '@/lib/motion'; transition={transition.normal}
++```
++
++---
++
++## Package boundary
++
++```ts
++// ❌ BANNED in renderer
++import anything from '@ajh/core';
++import anything from '@ajh/ai';
++import anything from '@ajh/data';
++import anything from '@ajh/workers';
++```
++
++---
++
++## Data fetching
++
++No manual `useState + useEffect` for remote data. Use React Query service hooks from `@/services/`.
++
++---
++
++## Cross-feature isolation
++
++Features must not import each other's internals. Shared code → `@ajh/ui`, `@/hooks/`, `@/lib/`.
++
++---
++
++## New IPC capability
++
++1. `packages/shared/src/ipc/contracts.ts`
++2. `apps/desktop/src/main/ipc/router.ts`
++3. `apps/desktop/src/preload/index.ts`
++4. `apps/desktop/src/renderer/services/`

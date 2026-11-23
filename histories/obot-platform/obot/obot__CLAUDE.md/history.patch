@@ -1,0 +1,430 @@
+commit 25011c2670923ec263b77aef0c4f55f86d3cc276
+Author: Author 4 [b9bb71]
+Date:   2026-10-12 16:39:16 -0700
+
+    docs: open pull requests from forks, not branches on the main repo (#8233)
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index aee3979c..cb11faa5 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -73,6 +73,7 @@ make serve-docs       # Start local docs server
+ 
+ ## Pull Requests and Issues
+ 
++- Never push a branch to `obot-platform/obot` or open a pull request from a branch there. Push the branch to the author's own fork (for example, `github.com/<user>/obot`) and open the pull request from it (`gh pr create --repo obot-platform/obot --head <user>:<branch>`).
+ - When a pull request addresses an issue, reference the issue in the PR description (for example, "Addresses #123").
+ - Never use a GitHub closing keyword (`close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved`) followed by an issue reference in PR descriptions or commit messages. Issues are not closed on merge: they move to the Testing column of the project board, and QA verifies them before they are closed.
+ 
+
+commit 929a621b210c1de366cd32d5ef8a908f876c21e0
+Author: Author 4 [b9bb71]
+Date:   2026-10-12 06:45:21 -0700
+
+    docs: don't auto-close issues from pull requests (#8220)
+    
+    Document in CLAUDE.md that pull requests should reference the issue they
+    address but never use GitHub closing keywords, since issues move to the
+    Testing column for QA instead of closing on merge.
+    
+    Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 6659a826..aee3979c 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -71,6 +71,11 @@ make serve-docs       # Start local docs server
+ - When an implementation introduces a meaningful architectural decision, include an ADR in the implementation pull request and follow the [`adr/README.md`](adr/README.md) guidance. The ADR records the decision that shipped and links to its related issues and ODP when applicable.
+ - If implementation differs materially from the accepted ODP, resolve the change through a follow-up ODP rather than documenting the surprise only in the ADR.
+ 
++## Pull Requests and Issues
++
++- When a pull request addresses an issue, reference the issue in the PR description (for example, "Addresses #123").
++- Never use a GitHub closing keyword (`close`, `closes`, `closed`, `fix`, `fixes`, `fixed`, `resolve`, `resolves`, `resolved`) followed by an issue reference in PR descriptions or commit messages. Issues are not closed on merge: they move to the Testing column of the project board, and QA verifies them before they are closed.
++
+ ## Architecture
+ 
+ ### Entry Points
+
+commit d0a9534d9a013c93b8e977bd9367d979a7fc5741
+Author: Author 4 [b9bb71]
+Date:   2026-10-07 16:59:18 -0700
+
+    feat(ui): internationalize the UI with Japanese, Korean, and Simplified Chinese (#8141)
+    
+    * feat(ui): add i18n with Paraglide and localize the app shell
+    
+    Add Paraglide JS with en, ja, ko, and zh-CN locales, a language picker
+    in the profile menu, and per-area message catalogs. Localize the shared
+    shell: navigation, profile menu, account dialogs, login, and error pages.
+    
+    Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+    Co-authored-by: Author 3 [90beb4]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index b0bd04bb..6659a826 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -57,6 +57,9 @@ pnpm run ci           # Run format, lint, and check
+ pnpm run test         # Run UI integration tests
+ ```
+ 
++### UI Internationalization (in ui/user/)
++The UI uses Paraglide JS. Each feature area has a catalog in `messages/<area>/{en,ja,ko,zh-CN}.json` (the shell uses `messages/{locale}.json`), and keys are prefixed with the area name. Add new user-facing strings to `en.json` and every other locale file of the area, then render them with `import { m } from '$lib/i18n'` and `m.some_key()`. Messages compile into `src/lib/paraglide` (generated, git-ignored). Run `pnpm run i18n:compile` to regenerate them outside the dev server.
++
+ ### Documentation (in docs/)
+ ```bash
+ make serve-docs       # Start local docs server
+
+commit 660c992b84c3a2cd09a5ad91c392362d3ee1fa97
+Author: Author 2 [951934]
+Date:   2026-09-03 15:42:29 -0400
+
+    chore: add directions regarding table tests (#7742)
+    
+    Signed-off-by: Author 2 [951934]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index bd7ecb28..b0bd04bb 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -134,9 +134,13 @@ Users with Power User role (or higher) have their own PowerUserWorkspace for cre
+ 
+ REST API handlers are in `/pkg/api/handlers/`. Each handler file corresponds to a resource type (agents, assistants, threads, credentials, etc.). The API server runs on port 8080 by default.
+ 
++## Go Testing Conventions
++
++- In table-driven tests, initialize struct fields using field names (not positional literals), with each field on its own line.
++
+ ## Go Linting Configuration
+ 
+-Uses golangci-lint v2.9.0 with these linters enabled: errcheck, govet, ineffassign, revive, staticcheck, thelper, unused, whitespace. Formatters: gofmt, goimports.
++Uses golangci-lint (version pinned by `GOLANGCI_LINT_VERSION` in the Makefile) with these linters enabled: errcheck, govet, ineffassign, revive, staticcheck, thelper, unused, whitespace. Formatters: gofmt, goimports.
+ 
+ ## Module Structure
+ 
+
+commit 61242a1b7ea8f750dcb580a05f128c71b800de42
+Author: Author 4 [b9bb71]
+Date:   2026-08-13 15:09:54 -0700
+
+    Add architecture decision record process (#7556)
+    
+    * Add architecture decision record process
+    
+    * Tighten ADR guidance formatting
+    
+    * Require follow-up ODPs for material changes
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 312ea7d3..bd7ecb28 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -62,6 +62,12 @@ pnpm run test         # Run UI integration tests
+ make serve-docs       # Start local docs server
+ ```
+ 
++## Design Proposals and Architecture Decisions
++
++- Design significant or architecturally important changes first in the [Obot Design Proposals repository](https://github.com/obot-platform/obot-design-proposals). A merged ODP is the signal that implementation may proceed.
++- When an implementation introduces a meaningful architectural decision, include an ADR in the implementation pull request and follow the [`adr/README.md`](adr/README.md) guidance. The ADR records the decision that shipped and links to its related issues and ODP when applicable.
++- If implementation differs materially from the accepted ODP, resolve the change through a follow-up ODP rather than documenting the surprise only in the ADR.
++
+ ## Architecture
+ 
+ ### Entry Points
+
+commit ed6e5308d499feb2b88bdb335dc85c0d896605e5
+Author: Author 3 [90beb4]
+Date:   2026-08-13 11:55:48 -0400
+
+    chore: setup ui tests (#7437)
+    
+    This adds ui integration tests utilizing vitest-browser-svelte (playwright for browser mode), creates related helpers for mocking endpoints, rendering page route components, and adds initial test cases for several components and routes.
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 1301372f..312ea7d3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -54,6 +54,7 @@ pnpm run check        # TypeScript type checking
+ pnpm run lint         # ESLint + Prettier check
+ pnpm run format       # Auto-format code
+ pnpm run ci           # Run format, lint, and check
++pnpm run test         # Run UI integration tests
+ ```
+ 
+ ### Documentation (in docs/)
+@@ -84,6 +85,7 @@ make serve-docs       # Start local docs server
+   - `src/lib/components/` - Reusable Svelte components organized by feature
+   - `src/lib/services/` - HTTP client and API interaction logic
+   - `src/routes/` - SvelteKit file-based routing
++  - `src/tests/` - Mock data and helpers for testing via vitest-browser-svelte
+ - `/apiclient` - Go module for API client code
+ - `/logger` - Go module for logging utilities
+ - `/tools` - Development scripts (`dev.sh`, `devmode-kubeconfig`)
+
+commit 551f5b712bdcbf5b8b0414b0f0dbfcbf98b3c6c2
+Author: Author 1 [adbec9]
+Date:   2026-07-31 15:09:21 -0400
+
+    chore: update CLAUDE.md (#7415)
+    
+    Signed-off-by: Author 1 [adbec9]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index d8ec8751..1301372f 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -1,14 +1,20 @@
+ # CLAUDE.md
+ 
+-This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++This file provides guidance to AI agents when working with code in this repository.
+ 
+ ## Project Overview
+ 
+-Obot is an open-source platform for implementing Model Context Protocol (MCP) technologies. It provides MCP hosting (Docker/Kubernetes), an MCP registry, an MCP gateway, and Obot Chat (a built-in chat client supporting OpenAI and Anthropic models).
++Obot is an open source AI governance platform with the following features:
++
++- MCP registry
++- MCP server hosting and management
++- LLM gateway and audit logs
++- Agent Skills registry
++- Device Management for scanning, auditing, and enforcing policies on local AI agents
+ 
+ ## Tech Stack
+ 
+-- **Backend**: Go 1.26.0 with PostgreSQL (pgx), MCP protocol (`github.com/modelcontextprotocol/go-sdk`), Kubernetes client libraries
++- **Backend**: Go with PostgreSQL (pgx), MCP protocol (`github.com/modelcontextprotocol/go-sdk`), Kubernetes client libraries
+ - **Frontend**: SvelteKit 5 with Vite, Tailwind CSS 4, TypeScript, CodeMirror 6, Milkdown (markdown editor)
+ - **Documentation**: Docusaurus 3 (in `/docs`)
+ 
+@@ -70,8 +76,7 @@ make serve-docs       # Start local docs server
+   - `controller/` - Kubernetes-style controllers and data handlers
+   - `mcp/` - MCP protocol implementation (Docker and Kubernetes runners)
+   - `storage/` - CRD-style storage layer with resource types in `apis/obot.obot.ai/v1/`
+-  - `gateway/` - MCP gateway for proxying and access control
+-  - `invoke/` - Agent/workflow invocation engine (integrates with GPTScript)
++  - `gateway/` - APIs whose primary responsibility is to access or store types directly in the database with GORM
+   - `services/` - Dependency injection container (`config.go` has all service dependencies)
+   - `cli/` - CLI command implementations
+   - `auth/`, `oauth/`, `jwt/` - Authentication/authorization
+@@ -83,7 +88,6 @@ make serve-docs       # Start local docs server
+ - `/logger` - Go module for logging utilities
+ - `/tools` - Development scripts (`dev.sh`, `devmode-kubeconfig`)
+ - `/chart` - Helm chart for Kubernetes deployment
+-- `/tests/integration` - Integration tests
+ 
+ ### MCP Server Types and Runtimes
+ 
+
+commit 9e9aa06e713bcc0232ce99fed0a1bf9228f819a8
+Author: Author 2 [951934]
+Date:   2026-06-03 10:43:08 -0400
+
+    enhance: run model and auth providers in containers (#6803)
+    
+    This also removes all GPTScript code and removes any of the types that
+    referenced GPTScript code (like Tool References).
+    
+    Migrations are added to ensure that upgrades go as smooth as possible.
+    
+    Signed-off-by: Author 2 [951934]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 757359e3..d8ec8751 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -8,7 +8,7 @@ Obot is an open-source platform for implementing Model Context Protocol (MCP) te
+ 
+ ## Tech Stack
+ 
+-- **Backend**: Go 1.26.0 with PostgreSQL (pgx), MCP protocol (`github.com/modelcontextprotocol/go-sdk`), gptscript, Kubernetes client libraries
++- **Backend**: Go 1.26.0 with PostgreSQL (pgx), MCP protocol (`github.com/modelcontextprotocol/go-sdk`), Kubernetes client libraries
+ - **Frontend**: SvelteKit 5 with Vite, Tailwind CSS 4, TypeScript, CodeMirror 6, Milkdown (markdown editor)
+ - **Documentation**: Docusaurus 3 (in `/docs`)
+ 
+
+commit c10ba581d75082d3b77970ebed80dcc631ea450f
+Author: Author 2 [951934]
+Date:   2026-02-13 14:06:56 -0500
+
+    feat: make nanobot agents persistent (#5799)
+    
+    Signed-off-by: Author 2 [951934]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+index 89168da1..757359e3 100644
+--- a/CLAUDE.md
++++ b/CLAUDE.md
+@@ -8,7 +8,7 @@ Obot is an open-source platform for implementing Model Context Protocol (MCP) te
+ 
+ ## Tech Stack
+ 
+-- **Backend**: Go 1.25.5 with PostgreSQL (pgx), MCP protocol (`github.com/modelcontextprotocol/go-sdk`), gptscript, Kubernetes client libraries
++- **Backend**: Go 1.26.0 with PostgreSQL (pgx), MCP protocol (`github.com/modelcontextprotocol/go-sdk`), gptscript, Kubernetes client libraries
+ - **Frontend**: SvelteKit 5 with Vite, Tailwind CSS 4, TypeScript, CodeMirror 6, Milkdown (markdown editor)
+ - **Documentation**: Docusaurus 3 (in `/docs`)
+ 
+@@ -124,7 +124,7 @@ REST API handlers are in `/pkg/api/handlers/`. Each handler file corresponds to
+ 
+ ## Go Linting Configuration
+ 
+-Uses golangci-lint v2.4.0 with these linters enabled: errcheck, govet, ineffassign, revive, staticcheck, thelper, unused, whitespace. Formatters: gofmt, goimports.
++Uses golangci-lint v2.9.0 with these linters enabled: errcheck, govet, ineffassign, revive, staticcheck, thelper, unused, whitespace. Formatters: gofmt, goimports.
+ 
+ ## Module Structure
+ 
+
+commit 9db9c3ed6e3bab822d98f2ca853344a470072746
+Author: Author 1 [adbec9]
+Date:   2025-12-17 12:11:05 -0500
+
+    chore: add CLAUDE.md (#5350)
+    
+    * chore: add CLAUDE.md
+    
+    Signed-off-by: Author 1 [adbec9]
+
+diff --git a/CLAUDE.md b/CLAUDE.md
+new file mode 100644
+index 00000000..89168da1
+--- /dev/null
++++ b/CLAUDE.md
+@@ -0,0 +1,134 @@
++# CLAUDE.md
++
++This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
++
++## Project Overview
++
++Obot is an open-source platform for implementing Model Context Protocol (MCP) technologies. It provides MCP hosting (Docker/Kubernetes), an MCP registry, an MCP gateway, and Obot Chat (a built-in chat client supporting OpenAI and Anthropic models).
++
++## Tech Stack
++
++- **Backend**: Go 1.25.5 with PostgreSQL (pgx), MCP protocol (`github.com/modelcontextprotocol/go-sdk`), gptscript, Kubernetes client libraries
++- **Frontend**: SvelteKit 5 with Vite, Tailwind CSS 4, TypeScript, CodeMirror 6, Milkdown (markdown editor)
++- **Documentation**: Docusaurus 3 (in `/docs`)
++
++## Common Commands
++
++### Development
++```bash
++make dev              # Run full dev environment (Go server + SvelteKit UI) with hot reload
++make dev-open         # Same as above, but opens browser automatically
++```
++
++### Building
++```bash
++make build            # Build Go binary to bin/obot
++make ui               # Build user UI (both browser and Node targets)
++make all              # Build UI + Go binary
++```
++
++### Testing
++```bash
++make test             # Run all Go tests (excludes integration tests)
++make test-integration # Run integration tests
++```
++
++### Linting & Formatting
++```bash
++make lint             # Run Go linters (golangci-lint)
++make tidy             # Tidy Go modules
++make validate-go-code # Run tidy, generate, lint, and check for uncommitted changes
++```
++
++### UI Development (in ui/user/)
++```bash
++pnpm install          # Install dependencies
++pnpm run dev          # Start dev server
++pnpm run check        # TypeScript type checking
++pnpm run lint         # ESLint + Prettier check
++pnpm run format       # Auto-format code
++pnpm run ci           # Run format, lint, and check
++```
++
++### Documentation (in docs/)
++```bash
++make serve-docs       # Start local docs server
++```
++
++## Architecture
++
++### Entry Points
++
++- `main.go` - Application entry, delegates to CLI
++- `pkg/cli/server.go` - Server command, initializes services and starts HTTP server
++- `pkg/server/server.go` - HTTP server setup, CORS, middleware
++
++### Directory Structure
++
++- `/pkg` - Core Go packages
++  - `api/` - REST API implementation with handlers in `api/handlers/`
++  - `controller/` - Kubernetes-style controllers and data handlers
++  - `mcp/` - MCP protocol implementation (Docker and Kubernetes runners)
++  - `storage/` - CRD-style storage layer with resource types in `apis/obot.obot.ai/v1/`
++  - `gateway/` - MCP gateway for proxying and access control
++  - `invoke/` - Agent/workflow invocation engine (integrates with GPTScript)
++  - `services/` - Dependency injection container (`config.go` has all service dependencies)
++  - `cli/` - CLI command implementations
++  - `auth/`, `oauth/`, `jwt/` - Authentication/authorization
++- `/ui/user` - SvelteKit user-facing application
++  - `src/lib/components/` - Reusable Svelte components organized by feature
++  - `src/lib/services/` - HTTP client and API interaction logic
++  - `src/routes/` - SvelteKit file-based routing
++- `/apiclient` - Go module for API client code
++- `/logger` - Go module for logging utilities
++- `/tools` - Development scripts (`dev.sh`, `devmode-kubeconfig`)
++- `/chart` - Helm chart for Kubernetes deployment
++- `/tests/integration` - Integration tests
++
++### MCP Server Types and Runtimes
++
++**Server Types:**
++- **Single-user**: No multitenancy - Obot deploys an instance per user. Stored as `MCPServerCatalogEntry` with runtime `npx`, `uvx`, or `containerized`
++- **Multi-user**: Supports multitenancy - one instance for all users. Stored as `MCPServer`
++- **Remote**: Runs outside Obot. Stored as `MCPServerCatalogEntry` with runtime `remote`
++- **Composite**: Points to tools from multiple other servers. Stored as `MCPServerCatalogEntry` with runtime `composite`
++
++**Runtimes:**
++- `npx`: NPM package (STDIO transport only)
++- `uvx`: PyPI package (STDIO transport only)
++- `containerized`: Docker container image (HTTP transport)
++- `remote`: Hosted MCP server elsewhere (HTTP transport)
++- `composite`: Pointer to tools from multiple servers
++
++**Key Concepts:**
++- `MCPServerCatalogEntry` - Server template/configuration that can be instantiated
++- `MCPServer` - Fully configured and running server
++- `MCPServerInstance` - Individual user's connection to a multi-user server (for auditing)
++- All admin-configured servers belong to the `default` MCPCatalog
++
++### MCP Registry API
++
++Obot serves the MCP Registry API (open standard) at `/v0.1` routes.
++
++### Obot Chat
++
++Users create Projects (configurations of MCP servers) and can add any MCPServers/MCPServerCatalogEntries they have access to. Each project supports multiple chat threads.
++
++### Power User Workspaces
++
++Users with Power User role (or higher) have their own PowerUserWorkspace for creating/managing personal MCP servers. Power User Plus can also grant access to others via AccessControlRules.
++
++### API Structure
++
++REST API handlers are in `/pkg/api/handlers/`. Each handler file corresponds to a resource type (agents, assistants, threads, credentials, etc.). The API server runs on port 8080 by default.
++
++## Go Linting Configuration
++
++Uses golangci-lint v2.4.0 with these linters enabled: errcheck, govet, ineffassign, revive, staticcheck, thelper, unused, whitespace. Formatters: gofmt, goimports.
++
++## Module Structure
++
++Main module with local sub-modules:
++- `github.com/obot-platform/obot` (main)
++- `github.com/obot-platform/obot/apiclient` → `./apiclient`
++- `github.com/obot-platform/obot/logger` → `./logger`
