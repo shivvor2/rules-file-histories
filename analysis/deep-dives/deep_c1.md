@@ -171,7 +171,7 @@ Minecraft Bedrock add-on (CS2 weapons), **two-host agent fleet**: a Windows desk
 **(e) Repair episodes — yes, three high-value ones.**
 > **Gate installed then removed, 21 minutes apart** (bbff00f 2026-10-21 22:37 → e8ea20d 22:58): *"Use PRs and the required GitHub checks"* becomes *"Use PRs and manual, change-appropriate verification … GitHub CI is disabled by user choice; do not reintroduce automatic CI or required status checks without a new user request."*
 
-> ccbcfbf (2026-10-05): *"Do not fabricate prerequisites, weaken assertions or alter product protections to make tests green."* and *"Do not report partial completion as success or hide failure by swallowing exceptions."*
+> ccbcfbf (2026-10-05): *"Do not fabricate prerequisites, weaken assertions or alter product protections to make tests green."* and *"Never report partial completion as success or hide failure by swallowing exceptions."*
 
 > 68c410b (2026-10-06): *"Approval to develop, commit or push is not merge approval; approval for a previous task does not carry over."* — the anti-generalisation clause is the repair: an earlier approval had been treated as standing consent.
 

@@ -24,7 +24,11 @@ CORRECTIONS = {
         # html-anything: 21 of 57 commit messages carry the agent prefix; the commit authors are two people.
         ('An Agent Skill (installable via `npx skills`), built almost entirely by a named autonomous agent (`linus: complete CLO-xx` — 14 of the 57 commits). Five-day sprint.',
          'An Agent Skill (installable via `npx skills`). 21 of the 57 commit messages attribute the work to a named agent (prefix `linus:`; 19 of them read `linus: complete CLO-xx`), although every commit is authored by one of two people. Five-day sprint.'),
+        # ScCsgoKnives ccbcfbf: the actual rule reads "Never report partial completion...", not "Do not".
+        ('ccbcfbf (2026-10-05): *"Do not fabricate prerequisites, weaken assertions or alter product protections to make tests green."* and *"Do not report partial completion as success or hide failure by swallowing exceptions."*',
+         'ccbcfbf (2026-10-05): *"Do not fabricate prerequisites, weaken assertions or alter product protections to make tests green."* and *"Never report partial completion as success or hide failure by swallowing exceptions."*'),
     ],
+    'deep_c4_hyperlinux.md': [],
     'deep_c2.md': [
         # bess-manager: the Verification Before Action triplet (incl. "run tests locally") arrived in ce1458b, 2026-05-22.
         ('- **2025-11-07** — `Fix settings update mechanism and add git commit policy`: the `## Verification Before Action` triplet appears.',
