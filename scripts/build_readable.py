@@ -18,8 +18,14 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yaml  # noqa: E402
 from common import REPO_ROOT, parse_patch  # noqa: E402
 
-FORMAT_VERSION = 1
-LINE_START_SPECIAL = re.compile(r'^(\s*)(?:([#>+\-=])|(\d+)([.)]))')
+FORMAT_VERSION = 2
+LINE_START_SPECIAL = re.compile(r'^(\s*)(?:([#>\+\-=])|(\d+)([.)]))')
+BOX = re.compile(r'[│├└┌┐┘┤┬┴┼─]')
+
+
+def is_struct(l):
+    """True for preformatted content: table rows and box-drawing file trees."""
+    return bool(BOX.search(l)) or l.strip().startswith('|')
 MAX_UNITS_PER_COMMIT = 80          # longer commits are cut, with a pointer to history.patch
 CLASS_NAMES = {'R': 'conduct (how the agent should behave)', 'M': 'mixed', 'P': 'project (describes the codebase)'}
 
@@ -36,33 +42,56 @@ def esc(text):
 
 
 def units(lines):
-    """Join hard-wrapped Markdown lines into logical units (paragraph, bullet, heading, table row)."""
-    out, cur, fence = [], None, False
+    """Join hard-wrapped Markdown lines into logical units (paragraph, bullet, heading).
+    Structured runs (table rows, box-drawing file trees) stay multi-line blocks so
+    their line structure survives; prose is joined as before."""
+    out, cur, struct, fence = [], None, [], False
+
+    def flush_cur():
+        nonlocal cur
+        if cur is not None:
+            out.append(cur)
+            cur = None
+
+    def flush_struct():
+        nonlocal struct
+        if struct:
+            out.append('\n'.join(struct))
+            struct = []
+
     for l in lines:
         s = l.rstrip()
-        if s.strip().startswith('```'):
-            if cur is not None:
-                out.append(cur)
-                cur = None
-            out.append(s)
-            fence = not fence
-            continue
         if fence:
-            out.append(s)
+            # inside a source-level code fence: accumulate the whole region as
+            # one structured block; the closing delimiter ends it
+            if s.strip().startswith('```'):
+                flush_struct()
+                fence = False
+            else:
+                struct.append(s)
+            continue
+        if s.strip().startswith('```'):
+            # opening delimiter: start a structured block (delimiter itself is dropped)
+            flush_struct()
+            flush_cur()
+            fence = True
             continue
         if not s.strip():
-            if cur is not None:
-                out.append(cur)
-                cur = None
+            flush_struct()
+            flush_cur()
             continue
+        if is_struct(s):
+            flush_cur()
+            struct.append(s)
+            continue
+        flush_struct()
         if UNIT_START.match(s) or cur is None or cur.lstrip().startswith(('#', '|')):
-            if cur is not None:
-                out.append(cur)
+            flush_cur()
             cur = s
         else:
             cur += ' ' + s.strip()
-    if cur is not None:
-        out.append(cur)
+    flush_struct()
+    flush_cur()
     return [u for u in out if u.strip()]
 
 
@@ -123,7 +152,29 @@ def pair(removed, added, threshold=0.4):
     return pairs
 
 
+def block_lines(o, n):
+    """Line-level diff of two structured blocks -> ['- old', '+ new', '  ctx'].
+    Emitted raw inside a fenced diff block: no escaping, whitespace preserved."""
+    a = o.split('\n') if o is not None else []
+    b = n.split('\n') if n is not None else []
+    out = []
+    for tag, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
+        if tag in ('delete', 'replace'):
+            out += ['- ' + l for l in a[i1:i2]]
+        if tag in ('insert', 'replace'):
+            out += ['+ ' + l for l in b[j1:j2]]
+        if tag == 'equal':
+            out += ['  ' + l for l in a[i1:i2]]
+    return out
+
+
+def is_block_unit(t):
+    return t is not None and ('\n' in t or is_struct(t))
+
+
 def render_pair(o, n):
+    if is_block_unit(o) or is_block_unit(n):
+        return '~', None, block_lines(o, n)
     if o is not None and n is not None:
         segs = word_diff(o, n)
         mark = '~'
@@ -139,7 +190,7 @@ def render_pair(o, n):
             parts.append(f'<del>{esc(t)}</del>' + (' ' if parts is not None else ''))
         else:
             parts.append(f'<ins>{esc(t)}</ins>')
-    return mark, ''.join(parts).strip()
+    return mark, ''.join(parts).strip(), None
 
 
 def commit_changes(c):
@@ -207,6 +258,8 @@ def render(row):
     L.append('**How to read this page.** Commits run oldest first. In each change, <del>struck text</del> was removed '
              'and <ins>underlined text</ins> was added; plain text was unchanged. Each line starts with + (added), '
              '− (removed) or ~ (edited). Wrapped lines are joined into whole paragraphs or bullets. '
+             'Tables and file trees appear as diff blocks instead: lines starting with `-` were removed and lines '
+             'starting with `+` were added (GitHub colours them red and green); indented lines are unchanged context. '
              'People are shown as "Author N [tag]" (numbered by first appearance in this file; the tag is a hash of '
              'their email). Every commit ID links to the original commit on GitHub.')
     L.append('')
@@ -248,10 +301,16 @@ def render(row):
             if heading.startswith('#'):
                 L.append(f'_In section: {esc(heading.lstrip("#").strip())}_')
                 L.append('')
-            for mark, md in items:
+            for mark, md, block in items:
                 if shown >= MAX_UNITS_PER_COMMIT:
                     break
-                L.append(f'- **{mark}** {md}')
+                if block is not None:
+                    fence = '~~~~diff' if any('```' in bl for bl in block) else '```diff'
+                    L.append(fence)
+                    L.extend(block)
+                    L.append(fence.split('d')[0])
+                else:
+                    L.append(f'- **{mark}** {md}')
                 shown += 1
             L.append('')
         if total > shown:
