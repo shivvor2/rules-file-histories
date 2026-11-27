@@ -14,5 +14,13 @@ Files with zero repair episodes leave the derivation set but are retained here a
 | 6 | zh667/ScCsgoKnives | `AGENTS.md` | 82 | R | 13 | R-lean | [read](zh667/ScCsgoKnives__AGENTS.md.md) |
 | 7 | cardstack/boxel | `AGENTS.md` | 66 | M | 14 | M-lean | [read](cardstack/boxel__AGENTS.md.md) |
 | 8 | seethroughlab/familiar | `CLAUDE.md` | 66 | M | 11 | M-lean | [read](seethroughlab/familiar__CLAUDE.md.md) |
+| 9 | BeSpunky/claude-toolkit | `CLAUDE.md` | 57 | R | 15 | R-lean | [read](BeSpunky/claude-toolkit__CLAUDE.md.md) |
+| 10 | clockless-org/html-anything | `SKILL.md` | 57 | M | 4 | M-lean | [read](clockless-org/html-anything__SKILL.md.md) |
+| 11 | Cardinal-1986/cardinal-inspections | `CLAUDE.md` | 54 | R | 16 | R-lean | [read](Cardinal-1986/cardinal-inspections__CLAUDE.md.md) |
+| 12 | bzenowich/arm6309 | `CLAUDE.md` | 46 | M | 21 | M-lean | [read](bzenowich/arm6309__CLAUDE.md.md) |
+| 13 | johanzander/bess-manager | `CLAUDE.md` | 41 | R | 21 | R-lean | [read](johanzander/bess-manager__CLAUDE.md.md) |
+| 14 | nisshi-io/nisshi | `CLAUDE.md` | 36 | M | 9 | P-lean | [read](nisshi-io/nisshi__CLAUDE.md.md) |
+| 15 | brucemcpherson/gas-fakes | `gemini.md` | 35 | R | 5 | R-lean | [read](brucemcpherson/gas-fakes__gemini.md.md) |
+| 16 | Abhay557/indian-fakedata | `SKILL.md` | 33 | M | 8 | P-lean | [read](Abhay557/indian-fakedata__SKILL.md.md) |
 
-_8 readings published; 22 pending in the uniform re-read._
+_16 readings published; 14 pending in the uniform re-read._
