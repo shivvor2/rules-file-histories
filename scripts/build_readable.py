@@ -13,13 +13,13 @@ import difflib
 import os
 import re
 import sys
+import textwrap
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yaml  # noqa: E402
 from common import REPO_ROOT, parse_patch  # noqa: E402
 
-FORMAT_VERSION = 4
-MARKERS = {'+': '🟢', '−': '🔴', '~': '🟡'}
+FORMAT_VERSION = 5
 LINE_START_SPECIAL = re.compile(r'^(\s*)(?:([#>\+\-=])|(\d+)([.)]))')
 BOX = re.compile(r'[│├└┌┐┘┤┬┴┼─]')
 
@@ -173,23 +173,21 @@ def is_block_unit(t):
     return t is not None and ('\n' in t or is_struct(t))
 
 
+def wrap_prose(t):
+    """Wrap one logical prose unit for a diff fence without horizontal scrolling."""
+    return textwrap.wrap(t, width=96, break_long_words=False,
+                         break_on_hyphens=False) or ['']
+
+
 def render_pair(o, n):
     if is_block_unit(o) or is_block_unit(n):
         return '~', None, block_lines(o, n)
-    if o is not None and n is not None:
-        segs = word_diff(o, n)
-        parts = []
-        for k, t in segs:
-            if k == 'same':
-                parts.append(esc(t))
-            elif k == 'del':
-                parts.append(f'~~{esc(t)}~~ ')
-            else:
-                parts.append(f'**{esc(t)}**')
-        return '~', ''.join(parts).strip(), None
+    out = []
     if o is not None:
-        return '−', f'~~{esc(o)}~~', None
-    return '+', esc(n), None
+        out += ['- ' + w for w in wrap_prose(o)]
+    if n is not None:
+        out += ['+ ' + w for w in wrap_prose(n)]
+    return '~', None, out
 
 
 def commit_changes(c):
@@ -254,12 +252,13 @@ def render(row):
     for k, v in meta:
         L.append(f'| **{k}** | {v} |')
     L.append('')
-    L.append('**How to read this page.** Commits run oldest first. Each changed rule appears as a bullet: '
-             '🟢 added, 🔴 removed, 🟡 edited. Inside an edited bullet, ~~struck text~~ was removed and '
-             '**bold text** was added; plain text was unchanged. Wrapped lines are joined into whole '
-             'paragraphs or bullets. Tables and file trees appear as diff blocks instead: lines starting '
-             'with `-` were removed and lines starting with `+` were added (GitHub colours them red and '
-             'green); indented lines are unchanged context. '
+    L.append('**How to read this page.** Commits run oldest first. Every change appears in a diff block: '
+             'lines starting with `-` were removed (red) and lines starting with `+` were added (green). '
+             'For an edited rule, the removed text appears first and the added text follows. Long prose '
+             'paragraphs are wrapped so no horizontal scrolling is needed; hard-wrapped source lines are '
+             'joined back into logical rules first. Tables, file trees and other preformatted content keep '
+             'their original line structure. Indented lines are unchanged context. Text inside diff blocks '
+             'is shown raw, so the rules file’s own Markdown symbols remain visible. '
              'People are shown as "Author N [tag]" (numbered by first appearance in this file; the tag is a hash of '
              'their email). Every commit ID links to the original commit on GitHub.')
     L.append('')
@@ -301,17 +300,20 @@ def render(row):
             if heading.startswith('#'):
                 L.append(f'_In section: {esc(heading.lstrip("#").strip())}_')
                 L.append('')
+            if shown >= MAX_UNITS_PER_COMMIT:
+                break
+            fence = '~~~~diff' if any('```' in bl for _, _, block in items for bl in (block or [])) else '```diff'
+            L.append(fence)
+            first = True
             for mark, md, block in items:
                 if shown >= MAX_UNITS_PER_COMMIT:
                     break
-                if block is not None:
-                    fence = '~~~~diff' if any('```' in bl for bl in block) else '```diff'
-                    L.append(fence)
-                    L.extend(block)
-                    L.append(fence.split('d')[0])
-                else:
-                    L.append(f'- {MARKERS[mark]} {md}')
+                if not first:
+                    L.append('')
+                L.extend(block)
+                first = False
                 shown += 1
+            L.append(fence.split('d')[0])
             L.append('')
         if total > shown:
             L.append(f'_… {total - shown} more changed paragraphs not shown. See [`history.patch`]({hist_rel}/history.patch), commit `{c.sha[:7]}`._')
