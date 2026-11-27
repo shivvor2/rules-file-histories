@@ -18,7 +18,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yaml  # noqa: E402
 from common import REPO_ROOT, parse_patch  # noqa: E402
 
-FORMAT_VERSION = 3
+FORMAT_VERSION = 4
+MARKERS = {'+': '🟢', '−': '🔴', '~': '🟡'}
 LINE_START_SPECIAL = re.compile(r'^(\s*)(?:([#>\+\-=])|(\d+)([.)]))')
 BOX = re.compile(r'[│├└┌┐┘┤┬┴┼─]')
 
@@ -253,11 +254,12 @@ def render(row):
     for k, v in meta:
         L.append(f'| **{k}** | {v} |')
     L.append('')
-    L.append('**How to read this page.** Commits run oldest first. In each edited line, ~~struck text~~ was removed '
-             'and **bold text** was added; plain text was unchanged. Each change starts with + (added), '
-             '− (removed) or ~ (edited). Wrapped lines are joined into whole paragraphs or bullets. '
-             'Tables and file trees appear as diff blocks instead: lines starting with `-` were removed and lines '
-             'starting with `+` were added (GitHub colours them red and green); indented lines are unchanged context. '
+    L.append('**How to read this page.** Commits run oldest first. Each changed rule appears as a bullet: '
+             '🟢 added, 🔴 removed, 🟡 edited. Inside an edited bullet, ~~struck text~~ was removed and '
+             '**bold text** was added; plain text was unchanged. Wrapped lines are joined into whole '
+             'paragraphs or bullets. Tables and file trees appear as diff blocks instead: lines starting '
+             'with `-` were removed and lines starting with `+` were added (GitHub colours them red and '
+             'green); indented lines are unchanged context. '
              'People are shown as "Author N [tag]" (numbered by first appearance in this file; the tag is a hash of '
              'their email). Every commit ID links to the original commit on GitHub.')
     L.append('')
@@ -308,7 +310,7 @@ def render(row):
                     L.extend(block)
                     L.append(fence.split('d')[0])
                 else:
-                    L.append(f'- **{mark}** {md}')
+                    L.append(f'- {MARKERS[mark]} {md}')
                 shown += 1
             L.append('')
         if total > shown:
