@@ -1,0 +1,33 @@
+## 05. castilloglenn/rl-agent-for-fun — `CLAUDE.md` — 96 commits, 2026-09-25 → 2026-10-07
+
+**Metadata.** Corpus rank 05 · 96 commits · 2026-09-25 → 2026-10-07 · triage class M · original top-30 · English · raw sources used: history.patch, commits.tsv
+
+**1. Introduction.** This is a personal reinforcement-learning playground whose first environment, Maze Car, is intended to train an agent to drive and make that learning visible. All 96 commits are labeled Author 1 [6825da]; no agent-authored share is visible in the commit messages. The file explicitly provides guidance to Claude Code, combining project status and commands with a small set of architecture, testing, determinism, and documentation rules.
+
+**2. Phase timeline.**
+- **66c54a5 (2026-09-25):** The initial file establishes setup commands, the Maze Car architecture, fixed-timestep physics, and a direction agreed with the owner; it also warns new code away from further singleton dependencies.
+- **7839e20 (2026-09-25):** A documentation reorganization condenses the architecture material into a Docs table and adds an explicit Rules section covering behavior-preserving refactors, determinism, singleton/FLAGS restrictions, and same-change documentation updates.
+- **404dad2 and ae64f44 (2026-09-25):** The behavior-testing framework is added, followed by a fix that replaces the temporary direct-pytest instruction with the working Make target.
+- **0f36bca (2026-09-25):** The ECS refactor replaces the narrower singleton-dependency warning with stronger no-global-state, configuration-resource, and import-boundary rules while retaining the refactor, determinism, and documentation gates.
+- **ff06064 and f1e16d9 (2026-09-25 and 2026-09-26):** The status narrative advances through the first game rules and Gymnasium-style API to PPO training; subsequent edits primarily record new capabilities and their commands.
+- **d9ca907 and 1004df0 (2026-09-27 and 2026-09-30):** Control-center growth adds consolidated actions and background jobs, then a manual stop-all command and self-guarding heavy jobs; these are documented as project capabilities rather than duties for Claude Code.
+- **e5f624 and 9c746d9 (2026-10-01 and 2026-10-02):** The project-status summary records command argument checks and guard-rail tests, while the command list expands to human takeover and imitation from corrections.
+- **2e40009, 5220515, and cd9d2b8 (2026-10-04 and 2026-10-07):** Late edits track parallel training, the checkpoint-to-fuel rename, and RL-after-cloning investigation, continuing the pattern of project-status synchronization rather than new agent-conduct rules.
+
+**3. Functional allocation (Endsley & Kaber, 1999).**
+- **Monitoring — shared and evidence-oriented, but not an explicit completion gate.** Refactoring implementation remains with the coding agent while behavior is checked by tests: “Refactor steps change structure only. Behavior must stay identical, as checked by the behavior tests.” (7839e20, 2026-09-25). The usable check is documented as “make test          # python -m pytest (behavior tests)” (ae64f44, 2026-09-25). The text does not say who must run it or require output before a completion claim.
+- **Generating — bounded by the roadmap and used for decision documentation.** “New features go in their own roadmap steps.” (7839e20, 2026-09-25) confines feature generation to the established sequence rather than inviting open-ended additions. The agent is also expected to generate a decision record when applicable: “Record new design decisions as a numbered file in `docs/decisions/`.” (7839e20, 2026-09-25).
+- **Selecting — retained within explicit architectural constraints.** The strongest selection rule is “No global state. Only `app.py` reads `FLAGS`. Systems get config through world resources, and `sim/`/`ecs/` never import `render/` or `envs/`.” (0f36bca, 2026-09-25). This limits implementation choices; no separate human approval gate for selecting among options is stated.
+- **Implementing — delegated, with synchronization and determinism obligations.** Documentation is part of the same implementation rather than a later optional task: “When a change makes a doc outdated, update that doc in the same change.” (7839e20, 2026-09-25). Technical implementation is further constrained by “The physics must stay deterministic (fixed timestep, seeded randomness). Replay depends on it.” (7839e20, 2026-09-25).
+
+**4. Repair strategies (de Visser et al., 2018).** Rule forms resembling **verification gate**, **scope restriction**, and **explanation** are present, but the history does not pair them with a prior Claude Code violation, so they are prospective controls rather than repair episodes. The verification-gate form is “Behavior must stay identical, as checked by the behavior tests.” (7839e20, 2026-09-25). Scope restriction first appears as “Don't add new dependencies on `StateSingleton`, `FieldSingleton`, or global `FLAGS` reads. They are being removed.” (7839e20, 2026-09-25), then tightens to “No global state.” (0f36bca, 2026-09-25). Explanation appears in the purpose statement “Replay depends on it.” (7839e20, 2026-09-25). No promise, tempering, or gate removal/loosening is shown as a response to an agent failure.
+
+**5. Violation types (Kim et al., 2004).** None narrated. The commit messages describe software features, refactors, documentation synchronization, and project fixes; they do not narrate a competence or integrity violation by Claude Code. In particular, ae64f44 (2026-09-25) corrects the project's test command, which is not evidence of an agent trust violation.
+
+**6. Axis and driver.** **M-lean:** the file mixes substantive coding-conduct rules with extensive project guidance, but the conduct layer is small and mostly established on the first day. Change is overwhelmingly **project-driven**: after the initial Rules reorganization and ECS boundary tightening, the commits mainly synchronize the capability narrative, roadmap pointer, command list, and documentation links with rapid feature development.
+
+**7. Repair episodes.** No repair episodes. The edits instead consist chiefly of project-status and command/documentation updates, with a small set of prospective architecture and documentation constraints introduced before the rapid feature-growth phase.
+
+**8. Verdict.** M-lean. Repair episodes: 0 (none).
+
+**9. Self-verification.** Commits cited: 14/14 verified against commits.tsv. Quotes checked: 11/11 verified verbatim against history.patch. Coverage: commits.tsv read fully (96 entries) and the whole 2,168-line history.patch read sequentially; no portions omitted.
