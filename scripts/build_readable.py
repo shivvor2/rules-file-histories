@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import yaml  # noqa: E402
 from common import REPO_ROOT, parse_patch  # noqa: E402
 
-FORMAT_VERSION = 2
+FORMAT_VERSION = 3
 LINE_START_SPECIAL = re.compile(r'^(\s*)(?:([#>\+\-=])|(\d+)([.)]))')
 BOX = re.compile(r'[│├└┌┐┘┤┬┴┼─]')
 
@@ -177,20 +177,18 @@ def render_pair(o, n):
         return '~', None, block_lines(o, n)
     if o is not None and n is not None:
         segs = word_diff(o, n)
-        mark = '~'
-    elif o is not None:
-        segs, mark = [('del', o)], '−'
-    else:
-        segs, mark = [('ins', n)], '+'
-    parts = []
-    for k, t in segs:
-        if k == 'same':
-            parts.append(esc(t))
-        elif k == 'del':
-            parts.append(f'<del>{esc(t)}</del>' + (' ' if parts is not None else ''))
-        else:
-            parts.append(f'<ins>{esc(t)}</ins>')
-    return mark, ''.join(parts).strip(), None
+        parts = []
+        for k, t in segs:
+            if k == 'same':
+                parts.append(esc(t))
+            elif k == 'del':
+                parts.append(f'~~{esc(t)}~~ ')
+            else:
+                parts.append(f'**{esc(t)}**')
+        return '~', ''.join(parts).strip(), None
+    if o is not None:
+        return '−', f'~~{esc(o)}~~', None
+    return '+', esc(n), None
 
 
 def commit_changes(c):
@@ -255,8 +253,8 @@ def render(row):
     for k, v in meta:
         L.append(f'| **{k}** | {v} |')
     L.append('')
-    L.append('**How to read this page.** Commits run oldest first. In each change, <del>struck text</del> was removed '
-             'and <ins>underlined text</ins> was added; plain text was unchanged. Each line starts with + (added), '
+    L.append('**How to read this page.** Commits run oldest first. In each edited line, ~~struck text~~ was removed '
+             'and **bold text** was added; plain text was unchanged. Each change starts with + (added), '
              '− (removed) or ~ (edited). Wrapped lines are joined into whole paragraphs or bullets. '
              'Tables and file trees appear as diff blocks instead: lines starting with `-` were removed and lines '
              'starting with `+` were added (GitHub colours them red and green); indented lines are unchanged context. '
@@ -359,7 +357,7 @@ def main():
             rel = os.path.join(r['owner'], r['file_id'] + '.md')
             L.append(f'| {esc(r["repo"])} | [`{r["path"]}`]({rel}) | {r["n_commits"]} |')
         L.append('')
-    with open(os.path.join(REPO_ROOT, 'readable', 'index.md'), 'w', encoding='utf-8', newline='\n') as fh:
+    with open(os.path.join(REPO_ROOT, 'readable', 'README.md'), 'w', encoding='utf-8', newline='\n') as fh:
         fh.write('\n'.join(L))
     print(f'rendered {len(targets)} readable histories')
 
