@@ -22,5 +22,13 @@ Files with zero repair episodes leave the derivation set but are retained here a
 | 14 | nisshi-io/nisshi | `CLAUDE.md` | 36 | M | 9 | P-lean | [read](nisshi-io/nisshi__CLAUDE.md.md) |
 | 15 | brucemcpherson/gas-fakes | `gemini.md` | 35 | R | 5 | R-lean | [read](brucemcpherson/gas-fakes__gemini.md.md) |
 | 16 | Abhay557/indian-fakedata | `SKILL.md` | 33 | M | 8 | P-lean | [read](Abhay557/indian-fakedata__SKILL.md.md) |
+| 17 | excatt/superclaude-plusplus | `CLAUDE.md` | 32 | R | 5 | R-lean | [read](excatt/superclaude-plusplus__CLAUDE.md.md) |
+| 18 | Weixi779/WICompress | `AGENTS.md` | 29 | M | 2 | P-lean | [read](Weixi779/WICompress__AGENTS.md.md) |
+| 19 | cpuguy96/StepCOVNet | `AGENTS.md` | 29 | R | 10 | R-lean | [read](cpuguy96/StepCOVNet__AGENTS.md.md) |
+| 20 | qawolf/cli | `AGENTS.md` | 29 | M | 2 | M-lean | [read](qawolf/cli__AGENTS.md.md) |
+| 21 | ProjectOpenSea/opensea-skill | `SKILL.md` | 27 | M | 8 | M-lean | [read](ProjectOpenSea/opensea-skill__SKILL.md.md) |
+| 22 | YugantM/hvtracker | `AGENTS.md` | 27 | R | 9 | R-lean | [read](YugantM/hvtracker__AGENTS.md.md) |
+| 23 | KonghaYao/harness-perf-benchmark | `CLAUDE.md` | 26 | M | 12 | M-lean | [read](KonghaYao/harness-perf-benchmark__CLAUDE.md.md) |
+| 24 | alexshamrai/junit-ctrf-reporter | `CLAUDE.md` | 26 | M | 4 | P-lean | [read](alexshamrai/junit-ctrf-reporter__CLAUDE.md.md) |
 
-_16 readings published; 14 pending in the uniform re-read._
+_24 readings published; 6 pending in the uniform re-read._

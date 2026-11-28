@@ -1,0 +1,71 @@
+## 17. excatt/superclaude-plusplus — `CLAUDE.md` — 32 commits, 2026-01-28 → 2026-10-06
+
+**Metadata.** Corpus rank 17 · 32 commits · 2026-01-28 → 2026-10-06 · triage class R · original top-30 derivation candidate · mixed Korean and English rules text, with Korean user-facing triggers deliberately retained or restored · raw sources used: history.patch, commits.tsv.
+
+**1. Introduction.** SuperClaude++ is a customized and extended Claude Code framework based on SuperClaude, and this file is its entry point for imported core documents, skill and agent routing, memory guidance, and development workflow gates. All 32 commits are labeled Author 1 [2b8a1e]; no agent-authored share is visible in the commit messages. The file is used to coordinate agent conduct across planning, implementation, review, verification, and later autonomous operation rather than to describe one application codebase.
+
+**2. Phase timeline.**
+
+- **2026-01-28, aa09772 — initial framework.** The entry point established Korean responses, core-file imports, proactive skill use, no-confirmation triggers for confidence checking, verification, build fixing, and checkpoints, plus a ≥90% pre-implementation confidence threshold.
+- **2026-01-31 → 2026-02-09, ae55d36, 774e0cb, 0948bca, 7f2ed8f — workflow and trigger expansion.** PDCA quality gates, proactive agent/tool suggestions, and session chaining were added; the Superpowers integration then added Two-Stage Review, a completion-claim Verification Gate, an Architecture Alert after three failed fixes, worker templates, and broader automatic triggers.
+- **2026-02-09 → 2026-02-15, 7127269, 73c264b, 712c056, d0cc497, 6dde6ad — consolidation, translation, and correction.** Custom session chaining was removed as a duplicate of built-in Auto Memory, Poetry references moved to uv, and `/audit` added project-rule verification. Translation to English for token efficiency was immediately followed by restoration of Korean triggers and user-facing content because Korean input matching required them.
+- **2026-02-24 → 2026-04-02, 27e1443, 14e45d5, e5c38a2, 6efc7dc, 4e24003 — harness safeguards and richer quality gates.** The framework added a diagnosis-only Struggle Report, difficulty-based protocol branching, staged and cascade reviews, LLM security auditing, TDD RED/GREEN gating, confidence filtering, and then broader natural TDD triggering.
+- **2026-04-08, ee48986, ee5251f — system-enforced v2.0.** Mechanical skill activation, agent frontmatter limits, a same-error circuit breaker, injection scanning, worktree isolation, and unified skills shifted the design away from prompt-dependent enforcement; a follow-up rebalanced always-loaded references for token use.
+- **2026-04-08 → 2026-05-20, d34db3e, c1296fb, a5e7641, 8ae5a90, 9c36a87 — capability expansion.** Critical review, a `DESIGN.md` pipeline, Impeccable design commands, verifiable autonomous goals, and domain-model stress testing were registered in the workflow and skill catalogue.
+- **2026-07-31, 8805b2a, b0a4db0, 32ec529, 8d10e9c — harness-aware contraction.** Rules duplicating harness guarantees or model defaults were removed, optional references were moved on demand, skills were consolidated from 139 to 60, and a full review removed a phantom `skills-lock.json` reference and other stale references.
+- **2026-08-11 → 2026-10-06, ac6b76e, a647263, d16f612, f024aee — bounded regrowth and deduplication.** Build Ladder and overengineering guidance, Korean fluency output style, executable configuration diagnosis, and documentation alignment followed. The last commit removed bundled-skill and memory duplicates, narrowed automatic activation patterns, and moved response-language control to the harness setting.
+
+**3. Functional allocation (Endsley & Kaber, 1999).**
+
+- **Monitoring — delegated increasingly to the agent and harness, with evidence gates.** The initial file already routed errors, reviews, risky work, and completion to checks. V2.0 made monitoring mechanical and assigned `/verify` a broad evidence sequence: "| `/verify` | 6-phase verification (build → type → lint → test → security → diff) |" (ee48986, 2026-04-08). The same-error circuit breaker and injection scanner further automated detection, while v3.0 relied on the harness to inject skill and agent inventories rather than maintaining duplicate lists.
+- **Generating — delegated to specialized skills and agents.** Planning and architecture generation are assigned to a tool chain: "- **Planning**: `/feature-planner` → `/architecture` (Complex: + reasoning templates)" (14e45d5, 2026-03-17). Design generation is similarly routed through design documents and design skills; worker and agent templates structure the generated work rather than reserving drafting to the human.
+- **Selecting — shared, but split by activation mode.** The agent selects a protocol after "- **Step 0**: Difficulty Assessment (Simple/Medium/Complex) → protocol branching" (14e45d5, 2026-03-17). Auto-Invoke initially required no confirmation, whereas proactive execution retained a human selection gate: "- **Proactive**: Context-based auto-suggestion (confirmation required before execution)" (ee48986, 2026-04-08). Confidence thresholds and strong goal conditions further constrain whether the agent may proceed.
+- **Implementing — delegated but conditionally gated.** The agent implements through domain skills: "- **Implementation**: Domain-specific skills (Complex: + mid-checkpoint at 50%)" (14e45d5, 2026-03-17). Risky implementation requires a restore point: "| 위험 작업 | `/checkpoint` | 리팩토링, 삭제, refactor, delete |" (6dde6ad, 2026-02-15). Completion claims, commits, deployment, and autonomous loops are gated by verification, review, and explicit goal conditions; v2.0 additionally bounds implementation through agent `tools`, `maxTurns`, and isolation. V3.0 does not simply remove these allocations: it assumes some are supplied elsewhere, saying that rules restate neither harness "guarantees nor model defaults — see the preamble in RULES.md." (b0a4db0, 2026-07-31).
+
+**4. Repair strategies (de Visser et al., 2018).**
+
+- **Verification gate.** The strongest direct repair gate appears at 7f2ed8f: "| **완료 주장** | **Verification Gate** | 됐어, 작동해, fixed, 통과 |". Project-rule auditing, staged review, TDD RED/GREEN, and confidence filtering later add further evidence requirements. Restoration at 6dde6ad also repairs the monitoring conditions on which those gates depend.
+- **Scope restriction.** At 27e1443, repeated failed fixes produce a diagnosis-only report rather than continued autonomous repair: "no auto-fix, single report then stop". At ee48986, this becomes a system mechanism: "circuit-breaker.sh: Stop hook, auto-halt on 3x same error". Agent frontmatter also removes unbounded discretion over tools and turns.
+- **Explanation.** The Korean-trigger restoration explicitly explains the prior malfunction: "정상 작동하려면 한글 키워드가 필수." (6dde6ad, 2026-02-15). The v3.0 commits likewise explain removals by identifying harness/model duplication, although those explanations support project maintenance rather than a trust-repair episode.
+- **Gate removal or loosening.** At 4e24003, TDD activation loosens from an explicit-keyword trigger to contextual suggestions for bugs and new features, while proactive execution remains confirmation-gated. At 8805b2a and b0a4db0, explicit rules are removed where the harness or model is said to supply the same behavior; the removal list begins "제거: Verification Iron Law, Persistence Enforcement, Workflow Rules," but the history also says "Verification Iron Law는 CONTEXT.md 어휘 정의로 존속, 참조 경로 수정". The final commit similarly replaces the file-level always-Korean command with the harness language setting.
+- **Promise and tempering.** No episode-specific promise or tempering move is clearly shown. The history contains firm behavioral commands and capability caveats, but not a forward-looking commitment made in response to a narrated violation, nor a clear repair response that lowers expectations of agent competence.
+
+**5. Violation types (Kim et al., 2004).** **Competence:** a concrete configuration competence failure is narrated at 6dde6ad: translation removed the Korean keywords needed for users' Korean inputs to match triggers. Other narrated project errors are the cross-repository phantom reference removed at 8d10e9c and documentation/configuration inconsistencies addressed at d16f612. Repeated failed fixes, infinite-loop risk, unnatural TDD triggering, and prompt-dependent enforcement support inferred competence readings, but no specific incidents are reported for them. **Integrity:** none narrated. The completion-claim gate and fresh-evidence language at 7f2ed8f directly encode a response to unsupported-success-claim risk, which is integrity-type at the rule-text level only; the history does not say that such a claim occurred, nor does it narrate a bypassed check or hidden failure.
+
+**6. Axis and driver.** **R-lean.** Although the repository is a framework and many edits are project-driven catalogue, dependency, design, token-budget, and documentation maintenance, the file's central function is to regulate agent conduct: when it may act, what evidence it needs, when a human confirms, and when autonomy stops. The strongest relationship-driven strand runs from completion verification and failed-fix escalation through system enforcement and autonomous-goal conditions. The July–October contraction is primarily project-driven deduplication and reliance on harness guarantees, so it tempers the R lean rather than making the file P.
+
+**7. Repair episodes.**
+
+1. **E1: Completion claims receive a fresh-evidence gate**
+   - **Trigger:** Not narrated (inferred). At 7f2ed8f, 2026-02-09, the pre-existing post-completion `/verify` route was supplemented by a distinct gate triggered by completion claims; the commit describes fresh evidence as required. The inferred violation is an unsupported success claim, not a reported incident.
+   - **Response:** 7f2ed8f — 2026-02-09 — feat: integrate Superpowers + expand Auto-Invoke (17→26)
+   - **Rule text:** "| **완료 주장** | **Verification Gate** | 됐어, 작동해, fixed, 통과 |"
+   - **First-pass coding:** Verification gate · integrity, inferred from rule text · relationship-driven · reason recorded partly · purpose stated yes.
+
+2. **E2: Korean triggers are restored after translation breaks matching**
+   - **Trigger:** Narrated at 6dde6ad, 2026-02-15. The preceding d0cc497 translation converted trigger keywords and user-facing patterns to English; the repair commit states that Korean users require Korean keywords for normal matching.
+   - **Response:** 6dde6ad — 2026-02-15 — fix: restore Korean triggers and user-facing content in framework configs
+   - **Rule text:** "| 구현 전 | `/confidence-check` | 구현, 만들어, implement, create, build |" and "| **완료 주장** | **Verification Gate** | 됐어, 작동해, 통과, fixed, works, passes |"
+   - **First-pass coding:** Verification-gate restoration + explanation · competence · project-driven · reason recorded yes · purpose stated yes.
+
+3. **E3: Repeated failed fixes are stopped and converted into diagnosis**
+   - **Trigger:** Not narrated (inferred). At 27e1443, 2026-02-24, the response targets three or more failed fixes and explicitly names safety guardrails against infinite loops; no actual loop or failed-fix incident is reported.
+   - **Response:** 27e1443 — 2026-02-24 — feat: integrate Harness Engineering concepts into framework (v0.9.4)
+   - **Rule text:** "| **수정 3회 실패** | **Architecture Alert + Struggle Report** | (자동 감지) |". The commit further restricts the response to "no auto-fix, single report then stop".
+   - **First-pass coding:** Scope restriction + explanation · competence, inferred · relationship-driven · reason recorded partly · purpose stated yes.
+
+4. **E4: TDD triggering is loosened beyond explicit requests**
+   - **Trigger:** Not narrated (inferred). The immediately preceding 6efc7dc, 2026-04-02, exposed `/tdd` only for explicit TDD vocabulary; 4e24003, 2026-04-02, reframed activation around testable bugs and features, implying that keyword-only routing missed suitable work.
+   - **Response:** 4e24003 — 2026-04-02 — fix: make /tdd trigger naturally from Goal Definition Protocol and Proactive Suggestions
+   - **Rule text:** Removed "| TDD 요청 | `/tdd` | TDD, test first, test-driven, 테스트 먼저 |" and added "| TDD 적합 작업 | `/tdd` (제안) | 버그 수정, 새 기능 + 테스트 존재, fix, 고쳐, 수정해 + tests/ 존재 |" plus "| 테스트 가능 기능 | `/tdd` | 새 기능 + tests/ 존재, 버그 수정 |".
+   - **First-pass coding:** Gate removal/loosening of the trigger condition, with confirmation retained for proactive execution · competence, inferred · relationship-driven · reason recorded partly · purpose stated yes.
+
+5. **E5: Prompt-dependent conduct is replaced by system enforcement**
+   - **Trigger:** Not narrated (inferred). At ee48986, 2026-04-08, the announced paradigm shift from prompt-dependent to system-enforced operation implies that prompt-only activation and limits were not dependable enough; no concrete noncompliance event is narrated.
+   - **Response:** ee48986 — 2026-04-08 — feat: SuperClaude++ v2.0 — system-enforced framework
+   - **Rule text:** "- **Auto-Invoke**: `UserPromptSubmit` hook in `.claude/skill-rules.json` analyzes prompts for mechanical matching (implemented in Phase 2)" and "All agents have `model`, `tools`, `maxTurns`, and `effort` enforced via frontmatter."
+   - **First-pass coding:** Verification gate + scope restriction through mechanical activation and bounded agents · competence/reliability, inferred · relationship-driven · reason recorded partly · purpose stated yes.
+
+**8. Verdict.** R-lean. Repair episodes: 5 (verification gate, gate restoration/explanation, scope restriction/explanation, gate loosening, and system-enforced verification/scope restriction).
+
+**9. Self-verification.** Commits cited: 61/61 citation instances verified against commits.tsv (30 unique hashes); quotes checked: 23/23 verified verbatim against history.patch (21 unique quoted strings); episode response commits: 5/5 verified with matching dates and full subjects. Coverage: the whole 1,961-line history.patch was read sequentially in two chunks (lines 1–1000 and 1001–1961), after reading all 32 entries in commits.tsv.
