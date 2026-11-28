@@ -36,5 +36,6 @@ Files with zero repair episodes leave the derivation set but are retained here a
 | 28 | peixl/ifq-design-skills | `SKILL.md` | 26 | R | 6 | R-lean | original | [read](peixl/ifq-design-skills__SKILL.md.md) |
 | 29 | gemvc/gemvc | `.cursorrules` | 25 | R | 5 | R-lean | original | [read](gemvc/gemvc__.cursorrules.md) |
 | 30 | zw3rk/hyper-linux | `CLAUDE.md` | 24 | M | 3 | P-lean | original | [read](zw3rk/hyper-linux__CLAUDE.md.md) |
+| 31 | mdelapenya/biomelab | `CLAUDE.md` | 24 | M | 6 | M-lean | replacement | [read](mdelapenya/biomelab__CLAUDE.md.md) |
 
-_30 readings published; 1 pending in the uniform re-read._
+_31 readings published; 0 pending in the uniform re-read._
