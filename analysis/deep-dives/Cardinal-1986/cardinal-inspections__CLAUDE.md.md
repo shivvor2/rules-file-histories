@@ -56,7 +56,7 @@
 5. **E5: A syntactically valid CSS rule never applied**
    - Trigger: 15a788d, 2026-07-31 narrates that build 481's ghost-button rule lost to a neighbouring ID-scoped selector while every mechanical gate stayed green.
    - Response: 15a788d, 2026-07-31 — Docs — record 477–482, and the CSS class that no gate could see
-   - Rule text: **“prove an override won in a real browser”**; it also warns **“Do not report a green jsdom run as proof a colour is right.”**
+   - Rule text: **“prove an override won in a real browser”**. The related warning **“Do not report a green jsdom run as proof a colour is right.”** was already in the file (added in 3606fea, 2026-07-27), not added in this response.
    - First-pass coding: verification gate + tempering + explanation · competence violation, narrated · project-driven · reason recorded yes · purpose stated yes
 6. **E6: Repaint guards and navigation close paths did not work**
    - Trigger: fd53e41, 2026-08-02 narrates two functions repainting forever despite guards, six screens missed by navigation registration, and close methods that could silently no-op.

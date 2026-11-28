@@ -38,7 +38,7 @@ Integrity-type norm violations are also explicit. Autonomous sessions skipped th
 1. **E1: Ambiguous bot routing becomes four gated workflows**
    - Trigger: 38921f5 (2026-05-01) narrates deleted scripts still referenced by docs, ambiguous multi-mode routing, and a previous design that skipped the analyst step.
    - Response: 38921f5 (2026-05-01) — `Restructure issue pipeline: 4 self-contained workflows, gated stages (#83)`
-   - Rule text: "Delegates to `bess-analyst` sub-agent, posts root-cause diagnosis. No code changes." and "Only the repo owner can trigger bot commands."
+   - Rule text: "Delegates to `bess-analyst` sub-agent, posts root-cause diagnosis. No code changes." The constraint "Only the repo owner can trigger bot commands." was added earlier the same day in 8143a9d (2026-05-01), not in this response.
    - First-pass coding: verification gate + scope restriction · competence/process failure · relationship-driven · reason recorded: yes · purpose stated: yes
 2. **E2: Stale-problem analysis triggers evidence-first verification**
    - Trigger: ce1458b (2026-05-22) narrates Issue #60, where the bot focused on an old issue body, missed the current sensor-discovery problem, and was called out by the reporter.
