@@ -400,7 +400,7 @@ def write_funnel(path, rows, stems, stem_map, unmapped, wave1, wave2, tframe):
         f'| Extracted history (published in `histories/`) | {len(ext)} | Rich, with a full patch history |',
         f'| &nbsp;&nbsp;rich with commit list only | {len(rich_list_only)} | No patch was written |',
         f'| &nbsp;&nbsp;rich with no raw data | {len(rich_none)} | Not extracted |',
-        f'| Deep-read (derivation set) | {sum(1 for r in rows if r["stage"] == "deep_read")} | `selection.yaml` |',
+        f'| Deep-read (uniform reading pass) | {sum(1 for r in rows if r["stage"] == "deep_read")} | `selection.yaml` |',
         f'| Test set | {sum(1 for r in rows if r["stage"] == "test")} | Seeded draw from a frame of {len(tframe)} files (`selection/draws.json`) |',
         '',
         f'Raw files: {len(stems)} stems ({patches} with a patch). {len(stem_map)} mapped to a triaged file; {len(unmapped)} unresolved (listed in `manifest_stems.csv`).',

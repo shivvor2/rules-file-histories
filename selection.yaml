@@ -3,9 +3,11 @@
 
 deep_read:
   description: >-
-    Derivation set used to build the codebook. The 30 most-revised rules files among conduct (R) and
-    mixed (M) files, ranked by commits touching the file. Project (P) files were excluded by design,
-    because they mostly describe the codebase rather than how the agent should behave.
+    Files read in the uniform discovery pass: the 30 most-revised rules files among conduct (R) and
+    mixed (M) files, ranked by commits touching the file, plus the episode-bearing replacement.
+    Project (P) files were excluded by design, because they mostly describe the codebase rather than
+    how the agent should behave. The codebook derivation set is the episode-bearing subset
+    (see derivation_membership); zero-episode files are retained as contrast cases.
   classes: [R, M]
   files:
     - {repo: yankeeinlondon/rusty-biscuit, path: "CLAUDE.md"}   # original rank 1, 256 commits
@@ -40,6 +42,19 @@ deep_read:
     # Slot 30 (after dropping the beta mirror): three R/M files tie at 24 commits
     # (zw3rk/hyper-linux, mdelapenya/biomelab, mikkokotila/sequencer). Tie broken by earliest first commit.
     - {repo: zw3rk/hyper-linux, path: "CLAUDE.md"}   # 24 commits, first commit 2026-02-18; replaces bess-manager-beta
+    # Slot 31 (episode-bearing replacement pass): rl-agent-for-fun had 0 repair episodes in the
+    # uniform re-read and was retained as a contrast case; biomelab is the next R/M candidate.
+    - {repo: mdelapenya/biomelab, path: "CLAUDE.md"}   # 24 commits, first commit 2026-03-17; replaces rl-agent-for-fun
+
+derivation_membership:
+  description: >-
+    The codebook derivation set is the episode-bearing subset of the uniform reading pass
+    (at least one confirmed repair episode). Zero-episode files are retained in the repository
+    and index as contrast cases, not used as sources of repair codes.
+  rejected:
+    - {repo: castilloglenn/rl-agent-for-fun, path: "CLAUDE.md", reason: "0 repair episodes confirmed in the uniform re-read; retained as a contrast case"}
+  replacements:
+    - {repo: mdelapenya/biomelab, path: "CLAUDE.md", replaces: castilloglenn/rl-agent-for-fun, note: "next R/M candidate in rank order; tie with sequencer at 24 commits broken by earliest first commit, same rule as hyper-linux"}
 
 excluded_from_deep_read:
   - {repo: johanzander/bess-manager-beta, path: "CLAUDE.md", reason: "mirror of johanzander/bess-manager (same commits); kept once"}

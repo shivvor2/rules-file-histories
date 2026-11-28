@@ -1,0 +1,48 @@
+## 30. zw3rk/hyper-linux — `CLAUDE.md` — 24 commits, 2026-02-18 → 2026-08-14
+
+**Metadata.** Corpus rank 30 · 24 commits · 2026-02-18 → 2026-08-14 · triage class M · original top-30 · English rules text · raw sources used: history.patch and commits.tsv.
+
+**1. Introduction.** Hyper-linux runs static and dynamically linked aarch64-linux and x86_64-linux ELF binaries on macOS Apple Silicon through Hypervisor.framework, with Rosetta support added for x86_64. All 24 commits carry the author label Author 1 [bfcd53]; no commit message visibly identifies agent authorship, so the agent-authored share cannot be determined. The history does not explicitly identify the file's consumer, but maintains it as a technical brief for implementation work: architecture and source maps, hardware invariants, build and test commands, validation policy, debugging protocols, and current limitations.
+
+**2. Phase timeline.**
+
+- **Foundation — d5b5c07 (2026-02-18).** The new 72-line file records the initial ARM64 hypervisor architecture, memory layout, HVC protocol, build commands, W^X and register constraints, and the exception-vector preservation rule.
+- **Syscall and process build-out — e7f170f and 2a8b33a (2026-02-18), 5d7b568 (2026-02-19), a74b1d7 (2026-02-20).** The file expands with syscall inventories, errno and flag translation, stack alignment, fork/exec IPC, signals, networking, modular source boundaries, and a growing test suite.
+- **Dynamic linking, threading, and POSIX completion — 42a6215 (2026-02-20); 5408cae, 98a6f12, and 131865e (2026-02-21); 864049d (2026-02-23).** Documentation tracks PT_INTERP/sysroot support, L3 page-table splitting, a threading design that quickly becomes an implementation report, dynamic IPA sizing, quality fixes, guard pages, inotify, and exec/signal semantics.
+- **Packaging and first Rosetta support — 756836e (2026-02-24), 4f71f3d (2026-02-25), 88f16aa (2026-02-28).** The source tree moves under `src/`, the man page becomes the authoritative syscall list, and the file adds x86_64-through-Rosetta architecture, multi-region guest memory, and the initial AOT/rosettad protocol.
+- **Four-mode validation and debugging documentation — 1456c40 and d7d62ca (2026-03-13); 80e272e and baf6d95 (2026-03-14); 7702163 (2026-03-15).** A large Rosetta JIT/AOT change introduces the mandatory full-matrix rule and detailed root-cause notes; follow-ups correct counts and memory layouts, document GDB, address audit findings, and update test totals.
+- **Rooted VFS, devices, and audio — 43af427 and 4e16da0 (2026-08-08).** The architecture map expands substantially, and new lock-order and real-time callback prohibitions constrain implementation; the release-preparation commit makes only whitespace cleanup in this file.
+- **AOT format assumptions narrowed — 2a8bd79 (2026-08-10).** The previous detailed AOT header layout is replaced by a stable common prefix plus version-specific metadata, with complete-content checking delegated to cache sidecars.
+- **Expected-failure policy calibrated — a01b5d1, 4ff967e, and c8ee9ba (2026-08-14).** Historical M2 totals give way to a run-before-quoting rule and bounded XFAIL probes; subsequent commits make XFAILs mode-aware and reduce them as futex/thread behavior improves.
+
+**3. Functional allocation (Endsley & Kaber, 1999).** **Monitoring** is delegated to the agent but gated on concrete evidence: "Always run the full 4-mode test matrix after any code change:" and, for reporting, "Run the matrix before quoting" and "do not reuse the old M2 counts." The XPASS policy also requires the agent to monitor whether an expected failure has started passing rather than treating the exemption as permanent. **Generating** is not expressly delegated; the file itself retains design generation in pre-specified plans such as "Minimum Viable Threading: clone(CLONE_THREAD) + futex", although an implementation agent could use those plans to generate code. **Selecting** is largely retained by the rules author through prescribed architectural choices, including "Rosetta is treated as a binfmt_misc interpreter (NOT a PT_INTERP dynamic linker)" and "The mode-aware policy is `test/matrix-xfails.sh`." **Implementing** is delegated within detailed hardware and concurrency constraints, exemplified by "Only `bad_exception` vectors may clobber X5 (they halt, so no preservation needed)." No human approval gate for editing, committing, or merging is shown; the principal gates are test execution and evidence for result claims.
+
+**4. Repair strategies (de Visser et al., 2018).** **Verification gates** appear in the full-matrix requirement, the run-before-quoting rule, and the policy that "A passing test is XPASS" must fail the gate for review. **Explanation** is especially strong in the Rosetta postmortems and in "Fields after offset `0x20` changed by macOS 26.5.2." **Tempering** narrows reliance on the old complete AOT layout to version-specific metadata and stable fields, while "Cache sidecars validate the complete AOT content after storage." supplies a compensating check. **Scope restriction** appears in the audio rules headed "Core Audio / Audio Queue callback MUST NOT:" and in "never change the macOS system output volume." **Promise-like forward constraints** also occur, notably "Vector entry stubs for svc_handler MUST NOT clobber any GPR.", but the initial commit does not narrate a preceding violation, so that rule is not counted as a repair episode. **Gate removal or loosening** is not clearly shown: the August reduction to "two Rosetta XFAILs: signal and signal-thread" narrows tolerated failures and therefore tightens rather than loosens the test gate.
+
+**5. Violation types (Kim et al., 2004).** No agent-attributed competence or integrity violation is narrated. The technical commit narrative does record implementation defects under "Correctness fixes:"—for example, "ELF page-tail zeroing (fixes glibc dl-minimal-malloc stale data)"—which are competence-type technical failures but cannot be assigned to an AI agent from this history. The later prohibition on reusing old matrix totals guards against an integrity-type unsupported reporting failure, but no actual false or unsupported claim is narrated. The AOT change is explained by external format drift, so neither competence nor integrity violation is established for that episode.
+
+**6. Axis and driver.** **P-lean.** Most edits track the codebase: new syscalls and subsystems, source layout, memory maps, Rosetta internals, test counts, and release accuracy. The full-matrix and run-before-quoting rules are relationship-relevant process controls, and the callback prohibitions constrain discretion, but they remain embedded in project-specific engineering documentation rather than a broader account of human–agent conduct. Change is therefore predominantly project-driven, with isolated relationship-driven verification and reporting controls.
+
+**7. Repair episodes.**
+
+1. **E1: Full-matrix gate introduced alongside Rosetta correctness work**
+   - Trigger: not narrated (inferred). 1456c40 (2026-03-13) combines numerous correctness fixes with new four-mode test infrastructure, making a verification response inferable; it does not narrate a skipped-test incident or attribute the defects to an agent.
+   - Response: 1456c40 (2026-03-13) — feat: x86_64-linux via Rosetta — JIT/AOT, fork/exec, persistent cache
+   - Rule text: "Always run the full 4-mode test matrix after any code change:" and "This tests all 4 modes: `hl-aarch64`, `hl-x64`, `lima-aarch64`, `lima-x64`."
+   - First-pass coding: verification gate · inferred competence-type technical failures, no agent attribution · project-driven · reason recorded partly · purpose stated yes.
+
+2. **E2: AOT validation retreats to stable fields after format drift**
+   - Trigger: not narrated (inferred) as a concrete failed validation incident. 2a8bd79 (2026-08-10) replaces the earlier full header description and explicitly records that later fields changed in macOS 26.5.2.
+   - Response: 2a8bd79 (2026-08-10) — fix(rosetta): validate current AOT cache artifacts
+   - Rule text: "Fields after offset `0x20` changed by macOS 26.5.2." and "Cache sidecars validate the complete AOT content after storage."
+   - First-pass coding: explanation + tempering + verification gate · external technical change; neither Kim violation type established · project-driven · reason recorded yes · purpose stated yes.
+
+3. **E3: Current matrix evidence required before quoting totals**
+   - Trigger: not narrated (inferred). a01b5d1 (2026-08-14) removes the historical M2 result table and replaces it with a prohibition on reusing those counts, implying a stale-evidence risk; no prior unsupported claim by an agent is shown.
+   - Response: a01b5d1 (2026-08-14) — test(matrix): align Rosetta expected failures
+   - Rule text: "No current full-matrix pass totals are recorded.", "Run the matrix before quoting", and "do not reuse the old M2 counts."
+   - First-pass coding: verification gate + tempering · inferred integrity-type reporting risk, no violation narrated · project-driven trigger with a relationship-driven reporting control · reason recorded partly · purpose stated yes.
+
+**8. Verdict.** P-lean. Repair episodes: 3 (verification gates, explanation, tempering).
+
+**9. Self-verification.** Commits cited: 24 unique / 24 verified against commits.tsv; every episode response commit is present. Quotes checked: 23 occurrences representing 18 unique quoted strings / all verified verbatim against history.patch. Coverage: the whole 2,667-line history.patch was read in sequential chunks (lines 1–1,864 and 1,865–2,667), and commits.tsv was read fully; all 24 commits are represented in the timeline.
