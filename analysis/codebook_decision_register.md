@@ -1,7 +1,7 @@
 # Codebook v1 — decision register for Mark's ratification
 Godolphin-bot · Nov 28, 2026 · resolves all gray areas and open questions in the v1 sketch
 
-Status: every worked example in the sketch independently re-verified (Claude's `verify_examples.py`: **0 failures on all 108 checks**). The two P7 mis-citations in the published dives are corrected and re-gated. Below: recommended resolution for every open item. Reply with approvals or per-item overrides; nothing here is frozen until you ratify.
+Status: **RATIFIED by Mark (Nov 28)** — all of section A, all gray areas (no additions), all proposals as written, including the refined A4 boundary. Verification: every worked example in the sketch independently re-verified (Claude's `verify_examples.py`: **0 failures on all 108 checks**). The two P7 mis-citations in the published dives are corrected and re-gated. Below: the resolution for every open item. The codebook is not frozen until the clean v1 is produced and Mark extends it.
 
 ## A. The five decisions that shape the instrument
 
