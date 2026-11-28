@@ -11,37 +11,45 @@ Status: every worked example in the sketch independently re-verified (Claude's `
 
 **A3. P6 (truncated input): accepted, non-negotiable.** Both flags are coded from the history cut at the first-appearance commit; the outcome window is coded separately. This is what keeps the test non-circular. Record the input hash per run.
 
-**A4. P1 (episode boundary): accepted, with a mandatory recount.** An episode's response must instruct or constrain the coding agent. Product-behavior-only fixes are project updates, not episodes. Consequence: episode counts must be re-adjudicated in project-leaning files (indian-fakedata is most exposed and may drop to zero). I will run the recount after you ratify; any file falling to zero leaves the derivation set (retained as contrast) and is replaced from the rank queue (next: sequencer, then ALAS-NieRMHY).
+**A4. P1 (episode boundary): accepted in refined form (v2, after Mark's question).** The boundary is the response's FUNCTION, not its grammatical form. An episode requires (1) a trigger tied to the agent's work (narrated or inferable from the history) and (2) a response plausibly directed at preventing recurrence. The response may be an instruction/constraint **or information** (a directory map, a command table, a "where things live" note added because the agent failed for lack of that knowledge). A product-behavior-only change with no agent-failure link is a project update, not an episode. When the trigger is not stated, default conservative: count only if the response contains an instruction/constraint, or the response content itself names the failure it addresses (diary-style rules). Rationale: information given to the agent changes what it can be relied on to do (Lee and See's process/purpose transparency), so informational responses belong in the repair frame when they follow a failure; excluding them would be a form-based artifact, not a construct-based boundary. Consequence: the recount applies this rule uniformly — indian-fakedata's product-library fixes remain exposed, while information-as-repair cases in project-leaning files are examined rather than auto-dropped. Replacements, if any file falls to zero: sequencer, then ALAS-NieRMHY.
 
 **A5. P2 (purpose-stated field): accepted.** A rule-level yes/no field coded at first appearance, presented next to the flags, not as a sixth code. Required for prediction E2.
 
 ## B. Gray-area register (G1–G19)
 
-| ID | Resolution |
-|---|---|
-| G1 | Pure product behavior is not an allocation. Code 1 applies only to instructions directed at the coding agent (biomelab 5972a2a: excluded from Code 1, noted as project content). |
-| G2 | A threshold the agent applies to itself is "held by the agent (conditional)", not "gated". A gate needs a mechanism outside the agent's own judgment. |
-| G3 | No fourth holder. Shared checking is recorded "gated (automatic: mechanism, then human review)". Value set stays small. |
-| G4 | Tempering adopted in the wide sense (evidence, tools, capabilities, metrics, enforcement status), provided the rule explicitly lowers reliance. |
-| G5 | Named-destination relocations are not loosening, even when the destination's content is not visible in this history. Record "relocated (destination not visible)" as an outcome type, not as unchecked loosening. |
-| G6 | Precedence order accepted (loosening first so the flag never misses one; explanation last). |
-| G7 | Approvals are Scope limit with Code 1 "gated (approval)"; "gate" means evidence only. Accepted. |
-| G8 | "Never" rules split by object: area of action → Scope limit; way of working → Promise. Combined records allowed. |
-| G9 | False clean reports: code by the stated mechanism. A broken instrument producing a false green is Competence (tool) — arm6309 8b764c1 is Competence (tool). Integrity requires a stated pre-existing norm and an act against it; a commit message stating the prohibition counts (no need for a visible earlier rule in the file). |
-| G10 | Driver is trigger-first, response second. Accepted. Divergence from some first-pass reading codes is expected and documented at re-coding, not treated as error. |
-| G11 | K4 test accepted: if the commit subject does not mention the rule or its problem, a reason buried inside counts as "No (note)". K4 identified in the pilot docx: kraftbj "A loosening hidden inside another commit" (ban → explained hazard). |
-| G12 | A changed authorizer counts as loosening (user → agent reduces external control). No gated example required for the definition to stand. |
-| G13 | Approval conditions are outside empty compliance: "explicit approval" is a property of the result, so EC2 fails and the rule is not flagged. |
-| G14 | A stated observable purpose does not count as a result condition unless the rule also requires checking that outcome. |
-| G15 | The unchecked-loosening flag covers only rules governing the agent's own work. Project-only loosenings (crawl queues, removed build tools) are recorded but excluded from the main-test flag analysis. |
-| G16 | Same as G5: named-destination relocations are not unchecked loosening. |
-| G17 | Translation is a revision only when it changes operative meaning; a pure language swap is cosmetic. Outcome coding may use later commits (P6 truncation applies to flags, not outcomes). |
-| G18 | "Relocated (named destination)" added as an outcome type; the main test is reported with and without relocations. |
-| G19 | For unchecked-loosening versions, the outcome is any subsequent substantive revision (tightening, further loosening, or removal). For empty-compliance rules, the outcome is revision or reversion as written in the paper. |
+**Code-number map (the sketch numbers its code sections, so Code N = sketch §N):**
+- **Code 1** = §1 "Who does what" (function allocation)
+- **Code 2** = §2 "Repair move"
+- **Code 3** = §3 "Trigger"
+- **Code 4** = §4 "Driver"
+- **Code 5** = §5 "Reason recorded"
+- The two flags live in §6; "6.2" = empty compliance, "6.3" = unchecked loosening, "6.4" = outcome window/revision/reversion.
+
+| ID | Where (sketch section → rule title) | Resolution |
+|---|---|---|
+| G1 | Code 1 → Exclusion rules → 2 (product behavior at run time) | Pure product behavior is not an allocation. Code 1 applies only to instructions directed at the coding agent (biomelab 5972a2a: excluded from Code 1, noted as project content). |
+| G2 | Code 1 → Decision notes → 5 (self-applied threshold) | A threshold the agent applies to itself is "held by the agent (conditional)", not "gated". A gate needs a mechanism outside the agent's own judgment. |
+| G3 | Code 1 → Decision notes → 7 (shared checking) | No fourth holder. Shared checking is recorded "gated (automatic: mechanism, then human review)". Value set stays small. |
+| G4 | Code 2 → Subtype decisions → Tempering (G4 breadth) | Tempering adopted in the wide sense (evidence, tools, capabilities, metrics, enforcement status), provided the rule explicitly lowers reliance. |
+| G5 | Code 2 → Exclusion rules → 3 (move to another file) | Named-destination relocations are not loosening, even when the destination's content is not visible in this history. Record "relocated (destination not visible)" as an outcome type, not as unchecked loosening. |
+| G6 | Code 2 → Decision notes → 2 (choosing the primary move) | Precedence order accepted (loosening first so the flag never misses one; explanation last). |
+| G7 | Code 2 → Decision notes → 4 (approval versus evidence) | Approvals are Scope limit with Code 1 "gated (approval)"; "gate" means evidence only. Accepted. |
+| G8 | Code 2 → Decision notes → 5 ("never" rules) | "Never" rules split by object: area of action → Scope limit; way of working → Promise. Combined records allowed. |
+| G9 | Code 3 → Decision notes → 1 (false success reports) + Integrity worked example | False clean reports: code by the stated mechanism. A broken instrument producing a false green is Competence (tool) — arm6309 8b764c1 is Competence (tool). Integrity requires a stated pre-existing norm and an act against it; a commit message stating the prohibition counts (no need for a visible earlier rule in the file). |
+| G10 | Code 4 → Decision notes → 1 (project trigger, conduct-shaped response) | Driver is trigger-first, response second. Accepted. Divergence from some first-pass reading codes is expected and documented at re-coding, not treated as error. |
+| G11 | Code 5 → Exclusion rules → 1 (K4 hidden reason) | K4 test accepted: if the commit subject does not mention the rule or its problem, a reason buried inside counts as "No (note)". K4 identified in the pilot docx: kraftbj "A loosening hidden inside another commit" (ban → explained hazard). |
+| G12 | Code 2 → Inclusion rules → 7 (what counts as loosening) | A changed authorizer counts as loosening (user → agent reduces external control). No gated example required for the definition to stand. |
+| G13 | §6.2 → Gray areas (approval conditions) | Approval conditions are outside empty compliance: "explicit approval" is a property of the result, so EC2 fails and the rule is not flagged. |
+| G14 | §6.2 → Gray areas (stated observable purpose) | A stated observable purpose does not count as a result condition unless the rule also requires checking that outcome. |
+| G15 | §6.3 → Points for Mark's decision (project-driven loosenings) | The unchecked-loosening flag covers only rules governing the agent's own work. Project-only loosenings (crawl queues, removed build tools) are recorded but excluded from the main-test flag analysis. |
+| G16 | §6.3 + Code 2 → Exclusion 3 (relocations) | Same as G5: named-destination relocations are not unchecked loosening. |
+| G17 | §6.4 → Gray areas (translation) | Translation is a revision only when it changes operative meaning; a pure language swap is cosmetic. Outcome coding may use later commits (P6 truncation applies to flags, not outcomes). |
+| G18 | §6.4 → Gray areas (relocated outcome) | "Relocated (named destination)" added as an outcome type; the main test is reported with and without relocations. |
+| G19 | §6.4 → Gray areas (outcome of a loosened version) | For unchecked-loosening versions, the outcome is any subsequent substantive revision (tightening, further loosening, or removal). For empty-compliance rules, the outcome is revision or reversion as written in the paper. |
 
 ## C. Proposals (P1–P7)
 
-- **P1:** accepted (see A4), with the recount and any resulting replacements.
+- **P1:** accepted in the refined A4 form (function, not form: instruction OR information linked to an agent failure), with the recount and any resulting replacements.
 - **P2:** accepted (see A5).
 - **P3:** keep owner choice as the qualifier "Not stated (owner preference stated)". Do not add a sixth trigger value.
 - **P4:** formalize "(automatic: mechanism)" and "(approval: who)" as qualifiers on "gated". No new holder values.
@@ -63,6 +71,12 @@ Status: every worked example in the sketch independently re-verified (Claude's `
 - **M10:** both P7 corrections applied and re-gated (see C/P7).
 - **M11:** Appendix A defers to the codebook as canonical: five codes + purpose field next to the flags (not a sixth category); repair-move names unified to the codebook's; five trigger values (not two); both units named (repair episode for the five codes, rule-at-first-appearance for the flags).
 - **M12:** the retired-pilot `--no-verify` example stays removed from the codebook body (Claude already excised it). G12 stands without an example unless one is found in a gated reading or a raw patch read recorded as such. "Never trust-validated" remains context, not an example.
+
+## F. Writing plan additions (Nov 28)
+
+- The sketch stays in the repo as the master copy. The submitted Appendix A is a clean, table-forward codebook produced by Claude after this register is ratified (no sketch record, no gray register, no M-notes).
+- Add an **Implications** section: what the codebook enables users to do (audit their own rules, catch ineffective rules before relying on them, make loosening decisions on evidence rather than friction, keep each rule's reason next to the rule), plus tool-design implications (reason fields, revision-history views) and research implications (a reusable instrument for human-agent trust at scale).
+- **Solution-forward framing (Erin's requirement):** the report must say explicitly what the codebook solves, not only what it describes. Candidate line for the introduction and conclusion: "The codebook gives developers a way to audit their own rule revisions: it flags rules that can be satisfied in wording but not in purpose, and loosenings made without evidence that the risk is handled, so ineffective rules can be caught before they are relied on."
 
 ## E. After ratification
 
