@@ -21,9 +21,9 @@ Files with zero repair episodes leave the derivation set but are retained here a
 | 13 | johanzander/bess-manager | `CLAUDE.md` | 41 | R | 21 | R-lean | original | [read](johanzander/bess-manager__CLAUDE.md.md) |
 | 14 | nisshi-io/nisshi | `CLAUDE.md` | 36 | M | 9 | P-lean | original | [read](nisshi-io/nisshi__CLAUDE.md.md) |
 | 15 | brucemcpherson/gas-fakes | `gemini.md` | 35 | R | 5 | R-lean | original | [read](brucemcpherson/gas-fakes__gemini.md.md) |
-| 16 | Abhay557/indian-fakedata | `SKILL.md` | 33 | M | 8 | P-lean | original | [read](Abhay557/indian-fakedata__SKILL.md.md) |
+| 16 | Abhay557/indian-fakedata | `SKILL.md` | 33 | M | 8 | P-lean | retained contrast (0 episodes) | [read](Abhay557/indian-fakedata__SKILL.md.md) |
 | 17 | excatt/superclaude-plusplus | `CLAUDE.md` | 32 | R | 5 | R-lean | original | [read](excatt/superclaude-plusplus__CLAUDE.md.md) |
-| 18 | Weixi779/WICompress | `AGENTS.md` | 29 | M | 2 | P-lean | original | [read](Weixi779/WICompress__AGENTS.md.md) |
+| 18 | Weixi779/WICompress | `AGENTS.md` | 29 | M | 2 | P-lean | retained contrast (0 episodes) | [read](Weixi779/WICompress__AGENTS.md.md) |
 | 19 | cpuguy96/StepCOVNet | `AGENTS.md` | 29 | R | 10 | R-lean | original | [read](cpuguy96/StepCOVNet__AGENTS.md.md) |
 | 20 | qawolf/cli | `AGENTS.md` | 29 | M | 2 | M-lean | original | [read](qawolf/cli__AGENTS.md.md) |
 | 21 | ProjectOpenSea/opensea-skill | `SKILL.md` | 27 | M | 8 | M-lean | original | [read](ProjectOpenSea/opensea-skill__SKILL.md.md) |
@@ -38,4 +38,4 @@ Files with zero repair episodes leave the derivation set but are retained here a
 | 30 | zw3rk/hyper-linux | `CLAUDE.md` | 24 | M | 3 | P-lean | original | [read](zw3rk/hyper-linux__CLAUDE.md.md) |
 | 31 | mdelapenya/biomelab | `CLAUDE.md` | 24 | M | 6 | M-lean | replacement | [read](mdelapenya/biomelab__CLAUDE.md.md) |
 
-_31 readings published; 0 pending in the uniform re-read._
+_31 readings published; 2 pending in the uniform re-read._
