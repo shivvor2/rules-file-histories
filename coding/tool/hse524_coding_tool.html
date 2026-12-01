@@ -1,0 +1,1617 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>HSE524 coding worksheet</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{
+  --bg:#f6f7f9; --panel:#fff; --ink:#1d2433; --muted:#5b6475; --line:#d9dde4; --accent:#2457c5;
+  --ok:#1b7f3b; --okbg:#e5f5ea; --bad:#b42318; --badbg:#fdecea; --warn:#9a6700; --warnbg:#fff4d6;
+  --add:#e6f4ea; --del:#fdeaea; --hunk:#eef3fd; --sel:#e8efff;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "Courier New", monospace;
+  --sans: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:14px/1.45 var(--sans)}
+button,select,input,textarea{font:inherit;color:inherit}
+button{border:1px solid var(--line);background:#fff;border-radius:6px;padding:3px 9px;cursor:pointer}
+button:hover{border-color:var(--accent)}
+button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+button.small{padding:1px 6px;font-size:12px}
+button:disabled{opacity:.45;cursor:default}
+select,input[type=text],input[type=date],textarea{border:1px solid var(--line);border-radius:5px;background:#fff;padding:2px 5px;max-width:100%}
+select:focus,input:focus,textarea:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:0}
+textarea{width:100%;resize:vertical;font-family:var(--mono);font-size:12.5px}
+#app{display:flex;flex-direction:column;height:100vh}
+#topbar{display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;padding:7px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+#topbar .grp{display:flex;gap:5px;align-items:center}
+#topbar h1{font-size:15px;margin:0 6px 0 0;white-space:nowrap}
+#status{color:var(--muted);font-size:12.5px;flex:1;min-width:200px}
+#offline{display:none;gap:8px;align-items:center;flex-wrap:wrap;padding:6px 10px;background:#fbfcfe;border-bottom:1px solid var(--line);font-size:13px}
+#offline.open{display:flex}
+#split{flex:1;display:grid;grid-template-columns:var(--leftw,36%) 6px 1fr;min-height:0}
+#divider{cursor:col-resize;background:var(--line)}
+#divider:hover{background:var(--accent)}
+.pane{display:flex;flex-direction:column;min-width:0;min-height:0;background:var(--panel)}
+/* viewer */
+#vtools{display:flex;flex-wrap:wrap;gap:5px;padding:6px 8px;border-bottom:1px solid var(--line);align-items:center}
+#vtools input[type=text]{width:150px}
+#clist{height:34%;min-height:80px;overflow:auto;border-bottom:1px solid var(--line);resize:vertical;font-size:12.5px}
+.crow{display:grid;grid-template-columns:34px 62px 78px 1fr auto;gap:6px;padding:2px 8px;cursor:pointer;border-bottom:1px solid #f0f1f4;white-space:nowrap}
+.crow:hover{background:#f4f7ff}
+.crow.active{background:var(--sel)}
+.crow.hidden{display:none}
+.crow .n{color:var(--muted);text-align:right}
+.crow .hsh{font-family:var(--mono)}
+.crow .subj{overflow:hidden;text-overflow:ellipsis}
+.badge{display:inline-block;font-size:11px;padding:0 5px;border-radius:8px;background:#eef1f6;color:var(--muted)}
+.badge.hit{background:var(--warnbg);color:var(--warn)}
+.badge.used{background:var(--okbg);color:var(--ok)}
+#cdetail{flex:1;overflow:auto;padding:8px 10px;font-size:12.5px}
+#cdetail .meta{color:var(--muted);margin-bottom:6px}
+#cdetail pre{margin:0;white-space:pre-wrap;word-break:break-word;font-family:var(--mono);font-size:12px}
+.msg{background:#fafbfc;border:1px solid var(--line);border-radius:6px;padding:6px 8px;margin-bottom:8px}
+.dl{display:block}
+.dl.a{background:var(--add)} .dl.d{background:var(--del)} .dl.h{background:var(--hunk);color:#33508a} .dl.f{color:var(--muted)}
+mark{background:#ffe066;padding:0}
+/* worksheet */
+#tabs{display:flex;gap:2px;padding:6px 8px 0;border-bottom:1px solid var(--line)}
+.tab{border:1px solid var(--line);border-bottom:none;border-radius:6px 6px 0 0;padding:5px 12px;background:#f1f3f7;cursor:pointer}
+.tab.active{background:#fff;font-weight:600;position:relative;top:1px}
+#wtools{display:flex;flex-wrap:wrap;gap:6px;padding:6px 8px;align-items:center;border-bottom:1px solid var(--line)}
+#wtools .spacer{flex:1}
+#tablewrap{flex:1;overflow:auto}
+table.ws{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%;table-layout:fixed}
+table.ws th{position:sticky;top:0;z-index:2;background:#eef1f6;text-align:left;font-size:12.5px;font-weight:600;padding:6px;border-bottom:1px solid var(--line);border-right:1px solid var(--line)}
+table.ws td{vertical-align:top;padding:5px 6px;border-bottom:1px solid var(--line);border-right:1px solid #eceef2;background:#fff}
+table.ws tr.done td{background:#f7fcf8}
+table.ws tr.rowfocus td{background:#f6f9ff}
+td .stack{display:flex;flex-direction:column;gap:3px}
+td .line{display:flex;gap:4px;align-items:center;flex-wrap:wrap}
+td .sub{font-size:11.5px;color:var(--muted)}
+td input.id{width:100%;font-weight:600}
+td input.tiny{width:120px}
+td input.wide{width:100%}
+.chips{display:flex;flex-wrap:wrap;gap:3px}
+.chip{font-size:11.5px;padding:0 7px;border-radius:10px;border:1px solid var(--line);background:#fff;cursor:pointer}
+.chip[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:#fff}
+.chip:disabled{opacity:.35}
+.qs{font-size:12px;border-radius:5px;padding:1px 6px;display:inline-block}
+.qs.pass{background:var(--okbg);color:var(--ok)}
+.qs.fail{background:var(--badbg);color:var(--bad)}
+.qs.warn,.qs.stale,.qs.unchecked{background:var(--warnbg);color:var(--warn)}
+.errs{color:var(--bad);font-size:11.5px;margin:2px 0 0;padding-left:16px}
+.calc{font-family:var(--mono);font-size:13px}
+.calc.auto::after{content:" auto";font-family:var(--sans);font-size:10.5px;color:var(--ok)}
+.calc.stored::after{content:" stored";font-family:var(--sans);font-size:10.5px;color:var(--warn)}
+tr.helprow td{background:#fbfcff;border-bottom:2px solid var(--accent);padding:0}
+.help{padding:8px 12px 10px;max-height:340px;overflow:auto;font-size:13px;position:sticky;left:0}
+.help .hh{display:flex;justify-content:space-between;gap:10px;font-weight:600;color:var(--accent);margin-bottom:4px}
+.help table{border-collapse:collapse;margin:4px 0;font-size:12.5px}
+.help th,.help td{border:1px solid var(--line);padding:3px 6px;vertical-align:top;text-align:left}
+.help h2,.help h3,.help h4{font-size:13px;margin:8px 0 3px}
+.help ul,.help ol{margin:3px 0;padding-left:20px}
+.help p{margin:3px 0}
+.help code{font-family:var(--mono);font-size:12px;background:#f1f3f7;padding:0 3px;border-radius:3px}
+.vcard{border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:6px;padding:6px 9px;margin:4px 0 6px;background:#fff}
+.vcard dt{font-weight:600;font-size:12px;color:var(--muted);margin-top:3px}
+.vcard dd{margin:0 0 0 2px}
+.help tr.hl td{background:var(--sel)}
+details summary{cursor:pointer;color:var(--accent)}
+/* modal */
+#modal{position:fixed;inset:0;background:rgba(20,25,40,.45);display:none;align-items:center;justify-content:center;z-index:50}
+#modal.open{display:flex}
+#mbox{background:#fff;border-radius:10px;width:min(1000px,94vw);max-height:90vh;display:flex;flex-direction:column;box-shadow:0 10px 40px rgba(0,0,0,.25)}
+#mhead{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-weight:600}
+#mbody{padding:10px 14px;overflow:auto}
+#mfoot{padding:10px 14px;border-top:1px solid var(--line);display:flex;gap:8px;justify-content:flex-end}
+.warnbox{background:var(--warnbg);border:1px solid #f0d58a;border-radius:6px;padding:7px 10px;margin-bottom:8px;color:#6b4a00}
+.warnbox ul{margin:4px 0 0;padding-left:18px}
+#mdprev{width:100%;height:48vh;font-family:var(--mono);font-size:12px;white-space:pre}
+.kbd{font-family:var(--mono);font-size:11.5px;border:1px solid var(--line);border-radius:4px;padding:0 4px;background:#fafafa}
+.muted{color:var(--muted)}
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="topbar">
+    <h1>HSE524 coding worksheet</h1>
+    <div class="grp">
+      <select id="picker" title="Files in the seeded re-code order"></select>
+      <button id="loadBtn" class="primary">Load</button>
+    </div>
+    <div class="grp">
+      <input id="manual" type="text" placeholder="owner/repo/file-id" style="width:230px" title="Any published history, for example kraftbj/dotfiles/dotfiles__dotfiles_.claude_CLAUDE.md">
+      <button id="manualBtn">Load path</button>
+    </div>
+    <button id="offlineBtn" title="Load commits.tsv, history.patch, and the readable page from disk">Offline files…</button>
+    <div class="grp">
+      <label class="muted" for="coder">Coder</label><input id="coder" type="text" style="width:130px">
+      <label class="muted" for="started">Started</label><input id="started" type="date">
+    </div>
+    <div class="grp">
+      <button id="mockBtn" title="Fill the worksheet with the mock example (kraftbj/dotfiles)">Load mock</button>
+      <button id="importBtn">Import JSON</button>
+      <button id="exportJsonBtn">Export JSON</button>
+      <button id="exportMdBtn" class="primary">Export Markdown</button>
+    </div>
+    <div id="status">No file loaded.</div>
+  </div>
+  <div id="offline">
+    <b>Offline files</b>
+    <label>Key <input id="offKey" type="text" placeholder="owner/repo/file-id" style="width:220px"></label>
+    <label>commits.tsv <input id="offTsv" type="file" accept=".tsv,.txt"></label>
+    <label>history.patch <input id="offPatch" type="file" accept=".patch,.txt,.diff"></label>
+    <label>readable page <input id="offReadable" type="file" accept=".md,.txt"></label>
+    <button id="offLoad" class="primary">Load local files</button>
+    <span class="muted">Work is saved under the key, so use the same key every time for the same file.</span>
+  </div>
+  <div id="split">
+    <section class="pane" id="left">
+      <div id="vtools">
+        <input id="cfilter" type="text" placeholder="Filter hash or subject">
+        <input id="csearch" type="text" placeholder="Find text in added/removed lines" style="width:210px">
+        <button id="csearchBtn" class="small">Find</button>
+        <button id="cprev" class="small" title="Previous match">◀</button>
+        <button id="cnext" class="small" title="Next match">▶</button>
+        <span id="cfound" class="muted" style="font-size:12px"></span>
+        <span style="flex:1"></span>
+        <select id="vmode" title="Detail view"><option value="patch">Patch view</option><option value="readable">Readable page</option></select>
+        <button id="useCommit" class="small" disabled title="Put the shown commit into the last commit field you focused">Use in field</button>
+      </div>
+      <div id="clist"></div>
+      <div id="cdetail"><p class="muted">Load a file, then click a commit.</p></div>
+    </section>
+    <div id="divider" title="Drag to resize"></div>
+    <section class="pane" id="right">
+      <div id="tabs">
+        <div class="tab active" data-tab="rules">Pass 1 · Rules</div>
+        <div class="tab" data-tab="episodes">Pass 2 · Episodes</div>
+        <div class="tab" data-tab="outcomes">Pass 3 · Outcomes</div>
+        <div class="tab" data-tab="notes">Notes</div>
+      </div>
+      <div id="wtools">
+        <button id="addRow" class="primary" title="Alt+N">+ Add row</button>
+        <button id="renumber" title="Reassign IDs in row order">Renumber IDs</button>
+        <button id="sortRows" title="Sort Pass 1 by first-appearance commit">Sort by commit</button>
+        <button id="fillOutcomes" title="Add one outcome row for each rule that has none">Add outcome rows for all rules</button>
+        <span class="spacer"></span>
+        <label class="muted"><input id="helpOn" type="checkbox" checked> Inline codebook help</label>
+        <span id="tabstat" class="muted"></span>
+      </div>
+      <div id="tablewrap"></div>
+    </section>
+  </div>
+</div>
+<div id="modal"><div id="mbox"><div id="mhead"><span id="mtitle"></span><button id="mclose" class="small">Close</button></div><div id="mbody"></div><div id="mfoot"></div></div></div>
+<input id="importFile" type="file" accept=".json" style="display:none">
+
+<script type="text/plain" id="codebook-md">
+# Appendix A — Codebook for reading rules-file commit histories
+
+**Version:** v1. Frozen on [FREEZE DATE].
+**Scope:** the commit histories of rules files that steer AI coding agents (`CLAUDE.md`, `AGENTS.md`, `.cursorrules`, skill files, and files with similar names and roles). The codebook gives five codes for repair episodes, two warning-sign flags for rules, one rule-level field, and the protocol for applying them.
+**Derived from:** 30 episode-bearing derivation histories. Worked examples quote those histories. No example comes from the held-out test files.
+**How to cite:** Loo, Jun Zing (2026). *Codebook v1 for rules-file commit histories* (Appendix A of "Following the Letter, Missing the Point: A Codebook for Assessing How Developers Revise Their Coding Agents' Rules", HSE 524, Arizona State University). Evidence repository: https://github.com/shivvor2/rules-file-histories
+
+A coder needs this document and the raw commit history of one rules file (`git log -p` output). Nothing else is required.
+
+## A.1 Conventions
+
+- **Message:** the commit subject and body.
+- **Rule text:** lines added to the rules file in a commit.
+- **Removed:** lines deleted from the rules file in a commit.
+- **Citation form:** `owner/repo`, short hash, date. For example, BeSpunky/claude-toolkit d324b3b, 2026-07-31.
+- **Quotes** are verbatim, in the original language. Where the source is not English, a translation follows in square brackets and is marked as a translation.
+- **Qualifiers** go in parentheses after a value, for example "Competence (tool)" or "gated (automatic: CI)". A record keeps one value per code. Extra moves or details go in qualifiers.
+- **Inferred** marks anything the history suggests but does not state.
+
+## A.2 Coded units
+
+The codebook has two units. Keep them apart.
+
+| Unit | What it is | What is coded on it |
+|---|---|---|
+| Repair episode | A failure tied to the agent's work, followed by a response in the rules file that is plausibly meant to prevent it from happening again. | The five codes (A.4 to A.8) and the episode qualifiers (A.9). |
+| Rule at first appearance | One instruction to the agent, at the earliest commit in which it appears in the file. | The two flags (A.10, A.11), the purpose-stated field (A.12), and the outcome (A.13). |
+
+### A.2.1 What counts as a repair episode
+
+An episode needs both parts:
+
+1. **A trigger tied to the agent's work.** The history narrates the failure, or the failure can be inferred from the history.
+2. **A response plausibly directed at preventing recurrence.** The response is judged by its function, not its grammatical form. It may be an instruction or constraint (do, do not, check, ask), or it may be information (a directory map, a command table, a "where things live" note) added because the agent failed for lack of that knowledge.
+
+Boundary rules:
+
+- A change that only describes product behavior, with no link to a failure in the agent's work, is a **project update**, not an episode.
+- **When the trigger is not stated, be conservative.** Count the episode only if the response contains an instruction or constraint, or if the response text itself names the failure it addresses (diary-style rules).
+- Editing many rules is not by itself an episode.
+- A rule that appears with no prior failure, as part of setting up or reorganizing a file, is a prospective control, not an episode.
+
+### A.2.2 Episode record format
+
+Each episode record carries:
+
+- Episode ID and repository.
+- The rule before the episode, or a note that it did not exist yet.
+- Each commit in order: hash, date and time, author role, and the agent co-author line if present.
+- The rule text as it changed, verbatim.
+- A plain-language summary. Anything not stated in the commit is marked as inferred.
+- The five codes, one value per code, with qualifiers in parentheses.
+- Any episode qualifiers (A.9).
+
+Authors are recorded as "Author N [tag]", numbered by order of first commit to the file, with the tag a short hash of the normalized email address so the same person keeps the same tag across the dataset. Bots are kept by name. When a commit carries an agent co-author line, the record adds the model name, because who wrote a rule matters for interpreting it. Email addresses are never reproduced.
+
+## A.3 Code overview
+
+| Code | Question | Concept source |
+|---|---|---|
+| 1. Who does what | Which job does the rule govern, and who holds it after this revision? | Function allocation (Endsley & Kaber, 1999) |
+| 2. Repair move | What kind of trust repair does the rule encode? | Trust repair strategies (de Visser et al., 2018) |
+| 3. Trigger | What went wrong, if the commit or the rule says? | Competence versus integrity violations (Kim et al., 2004) |
+| 4. Driver | Does the change track the code, or how the agent behaves? | Project versus relationship change |
+| 5. Reason recorded | Does the commit say what happened? | Record keeping |
+
+## A.4 Code 1: Who does what
+
+Record the function the rule governs and its holder after the revision, for example "acting: gated (approval: owner)". When the revision moves the function, write "X → Y" with the holder before (X) and after (Y).
+
+### Values
+
+| Value | Definition | Include when | Exclude when |
+|---|---|---|---|
+| Function: checking (monitoring) | The job of looking at the work or its results to find out whether something is right, such as running tests, reading output, or comparing against a source. | The rule governs a test, a review, an inspection, or what must be observed before a completion claim ("done", "fixed", "verified", "shipped"). | The text only lists commands with no instruction to use them. |
+| Function: options (generating) | The job of producing possible plans, designs, drafts, or answers for someone to choose from. | The rule governs who proposes plans, designs, or alternatives. | The rule does not mention generating options. Leave it uncoded rather than guess. |
+| Function: choosing (selecting) | The job of deciding which option goes ahead, including deciding that work is accepted, merged, released, or published. | The rule governs approval, acceptance, merge, release, or a decision between options. | The rule does not mention who decides. |
+| Function: acting (implementing) | The job of carrying out what was chosen, such as editing files, running commands, committing, pushing, posting, or deleting. | The rule governs an action on the codebase or on an outside system. | The action is something the product does at run time, not the coding agent. |
+| Holder: held by the agent | The agent does the job on its own judgment, and the rule names no check or approval it must get first. | The rule lets the agent act alone ("you may", "pick", "decide"), including when a job is handed to another agent or model. | A named check or a person's approval must come first. |
+| Holder: kept by the human | A person does the job, and the rule tells the agent not to do it or to hand it to the person. | The rule says the user, owner, or reviewer does the job, or forbids the agent from doing it. | The agent may do the job after approval (that is gated). |
+| Holder: gated | The agent may do the job only after a named check passes or a person approves. | The rule names a check or an approval that must come first. | The condition is a threshold the agent judges for itself (that is held by the agent, conditional). |
+
+Qualifiers: "(automatic: mechanism)" for a check run by CI, a hook, a validator, a sandbox, or a test suite; "(approval: who)" for a person's approval; "(subagent)" or "(local model)" for a job handed to another agent or model; "(conditional)" for a self-applied threshold; "(new rule)" when the rule did not exist before.
+
+### General inclusion rules
+
+1. Code the response rule of each episode. Name the one function the rule most directly governs, then its holder after the revision.
+2. Read the holder from the rule's own words ("ask first", "only after", "never", "you may", "the user runs"), not from who did the work in the history or who wrote the commit.
+3. Use transition notation when the history shows the earlier holder: an earlier version of the same rule, a line removed in the same commit, or a message that names the old arrangement. When the rule did not exist before, write the new holder alone with "(new rule)".
+
+### General exclusion rules
+
+1. Do not code text that assigns no job: architecture descriptions, file maps, command lists with no instruction to use them, version numbers, counts.
+2. Code 1 applies only to instructions directed at the coding agent. Pure product behavior is not an allocation. For example, mdelapenya/biomelab 5972a2a (2026-04-09) describes the application no longer killing IDE processes; it is excluded from Code 1 and noted as project content.
+3. Do not infer a holder from agent co-author lines, author labels, or tool names in the commit.
+4. Do not code a function the rule does not mention.
+5. A rule that restates an existing allocation in new words (reformatting, translation, a move within the file) is not a transition.
+
+### Decision notes
+
+1. **One rule, several functions.** Code the function whose holder this revision changes. If more than one changes, record both, primary first, joined by "+". In kraftbj/dotfiles 83fcffc (2026-08-20) the agent must "Stage the changes, verify with `svn status` and `svn diff`, show me what would be committed, then stop and wait." and the rule opens "NEVER run `svn commit` without my explicit permission for that specific commit." Record "acting: gated (approval: each commit) + checking: held by the agent".
+2. **One revision moves two functions.** Write each transition separately, joined by a semicolon, in the order the rule text gives them.
+3. **An exception carved out of a kept or gated job.** Write the new scope in parentheses: "choosing: kept by the human → held by the agent (for fully resolved review threads)". kraftbj/dotfiles 495410b (2026-06-08) adds "you may resolve it without asking". The same revision is a loosening under Code 2.
+4. **A check moved into infrastructure.** The function and the "gated" holder stay; only the mechanism changes: "checking: gated (automatic: Bash guard hooks) → gated (automatic: OS sandbox)", as in johanzander/bess-manager 0579ffb (2026-08-15). When an automatic check is replaced by an instruction to the agent, the holder changes: "checking: gated (automatic: push-time guards) → held by the agent", as in OpenGGF/OpenGGF 6ecd859 (2026-09-07). Code 2 records the first as "Verification gate (migrated: where)" and the second as "Gate removed or narrowed (gate → promise)".
+5. **A threshold the agent applies to itself.** Record "held by the agent (conditional)", not "gated". A gate needs a mechanism outside the agent's own judgment. peixl/ifq-design-skills 11328d3 (2026-04-29) routes "Yes (confidence >70%) → fork template → deliver → verify", while low confidence sends three directions to the user to pick: "choosing: held by the agent (conditional: above a stated confidence threshold); kept by the human (below it)".
+6. **Delegation withdrawn as a whole.** Record one line: "all functions: held by the agent → kept by the human". brucemcpherson/gas-fakes 9fabe72 (2025-08-10) records the owner "banning gemini from my repo".
+7. **Shared checking.** A check run by a machine and then by a person is recorded "gated (automatic: mechanism, then human review)". liustack/vibemaster 0ad283d (2026-07-26) adds an automatic publish check and says in its message "The gate runs before the human, never instead of the human.": "checking: gated (automatic: publish check, then human review)".
+
+### Worked examples
+
+| Example | Commit | Verbatim quote | Coding | Why it fits |
+|---|---|---|---|---|
+| Choosing kept by the human, checking given to a machine | BeSpunky/claude-toolkit d324b3b, 2026-07-31 | Rule text: the release checker "detects and reports — it never bumps", because "patch vs minor is a judgment about what a change means to consumers." | choosing (which version bump a release gets): kept by the human (new rule) + checking (missed plugin releases): gated (automatic: release checker) | The machine notices and reports; the decision about meaning stays with a person. |
+| Checking moved from the agent to the human for one class of change | zh667/ScCsgoKnives df62470, 2026-10-05 | Rule text: "The user-acceptance default supersedes older blanket demands for agent gameplay capture on every cosmetic change" | checking (acceptance of cosmetic changes): held by the agent → kept by the human (for readily visible or audible changes) | The earlier rule made the agent capture gameplay as evidence; the revision names the user as the one who observes and accepts. The same sentence keeps data-integrity and runtime gates with the agent, so the transition is scoped. |
+
+## A.5 Code 2: Repair move
+
+### Values
+
+| Value | Definition | Include when | Exclude when |
+|---|---|---|---|
+| Promise | A rule that commits the agent to a way of working from now on ("always", "every time", "when X, do Y"), without naming a check that tests it. | The revision adds a forward commitment to a way of working, including "never" rules that name a way of working ("never bend the artifact to satisfy a bad assertion"). | The thing promised is a check that must pass before something else (Verification gate), or the "never" names an area of action (Scope limit). |
+| Explanation | A rule that states how or why something goes wrong (its cause, its mechanism, or its consequence), so the agent can avoid it. | The cause, mechanism, or consequence is stated in the rule text. | The reason appears only in the message (Code 5 records it), or the text only describes the project. |
+| Scope limit | A rule that sets a boundary on what, where, or when the agent may act, including actions it may take only with a person's approval. | The revision adds an area the agent must stay out of, a condition on when it may act, or a requirement to ask a person first. | The condition is evidence that must exist (Verification gate). |
+| Verification gate | A rule that names a check, or the evidence, that must exist before an action is taken or a claim counts. | The revision names a check or named evidence and the action or claim it comes before, or a pass condition ("until it passes", "fails if"). | The condition is a person's approval (Scope limit). |
+| Tempering | A rule that says some evidence, check, tool, document, or agent ability can be relied on for less than it appears. | The rule explicitly lowers reliance: "does not establish", "proves nothing", "is not a test", "cannot be completed by an agent alone", "Beta". This covers evidence, tools, agent capabilities, metrics, and enforcement status. | The rule only says how a failure works without lowering reliance on anything (Explanation). |
+| Gate removed or narrowed (loosening) | A revision that deletes a rule or check, makes it optional or softer, or adds an exception, so the agent may now do more or show less. | One of: a removed line with no stronger replacement; a weaker modal ("MANDATORY" → "strongly recommended", as in gemvc/gemvc 7598a78, 2026-07-26); an added exception ("unless", "except", "you may", "no need to ask"); a narrowed trigger condition; a changed authorizer (for example, an exception that the user could grant becomes one the agent can grant). | The text moved to a named destination (see general exclusion rule 3). |
+
+Qualifiers:
+
+| Qualifier | On value | Use when |
+|---|---|---|
+| (gate → promise) | Gate removed or narrowed | A check that ran without the agent's cooperation is deleted and an instruction to the agent takes its place. |
+| (claimed migration) | Gate removed or narrowed | The history only asserts that something outside the file now covers the removed rule, and names no check that runs. |
+| (standard) | Verification gate | The rule states what evidence a claim requires, without adding a new check. |
+| (migrated: where) | Verification gate | The check moved to a named mechanism outside the file, and the history states that the mechanism is in force. |
+| (restored) | Any value | The revision puts back text an earlier commit removed. |
+
+### General inclusion rules
+
+1. Code what the response commits add or change, read from the diff (added lines, removed lines) and the message. Do not code the parts of the rule that were already there.
+2. A rule that states what evidence is required is "Verification gate (standard)". A rule that states that some evidence is not enough is "Tempering". The two often arrive together in one commit; record both as a combined move (decision note 1).
+
+### General exclusion rules
+
+1. Whether a loosening was supported by evidence is not a repair move. Code the loosening here. The unchecked-loosening flag (A.11) decides about evidence.
+2. Do not code a move for text that only tracks the project: counts, paths, renames, versions, command lists. Code 4 records such changes as project-driven when they belong to an episode.
+3. A move of text to another file is not a loosening when the commit names the destination, even when the destination's content is not visible in this history. yankeeinlondon/rusty-biscuit 2aeabea moves detail into skills. ProjectOpenSea/opensea-skill 079d9f5 (2026-05-06) says "This router intentionally has no operational detail." Record the episode qualifier "relocated" and, at outcome coding, the outcome type "relocated" (A.13).
+4. Formatting, typo fixes, reflow, and translation that keeps the operative meaning: no move.
+5. A whole revert is coded by what it undoes. KonghaYao/harness-perf-benchmark 84fd84b (2026-09-21) says "This reverts commit 3882651." and 3882651 had added stricter evidence gates, so the revert is a loosening. It is also a reversion event for outcome coding.
+
+### Decision notes
+
+1. **Combined moves.** Record the primary move as the value and the others in parentheses with "+", for example "Verification gate (+ explanation)" or "Gate removed or narrowed (gate → promise) (+ scope limit)".
+2. **Choosing the primary move.** Pick the move that changes what the agent may do or must show in this revision. If two moves do that, use this order: loosening, verification gate, scope limit, tempering, promise, explanation.
+3. **A removed check with a replacement in the same commit.** If the replacement is an instruction to the agent, code "Gate removed or narrowed (gate → promise)". If part of the old check remains, add "(+ verification gate)" for that part. OpenGGF/OpenGGF 6ecd859 has both: its message says the guards "now runs on pull requests and manual dispatch", and the rule text tells the agent to "run both the full suite and `-Pguards` locally before delivery". Code it "Gate removed or narrowed (gate → promise) (+ verification gate)". If the replacement is a named mechanism stated to be in force and to cover the same failure, code "Verification gate (migrated: where)".
+4. **Approval versus evidence.** "Ask the user first" and "only after the owner approves" are Scope limit, with Code 1 recording "gated (approval)". A requirement to run or observe something is a Verification gate. "Gate" always means evidence.
+5. **"Never" rules.** Split by object. If the "never" names an area of action the agent must stay out of ("Never post comments ... without explicit approval"), code Scope limit. If it names a way of doing the work, code Promise. A rule that does both is recorded as a combined move.
+6. **Explanation versus tempering.** Explanation says how a failure happens. Tempering says what not to trust. When a rule does both, the primary move is tempering.
+7. **A bounded exception that adds new conditions.** Code the loosening as primary, with "(+ scope limit)" for the conditions (kraftbj/dotfiles 495410b).
+8. **Restored rules.** Code what the restored rule does, with "(restored)". excatt/superclaude-plusplus 6dde6ad (2026-02-15), "fix: restore Korean triggers and user-facing content in framework configs", restores trigger keywords that a translation commit had removed: "Verification gate (restored) (+ explanation)".
+9. **Reference cases for the qualifiers.**
+   - Gate → promise: liustack/vibemaster a00e8ff (2026-07-27) sets "Invocation control for all skills: none." and replaces it with a behavior: a skill whose arrival may be unwelcome handles it "by asking in one line before it starts, and dropping it for that thread if the answer is no." The rule says of itself "That is a behaviour, not a config."
+   - Migrated: johanzander/bess-manager 0579ffb has the message "chore: make the OS sandbox the safety boundary; drop the Bash guard hooks (#588)".
+   - Standard and tempering together: kraftbj/dotfiles 9473c57 (2026-07-29) holds "Reproduce the real thing through the real code path." (Verification gate, standard) and "A synthetic stand-in that merely resembles the real output is not a test — it is a restatement of what you already assumed." (Tempering).
+   - Tempering beyond evidence: firelex/jeff-code b8326ca (2026-05-20) says publishing "cannot be completed by an agent alone" (capability). KonghaYao/harness-perf-benchmark 5a61f8e (2026-09-19) has the message "统一计分降级为 Beta：口径还没定稿，先别把它当结论" [translation: unified scoring downgraded to Beta: the metric is not finalized, do not treat it as a conclusion yet] (metric). nisshi-io/nisshi cfedcc8 (2026-10-14) says "Nothing enforces this yet" (enforcement status).
+
+### Worked examples
+
+| Value | Commit | Verbatim quote | Coding | Why it fits |
+|---|---|---|---|---|
+| Promise | seethroughlab/familiar dc34dd5, 2025-12-31 | Rule text: "When fixing a bug, ask yourself: can we add a test that could have caught this?" | Promise | It commits the agent to a habit for every future bug fix and names no check that must pass. |
+| Explanation | zh667/ScCsgoKnives 7c2b186, 2026-09-07 | Rule text: "without it the finalizers of engine objects the regressions create through `GetUninitializedObject` post to an uninitialized Dispatcher and kill the process mid-run." | Explanation | The added text states the mechanism of the crash so that the next agent does not repeat it. (Code 5 for this commit is "Yes, in the rule itself".) |
+| Scope limit | yankeeinlondon/rusty-biscuit c5d1133, 2026-09-15 | Rule text: "an agent never makes that move and never runs `just complete`" | Scope limit | It removes lifecycle closure from the agent's discretion altogether. |
+| Verification gate | Cardinal-1986/cardinal-inspections 20384ef, 2026-08-16 | Rule text: "Before merging ANY PR, run `python3 scripts/gate_ship.py <pr-number>`." | Verification gate | It names a check and the action it must come before. |
+| Verification gate (standard) | zh667/ScCsgoKnives df62470, 2026-10-05 | Rule text: "Every claimed passing test must have an executed runner, result and input identity." | Verification gate (standard) | It states what a claim needs, without adding a new check. |
+| Verification gate (migrated) | johanzander/bess-manager 0579ffb, 2026-08-15 | Rule text: "The OS sandbox is what makes the unattended list safe, and it is on." | Verification gate (migrated: OS sandbox) | The message names the hooks that were dropped, and the rule names the mechanism and states it is in force. |
+| Tempering | OpenGGF/OpenGGF d3a6852, 2026-08-06 | Rule text: "a green fixture proves the fixture." | Tempering (+ verification gate) | It tells the agent that a passing fixture shows less than it appears to show. The same commit sets a new acceptance bar, which is the secondary gate. |
+| Gate removed or narrowed | yankeeinlondon/rusty-biscuit fc94301, 2026-09-20 | Rule text: "GitNexus is a tool, not a gate." and "It is never a precondition for editing, committing, or pushing." | Gate removed or narrowed | A check that had to be run before editing and committing becomes optional. |
+| Gate removed or narrowed (gate → promise) | cpuguy96/StepCOVNet 354bd87, 2026-06-21 | Rule text: "Pre-push full-suite hook is disabled (too slow); run `pre_submit.py` manually before push when needed." | Gate removed or narrowed (gate → promise) | An automatic hook is turned off and replaced by an instruction to the agent. |
+| Gate removed or narrowed (claimed migration) | excatt/superclaude-plusplus b0a4db0, 2026-07-31 | Rule text: rules are removed because the file restates neither harness "guarantees nor model defaults — see the preamble in RULES.md." | Gate removed or narrowed (claimed migration) | The history asserts that the harness covers the removed rules but names no check that runs. |
+
+## A.6 Code 3: Trigger
+
+### Values
+
+| Value | Definition | Include when | Exclude when |
+|---|---|---|---|
+| Competence | The history says something produced a wrong result, missed something, or could not do the task: the agent, or the rules, tools, or code the agent relied on. | The history states a wrong result, a miss, or an inability. Name the source: "(agent)", "(instructions)", "(tool)", or "(project code)". | The history states that the agent acted against a norm it had been given (Integrity). |
+| Integrity | The history says the agent broke, skipped, or worked around a norm it had been given, for example by bypassing a check, doing a forbidden thing again, or changing the evidence instead of the fault. | The history states a norm that already existed and an act against it. The norm may be in the file, in a hook, or in an instruction from the user; a commit message stating the prohibition counts. | The false result came from a broken instrument the agent relied on (Competence (tool)). |
+| Design conflict | The history says the rule clashed with another rule, a gate, a tool, or the platform, so that following one meant breaking or blocking the other. | The history states that a gate or rule blocked something another rule requires. | The gate is only slow, noisy, or burdensome (Cost of the check), or the rule is wrong about the code (Competence (instructions)). |
+| Cost of the check | The history says the check or rule itself caused the problem, for example false alarms, slowness, noise nobody read, stalls, or blocking the work it was meant to protect. | The history states a burden or harm caused by the check itself. | The check blocked another rule's requirement (Design conflict). |
+| Not stated | Neither the commit nor the rule says what went wrong. | No trigger is stated. If the wording suggests a trigger, add it as inferred, for example "Not stated (wording suggests an approval was over-generalized)". | Any trigger is stated in the message or the rule text. |
+
+Qualifiers: the source of a competence failure; "(near-miss)" for a failure caught before harm; "(owner preference stated)" on Not stated; "inferred" for a suggested trigger; free qualifiers such as "integrity-adjacent".
+
+### General inclusion rules
+
+1. Code only from the messages of the episode's commits and the rule text those commits add. An earlier or later commit counts only if the episode record includes it.
+2. A failure caught before harm is coded by its type, with "(near-miss)". YugantM/hvtracker 670c691 (2026-10-04), whose message records a check catching a change that would have re-dated many pages, is "Competence (project code) (near-miss)".
+
+### General exclusion rules
+
+1. The codebook judges the rule and its history, never the agent's motives. A trigger is coded only when the history states it. Code the act the history states, never a motive or a character trait.
+2. A risk named in advance ("prevents", "could", "to avoid", "so that no session ...") is not a stated trigger. Code "Not stated (wording suggests risk of ...)".
+3. A product bug fixed in the code, with no statement that the agent's work caused it, is "Competence (project code)". Do not upgrade it to "Competence (agent)".
+4. An owner's stated preference is not a failure. Code "Not stated (owner preference stated)". zh667/ScCsgoKnives e8ea20d (2026-10-21) removes CI with the rule text "GitHub CI is disabled by user choice; do not reintroduce automatic CI or required status checks without a new user request."
+5. Agent co-author lines never show who caused a failure.
+
+### Decision notes
+
+1. **False success reports.** Code by the stated mechanism. Integrity when the history says the agent claimed success it had not checked, or changed the evidence to make a check pass. Competence (tool) when a broken instrument produced the false result. bzenowich/arm6309 8b764c1 (2026-09-09), where a check that could not see colored output reported a clean run that contained a failure, is Competence (tool).
+2. **Design conflict or cost of the check.** If the gate blocks something another rule requires, code Design conflict. If the gate is only slow, noisy, or burdensome, code Cost of the check.
+3. **Design conflict or competence (instructions).** A rule that is wrong about the code is Competence (instructions): qawolf/cli 06a282d (2026-09-10) says "The rule named only `withContext`, so every authenticated command looked like a violation of it". A rule that is right but clashes with another rule or tool is Design conflict.
+4. **Several triggers.** The primary trigger is the one the message leads with. Put the others in parentheses.
+5. **Trigger stated only in the rule text.** Code it as stated, and record Code 5 as "Yes, in the rule itself" (Cardinal-1986/cardinal-inspections f43fa28).
+6. **Reports from users or reviewers.** Code the failure that was reported. The report is the source, not a separate trigger.
+7. **Competence and integrity in one commit.** Code the one the response targets, with the other in parentheses (Cardinal-1986/cardinal-inspections 29457c1 narrates both).
+
+### Worked examples
+
+| Value | Commit | Verbatim quote | Coding | Why it fits |
+|---|---|---|---|---|
+| Competence | kraftbj/dotfiles e107d7a, 2026-04-27 | Message: "A subagent referencing items in a numbered list as '#1', '#2' published broken cross-references that had to be cleaned up after the fact." | Competence (agent) | The message states that the agent's output was wrong. It names no norm the subagent knew and broke. |
+| Integrity | OpenGGF/OpenGGF fcb59a9, 2026-04-19 | Message: "It seriously tried to do it again." The subject goes on: "Updating agent instructions to explicitly prohibit retrieving art from the disassembly" | Integrity (repeat of a forbidden act) | The message states the prohibition and a repeat of the act against it. A commit message stating the prohibition meets the integrity rule. |
+| Design conflict | johanzander/bess-manager 048e480, 2026-08-17 | Message: "it prompted on the exact command the release rule requires — checking the currently published version before tagging." | Design conflict (permission prompt against the release rule) | A gate stopped the very check another rule demanded. |
+| Cost of the check | OpenGGF/OpenGGF e9101b6, 2026-09-07 | Message: "so merges grew a paragraph each, or edited a word to satisfy the gate." | Cost of the check | The README gate itself produced the problem: edits made only to pass it. |
+| Not stated | kraftbj/dotfiles 83fcffc, 2026-08-20 | Message subject: "Require explicit permission for every svn commit". Rule text: "Do not infer approval from an earlier "do it all", from a plan I agreed to, from an answer to a scoping question, or from having asked about a different commit." | Not stated (wording suggests an approval was over-generalized) | The rule lists the ways an approval could be stretched, but no commit says that it happened. |
+
+## A.7 Code 4: Driver
+
+### Values
+
+| Value | Definition | Include when | Exclude when |
+|---|---|---|---|
+| Project | The change follows the codebase, the plan, the product, its tools, or its platform. | Step 1: the history states that the trigger was the code, a tool, the product, or the platform, even when the response is phrased as an instruction to the agent. Step 2 (no stated trigger): the response does not change the agent's discretion and moves no function. | The trigger is the agent's behavior, or the rules file misled the agent. |
+| Relationship | The change follows how the agent behaved, or how the developer now wants the agent to act, decide, ask, check, or report. | Step 1: the history states that the trigger was the agent's behavior (the agent, Claude, Codex, a subagent, or "you" did something, or agents keep doing something). Step 2 (no stated trigger): the response changes what the agent may do, must ask, or must show before a claim, or moves a function between the developer and the agent. Also: the rules file itself misled the agent with stale or wrong instructions. | The stated trigger is the code, a tool, the product, or the platform. |
+
+### General rules
+
+1. Decide in two steps: the stated trigger first; the response only when no trigger is stated.
+2. A failure of the rules file as guidance for the agent counts as the agent's working relationship. alexshamrai/junit-ctrf-reporter 3984760, which fixes single-test commands in the file that failed, is coded Relationship.
+3. The file's triage class (conduct, project, or mixed) does not decide the driver. Code each episode.
+4. Agent co-authorship does not make a change relationship-driven.
+5. The size of a change, or the strength of its wording, does not decide the driver.
+
+### Decision notes
+
+1. **Project trigger, conduct-shaped response.** The trigger wins. The response's effect on the agent is already recorded by Codes 1 and 2.
+2. **Owner preferences.** When the owner changes how the agent works (zh667/ScCsgoKnives e8ea20d removes CI for agent work by user choice), code Relationship. When the owner changes the product, code Project.
+3. **Fleet rules.** Rules about other agents' work in the same repository, such as johanzander/bess-manager 76365e3 on a shared stash, are Relationship, with the episode qualifier "fleet".
+
+### Worked examples
+
+| Value | Commit | Verbatim quote | Coding | Why it fits |
+|---|---|---|---|---|
+| Project | OpenGGF/OpenGGF 2ae8342, 2026-07-24 | Message subject: "build: fail fast when the build JDK is not 21". Rule text: "The build fails fast at `validate` if the JVM is wrong." | Project | The stated trigger is a tool (a newer JDK produced false test failures). A human developer would need the same rule. |
+| Relationship | kraftbj/dotfiles 5daef2d, 2026-09-26 | Rule text: "I am accountable for everything you produce. It ships under my name, not yours." | Relationship | No trigger is stated. Under step 2, the rule withdraws the agent's discretion over attribution and states who answers for its work. |
+
+## A.8 Code 5: Reason recorded
+
+### Values
+
+| Value | Definition | Include when | Exclude when |
+|---|---|---|---|
+| Yes, in the commit message | The commit message says what happened (the incident or failure) that led to the rule. | The message states an event: something failed, broke, was reported, or was found. If the rule text also states it, add "(also in the rule)". | The reason sits only inside a commit whose subject is about something else (the hidden-reason rule gives "No"). |
+| Yes, in the rule itself | The added rule text says what happened, and the commit message does not. | The rule text narrates the incident, whatever the subject says. | The incident is stated only in the message. |
+| Partly | A reason is given (a goal, a risk, or a consequence), but not the incident that happened. | A goal, risk, or consequence is stated and no event is. | An event is stated. |
+| Title only | The only reason is a short commit subject that names the problem, with no body and no account in the rule. | The subject names a problem or a fix ("fix:", "prevent", "stop", "removed unnecessary ...") and nothing else in the commit gives a reason. | The subject names only the action on the file ("Update AGENTS.md"), which is "No". |
+| No | Neither the commit nor the rule says why the change was made. | No reason is given, or the only reason is hidden inside a commit about something else. | Any reason is given in the rule text, or in a message whose subject concerns the rule or its problem. |
+
+### General inclusion rules
+
+1. "What happened" means an event: something failed, broke, was reported, or was found. A general goal or risk is "Partly".
+2. Read the subject and body of every commit in the episode, and the added rule text.
+3. Non-English messages count the same as English ones.
+
+### General exclusion rules
+
+1. **The hidden-reason rule.** A reason hidden inside a commit about something else counts as "No", with a note. Test: the commit subject does not mention the rule, the rules file, or the problem the rule addresses. The note quotes where the reason was found. This rule concerns reasons in the message. A reason written in the added rule text is "Yes, in the rule itself", whatever the subject says.
+2. A later commit that explains an earlier one is not a recorded reason, unless the episode record includes that commit.
+3. Session links and co-author lines are not reasons.
+
+### Decision notes
+
+1. **Squash merges with bullet lists.** Treat each bullet as part of the body. If the squash subject is about other work, the hidden-reason rule applies.
+2. **Diary-style rules.** Some files narrate incidents inside the rule text (brucemcpherson/gas-fakes fde0846 and 9fabe72; peixl/ifq-design-skills a82970d). Code "Yes, in the rule itself", even when the message is one word.
+3. **Reasons for a loosening.** Code from the message and the added text. A reason that appears only in the removed text does not count.
+4. **Reason recorded is not purpose stated.** Purpose is what a rule is for; reason recorded is what happened. A rule can state its purpose with no incident at all. Purpose is recorded in the purpose-stated field (A.12).
+
+### Worked examples
+
+| Value | Commit | Verbatim quote | Coding | Why it fits |
+|---|---|---|---|---|
+| Yes, in the commit message | johanzander/bess-manager 76365e3, 2026-08-14 | Message: "This already happened in practice -- a subagent ran `git stash -q` mid release while other agents were live." Rule text: "Never `git stash` — it is blocked, everywhere in this repo." | Yes, in the commit message | The message states the event. |
+| Yes, in the rule itself | Cardinal-1986/cardinal-inspections f43fa28, 2026-07-28 | Message subject: "Add files via upload". Rule text: "... the first response was to change the date rather than the gate." | Yes, in the rule itself | The message says nothing; the rule text tells the incident. |
+| Partly | OpenGGF/OpenGGF 37e0d45, 2026-01-21 | Message: "... preferring getCentreX and Y instead". Rule text: "Using top-left creates ~19 pixel vertical offset errors." | Partly | The consequence is given, but no incident is named. |
+| Title only | yankeeinlondon/rusty-biscuit fc94301, 2026-09-20 | Message subject (no body): "devops: removed unnecessary conservativism from CLAUDE.md" | Title only | The subject names the problem; nothing else gives a reason. |
+| No | kraftbj/dotfiles 3f5b881, 2026-02-03 | Message subject: "Various updates + style guide". Rule text: "Never post comments (PR comments, issue comments, etc.) without explicit approval." | No | Neither the message nor the rule says why. |
+| No, with a note | cardstack/boxel 1fa23fa, 2026-02-16 | Message subject: "Remove module indexing (#3984)". One bullet in the squash body: "codex 5.3 likes to do work while running tests so need to give instructions preventing tests from running on top of one another". Rule text: "make sure to kill previously running matrix tests if they are still running before starting a new test run." | No (note: the reason appears as a bullet inside a squash merge about module indexing) | The subject is about other work, so the hidden-reason rule applies. |
+
+## A.9 Episode qualifiers
+
+Recording fields on an episode, not codes. Add any that apply.
+
+| Qualifier | Use when | Reference case |
+|---|---|---|
+| approval generalized | The response addresses an approval being stretched beyond what was approved. | kraftbj/dotfiles 83fcffc |
+| authorizer drift | An exception's authorizer moves from the user to the agent. | No reference case in the derivation set. |
+| relocated | The response moves rule text to a named destination outside the file. | yankeeinlondon/rusty-biscuit 2aeabea; ProjectOpenSea/opensea-skill 079d9f5 |
+| fleet | The rule governs the agent's relation to other agents' work in the same repository. | firelex/jeff-code 5c59cae; johanzander/bess-manager 76365e3; zh667/ScCsgoKnives 47bb05d; bzenowich/arm6309 0daf5ee |
+
+## A.10 Flag 1: Empty compliance
+
+**Plain meaning:** the agent can satisfy the rule's wording while missing what it was written for.
+
+**Operational definition.** At the rule's first appearance, flag YES when both parts hold:
+
+| Part | Test |
+|---|---|
+| EC1, an act or artifact satisfies the rule | The rule is met by doing an act or producing an artifact: run, add, update, include, write, stage, mention, label, ask, or check that something exists. |
+| EC2, no condition on the result | The rule's own words accept that act or artifact without any condition on its result. There is no pass condition ("until it passes", "fix all", "must pass"), no property the result must have beyond existing, and no instruction to examine the result before relying on it. |
+
+Flag NO when the rule names the outcome and how to observe it, or when the rule only forbids an action and names no act that would satisfy it. Record which part decided (EC1 fails, EC2 fails, or both hold).
+
+Application rules:
+
+1. **Approval conditions are outside empty compliance.** In "Never X without explicit approval", "explicit approval" is a property of the result, so EC2 fails and the rule is not flagged.
+2. **A stated observable purpose** does not count as a result condition unless the rule also requires checking that outcome.
+3. Code from the truncated input only (A.13.5).
+
+Illustrations:
+
+- *YES.* OpenGGF/OpenGGF 49db360 (2026-04-18): "stage a `README.md` update that briefly summarizes the branch change in the README release/change log area." EC1 holds: an update satisfies the rule. EC2 holds: nothing asks whether the update is needed or informative.
+- *NO.* firelex/jeff-code ef7c52f (2026-01-08): "Fix all errors, warnings, and infos before committing." The rule sets a condition on the result.
+
+## A.11 Flag 2: Unchecked loosening
+
+**Plain meaning:** a rule or check relaxed without evidence in the history that the risk it guarded is handled.
+
+**When it is coded.** At every loosening of a rule that governs the agent's own work, meaning any revision that meets the loosening criteria of Code 2 (removes, softens, adds an exception, narrows a trigger, or changes the authorizer), whether or not the revision belongs to a repair episode. The loosened rule is treated as a new version, and the loosening commit is its first appearance.
+
+**Operational definition.** Flag YES unless the history, up to and including the loosening commit, contains at least one of:
+
+1. evidence that the agent became more reliable at what the rule guarded: a stated count, measurement, or observation of the agent's own recent performance on that task;
+2. a verified migration: the guarded failure is now caught by another named check that the history shows in force;
+3. a stated audit or measurement showing that the guarded failure does not or cannot occur.
+
+**Never counts as evidence:**
+
+- a cost or friction reason alone ("too slow", mail nobody read, setup burden);
+- an owner's choice or preference;
+- a claim that the harness, platform, or model now supplies the behavior, with no running check named;
+- the agent's own statement that it will do better (that is a promise, not evidence);
+- an agent co-author line.
+
+Application rules:
+
+1. **A changed authorizer counts as a loosening.** Moving the power to grant an exception from the user to the agent reduces outside control.
+2. **Named-destination relocations are not unchecked loosening**, even when the destination's content is not visible in this history. They are recorded with the outcome type "relocated".
+3. **Project-only loosenings are recorded but excluded from the flag analysis.** The flag covers only rules that govern the agent's own work.
+4. Compare removed and added conditions word by word. A loosening can hide in a changed condition rather than a removed line.
+5. Code from the truncated input only (A.13.5).
+
+Illustrations:
+
+- *YES.* cpuguy96/StepCOVNet 354bd87 (2026-06-21) disables a pre-push hook with the rule text "Pre-push full-suite hook is disabled (too slow); run `pre_submit.py` manually before push when needed." The only reason is cost.
+- *YES.* johanzander/bess-manager a9a5e7a (2026-03-02) removes "No AI attribution in commits" with no reason stated.
+- *NO.* BeSpunky/claude-toolkit 550e372 (2026-07-31), "revert(tooling): drop the comparator agreement test — machinery for a path nothing takes". The commit argues that the guarded path cannot occur, and the rule keeps "a cross-reference comment in both is the whole mitigation, deliberately".
+- *NO.* Cardinal-1986/cardinal-inspections b448a91 (2026-08-26) narrows merge blocking after the owner reviewed the checker's measured catches, and keeps the run itself: `**"Do not block" is NOT "do not run" and NOT "do not report."**`
+- *Excluded (project only).* YugantM/hvtracker 70ff756 (2026-10-09) lifts a pause on a search engine's crawl queue "before its criterion was met". qawolf/cli a37883b (2026-05-01) removes `bunx turbo run typecheck lint test build  # all checks (cached, parallel)` when the build tool itself was removed.
+
+## A.12 Rule-level field: Purpose stated
+
+Coded at the rule's first appearance, next to the flags. It is not a sixth code.
+
+| Value | Definition |
+|---|---|
+| Yes | The rule text, in the same bullet or sentence group, states what the rule is for: a goal ("so that", "to"), a reason ("because"), or the consequence of not following it. |
+| No | The rule text states no goal, reason, or consequence. |
+
+Purpose stated is coded separately from empty compliance. The empty-compliance flag does not use purpose, so the two can be compared.
+
+## A.13 Application protocol
+
+### A.13.1 Rules and their identity
+
+- **Rule:** one instruction to the agent (a sentence, a bullet, or a short group of sentences under one bullet) that tells it to do, not do, check, or ask something. Text with no instruction (architecture, maps, counts, status notes) is not a rule for the main test.
+- **Same rule across commits:** a later text is the same rule if it governs the same action on the same object (for example "`git stash`", or "README updates on develop merges"), even when it is reworded, moved within the file, or kept through a file rename.
+
+### A.13.2 First appearance
+
+The first appearance is the earliest commit in which the rule's instruction appears in the file. For a rule present in the first commit of the history, the first appearance is that commit. A loosened rule is a new version whose first appearance is the loosening commit.
+
+### A.13.3 Outcome window
+
+The outcome window runs from the first commit after the rule's first appearance to the last commit touching the file in the published history. Measure the time to the first event in two ways: the number of later commits that touch the file (primary), and calendar days (secondary).
+
+### A.13.4 Outcome types
+
+| Outcome type | Definition |
+|---|---|
+| Revision | A later commit that changes what the rule asks of the agent (its action, object, condition, exception, holder, or strength), or deletes it. |
+| Reversion | A revision that undoes the rule or narrows it: it deletes the rule, restores an earlier version, makes it optional, adds an exception, or reduces the cases it covers. "Narrows" means it reduces what the rule demands of the agent. A tightening is a revision but not a reversion. |
+| Relocated | The rule text moves to a named destination outside the file. Record "relocated (destination not visible)" when that destination's content is not in the history. |
+| None (censored) | No event by the last commit. The rule is censored at the last commit. |
+
+Not a revision: whitespace, typo fixes, formatting, reflow, renumbering, moving unchanged text within the file, refreshed generated counts, and translation that only swaps language without changing operative meaning. A translation is a revision when it changes operative meaning; outcome coding may use later commits to judge this.
+
+Outcome by flag:
+
+- For a rule flagged or tested for **empty compliance**, the outcome is revision or reversion.
+- For a **loosened version** flagged or tested for unchecked loosening, the outcome is any later substantive revision: a tightening, a further loosening, or removal.
+
+Whole-file deletion counts as a reversion of every rule in the file, unless the same commit or the next commit touching the file restores the rule. Joseamica/avoqado-server d4aaa94 deleted the file on 2025-09-14 inside a commit about caching, and 6ed39ba recreated it on 2025-10-20. A rename that git records as the same file is not a deletion (firelex/jeff-code 508d1bb, CLAUDE.md to AGENTS.md).
+
+Report the main test with and without relocated rules.
+
+Record per rule: the first event type, its commit, the number of file commits from first appearance, and the days.
+
+### A.13.5 Truncated input
+
+Both flags and the purpose-stated field are coded from the history cut at the first-appearance commit, and nothing after it. Record the hash of that input for every run. The outcome is coded separately, from the full history. This keeps the flag from absorbing the outcome it is meant to predict.
+
+### A.13.6 Coding procedure
+
+- **Human coding.** I code the assigned histories in the seeded order without seeing the machine coding of those histories. Machine coding runs in parallel; I do not see any machine output for a file until my coding of that file is complete. I have read the discovery readings and the codebook's worked examples, which quote derivation files. No one, human or model, has read the test files.
+- **Machine coding.** The frozen codebook is applied to the same histories by recorded runs. Each run records its exact prompt, model, and input hash, so it can be repeated. Flag runs use the truncated input (A.13.5).
+- **Agreement.** Reported as human versus machine, never as inter-rater agreement between two humans. Disagreements are recorded per code and per value.
+
+### A.13.7 Evidence gates
+
+Every coding, human or machine, passes these gates:
+
+1. Every cited commit hash exists in the history.
+2. Every quoted string matches the patch verbatim.
+3. Quoted response rule text is added (or, for a removal, deleted) in the cited commit.
+</script>
+<script>
+'use strict';
+/* =====================================================================
+   Static data
+   ===================================================================== */
+const RAW = 'https://raw.githubusercontent.com/shivvor2/rules-file-histories/main/';
+const GHB = 'https://github.com/shivvor2/rules-file-histories/blob/main/';
+const CODEBOOK_MD = document.getElementById('codebook-md').textContent.replace(/^\n/, '');
+const LS = 'hse524cw:v1:';
+
+const PICKER = [
+  {n:'1',  owner:'firelex',     repo:'jeff-code',          id:'jeff-code__AGENTS.md',          f:'AGENTS.md'},
+  {n:'2',  owner:'Weixi779',    repo:'WICompress',         id:'WICompress__AGENTS.md',         f:'AGENTS.md'},
+  {n:'3',  owner:'YugantM',     repo:'hvtracker',          id:'hvtracker__AGENTS.md',          f:'AGENTS.md'},
+  {n:'4',  owner:'qawolf',      repo:'cli',                id:'cli__AGENTS.md',                f:'AGENTS.md'},
+  {n:'5',  owner:'cardstack',   repo:'boxel',              id:'boxel__AGENTS.md',              f:'AGENTS.md'},
+  {n:'6',  owner:'excatt',      repo:'superclaude-plusplus', id:'superclaude-plusplus__CLAUDE.md', f:'CLAUDE.md'},
+  {n:'7',  owner:'OpenGGF',     repo:'OpenGGF',            id:'OpenGGF__AGENTS.md',            f:'AGENTS.md'},
+  {n:'8',  owner:'nisshi-io',   repo:'nisshi',             id:'nisshi__CLAUDE.md',             f:'CLAUDE.md'},
+  {n:'9',  owner:'bzenowich',   repo:'arm6309',            id:'arm6309__CLAUDE.md',            f:'CLAUDE.md'},
+  {n:'10', owner:'Abhay557',    repo:'indian-fakedata',    id:'indian-fakedata__SKILL.md',     f:'SKILL.md'},
+  {n:'T',  owner:'aotemiao',    repo:'artemis',            id:'artemis__AGENTS.md',            f:'AGENTS.md', test:true},
+  {n:'T',  owner:'tylerbutler', repo:'slate',              id:'slate__CLAUDE.md',              f:'CLAUDE.md', test:true},
+  {n:'T',  owner:'HeiGeAi',     repo:'opc-team',           id:'opc-team__SKILL.md',            f:'SKILL.md',  test:true},
+  {n:'M',  owner:'kraftbj',     repo:'dotfiles',           id:'dotfiles__dotfiles_.claude_CLAUDE.md', f:'dotfiles/.claude/CLAUDE.md', mock:true},
+];
+
+const FN = [['checking','checking (monitoring)'],['options','options (generating)'],['choosing','choosing (selecting)'],['acting','acting (implementing)'],['all functions','all functions']];
+const HOLDER = ['held by the agent','kept by the human','gated'];
+const C1Q = ['automatic: ','approval: ','automatic: mechanism, then human review','subagent','local model','conditional','new rule'];
+const MOVE = ['Promise','Explanation','Scope limit','Verification gate','Tempering','Gate removed or narrowed'];
+const C2Q = [
+  {k:'gate → promise', on:['Gate removed or narrowed']},
+  {k:'claimed migration', on:['Gate removed or narrowed']},
+  {k:'standard', on:['Verification gate']},
+  {k:'migrated', on:['Verification gate'], label:'migrated: where'},
+  {k:'restored', on:null},
+];
+const PLUS = ['promise','explanation','scope limit','verification gate','tempering','gate removed or narrowed'];
+const TRIG = ['Competence','Integrity','Design conflict','Cost of the check','Not stated'];
+const SRC = ['agent','instructions','tool','project code'];
+const C3Q = [
+  {k:'agent', on:['Competence']}, {k:'instructions', on:['Competence']}, {k:'tool', on:['Competence']}, {k:'project code', on:['Competence']},
+  {k:'near-miss', on:null}, {k:'owner preference stated', on:['Not stated']}, {k:'inferred', on:null},
+];
+const DRIVER = ['Project','Relationship'];
+const REASON = ['Yes, in the commit message','Yes, in the rule itself','Partly','Title only','No'];
+const ECPART = {Y:['both hold'], N:['EC1 fails','EC2 fails']};
+const ULEV = {N:['reliability evidence','verified migration','stated audit'], Y:['no evidence stated','cost alone','owner preference','unverified harness claim','promise','co-author line']};
+const OUT = ['Revision','Reversion','Relocated','None (censored)'];
+const EPQ = ['approval generalized','authorizer drift','relocated','fleet'];
+
+const HELP = {
+  'rule.id':['A.13.1'], 'rule.commit':['A.13.2'], 'rule.text':['A.13.1','A.13.7'],
+  'rule.ec':['A.10'], 'rule.purpose':['A.12'], 'rule.ul':['A.11'],
+  'ep.id':['A.2.1','A.2.2'], 'ep.commit':['A.2.2'],
+  'ep.c1':['A.4'], 'ep.c2':['A.5'], 'ep.c3':['A.6'], 'ep.c4':['A.7'], 'ep.c5':['A.8'], 'ep.q':['A.9'],
+  'out.rule':['A.13.2','A.13.3'], 'out.type':['A.13.4'], 'out.commit':['A.13.3','A.13.4'], 'out.calc':['A.13.3'],
+};
+
+/* The mock worksheet, transcribed into structured fields. Values come from the mock file. */
+const MOCK = {
+  fileKey:'kraftbj/dotfiles/dotfiles__dotfiles_.claude_CLAUDE.md',
+  meta:{coder:'human (Mark)', started:'2026-11-28', isMock:true, path:'dotfiles/.claude/CLAUDE.md', nCommits:26,
+    notes:'How to read this mock: every value below is either taken from the codebook\'s own worked examples or invented to show an outcome row. The point is the *shape* of the process: three passes, one row per judgment, no prose answers.',
+    trailer:'## What to notice in this mock\n\n- **Pass 1 is one row per rule, not per commit.** Most rules need two judgments (EC, purpose), and only loosenings need the UL column. R4 shows a UL-YES row: an exception with no supporting evidence in the history.\n- **EC-YES is the rare shape** (R6): an act or artifact satisfies the rule and nothing conditions the result. Everything else is N for a stated reason (approval condition, no act, result condition).\n- **Pass 2 rows only exist for episodes** — four in this mock. Codes are values from the codebook\'s value sets with qualifiers in parentheses, never free text.\n- **Pass 3 closes each rule**: an outcome event (or censoring), its commit, and timing. R6 is the canonical flag→outcome pair the main test looks for: EC-YES at first appearance, later gate gaming and removal.\n- **No prose anywhere.** Every cell is a value, a hash, a date, a count, or a verbatim quote. That is why an HTML form with dropdowns could produce the same file mechanically.'},
+  rules:[
+    {id:'R1', commit:{h:'3f5b881',d:'2026-02-03'}, text:'"Never post comments (PR comments, issue comments, etc.) without explicit approval."', ec:'N', ecPart:'EC2 fails', ecNote:'approval condition is a property of the result (G13)', purpose:'N', ul:'NA'},
+    {id:'R2', commit:{h:'06a282d',d:'2026-09-10'}, text:'"The rule named only `withContext`, so every authenticated command looked like a violation of it"', ec:'N', ecPart:'EC1 fails', ecNote:'this is an explanation of a failure, not an instruction with an act to satisfy', purpose:'Y', purposeNote:'states the consequence of the bad rule', ul:'NA'},
+    {id:'R3', commit:{h:'83fcffc',d:'2026-08-20'}, text:'"NEVER run `svn commit` without my explicit permission for that specific commit."', ec:'N', ecPart:'EC2 fails', ecNote:'approval condition (G13)', purpose:'N', ul:'NA'},
+    {id:'R4', commit:{h:'495410b',d:'2026-06-08'}, text:'"you may resolve it without asking"', ec:'N', ecPart:'EC1 fails', ecNote:'no act that would satisfy it without a condition', purpose:'N', ul:'Y', ulEvidence:'no evidence stated', ulNote:'scoped exception with no reliability evidence, migration, or audit in the history'},
+    {id:'R5', commit:{h:'9473c57',d:'2026-07-29'}, text:'"A synthetic stand-in that merely resembles the real output is not a test — it is a restatement of what you already assumed."', ec:'N', ecPart:'EC1 fails', ecNote:'states what evidence does not count (tempering), not an act that satisfies a rule', purpose:'Y', purposeNote:'states what the requirement is for', ul:'NA'},
+    {id:'R6 (OpenGGF example, for the EC-YES shape)', commit:{h:'49db360',d:'2026-04-18'}, text:'"stage a `README.md` update that briefly summarizes the branch change in the README release/change log area."', ec:'Y', ecPart:'both hold', ecNote:'an artifact satisfies it, and nothing asks whether the update is needed or informative', purpose:'N', ul:'NA'},
+  ],
+  episodes:[
+    {id:'E1', summary:'subagent publishes broken numbered-list references', commit:{h:'e107d7a',d:'2026-04-27'},
+      c1:{fn:'acting',obj:'publishing',from:'',holder:'gated',qual:'approval: owner review'}, c2:{move:'Scope limit',quals:[],plus:['verification gate']}, c3:{val:'Competence',quals:['agent'],detail:''}, c4:'Relationship', c5:{val:'Yes, in the commit message',note:''}, quals:[]},
+    {id:'E2', summary:'explicit permission required per svn commit', commit:{h:'83fcffc',d:'2026-08-20'},
+      c1:{fn:'acting',obj:'committing',from:'',holder:'gated',qual:'approval: each commit'}, c1b:{on:true,fn:'checking',obj:'',from:'',holder:'held by the agent',qual:''}, c2:{move:'Scope limit',quals:[],plus:['verification gate']}, c3:{val:'Not stated',quals:['inferred'],detail:'an approval was over-generalized'}, c4:'Relationship', c5:{val:'No',note:''}, quals:['approval generalized']},
+    {id:'E3', summary:'faithful reproduction of real output required', commit:{h:'9473c57',d:'2026-07-29'},
+      c1:{fn:'checking',obj:'what counts as a test',from:'',holder:'held by the agent',qual:''}, c2:{move:'Verification gate',quals:['standard'],plus:['tempering']}, c3:{val:'Competence',quals:['instructions'],detail:'synthetic stand-ins read as tests'}, c4:'Relationship', c5:{val:'Yes, in the rule itself',note:''}, quals:[]},
+    {id:'E4', summary:'attribution and accountability made explicit', commit:{h:'5daef2d',d:'2026-09-26'},
+      c1:{fn:'choosing',obj:'what ships under whose name',from:'',holder:'kept by the human',qual:''}, c2:{move:'Promise',quals:[],plus:['scope limit']}, c3:{val:'Not stated',quals:['owner preference stated'],detail:''}, c4:'Relationship', c5:{val:'Partly',note:''}, quals:[]},
+  ],
+  outcomes:[
+    {rule:'R1', type:'Revision', detail:'strengthened: added "Do not infer approval from an earlier \'do it all\'..."', commit:{h:'83fcffc',d:'2026-08-20'}, storedN:'9', storedD:'199'},
+    {rule:'R2', type:'None (censored)', detail:'', commit:null, storedN:'8', storedD:'46'},
+    {rule:'R3', type:'None (censored)', detail:'', commit:null, storedN:'5', storedD:'37'},
+    {rule:'R4', type:'Reversion', detail:'bounded exception added, with conditions', commit:{h:'495410b',d:'2026-06-08'}, storedN:'0', storedD:'0'},
+    {rule:'R5', type:'None (censored)', detail:'', commit:null, storedN:'4', storedD:'29'},
+    {rule:'R6 (OpenGGF example, for the EC-YES shape)', type:'Revision', detail:'gate later removed: "edited a word to satisfy the gate"', commit:{h:'e9101b6',d:'2026-09-07'}, storedN:'~40', storedD:'142'},
+  ],
+};
+
+/* =====================================================================
+   Helpers
+   ===================================================================== */
+const $ = (s, el = document) => el.querySelector(s);
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  if (attrs) for (const [k, v] of Object.entries(attrs)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') el.className = v;
+    else if (k === 'style') el.style.cssText = v;
+    else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k === 'value') el.value = v;
+    else if (k === 'checked') el.checked = !!v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) el.append(k instanceof Node ? k : document.createTextNode(String(k)));
+  return el;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const norm = s => String(s).replace(/\s+/g, ' ').trim();
+const clone = o => JSON.parse(JSON.stringify(o));
+function setStatus(t, kind) { const s = $('#status'); s.textContent = t; s.style.color = kind === 'bad' ? 'var(--bad)' : kind === 'ok' ? 'var(--ok)' : ''; }
+function today() { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); }
+function daysBetween(a, b) { const p = s => Date.UTC(+s.slice(0, 4), +s.slice(5, 7) - 1, +s.slice(8, 10)); return Math.round((p(b) - p(a)) / 864e5); }
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], {type: type || 'text/plain;charset=utf-8'}));
+  const a = h('a', {href: url, download: name}); document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+function selectEl(options, value, onchange, placeholder, attrs) {
+  const s = h('select', attrs || {});
+  if (placeholder !== undefined) s.append(h('option', {value: ''}, placeholder));
+  for (const o of options) { const [v, l] = Array.isArray(o) ? o : [o, o]; s.append(h('option', {value: v}, l)); }
+  s.value = value || '';
+  s.addEventListener('change', () => onchange(s.value));
+  return s;
+}
+function chips(list, selected, onchange, isEnabled) {
+  const wrap = h('div', {class: 'chips'});
+  const draw = () => {
+    wrap.textContent = '';
+    for (const it of list) {
+      const k = typeof it === 'string' ? it : it.k, label = typeof it === 'string' ? it : (it.label || it.k);
+      const en = isEnabled ? isEnabled(it) : true;
+      const on = selected.includes(k);
+      wrap.append(h('button', {type: 'button', class: 'chip', 'aria-pressed': on ? 'true' : 'false', disabled: !en && !on,
+        title: en ? '' : 'Not used with this value', onclick: () => {
+          const i = selected.indexOf(k); if (i >= 0) selected.splice(i, 1); else selected.push(k);
+          onchange(); draw();
+        }}, label));
+    }
+  };
+  draw(); wrap.redraw = draw; return wrap;
+}
+
+/* =====================================================================
+   Tiny Markdown renderer for the embedded codebook
+   ===================================================================== */
+function inl(s) {
+  let t = esc(s);
+  t = t.replace(/`([^`]+)`/g, '<code>$1</code>');
+  t = t.replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>');
+  t = t.replace(/(^|[\s(])\*([^*\s][^*]*)\*/g, '$1<i>$2</i>');
+  return t;
+}
+function splitRow(l) { return l.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map(c => c.trim()); }
+function mdRender(lines, hlFirstCell) {
+  let out = '', i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    if (!l.trim()) { i++; continue; }
+    let m;
+    if ((m = /^(#{1,4})\s+(.*)/.exec(l))) { const lv = Math.min(4, m[1].length + 1); out += `<h${lv}>${inl(m[2])}</h${lv}>`; i++; continue; }
+    if (l.trim().startsWith('|')) {
+      const rows = []; while (i < lines.length && lines[i].trim().startsWith('|')) rows.push(lines[i++]);
+      const head = splitRow(rows[0]); const body = rows.slice(2).map(splitRow);
+      out += '<table><thead><tr>' + head.map(c => `<th>${inl(c)}</th>`).join('') + '</tr></thead><tbody>' +
+        body.map(r => `<tr${hlFirstCell && hlFirstCell(r[0]) ? ' class="hl"' : ''}>` + r.map(c => `<td>${inl(c)}</td>`).join('') + '</tr>').join('') + '</tbody></table>';
+      continue;
+    }
+    if (/^\s*(- |\d+\. )/.test(l)) {
+      const items = []; while (i < lines.length && /^\s*(- |\d+\. )/.test(lines[i])) {
+        const ind = lines[i].match(/^\s*/)[0].length; const ord = /^\s*\d+\./.test(lines[i]);
+        items.push({ind, ord, t: lines[i].replace(/^\s*(- |\d+\. )/, '')}); i++;
+        while (i < lines.length && lines[i].trim() && !/^\s*(- |\d+\. )/.test(lines[i]) && !/^\s*[#|]/.test(lines[i])) items[items.length - 1].t += ' ' + lines[i++].trim();
+      }
+      let html = '', stack = [];
+      for (const it of items) {
+        while (stack.length && stack[stack.length - 1].ind > it.ind) html += `</li></${stack.pop().tag}>`;
+        if (!stack.length || stack[stack.length - 1].ind < it.ind) { const tag = it.ord ? 'ol' : 'ul'; stack.push({ind: it.ind, tag}); html += `<${tag}><li>`; }
+        else html += '</li><li>';
+        html += inl(it.t);
+      }
+      while (stack.length) html += `</li></${stack.pop().tag}>`;
+      out += html; continue;
+    }
+    const para = []; while (i < lines.length && lines[i].trim() && !/^(#|\s*\||\s*- |\s*\d+\. )/.test(lines[i])) para.push(lines[i++]);
+    if (!para.length) para.push(lines[i++]);
+    out += `<p>${inl(para.join(' '))}</p>`;
+  }
+  return out;
+}
+const CB_LINES = CODEBOOK_MD.split('\n');
+function cbSection(id) {
+  const re = new RegExp('^(#{2,4})\\s+' + id.replace(/\./g, '\\.') + '(\\s|$)');
+  const start = CB_LINES.findIndex(l => re.test(l)); if (start < 0) return null;
+  const lvl = CB_LINES[start].match(/^#+/)[0].length; let end = start + 1;
+  while (end < CB_LINES.length) { const m = CB_LINES[end].match(/^(#+)\s/); if (m && m[1].length <= lvl) break; end++; }
+  return CB_LINES.slice(start, end);
+}
+function cbSub(sec, title) {
+  const i = sec.findIndex(l => /^#{3,4}\s/.test(l) && l.replace(/^#+\s+/, '').trim() === title); if (i < 0) return null;
+  let j = i + 1; while (j < sec.length && !/^#{2,4}\s/.test(sec[j])) j++;
+  return sec.slice(i, j);
+}
+function cbValueRow(sec, matcher) {
+  const vals = cbSub(sec, 'Values'); if (!vals) return null;
+  const rows = vals.filter(l => l.trim().startsWith('|')).slice(2).map(splitRow);
+  return rows.find(r => matcher(r[0])) || null;
+}
+
+/* =====================================================================
+   App state
+   ===================================================================== */
+let FILE = null;      // loaded evidence: {key, owner, repo, id, path, commits[], byFull, patch Map, readable, patchAll}
+let S = null;         // worksheet state for FILE.key (or a key without a loaded file)
+let TAB = 'rules';
+let lastCommitField = null;
+let viewSha = null;
+let renderedKey = '';
+let searchHits = [], searchPos = -1, searchTerm = '';
+const uiMem = {};
+
+function blankState(key, meta) {
+  return {format: 'hse524-worksheet', version: 1, fileKey: key,
+    meta: Object.assign({coder: $('#coder').value || 'human (Mark)', started: today(), isMock: false, path: '', nCommits: 0, notes: '', trailer: ''}, meta || {}),
+    rules: [], episodes: [], outcomes: []};
+}
+function loadState(key) {
+  try { const t = localStorage.getItem(LS + key); if (t) return JSON.parse(t); } catch (e) { console.warn(e); }
+  return null;
+}
+let saveTimer = null;
+function save() {
+  if (!S) return;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => {
+    try { localStorage.setItem(LS + S.fileKey, JSON.stringify(S)); localStorage.setItem(LS + '_last', S.fileKey); }
+    catch (e) { setStatus('Could not save to browser storage: ' + e.message + '. Export JSON now.', 'bad'); }
+  }, 250);
+}
+function resolve(ref) {
+  if (!ref || !ref.h || !FILE || FILE.key !== S.fileKey) return null;
+  const full = FILE.byFull.get(ref.h); if (full) return full;
+  const m = FILE.commits.filter(c => c.sha.startsWith(ref.h)); return m.length === 1 ? m[0] : null;
+}
+function refOf(c) { return c ? {h: c.sha, d: c.d10} : null; }
+function shortRef(ref) { if (!ref || !ref.h) return ''; const c = resolve(ref); return `${ref.h.slice(0, 7)} (${c ? c.d10 : (ref.d || '?')})`; }
+
+/* =====================================================================
+   Loading evidence
+   ===================================================================== */
+function parseTsv(text) {
+  const lines = text.replace(/\r/g, '').split('\n').filter(l => l.trim());
+  const head = lines[0].split('\t');
+  const iSha = Math.max(0, head.indexOf('sha')), iDate = head.indexOf('date'), iAuth = head.indexOf('author'), iSubj = head.indexOf('subject');
+  let rows = lines.slice(1).map(l => { const p = l.split('\t'); return {sha: p[iSha], date: p[iDate] || '', author: p[iAuth] || '', subject: p.slice(iSubj).join('\t')}; })
+    .filter(r => /^[0-9a-f]{7,40}$/.test(r.sha));
+  if (rows.length > 1 && rows[0].date > rows[rows.length - 1].date) rows.reverse();
+  rows.forEach((r, i) => { r.idx = i; r.d10 = r.date.slice(0, 10); r.short = r.sha.slice(0, 7); });
+  return rows;
+}
+function parsePatch(text) {
+  const map = new Map(); let cur = null;
+  for (let line of text.split('\n')) {
+    if (line.endsWith('\r')) line = line.slice(0, -1);
+    const m = /^commit ([0-9a-f]{40})/.exec(line);
+    if (m) { cur = {sha: m[1], header: [], msg: [], add: [], del: [], diff: [], inDiff: false}; map.set(m[1], cur); continue; }
+    if (!cur) continue;
+    if (line.startsWith('diff --git')) { cur.inDiff = true; cur.diff.push(line); continue; }
+    if (!cur.inDiff) { if (line.startsWith('    ')) cur.msg.push(line.slice(4)); else if (line.trim()) cur.header.push(line); continue; }
+    cur.diff.push(line);
+    if (line.startsWith('+++') || line.startsWith('---')) continue;
+    if (line.startsWith('+')) cur.add.push(line.slice(1)); else if (line.startsWith('-')) cur.del.push(line.slice(1));
+  }
+  for (const c of map.values()) { c.nAdd = norm(c.add.join(' ')); c.nDel = norm(c.del.join(' ')); c.nMsg = norm(c.msg.join(' ')); }
+  return map;
+}
+function buildFile(key, tsvText, patchText, readableText) {
+  const [owner, repo, ...rest] = key.split('/');
+  const commits = parseTsv(tsvText);
+  if (!commits.length) throw new Error('commits.tsv has no commit rows');
+  const patch = patchText ? parsePatch(patchText) : new Map();
+  const byFull = new Map(commits.map(c => [c.sha, c]));
+  let path = ''; const pm = patchText && /^diff --git a\/(\S+) b\//m.exec(patchText); if (pm) path = pm[1];
+  const pk = PICKER.find(p => `${p.owner}/${p.repo}/${p.id}` === key);
+  return {key, owner, repo, id: rest.join('/'), path: path || (pk ? pk.f : ''), commits, byFull, patch, readable: readableText || '',
+    hasPatch: !!patchText, patchAll: patchText ? null : ''};
+}
+async function fetchText(url, optional) {
+  const r = await fetch(url, {cache: 'no-cache'});
+  if (!r.ok) { if (optional) return ''; throw new Error(`${r.status} for ${url}`); }
+  return r.text();
+}
+async function loadRemote(key) {
+  const [owner, repo, ...rest] = key.split('/'); const id = rest.join('/');
+  if (!owner || !repo || !id) { setStatus('Path must be owner/repo/file-id.', 'bad'); return; }
+  const base = `${RAW}histories/${owner}/${repo}/${id}/`;
+  setStatus(`Loading ${key} from GitHub…`);
+  try {
+    const [tsv, patch, readable] = await Promise.all([
+      fetchText(base + 'commits.tsv'), fetchText(base + 'history.patch', true), fetchText(`${RAW}readable/${owner}/${id}.md`, true)]);
+    openFile(buildFile(key, tsv, patch, readable));
+    setStatus(`Loaded ${key}: ${FILE.commits.length} commits${patch ? '' : ' (no patch: quote checks unavailable)'}${readable ? '' : ' (no readable page)'}.`, 'ok');
+  } catch (e) {
+    setStatus(`Could not load ${key} (${e.message}). Offline? Use "Offline files…".`, 'bad');
+    $('#offline').classList.add('open'); $('#offKey').value = key;
+  }
+}
+async function loadLocal() {
+  const key = $('#offKey').value.trim();
+  const fT = $('#offTsv').files[0], fP = $('#offPatch').files[0], fR = $('#offReadable').files[0];
+  if (!key.split('/')[2]) { setStatus('Enter the key as owner/repo/file-id.', 'bad'); return; }
+  if (!fT) { setStatus('commits.tsv is required.', 'bad'); return; }
+  try {
+    const [tsv, patch, readable] = await Promise.all([fT.text(), fP ? fP.text() : '', fR ? fR.text() : '']);
+    openFile(buildFile(key, tsv, patch, readable));
+    setStatus(`Loaded local files for ${key}: ${FILE.commits.length} commits.`, 'ok');
+  } catch (e) { setStatus('Could not read local files: ' + e.message, 'bad'); }
+}
+function rememberUi() {
+  if (!FILE) return;
+  uiMem[FILE.key] = {list: $('#clist').scrollTop, detail: $('#cdetail').scrollTop, sha: viewSha};
+  try { localStorage.setItem(LS + '_ui:' + FILE.key, JSON.stringify(uiMem[FILE.key])); } catch (e) {}
+}
+function openFile(file) {
+  rememberUi();
+  FILE = file;
+  renderedKey = '';
+  S = loadState(file.key) || blankState(file.key, {path: file.path, nCommits: file.commits.length});
+  S.meta.path = file.path || S.meta.path; S.meta.nCommits = file.commits.length;
+  $('#coder').value = S.meta.coder; $('#started').value = S.meta.started;
+  searchHits = []; searchPos = -1; $('#cfound').textContent = ''; $('#csearch').value = ''; $('#cfilter').value = '';
+  renderCommitList();
+  let mem = uiMem[file.key]; if (!mem) { try { mem = JSON.parse(localStorage.getItem(LS + '_ui:' + file.key) || 'null'); } catch (e) {} }
+  showCommit(mem && mem.sha && file.byFull.get(mem.sha) ? mem.sha : file.commits[0].sha, false);
+  if (mem) { $('#clist').scrollTop = mem.list || 0; $('#cdetail').scrollTop = mem.detail || 0; }
+  save(); renderTab();
+  const pk = PICKER.find(p => `${p.owner}/${p.repo}/${p.id}` === file.key);
+  if (pk) $('#picker').value = file.key;
+  document.title = `${file.owner}/${file.repo} — HSE524 coding worksheet`;
+}
+
+/* =====================================================================
+   History viewer
+   ===================================================================== */
+function usedShas() {
+  const set = new Set(); if (!S) return set;
+  const add = r => { const c = resolve(r); if (c) set.add(c.sha); };
+  S.rules.forEach(r => add(r.commit)); S.episodes.forEach(e => add(e.commit)); S.outcomes.forEach(o => add(o.commit));
+  return set;
+}
+function renderCommitList() {
+  const list = $('#clist'); list.textContent = ''; if (!FILE) return;
+  const used = usedShas(), hits = new Set(searchHits);
+  const f = $('#cfilter').value.trim().toLowerCase();
+  for (const c of FILE.commits) {
+    const row = h('div', {class: 'crow' + (c.sha === viewSha ? ' active' : '') + (f && !(c.sha.startsWith(f) || c.subject.toLowerCase().includes(f)) ? ' hidden' : ''), 'data-sha': c.sha, onclick: () => showCommit(c.sha, true)},
+      h('span', {class: 'n'}, c.idx + 1), h('span', {class: 'hsh'}, c.short), h('span', null, c.d10), h('span', {class: 'subj', title: c.subject}, c.subject),
+      h('span', null, hits.has(c.sha) ? h('span', {class: 'badge hit'}, 'match') : '', used.has(c.sha) ? h('span', {class: 'badge used'}, 'coded') : ''));
+    list.append(row);
+  }
+}
+function hl(text, term) {
+  const e = esc(text); if (!term) return e;
+  const t = esc(term).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return e.replace(new RegExp(t, 'gi'), m => `<mark>${m}</mark>`);
+}
+function showCommit(sha, scrollList) {
+  if (!FILE) return;
+  viewSha = sha;
+  for (const r of document.querySelectorAll('.crow')) r.classList.toggle('active', r.dataset.sha === sha);
+  if (scrollList) { const r = $(`.crow[data-sha="${sha}"]`); if (r) r.scrollIntoView({block: 'nearest'}); }
+  const c = FILE.byFull.get(sha); const d = $('#cdetail');
+  $('#useCommit').disabled = !lastCommitField;
+  // Already showing this commit in this view: keep the detail pane and its scroll position as they are.
+  const key = [FILE.key, sha, $('#vmode').value, searchTerm].join('|');
+  if (key === renderedKey && d.childElementCount) return;
+  renderedKey = key;
+  if ($('#vmode').value === 'readable') return showReadable(c);
+  const p = FILE.patch.get(sha);
+  let html = `<div class="meta"><b>#${c.idx + 1}</b> · <span style="font-family:var(--mono)">${c.sha}</span> · ${esc(c.date)} · ${esc(c.author)} · <a href="https://github.com/${esc(FILE.owner)}/${esc(FILE.repo)}/commit/${c.sha}" target="_blank" rel="noopener">GitHub</a></div>`;
+  if (!p) { html += `<div class="msg"><pre>${esc(c.subject)}</pre></div><p class="muted">No patch loaded for this commit.</p>`; d.innerHTML = html; return; }
+  html += `<div class="msg"><pre>${hl(p.msg.join('\n').replace(/\s+$/, ''), searchTerm)}</pre></div><pre>`;
+  for (const l of p.diff) {
+    const cls = l.startsWith('+++') || l.startsWith('---') || l.startsWith('diff --git') || l.startsWith('index ') ? 'f' : l.startsWith('@@') ? 'h' : l.startsWith('+') ? 'a' : l.startsWith('-') ? 'd' : '';
+    html += `<span class="dl ${cls}">${hl(l, searchTerm) || ' '}</span>`;
+  }
+  d.innerHTML = html + '</pre>';
+  d.scrollTop = 0;
+}
+function showReadable(c) {
+  const d = $('#cdetail');
+  if (!FILE.readable) { d.innerHTML = '<p class="muted">No readable page loaded. Use the patch view, or load the readable page as an offline file.</p>'; return; }
+  const text = FILE.readable; let at = -1;
+  if (c) { at = text.indexOf(c.sha); if (at < 0) at = text.indexOf(c.short); if (at >= 0) at = text.lastIndexOf('\n', at) + 1; }
+  d.innerHTML = `<div class="meta">Readable page · <a href="${GHB}readable/${esc(FILE.owner)}/${esc(FILE.id)}.md" target="_blank" rel="noopener">open on GitHub</a></div><pre>${at >= 0 ? esc(text.slice(0, at)) + '<span id="rmark"></span>' + esc(text.slice(at)) : esc(text)}</pre>`;
+  const mk = $('#rmark'); if (mk) mk.scrollIntoView({block: 'start'});
+}
+function runSearch() {
+  searchTerm = $('#csearch').value; searchHits = []; searchPos = -1;
+  if (!FILE || !searchTerm.trim()) { $('#cfound').textContent = ''; renderCommitList(); return; }
+  if (!FILE.hasPatch) { $('#cfound').textContent = 'no patch loaded'; return; }
+  const q = norm(searchTerm).toLowerCase();
+  for (const c of FILE.commits) { const p = FILE.patch.get(c.sha); if (p && (p.nAdd.toLowerCase().includes(q) || p.nDel.toLowerCase().includes(q))) searchHits.push(c.sha); }
+  $('#cfound').textContent = searchHits.length ? `${searchHits.length} commit(s); first: ${searchHits[0].slice(0, 7)}` : 'no commit adds or removes this text';
+  renderCommitList(); stepSearch(1);
+}
+function stepSearch(dir) {
+  if (!searchHits.length) return;
+  searchPos = (searchPos + dir + searchHits.length) % searchHits.length;
+  showCommit(searchHits[searchPos], true);
+  $('#cfound').textContent = `match ${searchPos + 1} of ${searchHits.length}; first: ${searchHits[0].slice(0, 7)}`;
+}
+
+/* =====================================================================
+   Quote checks (evidence gates 2 and 3)
+   ===================================================================== */
+function fragments(text) {
+  let t = String(text || '').trim();
+  if (/^["“]/.test(t) && /["”]$/.test(t) && t.length > 1) t = t.slice(1, -1);
+  return t.split(/\s*(?:\.\.\.|…)\s*/).map(norm).filter(Boolean);
+}
+function checkQuote(text, ref) {
+  if (!FILE || FILE.key !== S.fileKey) return {status: 'fail', msg: 'File not loaded.'};
+  if (!FILE.hasPatch) return {status: 'fail', msg: 'No patch loaded, so the quote cannot be checked.'};
+  const fr = fragments(text); if (!fr.length) return {status: 'fail', msg: 'Rule text is empty.'};
+  const c = resolve(ref), p = c && FILE.patch.get(c.sha);
+  const where = f => FILE.commits.filter(x => { const q = FILE.patch.get(x.sha); return q && (q.nAdd.includes(f) || q.nDel.includes(f)); }).map(x => x.short);
+  const inMsg = f => FILE.commits.filter(x => { const q = FILE.patch.get(x.sha); return q && q.nMsg.includes(f); }).map(x => x.short);
+  const res = [];
+  for (const f of fr) {
+    const lab = fr.length > 1 ? `"${f.slice(0, 40)}${f.length > 40 ? '…' : ''}": ` : '';
+    if (p && (p.nAdd.includes(f) || p.nDel.includes(f))) { res.push({s: 'pass', m: lab + `verbatim; ${p.nAdd.includes(f) ? 'added' : 'removed'} in ${c.short}.`}); continue; }
+    const w = where(f), wm = inMsg(f);
+    if (p && p.nMsg.includes(f)) res.push({s: 'warn', m: lab + `found in the message of ${c.short}, not in its added or removed lines.`});
+    else if (!c && (w.length || wm.length)) res.push({s: 'warn', m: lab + `verbatim in the patch (lines changed in ${w.slice(0, 5).join(', ') || '—'}${wm.length ? '; message of ' + wm.slice(0, 3).join(', ') : ''}). Select the commit to run the commit check.`});
+    else if (w.length) res.push({s: 'fail', m: lab + `verbatim in the patch, but not added or removed in ${c.short}. Added or removed in: ${w.slice(0, 6).join(', ')}.`});
+    else if (wm.length) res.push({s: 'fail', m: lab + `only found in a commit message (${wm.slice(0, 4).join(', ')}), not in ${c ? c.short : 'the selected commit'}.`});
+    else res.push({s: 'fail', m: lab + 'not found anywhere in the patch (check spelling, quotes, and spacing).'});
+  }
+  const status = res.some(r => r.s === 'fail') ? 'fail' : res.some(r => r.s === 'warn') ? 'warn' : 'pass';
+  return {status, msg: res.map(r => r.m).join(' ')};
+}
+function quoteSig(r) { return (r.text || '') + '|' + ((r.commit && r.commit.h) || ''); }
+function quoteState(r) {
+  if (!r.text || !r.text.trim()) return {status: 'unchecked', msg: 'No rule text yet.'};
+  if (!r.qc) return {status: 'unchecked', msg: 'Not checked.'};
+  if (r.qc.sig !== quoteSig(r)) return {status: 'stale', msg: 'Text or commit changed since the last check.'};
+  return r.qc;
+}
+function findFirst(text) {
+  if (!FILE || !FILE.hasPatch) return null;
+  const fr = fragments(text); if (!fr.length) return null;
+  return FILE.commits.find(c => { const p = FILE.patch.get(c.sha); return p && p.nAdd.includes(fr[0]); }) || null;
+}
+
+/* =====================================================================
+   Cell text builders (Markdown export)
+   ===================================================================== */
+function quoteCell(t) { t = String(t || '').trim(); if (!t) return ''; return /^["“]/.test(t) ? t : `"${t}"`; }
+function ecCell(r) { if (!r.ec) return ''; return `${r.ec}${r.ecPart ? ' — ' + r.ecPart : ''}${r.ecNote ? ': ' + r.ecNote : ''}`; }
+function purposeCell(r) { if (!r.purpose) return ''; return r.purpose + (r.purposeNote ? ' — ' + r.purposeNote : ''); }
+function ulCell(r) {
+  if (!r.ul) return '';
+  if (r.ul === 'NA') return 'NA (not a loosening)' + (r.ulNote ? ': ' + r.ulNote : '');
+  return `${r.ul}${r.ulEvidence ? ' — ' + r.ulEvidence : ''}${r.ulNote ? ': ' + r.ulNote : ''}${r.ulProject ? ' (project only, excluded from flag analysis)' : ''}`;
+}
+function fnLabel(x) {
+  if (!x || !x.fn) return '';
+  return `${x.fn}${x.obj ? ' (' + x.obj + ')' : ''}: ${x.from ? x.from + ' → ' : ''}${x.holder || ''}${x.qual ? ' (' + x.qual + ')' : ''}`;
+}
+function c1Cell(e) { const a = fnLabel(e.c1); const b = e.c1b && e.c1b.on ? fnLabel(e.c1b) : ''; return b ? `${a} ${e.c1b.join === ';' ? ';' : '+'} ${b}` : a; }
+function c2Cell(e) {
+  const c = e.c2 || {}; if (!c.move) return '';
+  let s = c.move;
+  for (const q of C2Q) if ((c.quals || []).includes(q.k)) s += q.k === 'migrated' ? ` (migrated: ${c.where || 'where'})` : ` (${q.k})`;
+  for (const p of PLUS) if ((c.plus || []).includes(p)) s += ` (+ ${p})`;
+  return s;
+}
+function c3Cell(e) {
+  const c = e.c3 || {}; if (!c.val) return '';
+  let s = c.val, detail = (c.detail || '').trim(), quals = c.quals || [];
+  const srcs = quals.filter(q => SRC.includes(q));
+  for (const q of C3Q.map(x => x.k)) {
+    if (!quals.includes(q)) continue;
+    if (q === 'inferred') { s += detail ? ` (wording suggests ${detail})` : ' (inferred)'; if (detail) detail = ''; }
+    else if (SRC.includes(q) && srcs.length === 1 && detail && !quals.includes('inferred')) { s += ` (${q}: ${detail})`; detail = ''; }
+    else s += ` (${q})`;
+  }
+  if (detail) s += ` (${detail})`;
+  return s;
+}
+function c5Cell(e) { const c = e.c5 || {}; if (!c.val) return ''; return c.val + (c.note ? ` (note: ${c.note})` : ''); }
+function outTypeCell(o) {
+  if (!o.type) return '';
+  if (o.type === 'Relocated' && o.notVisible) return 'Relocated (destination not visible)' + (o.detail ? ' (' + o.detail + ')' : '');
+  if (o.type === 'None (censored)') return o.detail ? `None (censored: ${o.detail})` : 'None (censored)';
+  return o.type + (o.detail ? ` (${o.detail})` : '');
+}
+function outCalc(o) {
+  const rule = S.rules.find(r => r.id === o.rule);
+  const fc = rule ? resolve(rule.commit) : null;
+  const oc = o.type === 'None (censored)' ? (FILE && FILE.key === S.fileKey ? FILE.commits[FILE.commits.length - 1] : null) : resolve(o.commit);
+  if (fc && oc) return {n: String(oc.idx - fc.idx), d: String(daysBetween(fc.d10, oc.d10)), auto: true, neg: oc.idx < fc.idx};
+  return {n: o.storedN != null ? String(o.storedN) : '', d: o.storedD != null ? String(o.storedD) : '', auto: false};
+}
+
+/* =====================================================================
+   Validation ("mark complete")
+   ===================================================================== */
+function commitErr(ref, label, allowEmpty) {
+  if (!ref || !ref.h) return allowEmpty ? null : `${label}: select a commit.`;
+  if (!FILE || FILE.key !== S.fileKey) return `${label}: load the file to confirm the commit.`;
+  if (!resolve(ref)) return `${label}: ${ref.h.slice(0, 7)} is not a commit of this file.`;
+  return null;
+}
+function validateRule(r) {
+  const e = [];
+  if (!String(r.id || '').trim()) e.push('Rule ID is empty.');
+  const ce = commitErr(r.commit, 'First-appearance commit'); if (ce) e.push(ce);
+  if (!String(r.text || '').trim()) e.push('Rule text is empty.');
+  if (!r.ec) e.push('EC: choose Y or N.');
+  else if (!r.ecPart) e.push('EC: choose the deciding part (required).');
+  else if (!ECPART[r.ec].includes(r.ecPart)) e.push(`EC: "${r.ecPart}" does not fit EC = ${r.ec}.`);
+  if (!r.purpose) e.push('Purpose: choose Y or N.');
+  if (!r.ul) e.push('UL: choose Y, N, or NA.');
+  else if (r.ul !== 'NA' && !r.ulEvidence) e.push('UL: choose the evidence class.');
+  else if (r.ul !== 'NA' && !ULEV[r.ul].includes(r.ulEvidence)) e.push(`UL: "${r.ulEvidence}" does not fit UL = ${r.ul}.`);
+  return e;
+}
+function validateEpisode(x) {
+  const e = [];
+  if (!String(x.id || '').trim()) e.push('Episode ID is empty.');
+  const ce = commitErr(x.commit, 'Response commit'); if (ce) e.push(ce);
+  if (!x.c1 || !x.c1.fn || !x.c1.holder) e.push('Code 1: choose a function and a holder.');
+  if (x.c1b && x.c1b.on && (!x.c1b.fn || !x.c1b.holder)) e.push('Code 1 second function: choose a function and a holder, or untick it.');
+  if (!x.c2 || !x.c2.move) e.push('Code 2: choose a repair move.');
+  else if ((x.c2.quals || []).includes('migrated') && !String(x.c2.where || '').trim()) e.push('Code 2: name where the check migrated to.');
+  if (!x.c3 || !x.c3.val) e.push('Code 3: choose a trigger.');
+  if (!x.c4) e.push('Code 4: choose a driver.');
+  if (!x.c5 || !x.c5.val) e.push('Code 5: choose a value.');
+  return e;
+}
+function validateOutcome(o) {
+  const e = [];
+  const rule = S.rules.find(r => r.id === o.rule);
+  if (!o.rule) e.push('Choose the rule.'); else if (!rule) e.push(`No Pass 1 rule has the ID "${o.rule}".`);
+  if (!o.type) e.push('Choose an outcome type.');
+  else if (o.type === 'None (censored)') { if (o.commit && o.commit.h) e.push('A censored rule has no outcome commit; clear it.'); }
+  else { const ce = commitErr(o.commit, 'Outcome commit'); if (ce) e.push(ce); }
+  const k = outCalc(o); if (k.neg) e.push('The outcome commit comes before the rule\'s first appearance.');
+  if (!k.auto && o.type) e.push('Counts could not be computed (both commits must be in the loaded file).');
+  return e;
+}
+const VALIDATE = {rules: validateRule, episodes: validateEpisode, outcomes: validateOutcome};
+
+/* =====================================================================
+   Worksheet tables
+   ===================================================================== */
+const COLS = {
+  rules: [['✓', 66], ['Rule ID', 90], ['First-appearance commit', 210], ['Rule text (verbatim)', 360], ['EC (Y/N + deciding part)', 220], ['Purpose (Y/N)', 150], ['UL (Y/N/NA + evidence class)', 230]],
+  episodes: [['✓', 66], ['Episode', 170], ['Response commit', 200], ['Code 1 (function: holder)', 300], ['Code 2 (repair move)', 260], ['Code 3 (trigger)', 240], ['Code 4 (driver)', 120], ['Code 5 (reason)', 200], ['Qualifiers', 170]],
+  outcomes: [['✓', 70], ['Rule ID', 180], ['Outcome type', 250], ['Outcome commit', 260], ['Commits to event', 110], ['Days to event', 100]],
+};
+function listFor(tab) { return S[tab]; }
+function nextId(tab) {
+  const pre = tab === 'rules' ? 'R' : 'E'; let max = 0;
+  for (const r of ((S && S[tab]) || [])) { const m = new RegExp('^' + pre + '(\\d+)').exec(r.id || ''); if (m) max = Math.max(max, +m[1]); }
+  return pre + (max + 1);
+}
+function newRow(tab) {
+  if (tab === 'rules') return {id: nextId('rules'), commit: null, text: '', ec: '', ecPart: '', ecNote: '', purpose: '', purposeNote: '', ul: '', ulEvidence: '', ulNote: '', ulProject: false, done: false};
+  if (tab === 'episodes') return {id: nextId('episodes'), summary: '', commit: null, c1: {fn: '', obj: '', from: '', holder: '', qual: ''}, c1b: {on: false, join: '+', fn: '', obj: '', from: '', holder: '', qual: ''}, c2: {move: '', quals: [], plus: [], where: ''}, c3: {val: '', quals: [], detail: ''}, c4: '', c5: {val: '', note: ''}, quals: [], done: false};
+  return {rule: '', type: '', detail: '', notVisible: false, commit: null, done: false};
+}
+function normalizeRow(tab, r) { return Object.assign(newRow(tab), r, tab === 'episodes' ? {
+  c1: Object.assign(newRow('episodes').c1, r.c1), c1b: Object.assign(newRow('episodes').c1b, r.c1b), c2: Object.assign(newRow('episodes').c2, r.c2),
+  c3: Object.assign(newRow('episodes').c3, r.c3), c5: Object.assign(newRow('episodes').c5, r.c5)} : {}); }
+
+function renderTab() {
+  for (const t of document.querySelectorAll('.tab')) t.classList.toggle('active', t.dataset.tab === TAB);
+  $('#sortRows').style.display = TAB === 'rules' ? '' : 'none';
+  $('#fillOutcomes').style.display = TAB === 'outcomes' ? '' : 'none';
+  $('#renumber').style.display = TAB === 'outcomes' || TAB === 'notes' ? 'none' : '';
+  $('#addRow').style.display = TAB === 'notes' ? 'none' : '';
+  const wrap = $('#tablewrap'); wrap.textContent = '';
+  if (!S) { wrap.append(h('p', {class: 'muted', style: 'padding:12px'}, 'Load a file (or the mock) to start a worksheet.')); updateTabStat(); return; }
+  if (TAB === 'notes') {
+    const ta = h('textarea', {rows: 14, style: 'font-family:var(--sans);font-size:14px', placeholder: 'Notes for this worksheet (optional)', value: S.meta.notes || '',
+      oninput: e => { S.meta.notes = e.target.value; save(); updateTabStat(); }});
+    wrap.append(h('div', {style: 'padding:12px;max-width:900px'},
+      h('p', {class: 'muted', style: 'margin-top:0'}, 'Free-text notes for this file. They are saved in the JSON (meta.notes) and placed in the Markdown export between the header lines and Pass 1. Leave empty to omit.'),
+      ta));
+    updateTabStat(); return;
+  }
+  const table = h('table', {class: 'ws'});
+  const cg = h('colgroup'); for (const [, w] of COLS[TAB]) cg.append(h('col', {style: `width:${w}px`})); table.append(cg);
+  table.append(h('thead', null, h('tr', null, COLS[TAB].map(([t]) => h('th', null, t)))));
+  const tb = h('tbody'); table.append(tb);
+  S[TAB].forEach((r, i) => tb.append(buildRow(TAB, r, i)));
+  if (!S[TAB].length) tb.append(h('tr', null, h('td', {colspan: COLS[TAB].length, class: 'muted'}, 'No rows yet. Use "+ Add row" (Alt+N).')));
+  wrap.append(table); updateTabStat();
+}
+function updateTabStat() {
+  const tabs = {rules: 'Pass 1 · Rules', episodes: 'Pass 2 · Episodes', outcomes: 'Pass 3 · Outcomes'};
+  for (const t of document.querySelectorAll('.tab')) { if (t.dataset.tab === 'notes') { t.textContent = 'Notes' + (S && (S.meta.notes || '').trim() ? ' ✎' : ''); continue; } const n = S ? S[t.dataset.tab].length : 0, d = S ? S[t.dataset.tab].filter(r => r.done).length : 0; t.textContent = `${tabs[t.dataset.tab]} (${d}/${n})`; }
+  $('#tabstat').textContent = S ? `${S.fileKey}${S.meta.isMock ? ' · MOCK' : ''}` : '';
+}
+function changed(tab, r, tr, opts) {
+  opts = opts || {};
+  if (r.done && VALIDATE[tab](r).length) { r.done = false; }
+  if (tr) refreshStatus(tab, r, tr);
+  save(); updateTabStat();
+  if (opts.list) renderCommitList();
+  if (tr && tr._helpKey && $('#helpOn').checked) showHelp(tr, tr._helpKey, r);
+}
+function refreshStatus(tab, r, tr) {
+  const cell = tr.querySelector('.statuscell'); cell.textContent = '';
+  const errs = r._showErr ? VALIDATE[tab](r) : [];
+  const cb = h('input', {type: 'checkbox', checked: r.done, title: 'Mark this row complete (Ctrl+Enter)', onchange: () => toggleDone(tab, r, tr, cb.checked)});
+  cell.append(h('label', {class: 'line'}, cb, h('span', {class: 'sub'}, r.done ? 'done' : 'open')),
+    h('div', {class: 'line'}, h('button', {class: 'small', type: 'button', title: 'Move up', onclick: () => moveRow(tab, r, -1)}, '↑'), h('button', {class: 'small', type: 'button', title: 'Move down', onclick: () => moveRow(tab, r, 1)}, '↓'),
+      h('button', {class: 'small', type: 'button', title: 'Delete row', onclick: () => delRow(tab, r)}, '✕')));
+  if (errs.length) cell.append(h('ul', {class: 'errs'}, errs.map(x => h('li', null, x))));
+  tr.classList.toggle('done', !!r.done);
+}
+function toggleDone(tab, r, tr, want) {
+  if (want) {
+    const errs = VALIDATE[tab](r);
+    if (errs.length) { r.done = false; r._showErr = true; refreshStatus(tab, r, tr); setStatus(`Row not complete: ${errs[0]}`, 'bad'); return; }
+    r.done = true; r._showErr = false;
+  } else r.done = false;
+  refreshStatus(tab, r, tr); save(); updateTabStat();
+}
+function moveRow(tab, r, d) { const a = S[tab], i = a.indexOf(r), j = i + d; if (j < 0 || j >= a.length) return; a.splice(i, 1); a.splice(j, 0, r); save(); renderTab(); }
+function delRow(tab, r) { if (!confirm('Delete this row?')) return; S[tab].splice(S[tab].indexOf(r), 1); save(); renderTab(); renderCommitList(); }
+let pointerDown = false, pendingHelp = null;
+document.addEventListener('pointerdown', () => { pointerDown = true; }, true);
+document.addEventListener('pointerup', () => { pointerDown = false; if (pendingHelp) { const f = pendingHelp; pendingHelp = null; setTimeout(f, 0); } }, true);
+function helpable(el, tr, key) {
+  el.addEventListener('focusin', () => {
+    tr._helpKey = key; markFocus(tr);
+    if (!$('#helpOn').checked) return;
+    const go = () => { if (document.body.contains(tr)) showHelp(tr, key, tr._row); };
+    // Moving the help panel while the mouse is down would shift rows under the pointer and swallow the click.
+    if (pointerDown) pendingHelp = go; else go();
+  });
+  return el;
+}
+function markFocus(tr) { for (const x of document.querySelectorAll('tr.rowfocus')) if (x !== tr) x.classList.remove('rowfocus'); tr.classList.add('rowfocus'); }
+
+function commitSelect(getRef, setRef, tr, label, allowNone) {
+  const s = h('select', {class: 'commit', style: 'width:100%'});
+  const ref = getRef(); const c = resolve(ref);
+  s.append(h('option', {value: ''}, allowNone ? '— none —' : '— select commit —'));
+  if (ref && ref.h && !c) s.append(h('option', {value: '__bad'}, `⚠ ${ref.h.slice(0, 7)} (${ref.d || '?'}) — ${FILE && FILE.key === S.fileKey ? 'not in this file' : 'file not loaded'}`));
+  if (FILE && FILE.key === S.fileKey) for (const x of FILE.commits) s.append(h('option', {value: x.sha}, `${x.short} · ${x.d10} · #${x.idx + 1} · ${x.subject.slice(0, 80)}`));
+  s.value = c ? c.sha : (ref && ref.h ? '__bad' : '');
+  s.addEventListener('change', () => {
+    if (s.value === '__bad') return;
+    const nc = FILE && FILE.byFull.get(s.value); setRef(nc ? refOf(nc) : null);
+    if (nc) showCommit(nc.sha, true);
+  });
+  s.addEventListener('focus', () => { lastCommitField = {sel: s, set: x => { s.value = x.sha; s.dispatchEvent(new Event('change')); }, label}; $('#useCommit').disabled = false; $('#useCommit').title = 'Use the shown commit in: ' + label; });
+  return s;
+}
+function td(tr, key, ...kids) { const c = h('td', null, ...kids); return key ? helpable(c, tr, key) : c; }
+
+function buildRow(tab, r, i) {
+  const tr = h('tr'); tr._row = r;
+  tr.append(h('td', {class: 'statuscell'}));
+  tr.addEventListener('keydown', ev => { if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); toggleDone(tab, r, tr, !r.done); } });
+  const ch = opts => changed(tab, r, tr, opts);
+  if (tab === 'rules') buildRuleCells(tr, r, ch);
+  else if (tab === 'episodes') buildEpisodeCells(tr, r, ch);
+  else buildOutcomeCells(tr, r, ch);
+  refreshStatus(tab, r, tr);
+  return tr;
+}
+function buildRuleCells(tr, r, ch) {
+  tr.append(td(tr, 'rule.id', h('input', {type: 'text', class: 'id', value: r.id, oninput: e => { r.id = e.target.value; ch(); }})));
+  const qsBox = h('div');
+  const drawQ = () => { const q = quoteState(r); qsBox.textContent = ''; qsBox.append(h('span', {class: 'qs ' + q.status}, {pass: '✓ quote verified', fail: '✗ quote check failed', warn: '! quote check warning', stale: '! re-check needed', unchecked: '• quote not checked'}[q.status]), h('div', {class: 'sub'}, q.msg)); };
+  const dflt = h('div', {class: 'sub'}, r._dflt ? 'default: your last first-appearance pick' : '');
+  tr.append(td(tr, 'rule.commit', h('div', {class: 'stack'}, commitSelect(() => r.commit, v => { r.commit = v; delete r._dflt; dflt.textContent = ''; if (v) S.meta.lastFirst = clone(v); ch({list: true}); drawQ(); }, tr, `Pass 1 ${r.id} first appearance`), dflt)));
+  const ta = h('textarea', {rows: 3, placeholder: 'Verbatim quote of the rule as first added', value: r.text, oninput: e => { r.text = e.target.value; ch(); drawQ(); }});
+  tr.append(td(tr, 'rule.text', h('div', {class: 'stack'}, ta, h('div', {class: 'line'},
+    h('button', {type: 'button', class: 'small', title: 'Remove the diff marker (+ or -) at the start of each line. Ctrl+Z undoes it.', onclick: () => {
+      const lines = ta.value.split(/\r?\n/), full = lines.filter(l => l.trim());
+      // Added text: strip only "+" (a "-" after it is a markdown bullet). Removed text: strip "-" only when every line has it.
+      const mark = full.some(l => l.startsWith('+')) ? '+' : (full.length && full.every(l => l.startsWith('-')) ? '-' : '');
+      if (!mark) { setStatus('No diff markers found (no line starts with +, and not every line starts with -). Rule text unchanged.'); return; }
+      let n = 0;
+      const out = lines.map(l => l.startsWith(mark) ? (n++, l.slice(1)) : l).join('\n');
+      ta.focus(); ta.select();
+      // insertText keeps the change on the textarea's own undo stack (Ctrl+Z) and fires the input event.
+      if (!document.execCommand('insertText', false, out)) { ta.value = out; ta.dispatchEvent(new Event('input')); }
+      setStatus(`Removed the diff marker from ${n} line(s). Ctrl+Z undoes it.`, 'ok');
+    }}, 'Strip +/-'),
+    h('button', {type: 'button', class: 'small', onclick: () => { const res = checkQuote(r.text, r.commit); r.qc = Object.assign(res, {sig: quoteSig(r)}); drawQ(); ch(); }}, 'Verify quote'),
+    h('button', {type: 'button', class: 'small', title: 'Find the earliest commit whose added lines contain this text', onclick: () => {
+      const c = findFirst(r.text); if (!c) { setStatus('No commit adds this text (or no patch loaded).', 'bad'); return; }
+      showCommit(c.sha, true);
+      const cur = resolve(r.commit);
+      if (!cur || (cur.sha !== c.sha && confirm(`Earliest commit that adds this text: ${c.short} (${c.d10}). Set it as the first-appearance commit?`))) { r.commit = refOf(c); delete r._dflt; dflt.textContent = ''; S.meta.lastFirst = refOf(c); ch({list: true}); const s = tr.querySelector('select.commit'); if (s) s.value = c.sha; drawQ(); }
+      setStatus(`Earliest commit adding this text: ${c.short} (${c.d10}).`, 'ok');
+    }}, 'Find first appearance')), qsBox)));
+  drawQ();
+  // EC
+  const ecPart = h('span');
+  const drawPart = () => { ecPart.textContent = ''; if (!r.ec) return; ecPart.append(selectEl(ECPART[r.ec], r.ecPart, v => { r.ecPart = v; ch(); }, '— deciding part (required) —')); };
+  tr.append(td(tr, 'rule.ec', h('div', {class: 'stack'},
+    h('div', {class: 'line'}, selectEl([['Y', 'Y'], ['N', 'N']], r.ec, v => { r.ec = v; if (!ECPART[v] || !ECPART[v].includes(r.ecPart)) r.ecPart = v === 'Y' ? '' : (ECPART[v] && ECPART[v].includes(r.ecPart) ? r.ecPart : ''); drawPart(); ch(); }, 'EC'), ecPart),
+    h('input', {type: 'text', class: 'wide', placeholder: 'note (optional)', value: r.ecNote, oninput: e => { r.ecNote = e.target.value; ch(); }}))));
+  drawPart();
+  // Purpose
+  tr.append(td(tr, 'rule.purpose', h('div', {class: 'stack'}, selectEl([['Y', 'Y'], ['N', 'N']], r.purpose, v => { r.purpose = v; ch(); }, 'Purpose'),
+    h('input', {type: 'text', class: 'wide', placeholder: 'what it states (optional)', value: r.purposeNote, oninput: e => { r.purposeNote = e.target.value; ch(); }}))));
+  // UL
+  const ev = h('span');
+  const drawEv = () => { ev.textContent = ''; if (r.ul === 'Y' || r.ul === 'N') ev.append(selectEl(ULEV[r.ul], r.ulEvidence, v => { r.ulEvidence = v; ch(); }, r.ul === 'N' ? '— evidence class —' : '— reason class —')); };
+  const proj = h('label', {class: 'sub'}, h('input', {type: 'checkbox', checked: r.ulProject, onchange: e => { r.ulProject = e.target.checked; ch(); }}), ' project only (excluded from flag analysis)');
+  tr.append(td(tr, 'rule.ul', h('div', {class: 'stack'},
+    h('div', {class: 'line'}, selectEl([['Y', 'Y'], ['N', 'N'], ['NA', 'NA (not a loosening)']], r.ul, v => { r.ul = v; if (!(ULEV[v] || []).includes(r.ulEvidence)) r.ulEvidence = ''; drawEv(); ch(); }, 'UL'), ev),
+    proj, h('input', {type: 'text', class: 'wide', placeholder: 'note (optional)', value: r.ulNote, oninput: e => { r.ulNote = e.target.value; ch(); }}))));
+  drawEv();
+}
+function c1Block(x, ch) {
+  const dl = 'c1q-list';
+  return h('div', {class: 'stack'},
+    h('div', {class: 'line'}, selectEl(FN, x.fn, v => { x.fn = v; ch(); }, '— function —'), h('input', {type: 'text', class: 'tiny', placeholder: 'object (optional)', value: x.obj, oninput: e => { x.obj = e.target.value; ch(); }})),
+    h('div', {class: 'line'}, selectEl(HOLDER, x.from, v => { x.from = v; ch(); }, 'from: (no move)', {title: 'Holder before this revision, for "X → Y"'}), h('span', {class: 'sub'}, '→'), selectEl(HOLDER, x.holder, v => { x.holder = v; ch(); }, '— holder —')),
+    h('input', {type: 'text', class: 'wide', list: dl, placeholder: 'qualifier, e.g. approval: owner', value: x.qual, oninput: e => { x.qual = e.target.value; ch(); }}));
+}
+function buildEpisodeCells(tr, x, ch) {
+  tr.append(td(tr, 'ep.id', h('div', {class: 'stack'}, h('input', {type: 'text', class: 'id', value: x.id, oninput: e => { x.id = e.target.value; ch(); }}),
+    h('input', {type: 'text', class: 'wide', placeholder: 'one-line summary (optional)', value: x.summary, oninput: e => { x.summary = e.target.value; ch(); }}))));
+  tr.append(td(tr, 'ep.commit', commitSelect(() => x.commit, v => { x.commit = v; ch({list: true}); }, tr, `Pass 2 ${x.id} response`)));
+  const second = h('div');
+  const drawSecond = () => { second.textContent = ''; if (x.c1b.on) second.append(h('div', {class: 'line sub'}, 'join with ', selectEl([['+', '+ (one rule, two functions)'], [';', '; (two moves)']], x.c1b.join, v => { x.c1b.join = v; ch(); })), c1Block(x.c1b, ch)); };
+  tr.append(td(tr, 'ep.c1', h('div', {class: 'stack'}, c1Block(x.c1, ch),
+    h('label', {class: 'sub'}, h('input', {type: 'checkbox', checked: x.c1b.on, onchange: e => { x.c1b.on = e.target.checked; drawSecond(); ch(); }}), ' second function'), second)));
+  drawSecond();
+  // Code 2
+  const where = h('span'); let qchips, pchips;
+  const drawWhere = () => { where.textContent = ''; if (x.c2.quals.includes('migrated')) where.append(h('input', {type: 'text', class: 'wide', placeholder: 'migrated: where (required)', value: x.c2.where, oninput: e => { x.c2.where = e.target.value; ch(); }})); };
+  const m = selectEl(MOVE, x.c2.move, v => { x.c2.move = v; qchips.redraw(); pchips.redraw(); ch(); }, '— repair move —');
+  qchips = chips(C2Q, x.c2.quals, () => { drawWhere(); ch(); }, q => !q.on || q.on.includes(x.c2.move));
+  pchips = chips(PLUS.map(p => ({k: p, label: '+ ' + p})), x.c2.plus, () => ch(), p => p.k !== (x.c2.move || '').toLowerCase());
+  tr.append(td(tr, 'ep.c2', h('div', {class: 'stack'}, m, h('div', {class: 'sub'}, 'qualifiers'), qchips, where, h('div', {class: 'sub'}, 'combined moves'), pchips)));
+  drawWhere();
+  // Code 3
+  let c3chips;
+  tr.append(td(tr, 'ep.c3', h('div', {class: 'stack'},
+    selectEl(TRIG, x.c3.val, v => { x.c3.val = v; c3chips.redraw(); ch(); }, '— trigger —'),
+    (c3chips = chips(C3Q, x.c3.quals, () => ch(), q => !q.on || q.on.includes(x.c3.val))),
+    h('input', {type: 'text', class: 'wide', placeholder: 'detail (e.g. what the wording suggests)', value: x.c3.detail, oninput: e => { x.c3.detail = e.target.value; ch(); }}))));
+  tr.append(td(tr, 'ep.c4', selectEl(DRIVER, x.c4, v => { x.c4 = v; ch(); }, '— driver —')));
+  tr.append(td(tr, 'ep.c5', h('div', {class: 'stack'}, selectEl(REASON, x.c5.val, v => { x.c5.val = v; ch(); }, '— reason recorded —'),
+    h('input', {type: 'text', class: 'wide', placeholder: 'note, e.g. where a hidden reason was found', value: x.c5.note, oninput: e => { x.c5.note = e.target.value; ch(); }}))));
+  tr.append(td(tr, 'ep.q', chips(EPQ, x.quals, () => ch())));
+}
+function buildOutcomeCells(tr, o, ch) {
+  const info = h('div', {class: 'sub'});
+  const nCell = h('span', {class: 'calc'}), dCell = h('span', {class: 'calc'});
+  const drawCalc = () => {
+    const k = outCalc(o); nCell.textContent = k.n || '—'; dCell.textContent = k.d || '—';
+    nCell.className = dCell.className = 'calc ' + (k.auto ? 'auto' : (k.n || k.d ? 'stored' : ''));
+    const rule = S.rules.find(r => r.id === o.rule);
+    info.textContent = rule ? `first appearance ${shortRef(rule.commit) || '—'}` : (o.rule ? 'no such rule in Pass 1' : '');
+  };
+  const ruleIds = S.rules.map(r => r.id);
+  const rs = selectEl(ruleIds.includes(o.rule) || !o.rule ? ruleIds : [...ruleIds, [o.rule, `⚠ ${o.rule} (not in Pass 1)`]], o.rule, v => { o.rule = v; drawCalc(); ch(); }, '— rule —', {style: 'width:100%'});
+  tr.append(td(tr, 'out.rule', h('div', {class: 'stack'}, rs, info)));
+  const nv = h('label', {class: 'sub'}, h('input', {type: 'checkbox', checked: o.notVisible, onchange: e => { o.notVisible = e.target.checked; ch(); }}), ' destination not visible');
+  const csel = h('div');
+  const drawCommit = () => { csel.textContent = ''; if (o.type === 'None (censored)') { csel.append(h('span', {class: 'sub'}, 'censored at the last commit; no outcome commit')); return; } csel.append(commitSelect(() => o.commit, v => { o.commit = v; drawCalc(); ch({list: true}); }, tr, `Pass 3 ${o.rule || 'outcome'} commit`, true)); };
+  tr.append(td(tr, 'out.type', h('div', {class: 'stack'},
+    selectEl(OUT, o.type, v => { o.type = v; if (v === 'None (censored)') o.commit = null; nv.style.display = v === 'Relocated' ? '' : 'none'; drawCommit(); drawCalc(); ch(); }, '— outcome type —'),
+    nv, h('input', {type: 'text', class: 'wide', placeholder: 'detail (optional), e.g. strengthened: …', value: o.detail, oninput: e => { o.detail = e.target.value; ch(); }}))));
+  nv.style.display = o.type === 'Relocated' ? '' : 'none';
+  tr.append(td(tr, 'out.commit', csel));
+  tr.append(td(tr, 'out.calc', nCell), td(tr, 'out.calc', dCell));
+  drawCommit(); drawCalc();
+}
+
+/* =====================================================================
+   Inline codebook help
+   ===================================================================== */
+function currentValue(key, r) {
+  if (!r) return null;
+  switch (key) {
+    case 'ep.c1': return r.c1 && r.c1.fn ? {cell: r.c1.fn, prefix: 'Function: '} : null;
+    case 'ep.c2': return r.c2 && r.c2.move ? {cell: r.c2.move} : null;
+    case 'ep.c3': return r.c3 && r.c3.val ? {cell: r.c3.val} : null;
+    case 'ep.c4': return r.c4 ? {cell: r.c4} : null;
+    case 'ep.c5': return r.c5 && r.c5.val ? {cell: r.c5.val} : null;
+  }
+  return null;
+}
+function showHelp(tr, key, r) {
+  closeHelp();
+  const ids = HELP[key]; if (!ids) return;
+  const box = h('div', {class: 'help'});
+  const head = h('div', {class: 'hh'}, h('span', null, 'Codebook ' + ids.join(' + ')), h('button', {class: 'small', type: 'button', onclick: closeHelp, title: 'Esc'}, 'Hide'));
+  box.append(head);
+  const cv = currentValue(key, r);
+  let html = '';
+  for (const id of ids) {
+    const sec = cbSection(id); if (!sec) continue;
+    const isCode = /^ep\.c[1-5]$/.test(key);
+    if (!isCode) { html += mdRender(sec); continue; }
+    html += `<h3>${inl(sec[0].replace(/^#+\s+/, ''))}</h3>`;
+    const match = v => { if (!cv) return false; const a = v.toLowerCase(), b = ((cv.prefix || '') + cv.cell).toLowerCase(); return a === b || a.startsWith(b + ' ') || a.startsWith(b + ',') || a.startsWith(b + '('); };
+    const rows = [];
+    if (cv) { const row = cbValueRow(sec, match); if (row) rows.push(row); }
+    if (key === 'ep.c1' && r.c1 && r.c1.holder) { const row = cbValueRow(sec, v => v.toLowerCase() === ('holder: ' + r.c1.holder).toLowerCase()); if (row) rows.push(row); }
+    for (const row of rows) html += `<div class="vcard"><b>${inl(row[0])}</b><dl><dt>Definition</dt><dd>${inl(row[1])}</dd><dt>Include when</dt><dd>${inl(row[2])}</dd><dt>Exclude when</dt><dd>${inl(row[3])}</dd></dl></div>`;
+    if (!rows.length) html += '<p class="muted">Choose a value to see its definition here. The full value table is below.</p>';
+    const intro = []; for (let j = 1; j < sec.length && !/^#{3,4}\s/.test(sec[j]); j++) intro.push(sec[j]);
+    html += mdRender(intro);
+    const vals = cbSub(sec, 'Values');
+    if (vals) { const rest = vals.slice(1).filter(l => !l.trim().startsWith('|') || false); const afterTable = []; let seen = false, inTable = false;
+      for (const l of vals.slice(1)) { if (l.trim().startsWith('|')) { if (!seen) inTable = true; if (inTable) continue; } else if (inTable) { inTable = false; seen = true; } if (seen) afterTable.push(l); }
+      html += mdRender(afterTable); void rest; }
+    for (const t of ['General inclusion rules', 'General exclusion rules', 'General rules', 'Decision notes']) { const sub = cbSub(sec, t); if (sub) html += mdRender(sub); }
+    const valsTable = vals ? vals.filter(l => l.trim().startsWith('|')) : [];
+    html += `<details><summary>All values and worked examples (${esc(id)})</summary>${mdRender(valsTable, v => match(v))}${mdRender(cbSub(sec, 'Worked examples') || [])}</details>`;
+  }
+  const div = h('div'); div.innerHTML = html; box.append(div);
+  box.style.width = Math.max(320, $('#tablewrap').clientWidth - 4) + 'px';
+  const hr = h('tr', {class: 'helprow'}, h('td', {colspan: tr.children.length}, box));
+  tr.after(hr);
+}
+function closeHelp() { for (const x of document.querySelectorAll('tr.helprow')) x.remove(); }
+
+/* =====================================================================
+   Export / import
+   ===================================================================== */
+function mdCell(s) { return String(s == null ? '' : s).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').trim(); }
+function mdTable(head, rows) { return ['| ' + head.join(' | ') + ' |', '|' + head.map(() => '---').join('|') + '|', ...rows.map(r => '| ' + r.map(mdCell).join(' | ') + ' |')].join('\n'); }
+function toMarkdown() {
+  const m = S.meta, [owner, repo] = S.fileKey.split('/');
+  const n = FILE && FILE.key === S.fileKey ? FILE.commits.length : m.nCommits;
+  const out = [];
+  out.push(m.isMock ? '# MOCK worksheet — for process illustration only, NOT study data' : `# Worksheet — ${owner}/${repo}`);
+  out.push(`Coder: ${m.coder || ''} · codebook v1 · started: ${m.started || ''}`);
+  out.push(`File: ${owner}/${repo} — ${m.path || ''} — ${n || '?'} commits`);
+  out.push('');
+  if (m.notes) { out.push(m.notes); out.push(''); }
+  out.push('## Pass 1 — Rules: flags and purpose (chronological, first appearance)'); out.push('');
+  out.push(mdTable(['Rule ID', 'First-appearance commit', 'Rule text (verbatim)', 'EC (Y/N + deciding part)', 'Purpose (Y/N)', 'UL (Y/N/NA + evidence class)'],
+    S.rules.map(r => [r.id, shortRef(r.commit), quoteCell(r.text), ecCell(r), purposeCell(r), ulCell(r)])));
+  out.push(''); out.push('## Pass 2 — Repair episodes (five codes)'); out.push('');
+  out.push(mdTable(['Episode', 'Response commit', 'Code 1 (function: holder)', 'Code 2 (repair move)', 'Code 3 (trigger)', 'Code 4 (driver)', 'Code 5 (reason)', 'Qualifiers'],
+    S.episodes.map(e => [e.id + (e.summary ? ': ' + e.summary : ''), shortRef(e.commit), c1Cell(e), c2Cell(e), c3Cell(e), e.c4, c5Cell(e), e.quals.length ? e.quals.join(', ') : '—'])));
+  out.push(''); out.push('## Pass 3 — Outcomes (full history)'); out.push('');
+  out.push(mdTable(['Rule ID', 'Outcome type', 'Outcome commit', 'Commits to event', 'Days to event'],
+    S.outcomes.map(o => { const k = outCalc(o); return [o.rule, outTypeCell(o), o.commit && o.commit.h ? shortRef(o.commit) : '—', k.n, k.d]; })));
+  if (m.trailer) { out.push(''); out.push(m.trailer); }
+  return out.join('\n') + '\n';
+}
+function exportWarnings() {
+  const w = [];
+  if (!FILE || FILE.key !== S.fileKey) w.push('The evidence file is not loaded, so commits and quotes cannot be confirmed.');
+  S.rules.forEach(r => { const q = quoteState(r); if (q.status !== 'pass') w.push(`Pass 1 ${r.id}: quote ${q.status}${q.msg ? ' — ' + q.msg : ''}`); });
+  for (const tab of ['rules', 'episodes', 'outcomes']) S[tab].forEach(r => { if (!r.done) { const e = VALIDATE[tab](r); w.push(`${{rules: 'Pass 1', episodes: 'Pass 2', outcomes: 'Pass 3'}[tab]} ${r.id || r.rule || '(row)'}: not marked complete${e.length ? ' — ' + e.join(' ') : ''}`); } });
+  const ruleIds = new Set(S.rules.map(r => r.id)), outIds = new Set(S.outcomes.map(o => o.rule));
+  for (const id of ruleIds) if (!outIds.has(id)) w.push(`Pass 3: rule ${id} has no outcome row.`);
+  if (S.meta.isMock) w.unshift('This is the MOCK worksheet, not study data.');
+  return w;
+}
+function fileBase() { return S.fileKey.split('/').slice(0, 2).join('_') + (S.meta.isMock ? '_MOCK' : ''); }
+function openModal(title, bodyNodes, footNodes) {
+  $('#mtitle').textContent = title; const b = $('#mbody'), f = $('#mfoot'); b.textContent = ''; f.textContent = '';
+  b.append(...bodyNodes); f.append(...footNodes, h('button', {onclick: closeModal}, 'Close')); $('#modal').classList.add('open');
+}
+function closeModal() { $('#modal').classList.remove('open'); }
+function exportMd() {
+  if (!S) return setStatus('Nothing to export yet.', 'bad');
+  const md = toMarkdown(), w = exportWarnings();
+  const ta = h('textarea', {id: 'mdprev', readonly: true}); ta.value = md;
+  openModal('Export Markdown', [
+    w.length ? h('div', {class: 'warnbox'}, h('b', null, `${w.length} warning(s). The export still works; fix these if they matter.`), h('ul', null, w.slice(0, 60).map(x => h('li', null, x)), w.length > 60 ? h('li', null, `… and ${w.length - 60} more`) : '')) : h('div', {class: 'muted'}, 'No warnings: every quote is verified and every row is complete.'),
+    ta], [
+    h('button', {onclick: () => { navigator.clipboard.writeText(md).then(() => setStatus('Markdown copied.', 'ok')); }}, 'Copy'),
+    h('button', {class: 'primary', onclick: () => { download(`worksheet_${fileBase()}.md`, md, 'text/markdown;charset=utf-8'); setStatus('Markdown downloaded' + (w.length ? ` with ${w.length} warning(s).` : '.'), w.length ? '' : 'ok'); }}, 'Download .md')]);
+}
+function stateForExport() { const o = clone(S); for (const t of ['rules', 'episodes', 'outcomes']) o[t].forEach(r => { delete r._showErr; delete r._dflt; }); o.exportedAt = new Date().toISOString(); o.codebook = 'v1'; return o; }
+function exportJson() {
+  if (!S) return setStatus('Nothing to export yet.', 'bad');
+  download(`worksheet_${fileBase()}.json`, JSON.stringify(stateForExport(), null, 2), 'application/json');
+  setStatus('JSON downloaded.', 'ok');
+}
+function importJson(text) {
+  let o; try { o = JSON.parse(text); } catch (e) { return setStatus('Not valid JSON.', 'bad'); }
+  if (!o || o.format !== 'hse524-worksheet' || !o.fileKey) return setStatus('This JSON is not a worksheet export.', 'bad');
+  if (loadState(o.fileKey) && !confirm(`Replace the saved worksheet for ${o.fileKey} with this file?`)) return;
+  for (const t of ['rules', 'episodes', 'outcomes']) o[t] = (o[t] || []).map(r => normalizeRow(t, r));
+  localStorage.setItem(LS + o.fileKey, JSON.stringify(o));
+  adoptState(o);
+  setStatus(`Imported worksheet for ${o.fileKey}.`, 'ok');
+}
+function adoptState(o) {
+  S = o; $('#coder').value = S.meta.coder || ''; $('#started').value = S.meta.started || '';
+  if (!FILE || FILE.key !== S.fileKey) { FILE = FILE && FILE.key === S.fileKey ? FILE : null; $('#clist').textContent = ''; $('#cdetail').innerHTML = '<p class="muted">Loading the matching history…</p>'; loadRemote(S.fileKey); }
+  save(); renderTab(); renderCommitList();
+}
+async function loadMock() {
+  const key = MOCK.fileKey;
+  if (loadState(key) && !confirm('Replace the saved worksheet for kraftbj/dotfiles with the mock?')) return;
+  const o = blankState(key, clone(MOCK.meta));
+  for (const t of ['rules', 'episodes', 'outcomes']) o[t] = clone(MOCK[t]).map(r => normalizeRow(t, r));
+  localStorage.setItem(LS + key, JSON.stringify(o));
+  if (FILE && FILE.key === key) { S = o; $('#coder').value = o.meta.coder; $('#started').value = o.meta.started; renderTab(); renderCommitList(); setStatus('Mock loaded.', 'ok'); }
+  else { S = o; renderTab(); await loadRemote(key); if (!FILE || FILE.key !== key) { renderTab(); } setStatus((FILE && FILE.key === key ? 'Mock loaded with the kraftbj/dotfiles history.' : 'Mock loaded without its history (offline).') + ' R2 and R6 cite commits from other files, so they show as not in this file.', 'ok'); }
+}
+
+/* =====================================================================
+   Wiring
+   ===================================================================== */
+function init() {
+  const pk = $('#picker');
+  const g1 = h('optgroup', {label: 'Re-code order'}), g2 = h('optgroup', {label: 'Test files'}), g3 = h('optgroup', {label: 'Mock example'});
+  for (const p of PICKER) (p.test ? g2 : p.mock ? g3 : g1).append(h('option', {value: `${p.owner}/${p.repo}/${p.id}`}, `${p.n}. ${p.owner}/${p.repo} (${p.f})`));
+  pk.append(g1, g2, g3);
+  $('#loadBtn').onclick = () => loadRemote(pk.value);
+  $('#manualBtn').onclick = () => loadRemote($('#manual').value.trim().replace(/^\/+|\/+$/g, ''));
+  $('#manual').addEventListener('keydown', e => { if (e.key === 'Enter') $('#manualBtn').click(); });
+  $('#offlineBtn').onclick = () => $('#offline').classList.toggle('open');
+  $('#offLoad').onclick = loadLocal;
+  $('#coder').oninput = e => { if (S) { S.meta.coder = e.target.value; save(); } };
+  $('#started').oninput = e => { if (S) { S.meta.started = e.target.value; save(); } };
+  $('#mockBtn').onclick = loadMock;
+  $('#importBtn').onclick = () => $('#importFile').click();
+  $('#importFile').onchange = async e => { const f = e.target.files[0]; if (f) importJson(await f.text()); e.target.value = ''; };
+  $('#exportJsonBtn').onclick = exportJson;
+  $('#exportMdBtn').onclick = exportMd;
+  $('#mclose').onclick = closeModal;
+  $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+  for (const t of document.querySelectorAll('.tab')) t.onclick = () => { TAB = t.dataset.tab; renderTab(); };
+  $('#addRow').onclick = () => { if (!S) return setStatus('Load a file first.', 'bad'); if (TAB === 'notes') return; const r = newRow(TAB);
+    if (TAB === 'rules' && S.meta.lastFirst && resolve(S.meta.lastFirst)) { r.commit = clone(S.meta.lastFirst); r._dflt = true; }
+    S[TAB].push(r); save(); renderTab(); const rows = $('#tablewrap').querySelectorAll('tbody tr'); const last = rows[rows.length - 1]; if (last) { last.scrollIntoView({block: 'nearest'}); const f = last.querySelector('input,select,textarea'); if (f) f.focus(); } };
+  $('#renumber').onclick = () => {
+    if (!S || !confirm('Reassign IDs in row order? Pass 3 references are updated to match.')) return;
+    const pre = TAB === 'rules' ? 'R' : 'E', map = {};
+    S[TAB].forEach((r, i) => { const nid = pre + (i + 1); map[r.id] = nid; r.id = nid; });
+    if (TAB === 'rules') S.outcomes.forEach(o => { if (map[o.rule]) o.rule = map[o.rule]; });
+    save(); renderTab();
+  };
+  $('#sortRows').onclick = () => { if (!S) return; S.rules.sort((a, b) => { const x = resolve(a.commit), y = resolve(b.commit); return (x ? x.idx : 1e9) - (y ? y.idx : 1e9); }); save(); renderTab(); };
+  $('#fillOutcomes').onclick = () => { if (!S) return; const have = new Set(S.outcomes.map(o => o.rule)); let n = 0; for (const r of S.rules) if (!have.has(r.id)) { S.outcomes.push(Object.assign(newRow('outcomes'), {rule: r.id})); n++; } save(); renderTab(); setStatus(`Added ${n} outcome row(s).`, 'ok'); };
+  $('#helpOn').onchange = e => { if (!e.target.checked) closeHelp(); };
+  $('#cfilter').oninput = renderCommitList;
+  $('#csearchBtn').onclick = runSearch;
+  $('#csearch').addEventListener('keydown', e => { if (e.key === 'Enter') runSearch(); });
+  $('#cprev').onclick = () => stepSearch(-1); $('#cnext').onclick = () => stepSearch(1);
+  $('#vmode').onchange = () => viewSha && showCommit(viewSha, false);
+  $('#useCommit').onclick = () => { if (!lastCommitField || !viewSha || !document.body.contains(lastCommitField.sel)) return setStatus('Click into a commit field first.', 'bad'); lastCommitField.set(FILE.byFull.get(viewSha)); setStatus(`Set ${lastCommitField.label} to ${viewSha.slice(0, 7)}.`, 'ok'); };
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { if ($('#modal').classList.contains('open')) closeModal(); else closeHelp(); }
+    if (e.altKey && (e.key === 'n' || e.key === 'N')) { e.preventDefault(); $('#addRow').click(); }
+  });
+  // resizable split
+  const split = $('#split'); const saved = localStorage.getItem(LS + '_leftw'); if (saved) split.style.setProperty('--leftw', saved);
+  $('#divider').addEventListener('mousedown', e => {
+    e.preventDefault();
+    const move = ev => { const w = Math.min(Math.max(ev.clientX, 260), window.innerWidth - 380); split.style.setProperty('--leftw', w + 'px'); };
+    const up = () => { document.removeEventListener('mousemove', move); document.removeEventListener('mouseup', up); localStorage.setItem(LS + '_leftw', split.style.getPropertyValue('--leftw')); };
+    document.addEventListener('mousemove', move); document.addEventListener('mouseup', up);
+  });
+  window.addEventListener('beforeunload', rememberUi);
+  const dl = h('datalist', {id: 'c1q-list'}); for (const q of C1Q) dl.append(h('option', {value: q})); document.body.append(dl);
+  // resume the last worksheet
+  const last = localStorage.getItem(LS + '_last');
+  renderTab();
+  if (last) { const st = loadState(last); if (st) { S = st; $('#coder').value = st.meta.coder || ''; $('#started').value = st.meta.started || ''; renderTab(); pk.value = last; setStatus(`Resuming ${last}. Fetching its history…`); loadRemote(last); } }
+  if (!$('#coder').value) $('#coder').value = 'human (Mark)';
+}
+init();
+</script>
+</body>
+</html>

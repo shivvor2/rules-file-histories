@@ -1,0 +1,289 @@
+{
+  "source_id": "floriandotorg/open-chat-ui/AGENTS.md",
+  "coder": {
+    "kind": "machine",
+    "id": "moonshotai/kimi-k3.1-pro",
+    "track": "A-discovery-v2-script-assisted"
+  },
+  "codebook_version": "v1",
+  "rules": [
+    {
+      "rule_id": "R1",
+      "first_appearance": {"hash": "c2b40f688cba51cc02ec319a7bd5bbd1d507c978", "date": "2026-04-04"},
+      "text": "- **Auth guard**: All `/chat`, `/settings`, `/api/*` routes are protected in `hooks.server.ts`. Server load functions and API handlers use `requireUser(locals.user)` (never `locals.user!`).",
+      "is_agent_governing": true,
+      "loosening_events": []
+    },
+    {
+      "rule_id": "R2",
+      "first_appearance": {"hash": "eb77e8708c1fd72bede801f6d0aa646c49158e34", "date": "2026-04-05"},
+      "text": "Run lint (`bun run lint -- --fix`) and type checking (`bun run check`) after every finished feature.",
+      "is_agent_governing": true,
+      "loosening_events": []
+    },
+    {
+      "rule_id": "R3",
+      "first_appearance": {"hash": "ad768b3492e14677ccdd9f9e71223df4a832b870", "date": "2026-05-04"},
+      "text": "The dev server running at http://localhost:5179/ (if not, ask the user to start it). The user is [email] and the password is \"test\".",
+      "is_agent_governing": true,
+      "loosening_events": [
+        {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31", "what_changed": "Removed the requirement to ask the user to start the dev server when it is not running."}
+      ]
+    },
+    {
+      "rule_id": "R4",
+      "first_appearance": {"hash": "fddbfbb5da78d41bd487fd41f4482d12936587dc", "date": "2026-05-04"},
+      "text": "| `.tts-glass` (scoped, `TtsPlayer.svelte`) | Always-dark glass for the TTS player which renders white-on-dark in both color schemes. Don't reuse — prefer `.liquid-glass`. |",
+      "is_agent_governing": true,
+      "loosening_events": [
+        {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31", "what_changed": "Deleted the prohibition on reusing `.tts-glass` and the preference for `.liquid-glass`."}
+      ]
+    },
+    {
+      "rule_id": "R5",
+      "first_appearance": {"hash": "fddbfbb5da78d41bd487fd41f4482d12936587dc", "date": "2026-05-04"},
+      "text": "All glass variants use `backdrop-filter: blur(40-50px) saturate(1.8)` plus a multi-layer box-shadow stack: a 0.5px outline, a soft drop shadow, an inner top highlight, and an inner bottom shadow. Never override the shadow or `backdrop-filter`; if you need a different look, add a new utility instead of forking values.",
+      "is_agent_governing": true,
+      "loosening_events": []
+    },
+    {
+      "rule_id": "R6",
+      "first_appearance": {"hash": "fddbfbb5da78d41bd487fd41f4482d12936587dc", "date": "2026-05-04"},
+      "text": "**Nesting rule (important).** A `backdrop-filter` parent creates a containing block that weakens any child `backdrop-filter`. If you want inner glass bars (e.g. a sidebar header that the list scrolls behind), the parent must NOT have `backdrop-filter`. That's why the desktop sidebar uses `.sidebar-surface` (solid background) instead of `.liquid-glass` — the inner `.liquid-glass-bar-top` / `.liquid-glass-bar-bottom` need an opaque-ish backdrop to read as proper glass. Mobile sidebar still uses `.liquid-glass` because it overlays chat content; the inner bars there are intentionally subtler.",
+      "is_agent_governing": true,
+      "loosening_events": []
+    },
+    {
+      "rule_id": "R7",
+      "first_appearance": {"hash": "fddbfbb5da78d41bd487fd41f4482d12936587dc", "date": "2026-05-04"},
+      "text": "Never stack `bg-white` / `bg-gray-*` / `dark:bg-neutral-*` on top of `.liquid-glass` — it cancels the blur. Use translucent tints instead:",
+      "is_agent_governing": true,
+      "loosening_events": [
+        {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31", "what_changed": "Deleted the prohibition on opaque background stacks and the requirement to use translucent tints."}
+      ]
+    },
+    {
+      "rule_id": "R8",
+      "first_appearance": {"hash": "fddbfbb5da78d41bd487fd41f4482d12936587dc", "date": "2026-05-04"},
+      "text": "- Accent colors are: blue-500/600 (primary action), violet-500/600 (thinking), emerald-500/600 (files, success), red-500/600 (destructive). Avoid introducing new accent hues.",
+      "is_agent_governing": true,
+      "loosening_events": [
+        {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31", "what_changed": "Deleted the instruction to avoid introducing new accent hues."}
+      ]
+    },
+    {
+      "rule_id": "R9",
+      "first_appearance": {"hash": "5972c230957f72820ffeb78050f5d000b5586677", "date": "2026-05-04"},
+      "text": "**Prefix order (critical).** Always declare `-webkit-backdrop-filter` *before* the unprefixed `backdrop-filter`. Lightning CSS (Tailwind v4's production minifier) dedupes the pair and keeps the last declaration; if `backdrop-filter` comes first, only `-webkit-backdrop-filter` survives the build, Firefox loses the effect entirely, and the surface degrades to a flat semi-transparent fill in production while still looking correct in dev. Same rule applies to any new `backdrop-filter` declaration you add, including in `<style>` blocks of components.",
+      "is_agent_governing": true,
+      "loosening_events": []
+    },
+    {
+      "rule_id": "R10",
+      "first_appearance": {"hash": "be7ba50c5980685d94c507c95bf8ab4c73dd9348", "date": "2026-05-04"},
+      "text": "**iOS PWA standalone gotcha.** When the app runs as an installed PWA on iOS (`display-mode: standalone`), WebKit fails to paint `backdrop-filter` on elements that are `position: absolute|fixed` inside an `overflow: hidden` ancestor — which is every glass bar in this app. The surface degrades to its flat semi-transparent fill while still rendering correctly in mobile Safari and Mac Safari. `layout.css` has a scoped `@supports (-webkit-touch-callout: none) { @media (display-mode: standalone) }` block that adds `will-change: backdrop-filter` to the three glass classes to force layer promotion. Do NOT swap that for `transform: translateZ(0)` — it would clobber the Tailwind translate utilities used for the mobile sidebar slide animation. If you add a new glass utility, include it in that block.",
+      "is_agent_governing": true,
+      "loosening_events": [
+        {"hash": "bd0395362bffeaaf7a7dd7c3e6f92e555cf8b0da", "date": "2026-05-04", "what_changed": "Dropped the prohibition on `transform: translateZ(0)` and added the opposite prohibition on `will-change: backdrop-filter`, a mixed revision of the prescribed workaround."}
+      ]
+    },
+    {
+      "rule_id": "R11",
+      "first_appearance": {"hash": "bd0395362bffeaaf7a7dd7c3e6f92e555cf8b0da", "date": "2026-05-04"},
+      "text": "**iOS PWA standalone gotcha.** When the app runs as an installed PWA on iOS (`display-mode: standalone`), WebKit fails to paint `backdrop-filter` on elements that are `position: absolute|fixed` inside an `overflow: hidden` ancestor — which is every glass bar in this app. The surface degrades to its flat semi-transparent fill while still rendering correctly in Chrome and Mac Safari. `layout.css` applies `transform: translateZ(0)` to the three glass classes unconditionally to force GPU layer promotion so the filter has a source to sample. This is safe with the Tailwind v4 utilities used for the mobile sidebar slide because Tailwind v4 maps `translate-x-*` to the CSS `translate` property (not `transform`), and `transition-transform` transitions both. Do NOT replace the explicit transform with `will-change: backdrop-filter` — the hint isn't strong enough to fix iOS PWA standalone. If you add a new glass utility, include it in that block.",
+      "is_agent_governing": true,
+      "loosening_events": [
+        {"hash": "085b444635d6b0cfc25d9dae1c29fa517ab9d994", "date": "2026-05-04", "what_changed": "Removed the transform/will-change workaround instructions and replaced them with structural markup prohibitions, dropping one demand while adding others."}
+      ]
+    },
+    {
+      "rule_id": "R12",
+      "first_appearance": {"hash": "085b444635d6b0cfc25d9dae1c29fa517ab9d994", "date": "2026-05-04"},
+      "text": "2. *No `overflow: hidden` on glass ancestors.* `backdrop-filter` cannot reach past an `overflow: hidden` parent, so any glass element inside such a chain falls back to a flat gauze on iOS. The chat `<main>` and the inner `flex-1` wrapper around `{children}` are therefore `overflow: visible` with `min-h-0` to let the flex children still shrink. Only the actual scroll viewport (the message container's `overflow-y-auto`) owns clipping. If you wrap glass in a new container, never give that container `overflow: hidden`.",
+      "is_agent_governing": true,
+      "loosening_events": []
+    },
+    {
+      "rule_id": "R13",
+      "first_appearance": {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31"},
+      "text": "Prefer self-documenting names and structure over comments. Don't restate what the code already says; reserve comments for non-obvious cross-system invariants (e.g. the iOS Safari `backdrop-filter` rules documented in `src/routes/layout.css`).",
+      "is_agent_governing": true,
+      "loosening_events": []
+    },
+    {
+      "rule_id": "R14",
+      "first_appearance": {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31"},
+      "text": "- **Providers**: `LLMProvider` interface in `src/lib/server/providers/types.ts`; each provider is a factory function registered in `providers/index.ts`. Use the provider's official SDK directly (no Vercel AI SDK). `chat` is an `AsyncGenerator<ChatStreamEvent>`; yield `usage` before `done`; catch SDK errors and yield `{ type: 'error', error }` instead of throwing.",
+      "is_agent_governing": true,
+      "loosening_events": []
+    },
+    {
+      "rule_id": "R15",
+      "first_appearance": {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31"},
+      "text": "Runes exclusively (`$state`, `$derived`, `$effect`, `$props`, `$bindable`). Event handlers are `onclick`/`onsubmit` (not `on:click`). Slot content uses `{@render children()}` with `Snippet` typing.",
+      "is_agent_governing": true,
+      "loosening_events": []
+    },
+    {
+      "rule_id": "R16",
+      "first_appearance": {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31"},
+      "text": "Never edit `pb_data/` by hand.",
+      "is_agent_governing": true,
+      "loosening_events": []
+    },
+    {
+      "rule_id": "R17",
+      "first_appearance": {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31"},
+      "text": "Prefer adding fields/indexes — removing or renaming drops data.",
+      "is_agent_governing": true,
+      "loosening_events": []
+    },
+    {
+      "rule_id": "R18",
+      "first_appearance": {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31"},
+      "text": "write `createdAt`/`updatedAt` explicitly (not auto-managed).",
+      "is_agent_governing": true,
+      "loosening_events": []
+    },
+    {
+      "rule_id": "R19",
+      "first_appearance": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"},
+      "text": "Never hand roll optimistic state or reverts in components.",
+      "is_agent_governing": true,
+      "loosening_events": []
+    },
+    {
+      "rule_id": "R20",
+      "first_appearance": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"},
+      "text": "Reverse proxies must not compress PocketBase's `/api/realtime` (gzip buffers small SSE frames).",
+      "is_agent_governing": true,
+      "loosening_events": []
+    }
+  ],
+  "episodes": [
+    {
+      "episode_id": "E1",
+      "trigger": {"hash": "721a33a3c91db3805ffac0db66f29f621140e359", "date": "2026-05-04", "stated": "not stated"},
+      "response": {"hash": "721a33a3c91db3805ffac0db66f29f621140e359", "date": "2026-05-04", "subject": "Fix checks and lint"},
+      "rule_text": "Before considering a task finished, `bun run lint` and `bun run check` must both pass with zero errors and zero warnings. Run `bun run lint -- --fix` to auto-fix where possible.",
+      "code1_function": "checking",
+      "code1_holder": "gated (automatic: `bun run lint` and `bun run check`)",
+      "code1_transition": "held by the agent → gated (automatic: `bun run lint` and `bun run check`)",
+      "code2_repair_move": "Verification gate",
+      "code2_qualifiers": ["standard"],
+      "code3_trigger": "Not stated",
+      "code3_source": "inferred",
+      "code4_driver": "Relationship",
+      "code5_reason": "Title only",
+      "code5_note": "",
+      "episode_qualifiers": []
+    },
+    {
+      "episode_id": "E2",
+      "trigger": {"hash": "5972c230957f72820ffeb78050f5d000b5586677", "date": "2026-05-04", "stated": "Liquid glass styling was broken in production; the added rule describes incorrect prefix order causing Firefox to lose the effect."},
+      "response": {"hash": "5972c230957f72820ffeb78050f5d000b5586677", "date": "2026-05-04", "subject": "Fix liquid glass style in production"},
+      "rule_text": "**Prefix order (critical).** Always declare `-webkit-backdrop-filter` *before* the unprefixed `backdrop-filter`. Lightning CSS (Tailwind v4's production minifier) dedupes the pair and keeps the last declaration; if `backdrop-filter` comes first, only `-webkit-backdrop-filter` survives the build, Firefox loses the effect entirely, and the surface degrades to a flat semi-transparent fill in production while still looking correct in dev. Same rule applies to any new `backdrop-filter` declaration you add, including in `<style>` blocks of components.",
+      "code1_function": "acting",
+      "code1_holder": "held by the agent (new rule)",
+      "code1_transition": "",
+      "code2_repair_move": "Promise",
+      "code2_qualifiers": [],
+      "code3_trigger": "Competence",
+      "code3_source": "project code",
+      "code4_driver": "Project",
+      "code5_reason": "Partly",
+      "code5_note": "",
+      "episode_qualifiers": []
+    },
+    {
+      "episode_id": "E3",
+      "trigger": {"hash": "be7ba50c5980685d94c507c95bf8ab4c73dd9348", "date": "2026-05-04", "stated": "Liquid glass was broken in an installed iOS PWA; the added rule describes WebKit failing to paint backdrop-filter inside an overflow:hidden ancestor."},
+      "response": {"hash": "be7ba50c5980685d94c507c95bf8ab4c73dd9348", "date": "2026-05-04", "subject": "Fix liquid glass on ios pwa"},
+      "rule_text": "**iOS PWA standalone gotcha.** When the app runs as an installed PWA on iOS (`display-mode: standalone`), WebKit fails to paint `backdrop-filter` on elements that are `position: absolute|fixed` inside an `overflow: hidden` ancestor — which is every glass bar in this app. The surface degrades to its flat semi-transparent fill while still rendering correctly in mobile Safari and Mac Safari. `layout.css` has a scoped `@supports (-webkit-touch-callout: none) { @media (display-mode: standalone) }` block that adds `will-change: backdrop-filter` to the three glass classes to force layer promotion. Do NOT swap that for `transform: translateZ(0)` — it would clobber the Tailwind translate utilities used for the mobile sidebar slide animation. If you add a new glass utility, include it in that block.",
+      "code1_function": "acting",
+      "code1_holder": "held by the agent (new rule)",
+      "code1_transition": "",
+      "code2_repair_move": "Promise",
+      "code2_qualifiers": [],
+      "code3_trigger": "Competence",
+      "code3_source": "project code",
+      "code4_driver": "Project",
+      "code5_reason": "Partly",
+      "code5_note": "",
+      "episode_qualifiers": []
+    },
+    {
+      "episode_id": "E4",
+      "trigger": {"hash": "bd0395362bffeaaf7a7dd7c3e6f92e555cf8b0da", "date": "2026-05-04", "stated": "The commit title says the iOS PWA fix needed another attempt; the response replaces the previously documented will-change workaround."},
+      "response": {"hash": "bd0395362bffeaaf7a7dd7c3e6f92e555cf8b0da", "date": "2026-05-04", "subject": "Fix liquid glass on ios pwa (again)"},
+      "rule_text": "**iOS PWA standalone gotcha.** When the app runs as an installed PWA on iOS (`display-mode: standalone`), WebKit fails to paint `backdrop-filter` on elements that are `position: absolute|fixed` inside an `overflow: hidden` ancestor — which is every glass bar in this app. The surface degrades to its flat semi-transparent fill while still rendering correctly in Chrome and Mac Safari. `layout.css` applies `transform: translateZ(0)` to the three glass classes unconditionally to force GPU layer promotion so the filter has a source to sample. This is safe with the Tailwind v4 utilities used for the mobile sidebar slide because Tailwind v4 maps `translate-x-*` to the CSS `translate` property (not `transform`), and `transition-transform` transitions both. Do NOT replace the explicit transform with `will-change: backdrop-filter` — the hint isn't strong enough to fix iOS PWA standalone. If you add a new glass utility, include it in that block.",
+      "code1_function": "acting",
+      "code1_holder": "held by the agent",
+      "code1_transition": "",
+      "code2_repair_move": "Promise",
+      "code2_qualifiers": [],
+      "code3_trigger": "Competence",
+      "code3_source": "instructions",
+      "code4_driver": "Relationship",
+      "code5_reason": "Partly",
+      "code5_note": "",
+      "episode_qualifiers": []
+    },
+    {
+      "episode_id": "E5",
+      "trigger": {"hash": "085b444635d6b0cfc25d9dae1c29fa517ab9d994", "date": "2026-05-04", "stated": "The commit title says the iOS PWA fix needed yet another attempt; the response says the previously recommended compositing hacks do not fix the structural causes."},
+      "response": {"hash": "085b444635d6b0cfc25d9dae1c29fa517ab9d994", "date": "2026-05-04", "subject": "Fix liquid glass on ios pwa (again, again)"},
+      "rule_text": "2. *No `overflow: hidden` on glass ancestors.* `backdrop-filter` cannot reach past an `overflow: hidden` parent, so any glass element inside such a chain falls back to a flat gauze on iOS. The chat `<main>` and the inner `flex-1` wrapper around `{children}` are therefore `overflow: visible` with `min-h-0` to let the flex children still shrink. Only the actual scroll viewport (the message container's `overflow-y-auto`) owns clipping. If you wrap glass in a new container, never give that container `overflow: hidden`.",
+      "code1_function": "acting",
+      "code1_holder": "held by the agent (new rule)",
+      "code1_transition": "",
+      "code2_repair_move": "Promise",
+      "code2_qualifiers": [],
+      "code3_trigger": "Competence",
+      "code3_source": "instructions",
+      "code4_driver": "Relationship",
+      "code5_reason": "Partly",
+      "code5_note": "",
+      "episode_qualifiers": []
+    },
+    {
+      "episode_id": "E6",
+      "trigger": {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31", "stated": "not stated"},
+      "response": {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31", "subject": "Remove unnecassary comments"},
+      "rule_text": "Prefer self-documenting names and structure over comments. Don't restate what the code already says; reserve comments for non-obvious cross-system invariants (e.g. the iOS Safari `backdrop-filter` rules documented in `src/routes/layout.css`).",
+      "code1_function": "acting",
+      "code1_holder": "held by the agent (new rule)",
+      "code1_transition": "",
+      "code2_repair_move": "Scope limit",
+      "code2_qualifiers": [],
+      "code3_trigger": "Not stated",
+      "code3_source": "owner preference stated",
+      "code4_driver": "Relationship",
+      "code5_reason": "Title only",
+      "code5_note": "",
+      "episode_qualifiers": []
+    }
+  ],
+  "outcomes": [
+    {"rule_id": "R1", "type": "None (censored)", "commit": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"}, "commits_to_event": 17, "days_to_event": 177},
+    {"rule_id": "R2", "type": "Revision", "commit": {"hash": "329fa49f729a8ed538093b94b542dc1366225eb4", "date": "2026-04-21"}, "commits_to_event": 2, "days_to_event": 16},
+    {"rule_id": "R3", "type": "Reversion", "commit": {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31"}, "commits_to_event": 8, "days_to_event": 88},
+    {"rule_id": "R4", "type": "Reversion", "commit": {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31"}, "commits_to_event": 6, "days_to_event": 88},
+    {"rule_id": "R5", "type": "None (censored)", "commit": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"}, "commits_to_event": 9, "days_to_event": 147},
+    {"rule_id": "R6", "type": "Revision", "commit": {"hash": "085b444635d6b0cfc25d9dae1c29fa517ab9d994", "date": "2026-05-04"}, "commits_to_event": 4, "days_to_event": 0},
+    {"rule_id": "R7", "type": "Reversion", "commit": {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31"}, "commits_to_event": 6, "days_to_event": 88},
+    {"rule_id": "R8", "type": "Reversion", "commit": {"hash": "ad00570a26de513d125cec3907f3f4efdb8f39ff", "date": "2026-07-31"}, "commits_to_event": 6, "days_to_event": 88},
+    {"rule_id": "R9", "type": "None (censored)", "commit": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"}, "commits_to_event": 8, "days_to_event": 147},
+    {"rule_id": "R10", "type": "Revision", "commit": {"hash": "bd0395362bffeaaf7a7dd7c3e6f92e555cf8b0da", "date": "2026-05-04"}, "commits_to_event": 1, "days_to_event": 0},
+    {"rule_id": "R11", "type": "Revision", "commit": {"hash": "085b444635d6b0cfc25d9dae1c29fa517ab9d994", "date": "2026-05-04"}, "commits_to_event": 1, "days_to_event": 0},
+    {"rule_id": "R12", "type": "None (censored)", "commit": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"}, "commits_to_event": 5, "days_to_event": 147},
+    {"rule_id": "R13", "type": "None (censored)", "commit": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"}, "commits_to_event": 3, "days_to_event": 59},
+    {"rule_id": "R14", "type": "None (censored)", "commit": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"}, "commits_to_event": 3, "days_to_event": 59},
+    {"rule_id": "R15", "type": "None (censored)", "commit": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"}, "commits_to_event": 3, "days_to_event": 59},
+    {"rule_id": "R16", "type": "None (censored)", "commit": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"}, "commits_to_event": 3, "days_to_event": 59},
+    {"rule_id": "R17", "type": "None (censored)", "commit": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"}, "commits_to_event": 3, "days_to_event": 59},
+    {"rule_id": "R18", "type": "None (censored)", "commit": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"}, "commits_to_event": 3, "days_to_event": 59},
+    {"rule_id": "R19", "type": "None (censored)", "commit": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"}, "commits_to_event": 0, "days_to_event": 0},
+    {"rule_id": "R20", "type": "None (censored)", "commit": {"hash": "02dd64347f605361e335b7d02bf171ccf0ccfa3e", "date": "2026-09-28"}, "commits_to_event": 0, "days_to_event": 0}
+  ]
+}
